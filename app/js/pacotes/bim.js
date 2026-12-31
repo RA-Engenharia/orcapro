@@ -4956,344 +4956,377 @@ var h = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCVALVE: 1, IFCWASTETERMINAL: 1
 var i = { IFCWALL: 1, IFCSLAB: 1, IFCCOVERING: 1, IFCCOLUMN: 1 };
 var j = { IFCBEAM: 1, IFCCOLUMN: 1 };
 function k() { return String((a && a.OrcaTwURL) || b).replace(/\/+$/, ""); }
-function l(L) {
-var M = String((L || (a && a.location) || {}).hostname || "").toLowerCase();
-return M === "localhost" || M === "127.0.0.1" || M === "[::1]" || M === "::1";
+function l(M) {
+var N = String((M || (a && a.location) || {}).hostname || "").toLowerCase();
+return N === "localhost" || N === "127.0.0.1" || N === "[::1]" || N === "::1";
 }
-function m(L) { for (var M = L; M; M = M.parent) if (M.visible === false && !(M.userData && M.userData._vgOc)) return false; return true; }
-function n(L) { return Array.isArray(L) ? L.map(n) : (L && L._vgBase ? L._vgBase : L); }
-function o(L) {
-if (L.revest) return "rev:" + L.revest.peca + ":" + L.revest.face + ":" + (L.revest.camada || "0");
-if (L.expressID != null) return String(L.expressID);
-if (L.acabPiso) return "piso:" + L.acabPiso;
-if (L.p4Pintura) return "pint:" + L.p4Pintura + ":" + (L.face || "") + ":" + (L.regiao || "") + (L.requadro ? ":requadro" : "");
+function m(M) { for (var N = M; N; N = N.parent) if (N.visible === false && !(N.userData && N.userData._vgOc)) return false; return true; }
+function n(M) { return Array.isArray(M) ? M.map(n) : (M && M._vgBase ? M._vgBase : M); }
+function o(M) {
+if (M.revest) return "rev:" + M.revest.peca + ":" + M.revest.face + ":" + (M.revest.camada || "0");
+if (M.expressID != null) return String(M.expressID);
+if (M.acabPiso) return "piso:" + M.acabPiso;
+if (M.p4Pintura) return "pint:" + M.p4Pintura + ":" + (M.face || "") + ":" + (M.regiao || "") + (M.requadro ? ":requadro" : "");
 return null;
 }
 var p = /(^|-)mob-(sofa|mesa|cadeira|poltrona|cama|criado|tapete|aparador|escrivaninha|banqueta|pufe|puff)|(^|-)lazer-(mesa|espreguic|guarda-sol|cadeira)|(^|-)pais-/;
-function q(L) { return L && L.famSolido ? String(L.famSolido).split(":")[0] : ""; }
-function r(L, M, N) {
-if (h[M.tipo]) return null;
-if (p.test(q(M))) return null;
-if (j[M.tipo] && N) return null;
-if (M.linhaDivisa) return null;
-if (M.tipo === "IFCLIGHTFIXTURE") return "luz";
-if (M.tipo === "IFCDOOR" || M.tipo === "IFCWINDOW") return "abertura";
-if (M.acabPiso) return "piso";
-if (M.p4Pintura) return "pintura";
-if (M.revest) return "revestimento";
+function q(M) { return M && M.famSolido ? String(M.famSolido).split(":")[0] : ""; }
+function r(M, N, O) {
+if (h[N.tipo]) return null;
+if (p.test(q(N))) return null;
+if (j[N.tipo] && O) return null;
+if (N.linhaDivisa) return null;
+if (N.tipo === "IFCLIGHTFIXTURE") return "luz";
+if (N.tipo === "IFCDOOR" || N.tipo === "IFCWINDOW") return "abertura";
+if (N.acabPiso) return "piso";
+if (N.p4Pintura) return "pintura";
+if (N.revest) return "revestimento";
 return "fixo";
 }
-function s(L, M) {
-var N = L.color ? L.color.getHexString() : "000000";
-return (M ? M.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (L.name ? L.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + N +
-(L.opacity < 0.99 ? "_t" + Math.round(L.opacity * 100) : "") + (L.transmission > 0 ? "_vidro" : "");
+function s(M, N) {
+var O = M.color ? M.color.getHexString() : "000000";
+return (N ? N.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (M.name ? M.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + O +
+(M.opacity < 0.99 ? "_t" + Math.round(M.opacity * 100) : "") + (M.transmission > 0 ? "_vidro" : "");
 }
 var t = /coz-ilha/;
-function u(L, M, N) {
-var O = M.index ? M.toNonIndexed() : M.clone(), P = O.attributes.position, Q = [];
-for (var R = 0; R < P.count; R += 3) { var S = (P.getZ(R) + P.getZ(R + 1) + P.getZ(R + 2)) / 3; if (S <= N) Q.push(R); }
-if (!Q.length) return null;
-var T = new L.BufferGeometry();
-Object.keys(O.attributes).forEach(function (U) {
-var V = O.attributes[U], W = V.itemSize, X = new V.array.constructor(Q.length * 3 * W), Y = 0;
-Q.forEach(function (Z) { for (var _ = 0; _ < 3; _++) for (var $ = 0; $ < W; $++) X[Y++] = V.array[(Z + _) * W + $]; });
-T.setAttribute(U, new L.BufferAttribute(X, W, V.normalized));
+function u(M, N, O) {
+var P = N.index ? N.toNonIndexed() : N.clone(), Q = P.attributes.position, R = [];
+for (var S = 0; S < Q.count; S += 3) { var T = (Q.getZ(S) + Q.getZ(S + 1) + Q.getZ(S + 2)) / 3; if (T <= O) R.push(S); }
+if (!R.length) return null;
+var U = new M.BufferGeometry();
+Object.keys(P.attributes).forEach(function (V) {
+var W = P.attributes[V], X = W.itemSize, Y = new W.array.constructor(R.length * 3 * X), Z = 0;
+R.forEach(function (_) { for (var $ = 0; $ < 3; $++) for (var aa = 0; aa < X; aa++) Y[Z++] = W.array[(_ + $) * X + aa]; });
+U.setAttribute(V, new M.BufferAttribute(Y, X, W.normalized));
 });
-return T;
+return U;
 }
-function v(L) {
-if (!L || typeof L !== "object") return null;
-var M = [];
-(Array.isArray(L.materiais) ? L.materiais : []).forEach(function (O) {
-if (!O || !O.id || !O.nome) return;
-var P; try { P = new RegExp(O.id); } catch (Q) { return; }
-M.push({ re: P, ifc: O.ifc || null, nome: String(O.nome), cor: O.cor ? parseInt(String(O.cor).replace("#", ""), 16) : null, metal: O.metal, rug: O.rug });
+function v(M) {
+if (!M || typeof M !== "object") return null;
+var N = [];
+(Array.isArray(M.materiais) ? M.materiais : []).forEach(function (P) {
+if (!P || !P.id || !P.nome) return;
+var Q; try { Q = new RegExp(P.id); } catch (R) { return; }
+N.push({ re: Q, ifc: P.ifc || null, nome: String(P.nome), cor: P.cor ? parseInt(String(P.cor).replace("#", ""), 16) : null, metal: P.metal, rug: P.rug });
 });
-var N = L.trocas && typeof L.trocas === "object" ? L.trocas : null;
-return (M.length || (N && Object.keys(N).length)) ? { trocas: N, materiais: M } : null;
+var O = M.trocas && typeof M.trocas === "object" ? M.trocas : null;
+return (N.length || (O && Object.keys(O).length)) ? { trocas: O, materiais: N } : null;
 }
-function w(L, M, N) {
-if (!L) return null;
-for (var O = 0; O < L.materiais.length; O++) { var P = L.materiais[O]; if (P.re.test(M) && (!P.ifc || P.ifc === N)) return P; }
+function w(M, N, O) {
+if (!M) return null;
+for (var P = 0; P < M.materiais.length; P++) { var Q = M.materiais[P]; if (Q.re.test(N) && (!Q.ifc || Q.ifc === O)) return Q; }
 return null;
 }
-function x(L, M, N) {
-M.updateMatrixWorld(true);
-var O = v(N);
-var P = new L.Scene(), Q = {}, R = new Map(), S = 0, T = 0;
-function U(_, $) {
-var aa = _.uuid + ($ ? "|" + $ : "");
-if (R.has(aa)) return R.get(aa);
-var ba = _.clone();
-[ba.color, ba.emissive].forEach(function (da) { if (da && da.isColor) { var ea = !isFinite(da.r) || !isFinite(da.g) || !isFinite(da.b), fa = da === ba.color ? 0.8 : 0; if (ea) da.setRGB(fa, fa, fa); da.r = Math.min(1, Math.max(0, da.r)); da.g = Math.min(1, Math.max(0, da.g)); da.b = Math.min(1, Math.max(0, da.b)); } });
-if ("attenuationDistance" in ba && !isFinite(ba.attenuationDistance)) ba.attenuationDistance = 1e6;
-if (O && O.trocas && ba.color) { var ca = ba.color.getHexString(); if (O.trocas[ca]) ba.color.set("#" + O.trocas[ca]); }
-ba.name = s(ba, $); R.set(aa, ba); return ba;
+function x(M, N, O, P) {
+N.updateMatrixWorld(true);
+var Q = v(O);
+var R = new M.Scene(), S = {}, T = new Map(), U = 0, V = 0;
+function W(ca, da, ea) {
+var fa = ca.uuid + (da ? "|" + da : "") + (ea ? "|t" + ea.join() : "");
+if (T.has(fa)) return T.get(fa);
+var ga = ca.clone();
+if (ea) { ga.vertexColors = false; if (ga.color) { ga.color.r *= ea[0]; ga.color.g *= ea[1]; ga.color.b *= ea[2]; } }
+[ga.color, ga.emissive].forEach(function (ia) { if (ia && ia.isColor) { var ja = !isFinite(ia.r) || !isFinite(ia.g) || !isFinite(ia.b), ka = ia === ga.color ? 0.8 : 0; if (ja) ia.setRGB(ka, ka, ka); ia.r = Math.min(1, Math.max(0, ia.r)); ia.g = Math.min(1, Math.max(0, ia.g)); ia.b = Math.min(1, Math.max(0, ia.b)); } });
+if ("attenuationDistance" in ga && !isFinite(ga.attenuationDistance)) ga.attenuationDistance = 1e6;
+if (Q && Q.trocas && ga.color) { var ha = ga.color.getHexString(); if (Q.trocas[ha]) ga.color.set("#" + Q.trocas[ha]); }
+ga.name = s(ga, da); T.set(fa, ga); return ga;
 }
-var V = {};
-M.traverse(function (_) {
-if (!_.isMesh || !_.geometry || !m(_)) return;
-var $ = _.userData || {}; if ($.expressID == null || !t.test(String($.famSolido || ""))) return;
-_.geometry.computeBoundingBox(); var aa = _.geometry.boundingBox; if (aa.min.y < 0.8) return;
-var ba = String($.expressID); V[ba] = Math.max(V[ba] == null ? -1e9 : V[ba], aa.max.z - 0.2);
+var X = {};
+N.traverse(function (ca) {
+if (!ca.isMesh || !ca.geometry || !m(ca)) return;
+var da = ca.userData || {}; if (da.expressID == null || !t.test(String(da.famSolido || ""))) return;
+ca.geometry.computeBoundingBox(); var ea = ca.geometry.boundingBox; if (ea.min.y < 0.8) return;
+var fa = String(da.expressID); X[fa] = Math.max(X[fa] == null ? -1e9 : X[fa], ea.max.z - 0.2);
 });
-var W = [], X = function (_) { _.geometry.computeBoundingBox(); return _.geometry.boundingBox.clone().applyMatrix4(_.matrixWorld); };
-M.traverse(function (_) { if (_.isMesh && _.geometry && m(_) && _.userData && _.userData.tipo === "IFCWALL" && !_.isInstancedMesh) W.push(X(_).expandByScalar(0.02)); });
-function Y(_) {
-if (_.isInstancedMesh) return false;
-var $ = X(_);
-for (var aa = 0; aa < W.length; aa++) if (W[aa].containsBox($)) return true;
+var Y = [], Z = function (ca) { ca.geometry.computeBoundingBox(); return ca.geometry.boundingBox.clone().applyMatrix4(ca.matrixWorld); };
+N.traverse(function (ca) { if (ca.isMesh && ca.geometry && m(ca) && ca.userData && ca.userData.tipo === "IFCWALL" && !ca.isInstancedMesh) Y.push(Z(ca).expandByScalar(0.02)); });
+function _(ca) {
+if (ca.isInstancedMesh) return false;
+var da = Z(ca);
+for (var ea = 0; ea < Y.length; ea++) if (Y[ea].containsBox(da)) return true;
 return false;
 }
-var Z = {};
-M.traverse(function (_) { if (_.isMesh && _.userData && _.userData.acabPiso && m(_) && !Array.isArray(_.material)) Z[String(_.userData.acabPiso)] = n(_.userData._p10orig || _.material); });
-M.traverse(function (_) {
-if (!_.isMesh || !_.geometry || !m(_)) return;
-var $ = _.userData || {}, aa = o($); if (!aa) return;
-var ba = r(aa, $, j[$.tipo] ? Y(_) : false); if (!ba) return;
-var ca = _.geometry;
-if (V[aa] != null && t.test(q($))) {
-var da = V[aa]; ca.computeBoundingBox();
-if (ca.boundingBox.min.z > da) return;
-if (ca.boundingBox.max.z > da) { ca = u(L, ca, da); if (!ca) return; }
+var $ = {};
+N.traverse(function (ca) { if (ca.isMesh && ca.userData && ca.userData.acabPiso && m(ca) && !Array.isArray(ca.material)) $[String(ca.userData.acabPiso)] = n(ca.userData._p10orig || ca.material); });
+N.traverse(function (ca) {
+if (!ca.isMesh || !ca.geometry || !m(ca)) return;
+var da = ca.userData || {}, ea = o(da); if (!ea) return;
+var fa = r(ea, da, j[da.tipo] ? _(ca) : false); if (!fa) return;
+var ga = ca.geometry;
+if (X[ea] != null && t.test(q(da))) {
+var ha = X[ea]; ga.computeBoundingBox();
+if (ga.boundingBox.min.z > ha) return;
+if (ga.boundingBox.max.z > ha) { ga = u(M, ga, ha); if (!ga) return; }
 }
-var ea = Q[aa];
-if (!ea) {
-ea = new L.Group(); ea.name = aa;
-ea.userData = { ra_id: aa, ra_cat: ba, ra_tipo: $.tipo || "" };
-P.add(ea); Q[aa] = ea; T++;
+var ia = S[ea];
+if (!ia) {
+ia = new M.Group(); ia.name = ea;
+ia.userData = { ra_id: ea, ra_cat: fa, ra_tipo: da.tipo || "" };
+R.add(ia); S[ea] = ia; V++;
 }
-var fa = [];
-if (_.isInstancedMesh) {
-var ga = new L.Matrix4();
-for (var ha = 0; ha < _.count; ha++) { _.getMatrixAt(ha, ga); fa.push(new L.Matrix4().multiplyMatrices(_.matrixWorld, ga)); }
-} else fa.push(_.matrixWorld.clone());
-var ia = n($._p10orig || _.material); if (!ia) return;
-if (/(^|-)mob-rack-tv/.test(q($)) && [].concat(ia).some(function (ma) { return ma && ma.color && ma.color.getHexString() === "0b0c0e"; })) return;
-var ja = (ba === "piso" || ba === "pintura" || i[$.tipo]) ? aa : null;
-if (ba === "revestimento") ja = "rev:" + ($.revest.item || $.revest.material) + ($.revest.papel === "fundo" ? ":junta" : "");
-if ($.rodapePiso != null) { ja = "piso:" + $.rodapePiso; if (Z[String($.rodapePiso)]) ia = Z[String($.rodapePiso)]; }
-var ka = w(O, aa, $.tipo); if (ka) ja = ka.nome;
-var la = Array.isArray(ia) ? ia.map(function (ma, na) { return U(ma, ja ? ja + (na ? "_" + na : "") : null); }) : U(ia, ja);
-if (ka) [].concat(la).forEach(function (ma) {
-if (ka.cor != null && ma.color) ma.color.setHex(ka.cor);
-ma.name = ka.nome;
-if (ka.metal != null && "metalness" in ma) ma.metalness = ka.metal;
-if (ka.rug != null && "roughness" in ma) ma.roughness = ka.rug;
-});
-fa.forEach(function (ma) {
-var na = new L.Mesh(ca, la);
-ma.decompose(na.position, na.quaternion, na.scale);
-na.name = aa + "|" + ($.parte || "") + "|" + ($.famSolido ? String($.famSolido) : "") + "|" + (S++);
-na.userData = { ra_id: aa, ra_parte: $.parte || "", ra_solido: $.famSolido ? String($.famSolido) : "", ra_parteDe: $.parteDe || "" };
-ea.add(na);
-});
-});
-return { cena: P, grupos: T, malhas: S, materiais: R.size };
+var ja = [];
+if (ca.isInstancedMesh) {
+var ka = new M.Matrix4();
+for (var la = 0; la < ca.count; la++) { ca.getMatrixAt(la, ka); ja.push(new M.Matrix4().multiplyMatrices(ca.matrixWorld, ka)); }
+} else ja.push(ca.matrixWorld.clone());
+var ma = n(da._p10orig || ca.material); if (!ma) return;
+if (/(^|-)mob-rack-tv/.test(q(da)) && [].concat(ma).some(function (Aa) { return Aa && Aa.color && Aa.color.getHexString() === "0b0c0e"; })) return;
+var na = (fa === "piso" || fa === "pintura" || i[da.tipo]) ? ea : null;
+if (fa === "revestimento") na = "rev:" + (da.revest.item || da.revest.material) + (da.revest.papel === "fundo" ? ":junta" : "");
+if (da.rodapePiso != null) { na = "piso:" + da.rodapePiso; if ($[String(da.rodapePiso)]) ma = $[String(da.rodapePiso)]; }
+var oa = w(Q, ea, da.tipo); if (oa) na = oa.nome;
+var pa = a.UnrealExport, qa = ga.attributes.color;
+if (qa && qa.itemSize >= 3 && pa && pa.tonsDe && !oa && !Array.isArray(ma) && ma.vertexColors) {
+var ra = ga.index ? ga.index.array : null, sa = new Float32Array(qa.count * 3), ta; if (!ra) { ra = new Uint32Array(qa.count); for (ta = 0; ta < ra.length; ta++) ra[ta] = ta; }
+for (ta = 0; ta < qa.count; ta++) { sa[ta * 3] = qa.getX(ta); sa[ta * 3 + 1] = qa.getY(ta); sa[ta * 3 + 2] = qa.getZ(ta); }
+var ua = pa.tonsDe(ra, sa), va = new M.BufferGeometry(), wa = new Uint32Array(ua.reduce(function (Aa, Ba) { return Aa + Ba.idx.length; }, 0)), xa = 0;
+Object.keys(ga.attributes).forEach(function (Aa) { if (Aa !== "color") va.setAttribute(Aa, ga.attributes[Aa]); });
+ua.forEach(function (Aa, Ba) { wa.set(Aa.idx, xa); va.addGroup(xa, Aa.idx.length, Ba); xa += Aa.idx.length; });
+va.setIndex(new M.BufferAttribute(wa, 1)); ga = va;
+ma = ua.map(function (Aa) { return { base: ma, cor: Aa.cor }; });
+var ya = ma.map(function (Aa) { return W(Aa.base, na, Aa.cor); });
 }
-function y(L, M, N, O) {
-var P = x(L, N, O);
-return new Promise(function (Q, R) {
-new M().parse(P.cena, function (S) { Q({ buffer: S, grupos: P.grupos, malhas: P.malhas, materiais: P.materiais }); }, R,
+var za = ya || (Array.isArray(ma) ? ma.map(function (Aa, Ba) { return W(Aa, na ? na + (Ba ? "_" + Ba : "") : null); }) : W(ma, na)); ya = null;
+if (oa) [].concat(za).forEach(function (Aa) {
+if (oa.cor != null && Aa.color) Aa.color.setHex(oa.cor);
+Aa.name = oa.nome;
+if (oa.metal != null && "metalness" in Aa) Aa.metalness = oa.metal;
+if (oa.rug != null && "roughness" in Aa) Aa.roughness = oa.rug;
+});
+ja.forEach(function (Aa) {
+var Ba = new M.Mesh(ga, za);
+Aa.decompose(Ba.position, Ba.quaternion, Ba.scale);
+Ba.name = ea + "|" + (da.parte || "") + "|" + (da.famSolido ? String(da.famSolido) : "") + "|" + (U++);
+Ba.userData = { ra_id: ea, ra_parte: da.parte || "", ra_solido: da.famSolido ? String(da.famSolido) : "", ra_parteDe: da.parteDe || "" };
+ia.add(Ba);
+});
+});
+var aa = 0;
+(P || []).forEach(function (ca) {
+if (!ca || !ca.posicao || !(ca.fluxo > 0)) return;
+var da = a.UnrealExport, ea = new M.Object3D(); ea.name = "LUZ|" + ca.id; ea.position.set(ca.posicao[0], ca.posicao[1], ca.posicao[2]);
+ea.userData = { ra_luz: { pos: [ca.posicao[0], ca.posicao[1], ca.posicao[2]], id: String(ca.id), nome: ca.nome || "", circuito: ca.comando || ca.circuito || "", tipo: ca.tipo === "painel" || ca.tipo === "spot" ? ca.tipo : "ponto", lm: ca.fluxo, k: ca.K, dir: da && da.direcaoLuz ? da.direcaoLuz(ca) : [0, -1, 0],
+facho: ca.angulo, largura: ca.largura, profundidade: ca.profundidade, circular: !!ca.circular, giro: ca.rotY || 0 } };
+R.add(ea); aa++;
+});
+var ba = 0; T.forEach(function (ca) { if (ca.map) ba++; });
+return { cena: R, grupos: V, malhas: U, materiais: T.size, luzes: aa, texturas: ba, ids: Object.keys(S) };
+}
+function y(M, N) {
+if (!M || !M.ids.length || !N.ids.length) return "";
+var O = {}, P = 0; M.ids.forEach(function (Q) { O[Q] = 1; }); N.ids.forEach(function (Q) { if (O[Q]) P++; });
+if (P / N.ids.length < 0.7) return "";
+if (N.ids.length < M.ids.length * 0.6) return "a vista mostra " + N.ids.length + " de " + M.ids.length + " peças";
+if (N.texturas < M.texturas * 0.7) return "a vista está sem as texturas do estilo realista";
+return "";
+}
+function z(M, N, O, P, Q) {
+var R = x(M, O, P, Q && Q.luzes);
+if (Q && Q.aceita && !Q.aceita(R)) return Promise.resolve(null);
+return new Promise(function (S, T) {
+new N().parse(R.cena, function (U) { S({ buffer: U, grupos: R.grupos, malhas: R.malhas, materiais: R.materiais, luzes: R.luzes, texturas: R.texturas, ids: R.ids }); }, T,
 { binary: true, onlyVisible: true, maxTextureSize: 2048 });
 });
 }
-function z(L) {
-var M = 0, N = 5381;
-L.traverse(function (O) {
-if (!O.isMesh || !O.geometry) return;
-var P = O.userData || {}, Q = o(P); if (!Q || !m(O)) return;
-var R = n(P._p10orig || O.material), S = Array.isArray(R) ? R.map(function (V) { return V && V.uuid; }).join(",") : (R && R.uuid), T = Q + "|" + S + "|" + (O.isInstancedMesh ? O.count : 1);
-M++; for (var U = 0; U < T.length; U++) N = ((N << 5) + N + T.charCodeAt(U)) | 0;
+function A(M) {
+var N = 0, O = 5381;
+M.traverse(function (P) {
+if (!P.isMesh || !P.geometry) return;
+var Q = P.userData || {}, R = o(Q); if (!R || !m(P)) return;
+var S = n(Q._p10orig || P.material), T = Array.isArray(S) ? S.map(function (W) { return W && W.uuid; }).join(",") : (S && S.uuid), U = R + "|" + T + "|" + (P.isInstancedMesh ? P.count : 1);
+N++; for (var V = 0; V < U.length; V++) O = ((O << 5) + O + U.charCodeAt(V)) | 0;
 });
-return M + ":" + N;
+return N + ":" + O;
 }
-function A(L, M, N, O) {
-if (!M || !M.isPerspectiveCamera) return null;
-M.updateMatrixWorld(true);
-var P = new L.Vector3().setFromMatrixPosition(M.matrixWorld);
-var Q = new L.Vector3(); M.getWorldDirection(Q);
-var R = N ? P.distanceTo(N) : 10;
-if (!(R > 0.5)) R = 10;
-var S = P.clone().add(Q.multiplyScalar(R));
-var T = new L.Vector3(0, 1, 0).applyQuaternion(M.quaternion);
-var U = O && O.clientHeight > 0 ? O.clientWidth / O.clientHeight : (M.aspect || 16 / 9);
-var V = function (W) { return Math.round(W * 10000) / 10000; };
-return { pos: [V(P.x), V(P.y), V(P.z)], alvo: [V(S.x), V(S.y), V(S.z)], up: [V(T.x), V(T.y), V(T.z)], fov: V(M.fov), aspecto: V(U) };
+function B(M, N, O, P) {
+if (!N || !N.isPerspectiveCamera) return null;
+N.updateMatrixWorld(true);
+var Q = new M.Vector3().setFromMatrixPosition(N.matrixWorld);
+var R = new M.Vector3(); N.getWorldDirection(R);
+var S = O ? Q.distanceTo(O) : 10;
+if (!(S > 0.5)) S = 10;
+var T = Q.clone().add(R.multiplyScalar(S));
+var U = new M.Vector3(0, 1, 0).applyQuaternion(N.quaternion);
+var V = P && P.clientHeight > 0 ? P.clientWidth / P.clientHeight : (N.aspect || 16 / 9);
+var W = function (X) { return Math.round(X * 10000) / 10000; };
+return { pos: [W(Q.x), W(Q.y), W(Q.z)], alvo: [W(T.x), W(T.y), W(T.z)], up: [W(U.x), W(U.y), W(U.z)], fov: W(N.fov), aspecto: W(V) };
 }
-function B(L, M) {
-if (!L || !M) return true;
-var N = ["pos", "alvo", "up"];
-for (var O = 0; O < N.length; O++) for (var P = 0; P < 3; P++) if (Math.abs(L[N[O]][P] - M[N[O]][P]) > g) return true;
-return Math.abs(L.fov - M.fov) > g || Math.abs(L.aspecto - M.aspecto) > g;
+function C(M, N) {
+if (!M || !N) return true;
+var O = ["pos", "alvo", "up"];
+for (var P = 0; P < O.length; P++) for (var Q = 0; Q < 3; Q++) if (Math.abs(M[O[P]][Q] - N[O[P]][Q]) > g) return true;
+return Math.abs(M.fov - N.fov) > g || Math.abs(M.aspecto - N.aspecto) > g;
 }
-var C = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
+var D = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
 ".rv-tw button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:3px 6px;background:transparent;color:inherit;font:600 11px var(--fonte,system-ui),sans-serif;cursor:pointer}" +
 ".rv-tw button:hover{background:rgba(128,128,128,.22)}.rv-tw button[aria-pressed=true]{background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)}.rv-tw button:focus-visible{outline:2px solid var(--aco,#2d6a9c);outline-offset:1px}" +
 ".rv-tw [data-tw=status]{font:500 11px var(--fonte,system-ui),sans-serif;opacity:.85;white-space:nowrap}.rv-tw [data-tw=status][data-ok=sim]{color:#2e9e5b;opacity:1}";
-var D = [], E = null;
-function F() {
+var E = [], F = null;
+function G() {
 if (typeof document === "undefined" || document.getElementById("rv-tw-css")) return;
-var L = document.createElement("style"); L.id = "rv-tw-css"; L.textContent = C; document.head.appendChild(L);
+var M = document.createElement("style"); M.id = "rv-tw-css"; M.textContent = D; document.head.appendChild(M);
 }
-function G(L, M) {
+function H(M, N) {
 if (!l()) return null;
-F();
-var N = L("span", "rv-tw"); N.setAttribute("data-rv-tw", "1");
-var O = L("button", null, ""); O.type = "button"; O.setAttribute("data-tw", "botao");
-O.innerHTML = M("ciclo", 14) + "<span>Twinmotion</span>";
-O.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
-O.setAttribute("aria-label", "Sincronizar com Twinmotion"); O.setAttribute("aria-pressed", "false");
-O.onclick = function () { if (E) E.alternar(); else H("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
-var P = L("span", null, ""); P.setAttribute("data-tw", "status"); P.hidden = true;
-N.appendChild(O); N.appendChild(P);
-D.push(N);
-I();
-return N;
+G();
+var O = M("span", "rv-tw"); O.setAttribute("data-rv-tw", "1");
+var P = M("button", null, ""); P.type = "button"; P.setAttribute("data-tw", "botao");
+P.innerHTML = N("ciclo", 14) + "<span>Twinmotion</span>";
+P.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
+P.setAttribute("aria-label", "Sincronizar com Twinmotion"); P.setAttribute("aria-pressed", "false");
+P.onclick = function () { if (F) F.alternar(); else I("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
+var Q = M("span", null, ""); Q.setAttribute("data-tw", "status"); Q.hidden = true;
+O.appendChild(P); O.appendChild(Q);
+E.push(O);
+J();
+return O;
 }
-function H(L) {
-try { if (a.UI && a.UI.toast) { a.UI.toast(L, "erro"); return; } } catch (M) {}
-try { if (E && E.S._hint) { E.S._hint(L); return; } } catch (M) {}
+function I(M) {
+try { if (a.UI && a.UI.toast) { a.UI.toast(M, "erro"); return; } } catch (N) {}
+try { if (F && F.S._hint) { F.S._hint(M); return; } } catch (N) {}
 }
-function I() {
-var L = !!(E && E.ligado()), M = !!(E && E.conectado()), N = E ? E.dicaStatus() : "";
-D = D.filter(function (O) { if (O.isConnected) O._visto = true; return O.isConnected || !O._visto; });
-D.forEach(function (O) {
-var P = O.querySelector('[data-tw="botao"]'), Q = O.querySelector('[data-tw="status"]');
-if (P) P.setAttribute("aria-pressed", L ? "true" : "false");
-if (Q) {
-Q.hidden = !L; Q.setAttribute("data-ok", M ? "sim" : "nao");
-Q.textContent = M ? "Twinmotion: conectado" : "Twinmotion: sem conexão"; Q.title = N;
+function J() {
+var M = !!(F && F.ligado()), N = !!(F && F.conectado()), O = F ? F.dicaStatus() : "";
+E = E.filter(function (P) { if (P.isConnected) P._visto = true; return P.isConnected || !P._visto; });
+E.forEach(function (P) {
+var Q = P.querySelector('[data-tw="botao"]'), R = P.querySelector('[data-tw="status"]');
+if (Q) Q.setAttribute("aria-pressed", M ? "true" : "false");
+if (R) {
+R.hidden = !M; R.setAttribute("data-ok", N ? "sim" : "nao");
+R.textContent = N && F.segurado() ? "Twinmotion: vista parcial, não enviada" : N ? "Twinmotion: conectado" : "Twinmotion: sem conexão"; R.title = O;
 }
 });
 }
-function J(L, M, N) {
-N = N || {};
-var O = N.win || (typeof window !== "undefined" ? window : null);
-if (!O || !L || !M) return null;
-if (O.__bimTwDispor) { try { O.__bimTwDispor(); } catch (ya) {} }
-var P = false, Q = false, R = false, S = "", T = null, U = 0, V = null, W = null, X = false, Y = false, Z = 0;
-var _ = null, $ = 0, aa = null;
-var ba = null, ca = "", da = null, ea = 0, fa = null, ga = false, ha = 0, ia = false;
-var ja = null;
-var ka = { glb: 0, cam: 0, falhas: 0 };
-function la(ya, za) {
-var Aa = typeof AbortController === "function" ? new AbortController() : null, Ba = Aa ? setTimeout(function () { Aa.abort(); }, za) : null;
-return fetch(ya, { signal: Aa ? Aa.signal : undefined }).then(function (Ca) { if (Ba) clearTimeout(Ba); return Ca; }, function (Ca) { if (Ba) clearTimeout(Ba); throw Ca; });
-}
-function ma() {
-return la(k() + "/estado?vivo=1", 1500).then(function (ya) { return ya.ok ? ya.json() : Promise.reject(new Error("estado " + ya.status)); });
-}
-function na(ya) {
-R = !!ya && !ga;
-ba = (ya && ya.regras) || null;
-var za = ba ? JSON.stringify(ba) : "";
-if (za !== ca) { ca = za; if (P && da !== null && za !== da) ta(); }
-S = R ? "Fonte \"" + ((ya && ya.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
-I();
-}
-function oa() { R = false; S = "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho."; I(); }
-function pa() {
-if (ja) return Promise.resolve(ja);
-var ya = N.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
-return ya().then(function (za) { ja = za.GLTFExporter; return ja; });
-}
-function qa() {
-if (!P) return Promise.resolve(false);
-if (X) { Y = true; return Promise.resolve(false); }
-X = true; Y = false; var ya = Z;
-return pa().then(function (za) { da = ca; try { _ = z(L.scene); } catch (Aa) { _ = null; } if (L._revest && L._revest.pendentes()) L._revest.terminar(); return y(M, za, L.scene, ba); }).then(function (za) {
-if (!P || ya !== Z) return false;
-return fetch(k() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: za.buffer }).then(function (Aa) {
-if (!Aa.ok) throw new Error("glb " + Aa.status);
-ka.glb++; ea = 0; ga = false;
-if (fa) { clearTimeout(fa); fa = null; }
-return ma().then(na, oa).then(function () { return true; });
-}).catch(function (Aa) { ka.falhas++; ra(); return false; });
-}).catch(function (za) { ka.falhas++; oa(); return false; }).then(function (za) {
-X = false;
-if (Y && P) qa();
-return za;
-});
+function K(M, N, O) {
+O = O || {};
+var P = O.win || (typeof window !== "undefined" ? window : null);
+if (!P || !M || !N) return null;
+if (P.__bimTwDispor) { try { P.__bimTwDispor(); } catch (Da) {} }
+var Q = false, R = false, S = false, T = "", U = null, V = 0, W = null, X = null, Y = false, Z = false, _ = 0;
+var $ = null, aa = 0, ba = null;
+var ca = null, da = "", ea = null, fa = 0, ga = null, ha = false, ia = 0, ja = false;
+var ka = null, la = null, ma = "";
+function na() { try { return a.BimRender && a.BimRender.luzesDaCena ? a.BimRender.luzesDaCena() : []; } catch (Da) { return []; } }
+function oa() { var Da = ""; try { Da = JSON.stringify(a.BimRender.cfg().luzes || {}); } catch (Ea) {} return A(M.scene) + Da; }
+var pa = { glb: 0, cam: 0, falhas: 0 };
+function qa(Da, Ea) {
+var Fa = typeof AbortController === "function" ? new AbortController() : null, Ga = Fa ? setTimeout(function () { Fa.abort(); }, Ea) : null;
+return fetch(Da, { signal: Fa ? Fa.signal : undefined }).then(function (Ha) { if (Ga) clearTimeout(Ga); return Ha; }, function (Ha) { if (Ga) clearTimeout(Ga); throw Ha; });
 }
 function ra() {
-oa();
-if (!P) return;
-if (ea < e) {
-ea++;
-if (fa) clearTimeout(fa);
-fa = setTimeout(function () { fa = null; qa(); }, d);
-} else { ga = true; ha = Date.now(); ia = false; }
+return qa(k() + "/estado?vivo=1", 1500).then(function (Da) { return Da.ok ? Da.json() : Promise.reject(new Error("estado " + Da.status)); });
 }
-function sa() {
-if (!P) return;
-var ya = (typeof performance !== "undefined" ? performance.now() : Date.now());
-if (ya - $ > 1000) {
-$ = ya;
-if (!V && !X && !fa && !ga && _ !== null) { try { if (z(L.scene) !== _) ta(); } catch (Aa) {} }
+function sa(Da) {
+S = !!Da && !ha;
+ca = (Da && Da.regras) || null;
+var Ea = ca ? JSON.stringify(ca) : "";
+if (Ea !== da) { da = Ea; if (Q && ea !== null && Ea !== ea) ya(); }
+T = S && ma ? "Não enviei: " + ma + ". O Twinmotion guarda o último envio. Volte para a vista 3D completa, ou desligue e ligue este botão para mandar só o que está na tela." : S ? "Fonte \"" + ((Da && Da.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
+J();
 }
-if (ya - U < f) return;
-var za = A(M, L.camera, L.orbit ? L.orbit.target : null, L.renderer && L.renderer.domElement);
-if (!za || !B(za, T)) return;
-U = ya; T = za;
-ka.cam++;
-try { fetch(k() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(za) }).catch(function () {}); } catch (Aa) {}
-}
-L._tickExtra.push(sa);
-aa = function () { ta(); };
-try { O.addEventListener("bim:p10-vista", aa); } catch (ya) {}
-function ta() {
-if (!P) return;
-if (V) clearTimeout(V);
-V = setTimeout(function () { V = null; qa(); }, c);
-}
+function ta() { S = false; T = "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho."; J(); }
 function ua() {
-var ya = P;
-P = false; Z++; Y = false; ea = 0; ga = false; da = null;
-if (fa) { clearTimeout(fa); fa = null; }
-if (ya) { try { fetch(k() + "/estado?vivo=0").catch(function () {}); } catch (za) {} }
-if (V) { clearTimeout(V); V = null; }
-if (W) { clearInterval(W); W = null; }
-T = null; R = false; I();
+if (ka) return Promise.resolve(ka);
+var Da = O.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
+return Da().then(function (Ea) { ka = Ea.GLTFExporter; return ka; });
 }
 function va() {
-if (Q) return Promise.resolve(false);
-Q = true;
-return ma().then(function (ya) {
-if (!L.scene) throw new Error("sem cena");
-P = true; Z++; T = null; U = 0; _ = null; na(ya);
-W = setInterval(function () {
-if (!P) return;
-ma().then(function (za) {
-na(za);
-if (ga && P && (ia || Date.now() - ha >= 30000)) { ga = false; ia = false; ea = 0; qa(); }
-}, function () { ia = true; oa(); });
+if (!Q) return Promise.resolve(false);
+if (Y) { Z = true; return Promise.resolve(false); }
+Y = true; Z = false; var Da = _;
+return ua().then(function (Ea) { ea = da; try { $ = oa(); } catch (Fa) { $ = null; } if (M._revest && M._revest.pendentes()) M._revest.terminar(); return z(N, Ea, M.scene, ca, { luzes: na(), aceita: function (Fa) { ma = y(la, Fa); return !ma; } }); }).then(function (Ea) {
+if (!Q || Da !== _) return false;
+if (!Ea) { pa.segurados = (pa.segurados || 0) + 1; return ra().then(sa, ta).then(function () { return false; }); }
+return fetch(k() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Ea.buffer }).then(function (Fa) {
+if (!Fa.ok) throw new Error("glb " + Fa.status);
+pa.glb++; fa = 0; ha = false; la = { ids: Ea.ids, texturas: Ea.texturas };
+if (ga) { clearTimeout(ga); ga = null; }
+return ra().then(sa, ta).then(function () { return true; });
+}).catch(function (Fa) { pa.falhas++; wa(); return false; });
+}).catch(function (Ea) { pa.falhas++; ta(); return false; }).then(function (Ea) {
+Y = false;
+if (Z && Q) va();
+return Ea;
+});
+}
+function wa() {
+ta();
+if (!Q) return;
+if (fa < e) {
+fa++;
+if (ga) clearTimeout(ga);
+ga = setTimeout(function () { ga = null; va(); }, d);
+} else { ha = true; ia = Date.now(); ja = false; }
+}
+function xa() {
+if (!Q) return;
+var Da = (typeof performance !== "undefined" ? performance.now() : Date.now());
+if (Da - aa > 1000) {
+aa = Da;
+if (!W && !Y && !ga && !ha && $ !== null) { try { if (oa() !== $) ya(); } catch (Fa) {} }
+}
+if (Da - V < f) return;
+var Ea = B(N, M.camera, M.orbit ? M.orbit.target : null, M.renderer && M.renderer.domElement);
+if (!Ea || !C(Ea, U)) return;
+V = Da; U = Ea;
+pa.cam++;
+try { fetch(k() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Ea) }).catch(function () {}); } catch (Fa) {}
+}
+M._tickExtra.push(xa);
+ba = function () { ya(); };
+try { P.addEventListener("bim:p10-vista", ba); } catch (Da) {}
+function ya() {
+if (!Q) return;
+if (W) clearTimeout(W);
+W = setTimeout(function () { W = null; va(); }, c);
+}
+function za() {
+var Da = Q;
+Q = false; _++; Z = false; fa = 0; ha = false; ea = null; la = null; ma = "";
+if (ga) { clearTimeout(ga); ga = null; }
+if (Da) { try { fetch(k() + "/estado?vivo=0").catch(function () {}); } catch (Ea) {} }
+if (W) { clearTimeout(W); W = null; }
+if (X) { clearInterval(X); X = null; }
+U = null; S = false; J();
+}
+function Aa() {
+if (R) return Promise.resolve(false);
+R = true;
+return ra().then(function (Da) {
+if (!M.scene) throw new Error("sem cena");
+Q = true; _++; U = null; V = 0; $ = null; sa(Da);
+X = setInterval(function () {
+if (!Q) return;
+ra().then(function (Ea) {
+sa(Ea);
+if (ha && Q && (ja || Date.now() - ia >= 30000)) { ha = false; ja = false; fa = 0; va(); }
+}, function () { ja = true; ta(); });
 }, 5000);
-return qa().then(function () { sa(); return true; });
+return va().then(function () { xa(); return true; });
 }, function () {
-H("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo.");
+I("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo. Sem ele, leve o projeto em arquivo: Vista › Apresentação › Twinmotion e Unreal.");
 return false;
-}).then(function (ya) { Q = false; return ya; }, function (ya) { Q = false; H("Não consegui sincronizar com o Twinmotion: " + ((ya && ya.message) || ya)); return false; });
+}).then(function (Da) { R = false; return Da; }, function (Da) { R = false; I("Não consegui sincronizar com o Twinmotion: " + ((Da && Da.message) || Da)); return false; });
 }
-function wa() { if (P) { ua(); return Promise.resolve(false); } return va(); }
-function xa() { ua(); try { O.removeEventListener("bim:p10-vista", aa); } catch (ya) {} if (O.__bimTwDispor === xa) O.__bimTwDispor = null; if (E && E.dispor === xa) { E = null; I(); } }
-O.__bimTwDispor = xa;
-E = {
-S: L, alternar: wa, ligar: va, desligar: ua, dispor: xa, aoReconstruir: ta, enviarGlb: qa,
-ligado: function () { return P; }, conectado: function () { return R; }, dicaStatus: function () { return S; }, diag: ka
+function Ba() { if (Q) { za(); return Promise.resolve(false); } return Aa(); }
+function Ca() { za(); try { P.removeEventListener("bim:p10-vista", ba); } catch (Da) {} if (P.__bimTwDispor === Ca) P.__bimTwDispor = null; if (F && F.dispor === Ca) { F = null; J(); } }
+P.__bimTwDispor = Ca;
+F = {
+S: M, alternar: Ba, ligar: Aa, desligar: za, dispor: Ca, aoReconstruir: ya, enviarGlb: va,
+ligado: function () { return Q; }, conectado: function () { return S; }, dicaStatus: function () { return T; }, segurado: function () { return ma; }, diag: pa
 };
-return E;
+return F;
 }
-var K = {
+var L = {
 URL_PADRAO: b, DEBOUNCE_GLB: c, INTERVALO_CAM: f,
 ehLocal: l, baseUrl: k, idDe: o, categoria: r, nomeMaterial: s,
-montarCena: x, exportarGLB: y, cameraPayload: A, cameraMudou: B,
-instalar: J, botaoBarra: G, assinatura: z, prepararRegras: v, cortarZ: u, RETRY_GLB: d, TENTATIVAS_GLB: e,
-aoReconstruir: function () { if (E) E.aoReconstruir(); },
-atual: function () { return E; }
+montarCena: x, parcial: y, exportarGLB: z, cameraPayload: B, cameraMudou: C,
+instalar: K, botaoBarra: H, assinatura: A, prepararRegras: v, cortarZ: u, RETRY_GLB: d, TENTATIVAS_GLB: e,
+aoReconstruir: function () { if (F) F.aoReconstruir(); },
+atual: function () { return F; }
 };
-a.BimTwinmotion = K;
-if (typeof module !== "undefined" && module.exports) module.exports = K;
+a.BimTwinmotion = L;
+if (typeof module !== "undefined" && module.exports) module.exports = L;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimabrirui.js ==== */
@@ -377433,6 +377466,42 @@ A.mapas = this._rej[I];
 }
 return z;
 },
+_luzesFamilias: function (v, w, x, y, z, A) {
+var B = this;
+e(w && w.familias).forEach(function (C) {
+var D = v.familiaCategoria ? v.familiaCategoria(C.famId) : null; if (D !== "luminaria") return;
+var E = v.familiaAvaliar ? v.familiaAvaliar(C.famId, C.tipoId, C.inst) : null; if (!E || !E.valores) return;
+var F = a.FamiliasRA && a.FamiliasRA.obter ? a.FamiliasRA.obter(C.famId, true) : null;
+if (a.FamiliasLuz && a.FamiliasLuz.ehLuz(E.valores)) {
+var G = (F ? F.nome : "Luminária") + (E.tipo ? " — " + E.tipo.nome : "") + " (" + C.id + ")";
+var H = a.FamiliasLuz.luzes(E.valores, { x: C.x - x[0], y: C.y - x[1], z: C.z - x[2], rotY: C.rotY }, { id: "edit:" + C.id, nome: G }, y);
+H.luzes.forEach(function (J) { J.famInst = C.id; z.push(J); });
+if (H.pendente) A.push({ id: C.id, nome: G, pendente: H.pendente });
+return;
+}
+var I = y.luzDaLuminaria(E.valores, { x: C.x - x[0], y: C.y - x[1], z: C.z - x[2], rotY: C.rotY }, { id: "edit:" + C.id, nome: (F ? F.nome : "Luminária") + (E.tipo ? " — " + E.tipo.nome : "") + " (" + C.id + ")" });
+if (E.valores.Altura_montagem == null) I = B._luzNaPeca(I, C, E.valores, F ? F.nome : "", x, y);
+z.push(I);
+});
+},
+_luzNaPeca: function (v, w, x, y, z, A) {
+var B = c(), C = B && B.renderFonte ? B.renderFonte() : null, D = String(w.id), E = Infinity, F = -Infinity; if (!C || !C.scene) return v;
+C.scene.traverse(function (I) {
+var J = I.isMesh && I.geometry && I.userData, K = J && J.expressID != null ? String(J.expressID) : ""; if (!K || K.indexOf(D) !== 0 || /[A-Za-z0-9]/.test(K.charAt(D.length))) return;
+if (!I.geometry.boundingBox) I.geometry.computeBoundingBox(); var L = I.geometry.boundingBox, M = I.matrixWorld.elements, N;
+for (N = 0; N < 8; N++) { var O = M[1] * (N & 1 ? L.max.x : L.min.x) + M[5] * (N & 2 ? L.max.y : L.min.y) + M[9] * (N & 4 ? L.max.z : L.min.z) + M[13] - z[1]; if (O < E) E = O; if (O > F) F = O; }
+});
+if (!(F >= E) || (v.posicao[1] > E - 0.35 && v.posicao[1] < F + 0.35)) return v;
+var G = {}; Object.keys(x).forEach(function (I) { G[I] = x[I]; }); G.Tipo_luz = "pendente"; G.Altura_montagem = 0;
+var H = A.luzDaLuminaria(G, { x: v.posicao[0], y: 0, z: v.posicao[2], rotY: v.rotY }, { id: v.id, nome: v.nome, circuito: v.circuito });
+H.posicao = [v.posicao[0], /pendente|plafon|trilho/i.test(y) ? E - 0.02 : F - E > 0.3 ? F - 0.12 : (E + F) / 2, v.posicao[2]];
+return H;
+},
+luzesDaCena: function () {
+var v = c(), w = b(), x = [], y = this; if (!v || !w || !w.luzDaLuminaria) return x;
+this._luzesFamilias(v, this._estadoEditor(), [0, 0, 0], w, x, []);
+return x.filter(function (z) { return y.luzLigada(z.id); });
+},
 extrair: function (v) {
 var w = (v && v.poses) || null;
 var x = c(), y = x && x.renderFonte ? x.renderFonte() : null, z = b(), A = this;
@@ -377527,20 +377596,7 @@ if (la && ma) ma.forEach(function (na) { A._pelicula(E, la, na, [], ha[1], ha[2]
 else if (la) A._pelicula(E, la, ga.contorno, ga.furos, ha[1], ha[2]);
 });
 });
-e(G && G.familias).forEach(function (fa) {
-var ga = x.familiaCategoria ? x.familiaCategoria(fa.famId) : null; if (ga !== "luminaria") return;
-var ha = x.familiaAvaliar ? x.familiaAvaliar(fa.famId, fa.tipoId, fa.inst) : null; if (!ha || !ha.valores) return;
-var ia = a.FamiliasRA && a.FamiliasRA.obter ? a.FamiliasRA.obter(fa.famId, true) : null;
-if (a.FamiliasLuz && a.FamiliasLuz.ehLuz(ha.valores)) {
-var ja = (ia ? ia.nome : "Luminária") + (ha.tipo ? " — " + ha.tipo.nome : "") + " (" + fa.id + ")";
-var ka = a.FamiliasLuz.luzes(ha.valores, { x: fa.x - B[0], y: fa.y - B[1], z: fa.z - B[2], rotY: fa.rotY }, { id: "edit:" + fa.id, nome: ja }, z);
-ka.luzes.forEach(function (ma) { ma.famInst = fa.id; K.push(ma); });
-if (ka.pendente) M.push({ id: fa.id, nome: ja, pendente: ka.pendente });
-return;
-}
-var la = z.luzDaLuminaria(ha.valores, { x: fa.x - B[0], y: fa.y - B[1], z: fa.z - B[2], rotY: fa.rotY }, { id: "edit:" + fa.id, nome: (ia ? ia.nome : "Luminária") + (ha.tipo ? " — " + ha.tipo.nome : "") + " (" + fa.id + ")" });
-K.push(la);
-});
+this._luzesFamilias(x, G, B, z, K, M);
 var S = this.cfg();
 E._parede = false;
 var T = false; try { T = !!(a.InfCena && a.InfCena.superficieDaObra && a.InfCena.superficieDaObra()); } catch (fa) {}
@@ -379973,283 +380029,307 @@ a.BimRenderVivo = m;
 try {
 (function (a) {
 "use strict";
-function b(t, u) { t = +t; return isFinite(t) ? t : u; }
-function c(t) {
-var u = String(t == null ? "" : t);
-if (u.normalize) u = u.normalize("NFD").replace(/[̀-ͯ]/g, "");
-return u.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "peca";
+function b(u, v) { u = +u; return isFinite(u) ? u : v; }
+function c(u) {
+var v = String(u == null ? "" : u);
+if (v.normalize) v = v.normalize("NFD").replace(/[̀-ͯ]/g, "");
+return v.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "peca";
 }
-function d(t, u) {
-var v = t.cor || [0.8, 0.8, 0.8], w = t.textura || null, x = [];
-var y = { su: 1, sv: 1, ou: 0, ov: 0, inverte: false };
-var z = [b(v[0], 0.8), b(v[1], 0.8), b(v[2], 0.8), 1];
-var A = { baseColorFactor: z, metallicFactor: b(t.metalicidade, 0), roughnessFactor: b(t.rugosidade, 0.8) };
-var B = { name: String(t.nome || t.id || "material"), pbrMetallicRoughness: A, doubleSided: true };
-var C = u == null ? B.name : u + ":" + B.name;
-var D = {};
-if (w && w.tipo === "cc0" && w.arquivos) {
-var E = b(w.escala, 1) || 1;
-y = { su: 1 / E, sv: 1 / (E * (b(w.asp, 1) || 1)), ou: 0, ov: 0, inverte: true };
-if (w.arquivos.cor) x.push({ papel: "cor", chave: w.arquivos.cor, fonte: { url: w.arquivos.cor } });
-if (t.relevo > 0 && w.arquivos.normal) x.push({ papel: "normal", chave: w.arquivos.normal, fonte: { url: w.arquivos.normal }, escala: b(t.relevo, 1) });
-if (w.arquivos.rugosidade && !(A.metallicFactor > 0)) x.push({ papel: "orm", chave: w.arquivos.rugosidade, fonte: { url: w.arquivos.rugosidade } });
-if (w.tinta) {
-var F = w.tinta[0] > 1 || w.tinta[1] > 1 || w.tinta[2] > 1;
-if (F && x.length && x[0].papel === "cor") {
-x[0].chave += "|tinta:" + w.tinta.join(",");
-x[0].fonte.tinta = w.tinta.slice(0, 3);
-z[0] = z[1] = z[2] = 1;
-} else z[0] = Math.min(1, w.tinta[0]), z[1] = Math.min(1, w.tinta[1]), z[2] = Math.min(1, w.tinta[2]);
+function d(u, v) {
+var w = u.cor || [0.8, 0.8, 0.8], x = u.textura || null, y = [];
+var z = { su: 1, sv: 1, ou: 0, ov: 0, inverte: false };
+var A = [b(w[0], 0.8), b(w[1], 0.8), b(w[2], 0.8), 1];
+var B = { baseColorFactor: A, metallicFactor: b(u.metalicidade, 0), roughnessFactor: b(u.rugosidade, 0.8) };
+var C = { name: String(u.nome || u.id || "material"), pbrMetallicRoughness: B, doubleSided: true };
+var D = v == null ? C.name : v + ":" + C.name;
+var E = {};
+if (x && x.tipo === "cc0" && x.arquivos) {
+var F = b(x.escala, 1) || 1;
+z = { su: 1 / F, sv: 1 / (F * (b(x.asp, 1) || 1)), ou: 0, ov: 0, inverte: true };
+if (x.arquivos.cor) y.push({ papel: "cor", chave: x.arquivos.cor, fonte: { url: x.arquivos.cor } });
+if (u.relevo > 0 && x.arquivos.normal) y.push({ papel: "normal", chave: x.arquivos.normal, fonte: { url: x.arquivos.normal }, escala: b(u.relevo, 1) });
+if (x.arquivos.rugosidade && !(B.metallicFactor > 0)) y.push({ papel: "orm", chave: x.arquivos.rugosidade, fonte: { url: x.arquivos.rugosidade } });
+if (x.tinta) {
+var G = x.tinta[0] > 1 || x.tinta[1] > 1 || x.tinta[2] > 1;
+if (G && y.length && y[0].papel === "cor") {
+y[0].chave += "|tinta:" + x.tinta.join(",");
+y[0].fonte.tinta = x.tinta.slice(0, 3);
+A[0] = A[1] = A[2] = 1;
+} else A[0] = Math.min(1, x.tinta[0]), A[1] = Math.min(1, x.tinta[1]), A[2] = Math.min(1, x.tinta[2]);
 }
-} else if (w && w.tipo === "imagem" && w.imagem) {
-y = { su: b(w.repeat && w.repeat[0], 1), sv: b(w.repeat && w.repeat[1], 1), ou: b(w.offset && w.offset[0], 0), ov: b(w.offset && w.offset[1], 0), inverte: true };
-x.push({ papel: "cor", chave: "imagem:" + C, fonte: { imagem: w.imagem } });
-} else if (w && w.tipo === "rejunte" && w.mapas) {
-var G = w.mapas, H = "rejunte:" + C + ":" + G.largura + "x" + G.altura + ":" + z.slice(0, 3).join(",");
-y = { su: 1 / G.repeticao[0], sv: 1 / G.repeticao[1], ou: 0, ov: 0, inverte: false };
-z[0] = z[1] = z[2] = 1;
-A.roughnessFactor = 1;
-x.push({ papel: "cor", chave: H + ":cor", fonte: { pixels: G.cor, w: G.largura, h: G.altura } });
-x.push({ papel: "orm", chave: H + ":msk", fonte: { pixels: G.mascara, w: G.largura, h: G.altura, canal: "g" } });
-if (t.relevo > 0) x.push({ papel: "normal", chave: H + ":nor", fonte: { pixels: G.normal, w: G.largura, h: G.altura }, escala: b(t.relevo, 1) * 2 });
+} else if (x && x.tipo === "imagem" && x.imagem) {
+z = { su: b(x.repeat && x.repeat[0], 1), sv: b(x.repeat && x.repeat[1], 1), ou: b(x.offset && x.offset[0], 0), ov: b(x.offset && x.offset[1], 0), inverte: true };
+y.push({ papel: "cor", chave: "imagem:" + D, fonte: { imagem: x.imagem } });
+} else if (x && x.tipo === "rejunte" && x.mapas) {
+var H = x.mapas, I = "rejunte:" + D + ":" + H.largura + "x" + H.altura + ":" + A.slice(0, 3).join(",");
+z = { su: 1 / H.repeticao[0], sv: 1 / H.repeticao[1], ou: 0, ov: 0, inverte: false };
+A[0] = A[1] = A[2] = 1;
+B.roughnessFactor = 1;
+y.push({ papel: "cor", chave: I + ":cor", fonte: { pixels: H.cor, w: H.largura, h: H.altura } });
+y.push({ papel: "orm", chave: I + ":msk", fonte: { pixels: H.mascara, w: H.largura, h: H.altura, canal: "g" } });
+if (u.relevo > 0) y.push({ papel: "normal", chave: I + ":nor", fonte: { pixels: H.normal, w: H.largura, h: H.altura }, escala: b(u.relevo, 1) * 2 });
 }
-if (t.transmissao > 0) {
-D.KHR_materials_transmission = { transmissionFactor: b(t.transmissao, 1) };
-D.KHR_materials_ior = { ior: b(t.ior, 1.5) };
+if (u.transmissao > 0) {
+E.KHR_materials_transmission = { transmissionFactor: b(u.transmissao, 1) };
+E.KHR_materials_ior = { ior: b(u.ior, 1.5) };
 }
-if (t.clearcoat > 0) D.KHR_materials_clearcoat = { clearcoatFactor: b(t.clearcoat, 0), clearcoatRoughnessFactor: b(t.clearcoatRugosidade, 0) };
-if (t.id === "espelho") { z[0] = z[1] = z[2] = 0.9; A.metallicFactor = 1; A.roughnessFactor = 0.02; }
-for (var I = 0; I < 3; I++) z[I] = Math.max(0, Math.min(1, z[I]));
-A.metallicFactor = Math.max(0, Math.min(1, A.metallicFactor)); A.roughnessFactor = Math.max(0, Math.min(1, A.roughnessFactor));
-if (Object.keys(D).length) B.extensions = D;
-return { material: B, uv: y, texturas: x };
+if (u.clearcoat > 0) E.KHR_materials_clearcoat = { clearcoatFactor: b(u.clearcoat, 0), clearcoatRoughnessFactor: b(u.clearcoatRugosidade, 0) };
+if (u.id === "espelho") { A[0] = A[1] = A[2] = 0.9; B.metallicFactor = 1; B.roughnessFactor = 0.02; }
+for (var J = 0; J < 3; J++) A[J] = Math.max(0, Math.min(1, A[J]));
+B.metallicFactor = Math.max(0, Math.min(1, B.metallicFactor)); B.roughnessFactor = Math.max(0, Math.min(1, B.roughnessFactor));
+if (Object.keys(E).length) C.extensions = E;
+return { material: C, uv: z, texturas: y };
 }
-function e(t) {
-var u = {}, v = [], w = {};
-(t.grupos || []).forEach(function (x) { w[x.mat] = 1; });
-Object.keys(w).forEach(function (x) {
-var y = t.materiais[+x]; if (!y) return;
-d(y, +x).texturas.forEach(function (z) { if (!u[z.chave]) { u[z.chave] = 1; v.push(z); } });
+function e(u) {
+var v = {}, w = [], x = {};
+(u.grupos || []).forEach(function (y) { x[y.mat] = 1; });
+Object.keys(x).forEach(function (y) {
+var z = u.materiais[+y]; if (!z) return;
+d(z, +y).texturas.forEach(function (A) { if (!v[A.chave]) { v[A.chave] = 1; w.push(A); } });
 });
-return v;
-}
-function f(t) {
-if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(t);
-var u = unescape(encodeURIComponent(t)), v = new Uint8Array(u.length), w;
-for (w = 0; w < u.length; w++) v[w] = u.charCodeAt(w);
-return v;
-}
-function g(t) {
-return (t.grupos || []).map(function (u, v) {
-var w = t.materiais[u.mat] || {};
-return "NB" + ("00" + v).slice(-3) + "_" + (u.chao ? "chao_automatico" : c(w.nome || w.id));
-});
-}
-function h(t, u, v) {
-u = u || {}; v = v || {};
-var w = [], x = 0, y = [];
-var z = { asset: { version: "2.0", generator: "NativBIM" }, scene: 0, scenes: [{ name: v.nome || "Projeto", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
-var A = [], B = [], C = {};
-function D(T, U) {
-var V = { buffer: 0, byteOffset: x, byteLength: T.byteLength };
-if (U) V.target = U;
-w.push(T); x += T.byteLength;
-var W = (4 - x % 4) % 4; if (W) { w.push(new Uint8Array(W)); x += W; }
-z.bufferViews.push(V); return z.bufferViews.length - 1;
-}
-function E(T) { return new Uint8Array(T.buffer, T.byteOffset, T.byteLength); }
-function F(T, U, V, W, X) {
-var Y = U === "VEC3" ? 3 : (U === "VEC2" ? 2 : 1);
-var Z = { bufferView: D(E(T), W), componentType: V, count: T.length / Y, type: U };
-if (X) {
-var _ = [Infinity, Infinity, Infinity], $ = [-Infinity, -Infinity, -Infinity], aa, ba;
-for (aa = 0; aa < T.length; aa += 3) for (ba = 0; ba < 3; ba++) { var ca = T[aa + ba]; if (ca < _[ba]) _[ba] = ca; if (ca > $[ba]) $[ba] = ca; }
-Z.min = _; Z.max = $;
-}
-z.accessors.push(Z); return z.accessors.length - 1;
-}
-function G(T) {
-if (T in C) return C[T];
-var U = u[T];
-if (!U || !U.bytes || !U.bytes.length) { y.push(T); C[T] = null; return null; }
-A.push({ bufferView: D(U.bytes), mimeType: U.mime || "image/png" });
-B.push({ source: A.length - 1, sampler: 0 });
-return (C[T] = B.length - 1);
-}
-var H = {}, I = {};
-function J(T) {
-if (H[T]) return H[T];
-var U = d(t.materiais[T] || {}, +T), V = U.material;
-U.texturas.forEach(function (W) {
-var X = G(W.chave); if (X == null) return;
-if (W.papel === "cor") V.pbrMetallicRoughness.baseColorTexture = { index: X };
-else if (W.papel === "orm") V.pbrMetallicRoughness.metallicRoughnessTexture = { index: X };
-else if (W.papel === "normal") V.normalTexture = { index: X, scale: W.escala || 1 };
-});
-Object.keys(V.extensions || {}).forEach(function (W) { I[W] = 1; });
-z.materials.push(V);
-return (H[T] = { indice: z.materials.length - 1, uv: U.uv });
-}
-var K = g(t);
-(t.grupos || []).forEach(function (T, U) {
-if (!T.pos || !T.pos.length || !T.idx || !T.idx.length) return;
-var V = J(T.mat), W = V.uv, X = K[U];
-var Y = { POSITION: F(new Float32Array(T.pos), "VEC3", 5126, 34962, true), NORMAL: F(new Float32Array(T.nor), "VEC3", 5126, 34962) };
-if (T.uv && T.uv.length) {
-var Z = new Float32Array(T.uv.length), _;
-for (_ = 0; _ < Z.length; _ += 2) {
-Z[_] = T.uv[_] * W.su + W.ou;
-var $ = T.uv[_ + 1] * W.sv + W.ov;
-Z[_ + 1] = W.inverte ? 1 - $ : $;
-}
-Y.TEXCOORD_0 = F(Z, "VEC2", 5126, 34962);
-}
-if (T.cor && T.cor.length === T.pos.length) Y.COLOR_0 = F(new Float32Array(T.cor), "VEC3", 5126, 34962);
-z.meshes.push({ name: X, primitives: [{ attributes: Y, indices: F(new Uint32Array(T.idx), "SCALAR", 5125, 34963), material: V.indice }] });
-z.nodes.push({ name: X, mesh: z.meshes.length - 1 });
-z.scenes[0].nodes.push(z.nodes.length - 1);
-});
-var L = (v && v.luzes) || [];
-if (L.length) {
-I.KHR_lights_punctual = 1;
-z.extensions = { KHR_lights_punctual: { lights: L.map(function (T, U) {
-var V = T.tipo === "painel", W = T.largura * T.profundidade * (T.circular ? Math.PI / 4 : 1);
-var X = l(T.dir || [0, -1, 0]), Y = "NBLUZ_" + ("00" + (U + 1)).slice(-3);
-var Z = { name: Y, type: T.tipo === "ponto" || T.tipo === "pontual" ? "point" : "spot", color: T.cor,
-intensity: Math.round((V ? T.intensidade * W : T.intensidade) * 10) / 10 };
-if (Z.type === "spot") Z.spot = { innerConeAngle: 0, outerConeAngle: Math.min(Math.PI / 2, (V ? 160 : T.angulo) / 2 * Math.PI / 180) };
-z.nodes.push({ name: Y, translation: T.pos, rotation: X, extensions: { KHR_lights_punctual: { light: U } } });
-z.scenes[0].nodes.push(z.nodes.length - 1);
-return Z;
-}) } };
-}
-if (A.length) { z.images = A; z.textures = B; z.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }]; }
-if (Object.keys(I).length) z.extensionsUsed = Object.keys(I).sort();
-z.buffers.push({ byteLength: x });
-var M = f(JSON.stringify(z)), N = M.length + (4 - M.length % 4) % 4;
-var O = 12 + 8 + N + 8 + x, P = new Uint8Array(O), Q = new DataView(P.buffer), R = 0, S;
-Q.setUint32(0, 0x46546C67, true); Q.setUint32(4, 2, true); Q.setUint32(8, O, true);
-Q.setUint32(12, N, true); Q.setUint32(16, 0x4E4F534A, true);
-P.set(M, 20); for (S = M.length; S < N; S++) P[20 + S] = 0x20;
-R = 20 + N;
-Q.setUint32(R, x, true); Q.setUint32(R + 4, 0x004E4942, true); R += 8;
-for (S = 0; S < w.length; S++) { P.set(w[S], R); R += w[S].byteLength; }
-return { bytes: P, json: z, faltaram: y };
-}
-function i(t) {
-var u = [Infinity, Infinity, Infinity], v = [-Infinity, -Infinity, -Infinity], w, x;
-for (w = 0; w < t.length; w += 3) for (x = 0; x < 3; x++) { if (t[w + x] < u[x]) u[x] = t[w + x]; if (t[w + x] > v[x]) v[x] = t[w + x]; }
-return { min: u, max: v };
-}
-function j(t) { return t.map(function (u) { return Math.round(u * 1000) / 1000; }); }
-function k(t) {
-if (t.tipo === "painel") {
-var u = t.rotX == null ? -Math.PI / 2 : t.rotX, v = t.rotY || 0;
-var w = Math.sin(u), x = -Math.cos(u);
-return j([x * Math.sin(v), w, x * Math.cos(v)]);
-}
-return j(t.dir || [0, -1, 0]);
-}
-function l(t) {
-var u = Math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) || 1, v = t[0] / u, w = t[1] / u, x = t[2] / u, y = 1 - x;
-if (y < 1e-6) return [0, 1, 0, 0];
-var z = [w, -v, 0, y], A = Math.sqrt(z[0] * z[0] + z[1] * z[1] + z[3] * z[3]);
-return [z[0] / A, z[1] / A, 0, z[3] / A];
-}
-function m(t, u) {
-var v = t || [1, 1, 1], w = Math.max(1, v[0], v[1], v[2]);
-return { cor: j([v[0] / w, v[1] / w, v[2] / w]), intensidade: u * w };
-}
-function n(t, u, v) {
-var w = false, x = Infinity, y, z;
-for (y = 0, z = t.length - 1; y < t.length; z = y++) {
-var A = t[z], B = t[y], C = B.x - A.x, D = B.z - A.z, E = C * C + D * D;
-if ((A.z > v) !== (B.z > v) && u < C * (v - A.z) / D + A.x) w = !w;
-var F = E ? Math.max(0, Math.min(1, ((u - A.x) * C + (v - A.z) * D) / E)) : 0;
-x = Math.min(x, Math.sqrt(Math.pow(A.x + F * C - u, 2) + Math.pow(A.z + F * D - v, 2)));
-}
-return w ? x : -x;
-}
-function o(t, u) {
-var v = u || [0, 0, 0], w = [];
-(t || []).forEach(function (x) {
-var y = x && x.calc, z = y && y.contorno;
-if (!z || z.length < 3) return;
-var A = 0, B = 0, C = 0, D = [Infinity, Infinity], E = [-Infinity, -Infinity], F;
-for (F = 0; F < z.length; F++) {
-var G = z[F], H = z[(F + 1) % z.length], I = G.x * H.z - H.x * G.z;
-A += I; B += (G.x + H.x) * I; C += (G.z + H.z) * I;
-D[0] = Math.min(D[0], G.x); E[0] = Math.max(E[0], G.x); D[1] = Math.min(D[1], G.z); E[1] = Math.max(E[1], G.z);
-}
-if (Math.abs(A) < 1.6) return;
-var J = B / (3 * A), K = C / (3 * A);
-if (n(z, J, K) < 0.4) {
-var L = -Infinity, M = J, N = K, O, P;
-for (O = 1; O < 24; O++) for (P = 1; P < 24; P++) {
-var Q = D[0] + (E[0] - D[0]) * O / 24, R = D[1] + (E[1] - D[1]) * P / 24, S = n(z, Q, R);
-if (S > L + 1e-9) { L = S; M = Q; N = R; }
-}
-J = M; K = N;
-}
-J -= v[0]; K -= v[2];
-var T = (E[0] - D[0]) > (E[1] - D[1]) ? -Math.PI / 2 : 0;
-w.push({ nome: String(x.nome || "Ambiente"), x: J, y: b(y.base, 0) - v[1], z: K, yaw: T, area: Math.abs(A) / 2 });
-});
-w.sort(function (x, y) { return (Math.round(x.y) - Math.round(y.y)) || (y.area - x.area); });
 return w;
 }
-function p(t) {
-var u = t.cena, v = g(u), w = [], x = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-u.grupos.forEach(function (J, K) {
-if (J.chao || !J.pos || !J.pos.length) return;
-var L = i(J.pos), M;
-if (L.max[0] - L.min[0] < 120 && L.max[2] - L.min[2] < 120) for (M = 0; M < 3; M++) { x.min[M] = Math.min(x.min[M], L.min[M]); x.max[M] = Math.max(x.max[M], L.max[M]); }
-w.push({ nome: v[K].slice(0, 5), min: j(L.min), max: j(L.max), n: J.pos.length });
-});
-w.sort(function (J, K) { return K.n - J.n; });
-w = w.slice(0, 24).map(function (J) { return { nome: J.nome, min: J.min, max: J.max }; });
-if (!isFinite(x.min[0])) x = { min: [-5, 0, -5], max: [5, 3, 5] };
-var y = isFinite(+t.solo) && t.solo !== null ? +t.solo : x.min[1];
-x.min[1] = Math.min(Math.max(x.min[1], y), x.max[1]);
-var z = [(x.min[0] + x.max[0]) / 2, x.min[1], (x.min[2] + x.max[2]) / 2];
-var A = x.max[0] - x.min[0], B = x.max[2] - x.min[2], C = Math.max(8, Math.sqrt(A * A + B * B) * 0.45), D = x.max[1] - x.min[1];
-var E = [];
-if (t.camera && t.camera.pos) {
-var F = t.camera.quat, G = t.camera.alvo;
-if (!G && F) G = [t.camera.pos[0] - 2 * (F[0] * F[2] + F[3] * F[1]) * 10, t.camera.pos[1] - 2 * (F[1] * F[2] - F[3] * F[0]) * 10, t.camera.pos[2] - (1 - 2 * (F[0] * F[0] + F[1] * F[1])) * 10];
-if (G) E.push({ nome: "vista_atual", pos: j(t.camera.pos), alvo: j(G), fov: b(t.camera.fov, 50) });
+function f(u) {
+if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(u);
+var v = unescape(encodeURIComponent(u)), w = new Uint8Array(v.length), x;
+for (x = 0; x < v.length; x++) w[x] = v.charCodeAt(x);
+return w;
 }
-[["fachada_1", 0.75, 1], ["fachada_2", -0.75, -1]].forEach(function (J) {
-E.push({ nome: J[0], pos: j([z[0] + J[1] * C, x.min[1] + Math.max(1.7, D * 0.55), z[2] + J[2] * C]), alvo: j([z[0], x.min[1] + D * 0.4, z[2]]), fov: 45 });
+function g(u) {
+return (u.grupos || []).map(function (v, w) {
+var x = u.materiais[v.mat] || {};
+return "NB" + ("00" + w).slice(-3) + "_" + (v.chao ? "chao_automatico" : c(x.nome || x.id));
 });
-E.push({ nome: "aerea", pos: j([z[0] - C, x.max[1] + C * 0.8, z[2] + C]), alvo: j(z), fov: 45 });
-var H = (t.comodos || []).slice(0, 8);
-H.forEach(function (J, K) {
-var L = [-Math.sin(J.yaw || 0), 0, -Math.cos(J.yaw || 0)];
-E.push({ nome: ("0" + (K + 1)).slice(-2) + "_" + c(J.nome), pos: j([J.x, J.y + 1.5, J.z]), alvo: j([J.x + L[0] * 3, J.y + 1.3, J.z + L[2] * 3]), fov: 65, interna: true });
+}
+function h(u, v, w) {
+v = v || {}; w = w || {};
+var x = [], y = 0, z = [];
+var A = { asset: { version: "2.0", generator: "NativBIM" }, scene: 0, scenes: [{ name: w.nome || "Projeto", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
+var B = [], C = [], D = {};
+function E(U, V) {
+var W = { buffer: 0, byteOffset: y, byteLength: U.byteLength };
+if (V) W.target = V;
+x.push(U); y += U.byteLength;
+var X = (4 - y % 4) % 4; if (X) { x.push(new Uint8Array(X)); y += X; }
+A.bufferViews.push(W); return A.bufferViews.length - 1;
+}
+function F(U) { return new Uint8Array(U.buffer, U.byteOffset, U.byteLength); }
+function G(U, V, W, X, Y) {
+var Z = V === "VEC3" ? 3 : (V === "VEC2" ? 2 : 1);
+var _ = { bufferView: E(F(U), X), componentType: W, count: U.length / Z, type: V };
+if (Y) {
+var $ = [Infinity, Infinity, Infinity], aa = [-Infinity, -Infinity, -Infinity], ba, ca;
+for (ba = 0; ba < U.length; ba += 3) for (ca = 0; ca < 3; ca++) { var da = U[ba + ca]; if (da < $[ca]) $[ca] = da; if (da > aa[ca]) aa[ca] = da; }
+_.min = $; _.max = aa;
+}
+A.accessors.push(_); return A.accessors.length - 1;
+}
+function H(U) {
+if (U in D) return D[U];
+var V = v[U];
+if (!V || !V.bytes || !V.bytes.length) { z.push(U); D[U] = null; return null; }
+B.push({ bufferView: E(V.bytes), mimeType: V.mime || "image/png" });
+C.push({ source: B.length - 1, sampler: 0 });
+return (D[U] = C.length - 1);
+}
+var I = {}, J = {};
+function K(U) {
+if (I[U]) return I[U];
+var V = d(u.materiais[U] || {}, +U), W = V.material;
+V.texturas.forEach(function (X) {
+var Y = H(X.chave); if (Y == null) return;
+if (X.papel === "cor") W.pbrMetallicRoughness.baseColorTexture = { index: Y };
+else if (X.papel === "orm") W.pbrMetallicRoughness.metallicRoughnessTexture = { index: Y };
+else if (X.papel === "normal") W.normalTexture = { index: Y, scale: X.escala || 1 };
 });
-var I = H.length ? { pos: j([H[0].x, H[0].y + 1.0, H[0].z]), yaw: H[0].yaw || 0 }
-: { pos: j([z[0], x.min[1] + 1.0, x.max[2] + 3]), yaw: 0 };
+Object.keys(W.extensions || {}).forEach(function (X) { J[X] = 1; });
+A.materials.push(W);
+return (I[U] = { indice: A.materials.length - 1, uv: V.uv });
+}
+var L = g(u);
+(u.grupos || []).forEach(function (U, V) {
+if (!U.pos || !U.pos.length || !U.idx || !U.idx.length) return;
+var W = K(U.mat), X = W.uv, Y = L[V];
+var Z = { POSITION: G(new Float32Array(U.pos), "VEC3", 5126, 34962, true), NORMAL: G(new Float32Array(U.nor), "VEC3", 5126, 34962) };
+if (U.uv && U.uv.length) {
+var _ = new Float32Array(U.uv.length), $;
+for ($ = 0; $ < _.length; $ += 2) {
+_[$] = U.uv[$] * X.su + X.ou;
+var aa = U.uv[$ + 1] * X.sv + X.ov;
+_[$ + 1] = X.inverte ? 1 - aa : aa;
+}
+Z.TEXCOORD_0 = G(_, "VEC2", 5126, 34962);
+}
+var ba;
+if (U.cor && U.cor.length === U.pos.length) {
+ba = i(U.idx, U.cor).map(function (ca, da) {
+var ea = JSON.parse(JSON.stringify(A.materials[W.indice])), fa = ea.pbrMetallicRoughness.baseColorFactor || [1, 1, 1, 1];
+ea.name += "_tom" + (da + 1); ea.pbrMetallicRoughness.baseColorFactor = [fa[0] * ca.cor[0], fa[1] * ca.cor[1], fa[2] * ca.cor[2], fa[3] == null ? 1 : fa[3]]; A.materials.push(ea);
+return { attributes: Z, indices: G(new Uint32Array(ca.idx), "SCALAR", 5125, 34963), material: A.materials.length - 1 };
+});
+} else ba = [{ attributes: Z, indices: G(new Uint32Array(U.idx), "SCALAR", 5125, 34963), material: W.indice }];
+A.meshes.push({ name: Y, primitives: ba });
+A.nodes.push({ name: Y, mesh: A.meshes.length - 1 });
+A.scenes[0].nodes.push(A.nodes.length - 1);
+});
+var M = (w && w.luzes) || [];
+if (M.length) {
+J.KHR_lights_punctual = 1;
+A.extensions = { KHR_lights_punctual: { lights: M.map(function (U, V) {
+var W = U.tipo === "painel", X = U.largura * U.profundidade * (U.circular ? Math.PI / 4 : 1);
+var Y = m(U.dir || [0, -1, 0]), Z = "NBLUZ_" + ("00" + (V + 1)).slice(-3);
+var _ = { name: Z, type: U.tipo === "ponto" || U.tipo === "pontual" ? "point" : "spot", color: U.cor,
+intensity: Math.round((W ? U.intensidade * X : U.intensidade) * 10) / 10 };
+if (_.type === "spot") _.spot = { innerConeAngle: 0, outerConeAngle: Math.min(Math.PI / 2, (W ? 160 : U.angulo) / 2 * Math.PI / 180) };
+A.nodes.push({ name: Z, translation: U.pos, rotation: Y, extensions: { KHR_lights_punctual: { light: V } } });
+A.scenes[0].nodes.push(A.nodes.length - 1);
+return _;
+}) } };
+}
+if (B.length) { A.images = B; A.textures = C; A.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }]; }
+if (Object.keys(J).length) A.extensionsUsed = Object.keys(J).sort();
+A.buffers.push({ byteLength: y });
+var N = f(JSON.stringify(A)), O = N.length + (4 - N.length % 4) % 4;
+var P = 12 + 8 + O + 8 + y, Q = new Uint8Array(P), R = new DataView(Q.buffer), S = 0, T;
+R.setUint32(0, 0x46546C67, true); R.setUint32(4, 2, true); R.setUint32(8, P, true);
+R.setUint32(12, O, true); R.setUint32(16, 0x4E4F534A, true);
+Q.set(N, 20); for (T = N.length; T < O; T++) Q[20 + T] = 0x20;
+S = 20 + O;
+R.setUint32(S, y, true); R.setUint32(S + 4, 0x004E4942, true); S += 8;
+for (T = 0; T < x.length; T++) { Q.set(x[T], S); S += x[T].byteLength; }
+return { bytes: Q, json: A, faltaram: z };
+}
+function i(u, v) {
+var w = Math.floor(u.length / 3), x = {}, y = new Array(w), z, A, B = [];
+function C(I) { I = Math.max(0, Math.min(1, I)); return 255 * (I <= 0.0031308 ? 12.92 * I : 1.055 * Math.pow(I, 1 / 2.4) - 0.055); }
+for (z = 0; z < w; z++) {
+var D = [0, 0, 0]; for (A = 0; A < 9; A++) D[A % 3] += Math.max(0, b(v[u[z * 3 + Math.floor(A / 3)] * 3 + A % 3], 1)) / 3;
+var E = [Math.round(C(D[0]) / 12), Math.round(C(D[1]) / 12), Math.round(C(D[2]) / 12)], F = E.join(); y[z] = F;
+var G = x[F] || (x[F] = { n: 0, s: [0, 0, 0], q: E, i: -1 }); G.n++; for (A = 0; A < 3; A++) G.s[A] += D[A];
+}
+Object.keys(x).map(function (I) { return x[I]; }).sort(function (I, J) { return J.n - I.n; }).forEach(function (I) {
+var J = -1, K = Infinity;
+B.forEach(function (N, O) { var P = Math.sqrt(Math.pow(N.q[0] - I.q[0], 2) + Math.pow(N.q[1] - I.q[1], 2) + Math.pow(N.q[2] - I.q[2], 2)); if (P < K) { K = P; J = O; } });
+if (J < 0 || (B.length < 8 && K > 1.9)) { J = B.length; B.push({ q: I.q, n: 0, s: [0, 0, 0], idx: [] }); }
+I.i = J; var L = B[J]; L.n += I.n; for (var M = 0; M < 3; M++) L.s[M] += I.s[M];
+});
+for (z = 0; z < w; z++) { var H = B[x[y[z]].i].idx; H.push(u[z * 3], u[z * 3 + 1], u[z * 3 + 2]); }
+return B.map(function (I) { return { cor: [Math.min(1, I.s[0] / I.n), Math.min(1, I.s[1] / I.n), Math.min(1, I.s[2] / I.n)], idx: I.idx }; });
+}
+function j(u) {
+var v = [Infinity, Infinity, Infinity], w = [-Infinity, -Infinity, -Infinity], x, y;
+for (x = 0; x < u.length; x += 3) for (y = 0; y < 3; y++) { if (u[x + y] < v[y]) v[y] = u[x + y]; if (u[x + y] > w[y]) w[y] = u[x + y]; }
+return { min: v, max: w };
+}
+function k(u) { return u.map(function (v) { return Math.round(v * 1000) / 1000; }); }
+function l(u) {
+if (u.tipo === "painel") {
+var v = u.rotX == null ? -Math.PI / 2 : u.rotX, w = u.rotY || 0;
+var x = Math.sin(v), y = -Math.cos(v);
+return k([y * Math.sin(w), x, y * Math.cos(w)]);
+}
+return k(u.dir || [0, -1, 0]);
+}
+function m(u) {
+var v = Math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) || 1, w = u[0] / v, x = u[1] / v, y = u[2] / v, z = 1 - y;
+if (z < 1e-6) return [0, 1, 0, 0];
+var A = [x, -w, 0, z], B = Math.sqrt(A[0] * A[0] + A[1] * A[1] + A[3] * A[3]);
+return [A[0] / B, A[1] / B, 0, A[3] / B];
+}
+function n(u, v) {
+var w = u || [1, 1, 1], x = Math.max(1, w[0], w[1], w[2]);
+return { cor: k([w[0] / x, w[1] / x, w[2] / x]), intensidade: v * x };
+}
+function o(u, v, w) {
+var x = false, y = Infinity, z, A;
+for (z = 0, A = u.length - 1; z < u.length; A = z++) {
+var B = u[A], C = u[z], D = C.x - B.x, E = C.z - B.z, F = D * D + E * E;
+if ((B.z > w) !== (C.z > w) && v < D * (w - B.z) / E + B.x) x = !x;
+var G = F ? Math.max(0, Math.min(1, ((v - B.x) * D + (w - B.z) * E) / F)) : 0;
+y = Math.min(y, Math.sqrt(Math.pow(B.x + G * D - v, 2) + Math.pow(B.z + G * E - w, 2)));
+}
+return x ? y : -y;
+}
+function p(u, v) {
+var w = v || [0, 0, 0], x = [];
+(u || []).forEach(function (y) {
+var z = y && y.calc, A = z && z.contorno;
+if (!A || A.length < 3) return;
+var B = 0, C = 0, D = 0, E = [Infinity, Infinity], F = [-Infinity, -Infinity], G;
+for (G = 0; G < A.length; G++) {
+var H = A[G], I = A[(G + 1) % A.length], J = H.x * I.z - I.x * H.z;
+B += J; C += (H.x + I.x) * J; D += (H.z + I.z) * J;
+E[0] = Math.min(E[0], H.x); F[0] = Math.max(F[0], H.x); E[1] = Math.min(E[1], H.z); F[1] = Math.max(F[1], H.z);
+}
+if (Math.abs(B) < 1.6) return;
+var K = C / (3 * B), L = D / (3 * B);
+if (o(A, K, L) < 0.4) {
+var M = -Infinity, N = K, O = L, P, Q;
+for (P = 1; P < 24; P++) for (Q = 1; Q < 24; Q++) {
+var R = E[0] + (F[0] - E[0]) * P / 24, S = E[1] + (F[1] - E[1]) * Q / 24, T = o(A, R, S);
+if (T > M + 1e-9) { M = T; N = R; O = S; }
+}
+K = N; L = O;
+}
+K -= w[0]; L -= w[2];
+var U = (F[0] - E[0]) > (F[1] - E[1]) ? -Math.PI / 2 : 0;
+x.push({ nome: String(y.nome || "Ambiente"), x: K, y: b(z.base, 0) - w[1], z: L, yaw: U, area: Math.abs(B) / 2 });
+});
+x.sort(function (y, z) { return (Math.round(y.y) - Math.round(z.y)) || (z.area - y.area); });
+return x;
+}
+function q(u) {
+var v = u.cena, w = g(v), x = [], y = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+v.grupos.forEach(function (K, L) {
+if (K.chao || !K.pos || !K.pos.length) return;
+var M = j(K.pos), N;
+if (M.max[0] - M.min[0] < 120 && M.max[2] - M.min[2] < 120) for (N = 0; N < 3; N++) { y.min[N] = Math.min(y.min[N], M.min[N]); y.max[N] = Math.max(y.max[N], M.max[N]); }
+x.push({ nome: w[L].slice(0, 5), min: k(M.min), max: k(M.max), n: K.pos.length });
+});
+x.sort(function (K, L) { return L.n - K.n; });
+x = x.slice(0, 24).map(function (K) { return { nome: K.nome, min: K.min, max: K.max }; });
+if (!isFinite(y.min[0])) y = { min: [-5, 0, -5], max: [5, 3, 5] };
+var z = isFinite(+u.solo) && u.solo !== null ? +u.solo : y.min[1];
+y.min[1] = Math.min(Math.max(y.min[1], z), y.max[1]);
+var A = [(y.min[0] + y.max[0]) / 2, y.min[1], (y.min[2] + y.max[2]) / 2];
+var B = y.max[0] - y.min[0], C = y.max[2] - y.min[2], D = Math.max(8, Math.sqrt(B * B + C * C) * 0.45), E = y.max[1] - y.min[1];
+var F = [];
+if (u.camera && u.camera.pos) {
+var G = u.camera.quat, H = u.camera.alvo;
+if (!H && G) H = [u.camera.pos[0] - 2 * (G[0] * G[2] + G[3] * G[1]) * 10, u.camera.pos[1] - 2 * (G[1] * G[2] - G[3] * G[0]) * 10, u.camera.pos[2] - (1 - 2 * (G[0] * G[0] + G[1] * G[1])) * 10];
+if (H) F.push({ nome: "vista_atual", pos: k(u.camera.pos), alvo: k(H), fov: b(u.camera.fov, 50) });
+}
+[["fachada_1", 0.75, 1], ["fachada_2", -0.75, -1]].forEach(function (K) {
+F.push({ nome: K[0], pos: k([A[0] + K[1] * D, y.min[1] + Math.max(1.7, E * 0.55), A[2] + K[2] * D]), alvo: k([A[0], y.min[1] + E * 0.4, A[2]]), fov: 45 });
+});
+F.push({ nome: "aerea", pos: k([A[0] - D, y.max[1] + D * 0.8, A[2] + D]), alvo: k(A), fov: 45 });
+var I = (u.comodos || []).slice(0, 8);
+I.forEach(function (K, L) {
+var M = [-Math.sin(K.yaw || 0), 0, -Math.cos(K.yaw || 0)];
+F.push({ nome: ("0" + (L + 1)).slice(-2) + "_" + c(K.nome), pos: k([K.x, K.y + 1.5, K.z]), alvo: k([K.x + M[0] * 3, K.y + 1.3, K.z + M[2] * 3]), fov: 65, interna: true });
+});
+var J = I.length ? { pos: k([I[0].x, I[0].y + 1.0, I[0].z]), yaw: I[0].yaw || 0 }
+: { pos: k([A[0], y.min[1] + 1.0, y.max[2] + 3]), yaw: 0 };
 return {
-nome: t.nome || "Projeto", arquivo: t.arquivo || "projeto.glb",
-sol: t.sol ? (function (J) { var K = m(t.sol.cor, t.sol.lux); return { direcao: j(J.direcao), lux: Math.round(K.intensidade), cor: K.cor }; })(t.sol) : null,
-luzes: (t.luzes || []).filter(function (J) { return J.ligada !== false && J.posicao && J.intensidade > 0; }).map(function (J) {
-var K = m(J.cor, J.intensidade);
-return { tipo: J.tipo, pos: j(J.posicao), dir: k(J), cor: K.cor, intensidade: Math.round(K.intensidade * 10) / 10,
-largura: b(J.largura, 0.3), profundidade: b(J.profundidade, J.largura || 0.3), angulo: b(J.angulo, 90), circular: !!J.circular };
+nome: u.nome || "Projeto", arquivo: u.arquivo || "projeto.glb",
+sol: u.sol ? (function (K) { var L = n(u.sol.cor, u.sol.lux); return { direcao: k(K.direcao), lux: Math.round(L.intensidade), cor: L.cor }; })(u.sol) : null,
+luzes: (u.luzes || []).filter(function (K) { return K.ligada !== false && K.posicao && K.intensidade > 0; }).map(function (K) {
+var L = n(K.cor, K.intensidade);
+return { tipo: K.tipo, pos: k(K.posicao), dir: l(K), cor: L.cor, intensidade: Math.round(L.intensidade * 10) / 10,
+largura: b(K.largura, 0.3), profundidade: b(K.profundidade, K.largura || 0.3), angulo: b(K.angulo, 90), circular: !!K.circular };
 }),
-cameras: E, inicio: I, nos: w, casa: { min: j(x.min), max: j(x.max) },
-imagem: { largura: b(t.largura, 3840), altura: b(t.altura, 2160) }
+cameras: F, inicio: J, nos: x, casa: { min: k(y.min), max: k(y.max) },
+imagem: { largura: b(u.largura, 3840), altura: b(u.altura, 2160) }
 };
 }
-function q(t, u) {
-var v = '"__DADOS_NATIVBIM__"';
-if (String(t).indexOf(v) < 0) throw new Error("o modelo do roteiro não tem a marca dos dados");
-return String(t).split(v).join(JSON.stringify(JSON.stringify(u)).replace(/[\u2028\u2029]/g, " "));
+function r(u, v) {
+var w = '"__DADOS_NATIVBIM__"';
+if (String(u).indexOf(w) < 0) throw new Error("o modelo do roteiro não tem a marca dos dados");
+return String(u).split(w).join(JSON.stringify(JSON.stringify(v)).replace(/[\u2028\u2029]/g, " "));
 }
-function r(t) {
+function s(u) {
 return [
-"NativBIM — " + (t || "Projeto") + " na Unreal",
+"NativBIM — " + (u || "Projeto") + " na Unreal",
 "",
 "1. Descompacte esta pasta (o projeto.glb e o montar_na_unreal.py ficam juntos).",
 "2. Na Unreal Engine 5, crie um projeto pelo modelo \"First Person\" (é ele que já anda, com colisão).",
@@ -380273,12 +380353,12 @@ return [
 "Atenção: o programa gerado leva o projeto inteiro. Envie só a quem pode ver o projeto."
 ].join("\r\n");
 }
-var s = {
+var t = {
 ascii: c, planoMaterial: d, texturasDe: e, nomesDos: g, montarGLB: h,
-direcaoLuz: k, comodosDe: o, dadosRoteiro: p, roteiro: q, leiaMe: r
+direcaoLuz: l, tonsDe: i, comodosDe: p, dadosRoteiro: q, roteiro: r, leiaMe: s
 };
-a.UnrealExport = s;
-if (typeof module !== "undefined" && module.exports) module.exports = s;
+a.UnrealExport = t;
+if (typeof module !== "undefined" && module.exports) module.exports = t;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/unrealexportui.js ==== */

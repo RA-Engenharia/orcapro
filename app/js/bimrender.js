@@ -1,4 +1,4 @@
-/*RA:d1932f90ebc090d998aa4603170b6518:59d132fe06f784ad2a0b4e9dea886585*/
+/*RA:1a3eecf9e651b227d27912d77e3e144a:78103e7545e453ec649ad53fe7d3e46f*/
 (function (a) {
 "use strict";
 function b() { return a.RenderMat; }
@@ -210,6 +210,42 @@ A.mapas = this._rej[I];
 }
 return z;
 },
+_luzesFamilias: function (v, w, x, y, z, A) {
+var B = this;
+e(w && w.familias).forEach(function (C) {
+var D = v.familiaCategoria ? v.familiaCategoria(C.famId) : null; if (D !== "luminaria") return;
+var E = v.familiaAvaliar ? v.familiaAvaliar(C.famId, C.tipoId, C.inst) : null; if (!E || !E.valores) return;
+var F = a.FamiliasRA && a.FamiliasRA.obter ? a.FamiliasRA.obter(C.famId, true) : null;
+if (a.FamiliasLuz && a.FamiliasLuz.ehLuz(E.valores)) {
+var G = (F ? F.nome : "Luminária") + (E.tipo ? " — " + E.tipo.nome : "") + " (" + C.id + ")";
+var H = a.FamiliasLuz.luzes(E.valores, { x: C.x - x[0], y: C.y - x[1], z: C.z - x[2], rotY: C.rotY }, { id: "edit:" + C.id, nome: G }, y);
+H.luzes.forEach(function (J) { J.famInst = C.id; z.push(J); });
+if (H.pendente) A.push({ id: C.id, nome: G, pendente: H.pendente });
+return;
+}
+var I = y.luzDaLuminaria(E.valores, { x: C.x - x[0], y: C.y - x[1], z: C.z - x[2], rotY: C.rotY }, { id: "edit:" + C.id, nome: (F ? F.nome : "Luminária") + (E.tipo ? " — " + E.tipo.nome : "") + " (" + C.id + ")" });
+if (E.valores.Altura_montagem == null) I = B._luzNaPeca(I, C, E.valores, F ? F.nome : "", x, y);
+z.push(I);
+});
+},
+_luzNaPeca: function (v, w, x, y, z, A) {
+var B = c(), C = B && B.renderFonte ? B.renderFonte() : null, D = String(w.id), E = Infinity, F = -Infinity; if (!C || !C.scene) return v;
+C.scene.traverse(function (I) {
+var J = I.isMesh && I.geometry && I.userData, K = J && J.expressID != null ? String(J.expressID) : ""; if (!K || K.indexOf(D) !== 0 || /[A-Za-z0-9]/.test(K.charAt(D.length))) return;
+if (!I.geometry.boundingBox) I.geometry.computeBoundingBox(); var L = I.geometry.boundingBox, M = I.matrixWorld.elements, N;
+for (N = 0; N < 8; N++) { var O = M[1] * (N & 1 ? L.max.x : L.min.x) + M[5] * (N & 2 ? L.max.y : L.min.y) + M[9] * (N & 4 ? L.max.z : L.min.z) + M[13] - z[1]; if (O < E) E = O; if (O > F) F = O; }
+});
+if (!(F >= E) || (v.posicao[1] > E - 0.35 && v.posicao[1] < F + 0.35)) return v;
+var G = {}; Object.keys(x).forEach(function (I) { G[I] = x[I]; }); G.Tipo_luz = "pendente"; G.Altura_montagem = 0;
+var H = A.luzDaLuminaria(G, { x: v.posicao[0], y: 0, z: v.posicao[2], rotY: v.rotY }, { id: v.id, nome: v.nome, circuito: v.circuito });
+H.posicao = [v.posicao[0], /pendente|plafon|trilho/i.test(y) ? E - 0.02 : F - E > 0.3 ? F - 0.12 : (E + F) / 2, v.posicao[2]];
+return H;
+},
+luzesDaCena: function () {
+var v = c(), w = b(), x = [], y = this; if (!v || !w || !w.luzDaLuminaria) return x;
+this._luzesFamilias(v, this._estadoEditor(), [0, 0, 0], w, x, []);
+return x.filter(function (z) { return y.luzLigada(z.id); });
+},
 extrair: function (v) {
 var w = (v && v.poses) || null;
 var x = c(), y = x && x.renderFonte ? x.renderFonte() : null, z = b(), A = this;
@@ -304,20 +340,7 @@ if (la && ma) ma.forEach(function (na) { A._pelicula(E, la, na, [], ha[1], ha[2]
 else if (la) A._pelicula(E, la, ga.contorno, ga.furos, ha[1], ha[2]);
 });
 });
-e(G && G.familias).forEach(function (fa) {
-var ga = x.familiaCategoria ? x.familiaCategoria(fa.famId) : null; if (ga !== "luminaria") return;
-var ha = x.familiaAvaliar ? x.familiaAvaliar(fa.famId, fa.tipoId, fa.inst) : null; if (!ha || !ha.valores) return;
-var ia = a.FamiliasRA && a.FamiliasRA.obter ? a.FamiliasRA.obter(fa.famId, true) : null;
-if (a.FamiliasLuz && a.FamiliasLuz.ehLuz(ha.valores)) {
-var ja = (ia ? ia.nome : "Luminária") + (ha.tipo ? " — " + ha.tipo.nome : "") + " (" + fa.id + ")";
-var ka = a.FamiliasLuz.luzes(ha.valores, { x: fa.x - B[0], y: fa.y - B[1], z: fa.z - B[2], rotY: fa.rotY }, { id: "edit:" + fa.id, nome: ja }, z);
-ka.luzes.forEach(function (ma) { ma.famInst = fa.id; K.push(ma); });
-if (ka.pendente) M.push({ id: fa.id, nome: ja, pendente: ka.pendente });
-return;
-}
-var la = z.luzDaLuminaria(ha.valores, { x: fa.x - B[0], y: fa.y - B[1], z: fa.z - B[2], rotY: fa.rotY }, { id: "edit:" + fa.id, nome: (ia ? ia.nome : "Luminária") + (ha.tipo ? " — " + ha.tipo.nome : "") + " (" + fa.id + ")" });
-K.push(la);
-});
+this._luzesFamilias(x, G, B, z, K, M);
 var S = this.cfg();
 E._parede = false;
 var T = false; try { T = !!(a.InfCena && a.InfCena.superficieDaObra && a.InfCena.superficieDaObra()); } catch (fa) {}
