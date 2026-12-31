@@ -13203,6 +13203,7 @@ try { if (window.AlvModulo) AlvModulo.registrar(V, T); } catch (Y) {}
 try { if (window.BimRender) BimRender.registrar(V, T); } catch (Y) {}
 try { if (window.BimCenaUI) BimCenaUI.registrar(V, T); } catch (Y) {}
 try { if (window.UnrealExportUI) UnrealExportUI.registrar(V); } catch (Y) {}
+try { if (window.BimTwinmotion && BimTwinmotion.registrar) BimTwinmotion.registrar(V); } catch (Y) {}
 try { if (window.BimMateriaisUI) BimMateriaisUI.registrar(V, T); } catch (Y) {}
 try { if (window.BimMetalUI) BimMetalUI.registrar(V, T); } catch (Y) {}
 try { if (window.BimCotasUI) BimCotasUI.registrar(V, T); } catch (Y) {}
@@ -92592,5 +92593,5 @@ document.body.appendChild(j); j.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=d6207cc456"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=79ce945c86","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=5786533b61"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=2ad1a446d7"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=993e66a927"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=66cfa66d9b"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=79ce945c86","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=5786533b61"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=2ad1a446d7"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=993e66a927"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map
