@@ -102,7 +102,7 @@
    * símbolo do ímã nunca ficam cobertos; por isso a ferramenta pode ficar em 35 % parada (a 15 % ela sumia, 30/12/2026). */
   var FURO = 14;
   function padrao() {
-    var p = { v: 1, ligado: true, tam: "medio", transp: "auto", laser: "vao", itens: {} };
+    var p = { v: 1, ligado: true, tam: "medio", transp: "auto", laser: "auto", la: 1, itens: {} };
     FERRAMENTAS.forEach(function (f) { p.itens[f.id] = f.padrao; });
     return p;
   }
@@ -115,7 +115,8 @@
     if (typeof o.ligado === "boolean") p.ligado = o.ligado;
     if (typeof o.tam === "string" && TAMANHOS.hasOwnProperty(o.tam)) p.tam = o.tam;
     if (typeof o.transp === "string" && TRANSP.hasOwnProperty(o.transp)) p.transp = o.transp;
-    if (o.laser === "vao" || o.laser === "dois") p.laser = o.laser;
+    /* ⚠ sem a marca `la` a escolha é de ANTES do automático (30/12/2026): ele entra uma vez; a que a pessoa fizer daqui em diante fica */
+    if (o.la === 1 && (o.laser === "auto" || o.laser === "vao" || o.laser === "dois")) p.laser = o.laser;
     var it = o.itens && typeof o.itens === "object" ? o.itens : {};
     FERRAMENTAS.forEach(function (f) { var v = it[f.id]; if (typeof v === "string" && f.opcoes.some(function (q) { return q.id === v; })) p.itens[f.id] = v; });
     return p;

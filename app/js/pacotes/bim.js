@@ -5627,7 +5627,7 @@ var TAMANHOS = { pequeno: 0.76, medio: 1 };
 var TRANSP = { auto: { rot: "Automática", sobre: 0.35, mira: 0.35 }, forte: { rot: "Mais visível", sobre: 0.65, mira: 0.5 }, leve: { rot: "Mais discreta", sobre: 0.22, mira: 0.15 } };
 var FURO = 14;
 function padrao() {
-var p = { v: 1, ligado: true, tam: "medio", transp: "auto", laser: "vao", itens: {} };
+var p = { v: 1, ligado: true, tam: "medio", transp: "auto", laser: "auto", la: 1, itens: {} };
 FERRAMENTAS.forEach(function (f) { p.itens[f.id] = f.padrao; });
 return p;
 }
@@ -5638,7 +5638,7 @@ if (!o || typeof o !== "object") return p;
 if (typeof o.ligado === "boolean") p.ligado = o.ligado;
 if (typeof o.tam === "string" && TAMANHOS.hasOwnProperty(o.tam)) p.tam = o.tam;
 if (typeof o.transp === "string" && TRANSP.hasOwnProperty(o.transp)) p.transp = o.transp;
-if (o.laser === "vao" || o.laser === "dois") p.laser = o.laser;
+if (o.la === 1 && (o.laser === "auto" || o.laser === "vao" || o.laser === "dois")) p.laser = o.laser;
 var it = o.itens && typeof o.itens === "object" ? o.itens : {};
 FERRAMENTAS.forEach(function (f) { var v = it[f.id]; if (typeof v === "string" && f.opcoes.some(function (q) { return q.id === v; })) p.itens[f.id] = v; });
 return p;
@@ -5812,6 +5812,118 @@ global.FerramaoAtlas = FerramaoAtlas;
 if (typeof module !== "undefined" && module.exports) module.exports = FerramaoAtlas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/laserauto.js ==== */
+try {
+(function (global) {
+"use strict";
+var FOLGA = 0.02, PERTO_JANELA = 0.30, PERTO_QUINA = 0.35, LONGE = 200, MAX_RAIOS = 220, MAX_VERT = 60000;
+function abertura(o) { return !!(o && o.userData && /^IFC(WINDOW|DOOR)/.test(String(o.userData.tipo || "").toUpperCase())); }
+function chave(o) { var u = o && o.userData; return u && u.expressID != null ? u.mid + ":" + u.expressID : null; }
+var TETO = { teto: true };
+function criar(T) {
+var CIMA = new T.Vector3(0, 1, 0);
+function vai(p, d, m) { return p.clone().add(d.clone().multiplyScalar(m)); }
+function matriz(o, i) { var m = o.matrixWorld; if (o.isInstancedMesh && i != null) { var q = new T.Matrix4(); o.getMatrixAt(i, q); m = new T.Matrix4().multiplyMatrices(m, q); } return m; }
+function vertices(o, i, f) { var a = o.geometry && o.geometry.attributes && o.geometry.attributes.position, m = matriz(o, i), v = new T.Vector3(); for (var k = 0; a && k < a.count; k++) { v.fromBufferAttribute(a, k).applyMatrix4(m); f(v); } }
+function aberturas(objs) {
+var M = {}, L = []; (objs || []).forEach(function (o) {
+if (!abertura(o)) return; var k = chave(o); if (k == null) return; var J = M[k]; if (!J) { J = M[k] = { k: k, objs: [], cx: new T.Box3(), nome: o }; L.push(J); }
+J.objs.push(o); if (o.isInstancedMesh) { for (var i = 0; i < o.count; i++) vertices(o, i, function (v) { J.cx.expandByPoint(v); }); } else J.cx.union(new T.Box3().setFromObject(o));
+}); return L;
+}
+function rumo(J) {
+if (J.rumo != null) return J.rumo; var h = [], i, a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(); for (i = 0; i < 180; i++) h.push(0);
+J.objs.forEach(function (o) {
+var g = o.geometry, p = g && g.attributes && g.attributes.position, ix = g && g.index, m = matriz(o, 0), n = ix ? ix.count : p ? p.count : 0, passo = Math.max(1, Math.floor(n / 3 / 4000)) * 3;
+for (var k = 0; k + 2 < n; k += passo) {
+a.fromBufferAttribute(p, ix ? ix.getX(k) : k).applyMatrix4(m); b.fromBufferAttribute(p, ix ? ix.getX(k + 1) : k + 1).applyMatrix4(m); c.fromBufferAttribute(p, ix ? ix.getX(k + 2) : k + 2).applyMatrix4(m);
+b.sub(a); c.sub(a); b.cross(c); var ar = b.length(); if (ar < 1e-9 || Math.abs(b.y) > ar * 0.2) continue; var g1 = Math.atan2(b.z, b.x) * 180 / Math.PI; g1 = ((g1 % 90) + 90) % 90; h[Math.round(g1 * 2) % 180] += ar;
+}
+});
+var m1 = 0; for (i = 1; i < 180; i++) if (h[i] > h[m1]) m1 = i; J.rumo = m1 / 2 * Math.PI / 180; return J.rumo;
+}
+function lados(J, t) { var a = Infinity, b = -Infinity; J.objs.forEach(function (o) { var N = o.isInstancedMesh ? o.count : 1; for (var i = 0; i < N; i++) vertices(o, i, function (v) { var x = v.dot(t); if (x < a) a = x; if (x > b) b = x; }); }); return [a, b]; }
+function vao(J, dir, p, nParede, lanca) {
+var ig = function (o) { return chave(o) === J.k; }, r = rumo(J), ts, y = Math.min(Math.max(p.y, J.cx.min.y + 0.05), J.cx.max.y - 0.05), melhor = null, k, z;
+if (nParede) ts = [new T.Vector3().crossVectors(CIMA, nParede).normalize()];
+else ts = [new T.Vector3(Math.cos(r), 0, Math.sin(r)), new T.Vector3(-Math.sin(r), 0, Math.cos(r))];
+ts.forEach(function (t) {
+var n = new T.Vector3().crossVectors(t, CIMA), lt = lados(J, t), ln = lados(J, n), meio = (lt[0] + lt[1]) / 2, alt = [(ln[0] + ln[1]) / 2, ln[0] + 0.03, ln[1] - 0.03, ln[0] + 0.08, ln[1] - 0.08];
+for (k = 0; k < alt.length; k++) {
+var c = new T.Vector3().addScaledVector(t, meio).addScaledVector(n, alt[k]); c.y = y;
+var A = lanca(c, t.clone().negate(), LONGE, ig)[0], B = lanca(c, t, LONGE, ig)[0]; if (!A || !B) continue;
+var folga = (lt[1] - lt[0]) / 2 + 0.25; if (A.d > folga || B.d > folga) continue;
+if (!melhor || A.d + B.d < melhor.w - 0.002) melhor = { w: A.d + B.d, c: c, t: t, A: A, B: B };
+}
+});
+if (!melhor) return null;
+var a, b, d = melhor.w, toca = [melhor.A.o, melhor.B.o];
+if (dir === "v") {
+var o = melhor.c.clone(), x = Math.min(Math.max(p.clone().sub(o).dot(melhor.t), -melhor.A.d + 0.04), melhor.B.d - 0.04); o.add(melhor.t.clone().multiplyScalar(x)); o.y = (J.cx.min.y + J.cx.max.y) / 2;
+var S1 = lanca(o, CIMA.clone().negate(), LONGE, ig)[0], S2 = lanca(o, CIMA, LONGE, ig)[0], fv = (J.cx.max.y - J.cx.min.y) / 2 + 0.25; if (!S1 || !S2 || S1.d > fv || S2.d > fv) return null;
+a = vai(o, CIMA, -S1.d); b = vai(o, CIMA, S2.d); d = S1.d + S2.d; toca = [S1.o, S2.o]; z = p.y > o.y;
+} else { a = vai(melhor.c, melhor.t, -melhor.A.d); b = vai(melhor.c, melhor.t, melhor.B.d); z = p.distanceTo(b) < p.distanceTo(a); }
+return { ok: true, a: z ? b : a, b: z ? a : b, d: d, rot: dir === "v" ? "altura do vão" : "largura do vão", alvo: J.nome, toca: toca, tipo: "abertura" };
+}
+function coberto(q, n, lanca) { var h = lanca(q, n.clone().negate(), FOLGA + 0.012, null)[0]; return h && Math.abs(h.d - FOLGA) < 0.009 ? h : null; }
+function depois(q, n, dir, fim, J, lanca) {
+for (var j = 0; j < (J || []).length; j++) {
+var c = J[j].cx.clone().expandByScalar(0.12), x = fim + 0.05; if (!c.containsPoint(vai(vai(q, n, -FOLGA - 0.03), dir, x))) continue;
+while (x < fim + 12 && c.containsPoint(vai(vai(q, n, -FOLGA - 0.03), dir, x))) x += 0.05;
+for (var k = -0.1; k < 0.12; k += 0.05) { var h = coberto(vai(q, dir, x + k), n, lanca); if (h) return h; }
+}
+return null;
+}
+function ponta(q, o, i, n, dir, J, lanca) {
+var plano = q.dot(n) - FOLGA, x0 = q.dot(dir), fim = 0, voltas = 0, visto = {};
+while (o && voltas++ < 90) {
+var kk = o.id + ":" + (i == null ? "" : i); if (visto[kk]) break; visto[kk] = 1; var e = -Infinity; vertices(o, i, function (v) { if (Math.abs(v.dot(n) - plano) < 0.01) { var x = v.dot(dir) - x0; if (x > e) e = x; } });
+if (e > fim) fim = e; if (fim > LONGE) return LONGE; var h = coberto(vai(q, dir, fim + 0.02), n, lanca) || depois(q, n, dir, fim, J, lanca); if (!h) break; o = h.o; i = h.i;
+}
+if (fim > 0.03 && !coberto(vai(q, dir, fim - 0.01), n, lanca)) {
+var a = 0, b = null, k, ps = Math.max(0.1, fim / 40); for (k = ps; k < fim; k += ps) { if (coberto(vai(q, dir, k), n, lanca)) a = k; } b = Math.min(fim, a + ps); for (k = 0; k < 9; k++) { var m = (a + b) / 2; if (coberto(vai(q, dir, m), n, lanca)) a = m; else b = m; } fim = a;
+}
+return fim;
+}
+function corre(H, n, dir, J, lanca) {
+var q = vai(H.p, n, FOLGA), h = lanca(q, dir, LONGE, null)[0], e = ponta(q, H.o, H.i, n, dir, J, lanca);
+return h && h.d <= e + 0.03 ? { d: h.d, o: h.o } : { d: e, o: null };
+}
+function medir(H, dir, J, lanca, quina) {
+if (!H || !H.n) return null;
+if (H.o.geometry && H.o.geometry.attributes.position && H.o.geometry.attributes.position.count > MAX_VERT && !abertura(H.o)) return null;
+var raio = lanca, gasto = 0; lanca = function (a, b, c, d) { if (++gasto > MAX_RAIOS) throw TETO; return raio(a, b, c, d); };
+try { return medir0(H, dir, J, lanca, quina); } catch (e) { if (e === TETO) return null; throw e; }
+}
+function medir0(H, dir, J, lanca, quina) {
+var emPe = Math.abs(H.n.y) < 0.3, perto = Math.max(PERTO_QUINA, quina || 0), alvo = null, dj = Infinity, sob = abertura(H.o) ? chave(H.o) : null;
+(J || []).forEach(function (j) { var d = j.k === sob ? 0 : emPe ? j.cx.distanceToPoint(H.p) : Infinity; if (d < dj) { dj = d; alvo = j; } });
+if (!sob && dj > PERTO_JANELA) alvo = null;
+var P = null;
+if (emPe && !sob) {
+var n = H.n.clone(); n.y = 0; n.normalize(); var t = new T.Vector3().crossVectors(CIMA, n).normalize(), par = {};
+[["h", t], ["v", CIMA]].forEach(function (x) { var A = corre(H, n, x[1].clone().negate(), J, lanca), B = corre(H, n, x[1], J, lanca); par[x[0]] = { A: A, B: B, dir: x[1], m: Math.min(A.d, B.d) }; });
+var ph = par.h.m <= perto, pv = par.v.m <= perto, q = ph && pv ? dir : ph ? "h" : pv ? "v" : null; if (q) { P = par[q]; P.q = q; P.n = n; }
+}
+if (alvo && (!P || sob || dj <= P.m || P.A.d + P.B.d < 0.30)) { var v = vao(alvo, dir, H.p, sob ? null : H.n, lanca); if (v) return v; }
+if (!P || P.A.d + P.B.d < 0.05) return null;
+var o = vai(H.p, P.n, 0.004), a = vai(o, P.dir, -P.A.d), b = vai(o, P.dir, P.B.d), troca = P.B.d < P.A.d, ate = troca ? P.A : P.B, de = troca ? P.B : P.A;
+return { ok: true, a: troca ? b : a, b: troca ? a : b, d: P.A.d + P.B.d, rot: P.q === "v" ? "altura" : "horizontal", alvo: ate.o, de: de.o, livre: !ate.o, tipo: "parede" };
+}
+return { medir: medir, aberturas: aberturas };
+}
+var MEMORIA = 30, VIRA = 15;
+function Mao() { this.dir = "v"; this.x = this.y = 0; }
+Mao.prototype.mexeu = function (dx, dy) {
+dx = Math.abs(dx); dy = Math.abs(dy); var d = Math.sqrt(dx * dx + dy * dy); if (!d) return false;
+var k = Math.exp(-d / MEMORIA), g = MEMORIA * (1 - k) / d; this.x = this.x * k + dx * g; this.y = this.y * k + dy * g;
+var n = this.x > VIRA && this.x > this.y * 2 ? "h" : this.y > VIRA && this.y > this.x * 2 ? "v" : this.dir, mudou = n !== this.dir; this.dir = n; return mudou;
+};
+var LaserAuto = { criar: criar, Mao: Mao, abertura: abertura, PERTO_JANELA: PERTO_JANELA, PERTO_QUINA: PERTO_QUINA };
+global.LaserAuto = LaserAuto;
+if (typeof module !== "undefined" && module.exports) module.exports = LaserAuto;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/ferramaoui.js ==== */
 try {
 (function (global) {
@@ -5832,6 +5944,8 @@ function FM() { return global.Ferramao; }
 function AT() { return global.FerramaoAtlas || {}; }
 function agora() { return global.performance && performance.now ? performance.now() : +new Date(); }
 function seco() { try { return !!(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } }
+function umClique() { return P().laser !== "dois"; }
+function doLaser(u, x, y) { return P().laser === "auto" && u.S._laserAuto ? u.S._laserAuto(x, y, u.mao ? u.mao.dir : "v") : u.S._vaoLivre(x, y); }
 function geral() { return global.FerramaoGeral || null; }
 function P() { if (!prefs) { var t = null; try { t = global.localStorage.getItem(FM().CHAVE); } catch (e) {} prefs = FM().lerPrefs(t); } return prefs; }
 function grava() { try { global.localStorage.setItem(FM().CHAVE, JSON.stringify(P())); } catch (e) {} }
@@ -5921,8 +6035,9 @@ if (u.E.fase === "fora") fim(); else pedir();
 }
 function fim() { var u = U; if (!u) return; u.E.vai("fora", agora()); calar(u); if (u.raiz && u.raiz.parentNode) u.raiz.parentNode.removeChild(u.raiz); u.cvVis = false; if (u.cv) { u.cv.style.display = "none"; u.cv.width = u.cv.height = 1; u.cvW = 0; u.cp.style.display = "none"; u.val.style.display = "none"; u.cpVis = u.valVis = false; u.chave = ""; } u.A = u.B = u.Bv = null; u.vao = null; clearTimeout(u.tm); clearTimeout(u.tv); u.tv = 0; clearTimeout(u.tf); }
 function dicaLaser() {
-var u = U; if (u.op !== "laser" || u.modo !== "3d" || u.area || P().laser !== "vao" || !u.S._hint) return;
+var u = U; if (u.op !== "laser" || u.modo !== "3d" || u.area || !umClique() || !u.S._hint) return;
 var ic = typeof Icones !== "undefined" ? Icones.get("medir", 15) : "";
+if (P().laser === "auto" && !(u.S.planta && u.S.planta.on)) { u.S._hint(ic + (u.toque || u.S._ehToque && u.S._ehToque() ? " Laser: toque perto da janela ou da quina da parede e ele mede sozinho." : " Laser: chegue perto da janela ou da quina e clique uma vez. Mouse para os lados deita a trena (largura); para cima e para baixo põe em pé (altura). Esc sai.")); return; }
 u.S._hint(ic + (u.S.planta && u.S.planta.on ? (u.toque || u.S._ehToque && u.S._ehToque() ? " Laser: toque junto à linha da parede e o feixe mede o vão livre até a parede oposta." : " Laser: clique junto à linha da parede e o feixe mede o vão livre até a parede oposta. Esc sai.") : (u.S._ehToque && u.S._ehToque() ? " Laser: toque numa face e o feixe mede o vão livre até a primeira superfície em frente." : " Laser: clique numa face e o feixe mede o vão livre até a primeira superfície em frente. Esc sai.")));
 }
 function aviso(q, x) {
@@ -5948,22 +6063,23 @@ u.A = v(x.a); u.B = v(x.b); if (!u.Bv || x.vao) u.Bv = v(x.b); u.txt = x.txt; u.
 function solta(t) { var u = U; if (seco() || u.op === "laser" || !(u.comp > 4)) u.E.vai("livre", t); else u.E.recolher(t, u.comp); }
 function mira(sn) {
 var u = U; u.bx = u.mx; u.by = u.my; u.sobre = !!sn; u.ima = sn && sn.p && sn.tipo && sn.tipo !== "face" && sn.tipo !== "livre" ? copia(u, sn.p) : null;
-if (u.op === "laser" && !u.area && P().laser === "vao" && u.E.fase === "livre" && !u.toque) { if (sn && !sn.mapa) olharVao(); else u.vao = null; }
+if (u.op === "laser" && !u.area && umClique() && u.E.fase === "livre" && !u.toque) { if (sn && !sn.mapa) olharVao(); else u.vao = null; }
 pedir();
 }
 function olharVao() {
 var u = U; if (u.tv) return;
 u.tv = setTimeout(function () {
-u.tv = 0; if (u.E.fase !== "livre" || u.op !== "laser" || P().laser !== "vao" || !u.dentro || u.modo !== "2d" && (!u.S.medir || !u.S.medir.on)) return;
-var t = agora(), v = null; try { v = u.modo === "2d" ? u.m2.vao(u.p2) : u.S._vaoLivre(); } catch (e) {}
+u.tv = 0; if (u.E.fase !== "livre" || u.op !== "laser" || !umClique() || !u.dentro || u.modo !== "2d" && (!u.S.medir || !u.S.medir.on)) return;
+var t = agora(), v = null; try { v = u.modo === "2d" ? u.m2.vao(u.p2) : doLaser(u); } catch (e) {}
 var c = agora() - t; ST.vao.push(c); if (ST.vao.length > 200) ST.vao.shift(); u.prox = agora() + Math.max(50, c * 4);
 u.vao = v && (v.ok || v.motivo === "aberto") ? v : null; pedir();
 }, Math.max(0, (u.prox || 0) - agora()));
 }
 function vaoNoClique(e, sn) {
 var u = U; if (!u) return false; u.semOposta = null;
-if (u.modo !== "3d" || op() !== "laser" || P().laser !== "vao" || !sn || sn.mapa) return false;
-var v = u.S._vaoLivre(e.clientX, e.clientY); if (v.ok && u.S._medirVao(v)) return true;
+if (u.modo !== "3d" || op() !== "laser" || !umClique() || !sn || sn.mapa) return false;
+if (e.pointerType === "touch" && u.mao) u.mao.dir = "h";
+var v = doLaser(u, e.clientX, e.clientY); if (v.ok && u.S._medirVao(v)) return true;
 u.semOposta = v.motivo; return false;
 }
 function m2(q, x) {
@@ -5973,13 +6089,13 @@ if (u.modo !== "2d") return;
 if (q === "desliga") { desligar(); return; }
 if (u.op === "linha" || u.E.fase === "fora") return;
 var t = agora();
-if (q === "mira") { if (u.op === "laser" && P().laser === "vao" && u.E.fase === "livre" && !u.toque && u.m2.vao) { u.p2 = x; olharVao(); } return; }
+if (q === "mira") { if (u.op === "laser" && umClique() && u.E.fase === "livre" && !u.toque && u.m2.vao) { u.p2 = x; olharVao(); } return; }
 if (!x.b) { prende(x.a, t); u.ima = x.a.snap ? copia(u, x.a) : null; }
 else if (x.fim) { u.B = copia(u, x.b); trava({ ok: true, a: x.a, b: x.b, txt: x.txt, vao: u.E.fase !== "puxando" }, t); }
 else { u.B = copia(u, x.b); u.txt = x.txt; u.ima = x.b.snap ? copia(u, x.b) : null; if (!u.Bv) u.Bv = copia(u, x.b); }
 pedir();
 }
-function m2vao(p) { var u = U; return u && u.modo === "2d" && op() === "laser" && P().laser === "vao" && u.m2 && u.m2.vao ? u.m2.vao(p) : null; }
+function m2vao(p) { var u = U; return u && u.modo === "2d" && op() === "laser" && umClique() && u.m2 && u.m2.vao ? u.m2.vao(p) : null; }
 function pedir() { var u = U; if (u && !u.raf && u.E.fase !== "fora") u.raf = global.requestAnimationFrame(function () { u.raf = 0; quadro(); }); }
 function quadro() {
 var u = U; if (!u || u.E.fase === "fora") return; var t0 = agora(), vivo = false;
@@ -6162,12 +6278,12 @@ s.textContent =
 }
 function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
 function linhaSvg() { return '<svg viewBox="0 0 120 74" aria-hidden="true"><path d="M22 54 98 20" stroke="#22c55e" stroke-width="2.4" fill="none"/><g fill="none" stroke="#22c55e" stroke-width="2"><circle cx="22" cy="54" r="4.5"/><circle cx="98" cy="20" r="4.5"/></g></svg>'; }
-function modoLaser(u) { return u.area ? "area" : P().laser === "vao" ? "vao" : u.modo !== "2d" && u.S.medir && u.S.medir.eixo === "v" && !(u.S.planta && u.S.planta.on) ? "altura" : "dois"; }
+function modoLaser(u) { return u.area ? "area" : umClique() ? (u.modo === "2d" || P().laser === "vao" ? "vao" : "auto") : u.modo !== "2d" && u.S.medir && u.S.medir.eixo === "v" && !(u.S.planta && u.S.planta.on) ? "altura" : "dois"; }
 function porModo(v) {
 var u = U, S = u && u.S; if (!S) return false;
 if (v === "area") { if (!u.area && S._setArea) S._setArea(true); return true; }
-if (S.medir && v !== "vao") { if (v === "altura") S.medir.eixo = "v"; else if (S.medir.eixo === "v") S.medir.eixo = "livre"; }
-P().laser = v === "vao" ? "vao" : "dois"; if (u.area) { grava(); S._setMedir(true); } else { if (S._pintarEixo) S._pintarEixo(); mudar("laser", P().laser); }
+if (S.medir && v !== "vao" && v !== "auto") { if (v === "altura") S.medir.eixo = "v"; else if (S.medir.eixo === "v") S.medir.eixo = "livre"; }
+P().laser = v === "auto" || v === "vao" && u.modo === "2d" ? "auto" : v === "vao" ? "vao" : "dois"; if (u.area) { grava(); S._setMedir(true); } else { if (S._pintarEixo) S._pintarEixo(); mudar("laser", P().laser); }
 return true;
 }
 function barra(on) {
@@ -6177,7 +6293,7 @@ if (u.S.eixoBar) u.S.eixoBar.style.minWidth = "";
 if (!vis || !h) { if (u.bar && u.bar.parentNode) u.bar.parentNode.removeChild(u.bar); return; }
 estilos(); var o = op(), d2 = u.modo === "2d", b = u.bar || (u.bar = el("div", "", { "class": "fm-barra", "data-bim": "ferramao-barra", role: "group", "aria-label": "Ferramenta de medir" }));
 b.innerHTML = FM().ferramenta("medir").opcoes.map(function (q) { return '<button type="button" data-fm-op="' + q.id + '" aria-pressed="' + (o === q.id) + '" title="' + esc(q.rot) + '">' + (q.id === "linha" ? '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 14 15 4" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="3" cy="14" r="2" fill="currentColor"/><circle cx="15" cy="4" r="2" fill="currentColor"/></svg>' : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + '<span class="fm-rot">' + { trena: "Trena", laser: "Laser", linha: "Linha" }[q.id] + "</span></button>"; }).join("") +
-(o === "laser" ? "<i></i>" + [["vao", "Vão livre", "Um clique numa face: mede até a primeira superfície em frente"], ["dois", "Dois pontos", "Do 1º ao 2º ponto clicado"], ["altura", "Altura", "Dois pontos, só a diferença na vertical (o eixo Vertical da barra de baixo)"], ["area", "Área", "Clique os cantos e feche no 1º ponto (o comando Área)"]].map(function (q) { return d2 && q[0] !== "vao" && q[0] !== "dois" || q[0] === "altura" && u.S.planta && u.S.planta.on ? "" : '<button type="button" data-fm-laser="' + q[0] + '" aria-pressed="' + (modoLaser(u) === q[0]) + '" title="' + q[2] + '">' + q[1] + "</button>"; }).join("") : "") +
+(o === "laser" ? "<i></i>" + [d2 ? ["vao", "Vão livre", "Um clique numa face: mede até a primeira superfície em frente"] : ["auto", "Automático", "Um clique: perto da janela mede o vão; perto da quina corre a parede; no resto, o vão do ambiente"], ["dois", "Dois pontos", "Do 1º ao 2º ponto clicado"], ["altura", "Altura", "Dois pontos, só a diferença na vertical (o eixo Vertical da barra de baixo)"], ["area", "Área", "Clique os cantos e feche no 1º ponto (o comando Área)"]].map(function (q) { return d2 && q[0] !== "vao" && q[0] !== "dois" || q[0] === "altura" && u.S.planta && u.S.planta.on ? "" : '<button type="button" data-fm-laser="' + q[0] + '" aria-pressed="' + (modoLaser(u) === q[0]) + '" title="' + q[2] + '">' + q[1] + "</button>"; }).join("") : "") +
 '<i></i><button type="button" class="fm-eng" data-fm-painel="1" title="Ferramentas na mão: escolher e ajustar" aria-label="Ferramentas na mão: escolher e ajustar">' + (typeof Icones !== "undefined" ? Icones.get("ajustes", 15) : "\u2026") + "</button>";
 if (!u.barOuve) { u.barOuve = true; b.addEventListener("click", function (e) { var q = e.target.closest ? e.target.closest("button") : null; if (!q) return; e.stopPropagation(); if (q.hasAttribute("data-fm-op")) escolher("medir", q.getAttribute("data-fm-op")); else if (q.hasAttribute("data-fm-laser")) porModo(q.getAttribute("data-fm-laser")); else abrir(); }); ["pointerdown", "pointermove", "pointerup", "dblclick"].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); }); }); }
 if (b.parentNode !== h) h.appendChild(b);
@@ -6208,7 +6324,7 @@ FM().prontas().forEach(function (f) {
 if (f.id !== "medir") return; h += "<h4>" + esc(f.rot) + '</h4><div class="fm-ops" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" class="fm-op" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + (q.id === "linha" ? linhaSvg() : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + "<span>" + esc(q.rot) + "</span><small>" + { trena: "a fita sai e trava no ponto", laser: "um clique mede o vão livre", linha: "seta normal" }[q.id] + "</small></button>"; }).join("") + "</div>";
 });
 h += '<div style="height:12px"></div>';
-if (p.itens.medir === "laser") h += '<div class="fm-campo"><span>O laser mede</span>' + seg("laser", [["vao", "Vão livre, um clique"], ["dois", "Dois pontos"]], "O laser mede") + "</div>";
+if (p.itens.medir === "laser") h += '<div class="fm-campo"><span>O laser mede</span>' + seg("laser", [["auto", "Automático, um clique"], ["dois", "Dois pontos"]], "O laser mede") + "</div>";
 var obras = FM().prontas().filter(function (f) { return f.id !== "medir"; });
 if (obras.length) h += "<h4>As outras ferramentas</h4>" + obras.map(function (f) { return '<div class="fm-ferr" data-fm-linha="' + f.id + '">' + miniatura(f.id) + '<span class="fm-nome"><b>' + esc(f.rot) + "</b><small>" + esc(f.dica) + '</small></span><span class="fm-seg" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + esc(q.rot) + "</button>"; }).join("") + "</span></div>"; }).join("") + '<div style="height:12px"></div>';
 h += '<div class="fm-campo"><span>Tamanho</span>' + seg("tam", [["pequeno", "Pequeno"], ["medio", "Médio"]], "Tamanho") + "</div>";
@@ -6232,8 +6348,8 @@ return false;
 function tinta(t) { return !!(t && t.ownerSVGElement && !(t.classList && t.classList.contains("d2-papel"))); }
 function instalar(S, THREE) {
 if (!FM() || !doc) return false; if (U) fim();
-var u = U = { S: S, THREE: THREE, E: new (FM().Estado)(), modo: null, op: "linha", mx: -999, my: -999, bx: 0, by: 0, v4: new THREE.Vector4(), v3: new THREE.Vector3(), alfa: 0, dentro: false };
-u.mover = function (e) { if (e.isPrimary === false) return; var x = e.clientX - u.x0, y = e.clientY - u.y0, dn = naVista(e); u.toque = e.pointerType === "touch"; if (x === u.mx && y === u.my && dn === u.dentro) return; u.mx = x; u.my = y; u.mt = agora(); u.dentro = dn; if (u.modo === "2d") u.sobre = tinta(e.target); pedir(); };
+var u = U = { S: S, THREE: THREE, E: new (FM().Estado)(), modo: null, op: "linha", mx: -999, my: -999, bx: 0, by: 0, v4: new THREE.Vector4(), v3: new THREE.Vector3(), alfa: 0, dentro: false, mao: global.LaserAuto ? new global.LaserAuto.Mao() : null };
+u.mover = function (e) { if (e.isPrimary === false) return; var x = e.clientX - u.x0, y = e.clientY - u.y0, dn = naVista(e); u.toque = e.pointerType === "touch"; if (u.mao && !u.toque && !e.buttons && dn && u.mx > -900) { if (u.mao.mexeu(x - u.mx, y - u.my)) u.vao = null; } if (x === u.mx && y === u.my && dn === u.dentro) return; u.mx = x; u.my = y; u.mt = agora(); u.dentro = dn; if (u.modo === "2d") u.sobre = tinta(e.target); pedir(); };
 u.baixar = function (e) { medirCaixa(u); u.tocando = true; u.mover(e); };
 u.soltar = function () { u.tocando = false; pedir(); };
 u.sair = function () { u.dentro = false; u.tocando = false; u.vao = null; pedir(); };

@@ -39,6 +39,9 @@
   function AT() { return global.FerramaoAtlas || {}; }
   function agora() { return global.performance && performance.now ? performance.now() : +new Date(); }
   function seco() { try { return !!(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; } }
+  /* o laser de um clique: "auto" (janela, quina ou para a frente) ou "vao" (só para a frente). Nas vistas 2D os dois são o vão livre */
+  function umClique() { return P().laser !== "dois"; }
+  function doLaser(u, x, y) { return P().laser === "auto" && u.S._laserAuto ? u.S._laserAuto(x, y, u.mao ? u.mao.dir : "v") : u.S._vaoLivre(x, y); }
   function geral() { return global.FerramaoGeral || null; }
   function P() { if (!prefs) { var t = null; try { t = global.localStorage.getItem(FM().CHAVE); } catch (e) {} prefs = FM().lerPrefs(t); } return prefs; }
   function grava() { try { global.localStorage.setItem(FM().CHAVE, JSON.stringify(P())); } catch (e) {} }
@@ -155,8 +158,9 @@
    * em diante vinha a fita sozinha, sem a trena na ponta. */
   function fim() { var u = U; if (!u) return; u.E.vai("fora", agora()); calar(u); if (u.raiz && u.raiz.parentNode) u.raiz.parentNode.removeChild(u.raiz); u.cvVis = false; if (u.cv) { u.cv.style.display = "none"; u.cv.width = u.cv.height = 1; u.cvW = 0; u.cp.style.display = "none"; u.val.style.display = "none"; u.cpVis = u.valVis = false; u.chave = ""; } u.A = u.B = u.Bv = null; u.vao = null; clearTimeout(u.tm); clearTimeout(u.tv); u.tv = 0; clearTimeout(u.tf); }   /* ⚠ u.tv = 0: cancelado mas "ligado", a prévia do vão nunca mais olhava (saiu do Medir no meio da espera) */
   function dicaLaser() {
-    var u = U; if (u.op !== "laser" || u.modo !== "3d" || u.area || P().laser !== "vao" || !u.S._hint) return;
+    var u = U; if (u.op !== "laser" || u.modo !== "3d" || u.area || !umClique() || !u.S._hint) return;
     var ic = typeof Icones !== "undefined" ? Icones.get("medir", 15) : "";
+    if (P().laser === "auto" && !(u.S.planta && u.S.planta.on)) { u.S._hint(ic + (u.toque || u.S._ehToque && u.S._ehToque() ? " Laser: toque perto da janela ou da quina da parede e ele mede sozinho." : " Laser: chegue perto da janela ou da quina e clique uma vez. Mouse para os lados deita a trena (largura); para cima e para baixo põe em pé (altura). Esc sai.")); return; }
     u.S._hint(ic + (u.S.planta && u.S.planta.on ? (u.toque || u.S._ehToque && u.S._ehToque() ? " Laser: toque junto à linha da parede e o feixe mede o vão livre até a parede oposta." : " Laser: clique junto à linha da parede e o feixe mede o vão livre até a parede oposta. Esc sai.") : (u.S._ehToque && u.S._ehToque() ? " Laser: toque numa face e o feixe mede o vão livre até a primeira superfície em frente." : " Laser: clique numa face e o feixe mede o vão livre até a primeira superfície em frente. Esc sai.")));
   }
 
@@ -187,15 +191,15 @@
   function solta(t) { var u = U; if (seco() || u.op === "laser" || !(u.comp > 4)) u.E.vai("livre", t); else u.E.recolher(t, u.comp); }
   function mira(sn) {
     var u = U; u.bx = u.mx; u.by = u.my; u.sobre = !!sn; u.ima = sn && sn.p && sn.tipo && sn.tipo !== "face" && sn.tipo !== "livre" ? copia(u, sn.p) : null;
-    if (u.op === "laser" && !u.area && P().laser === "vao" && u.E.fase === "livre" && !u.toque) { if (sn && !sn.mapa) olharVao(); else u.vao = null; }
+    if (u.op === "laser" && !u.area && umClique() && u.E.fase === "livre" && !u.toque) { if (sn && !sn.mapa) olharVao(); else u.vao = null; }
     pedir();
   }
   /* a prévia do vão livre: um raio a mais, FORA do quadro e com freio — nunca ocupa mais que uns 20 % do tempo, por pesado que seja o modelo */
   function olharVao() {
     var u = U; if (u.tv) return;
     u.tv = setTimeout(function () {
-      u.tv = 0; if (u.E.fase !== "livre" || u.op !== "laser" || P().laser !== "vao" || !u.dentro || u.modo !== "2d" && (!u.S.medir || !u.S.medir.on)) return;
-      var t = agora(), v = null; try { v = u.modo === "2d" ? u.m2.vao(u.p2) : u.S._vaoLivre(); } catch (e) {}   /* sem ponto = prévia, de onde a mira está */
+      u.tv = 0; if (u.E.fase !== "livre" || u.op !== "laser" || !umClique() || !u.dentro || u.modo !== "2d" && (!u.S.medir || !u.S.medir.on)) return;
+      var t = agora(), v = null; try { v = u.modo === "2d" ? u.m2.vao(u.p2) : doLaser(u); } catch (e) {}   /* sem ponto = prévia, de onde a mira está */
       var c = agora() - t; ST.vao.push(c); if (ST.vao.length > 200) ST.vao.shift(); u.prox = agora() + Math.max(50, c * 4);
       u.vao = v && (v.ok || v.motivo === "aberto") ? v : null; pedir();
     }, Math.max(0, (u.prox || 0) - agora()));
@@ -203,8 +207,9 @@
   /* o clique da trena chega aqui antes de virar 1º ponto: com o laser em "vão livre", mede direto. Devolve true se mediu. */
   function vaoNoClique(e, sn) {
     var u = U; if (!u) return false; u.semOposta = null;
-    if (u.modo !== "3d" || op() !== "laser" || P().laser !== "vao" || !sn || sn.mapa) return false;   /* ponto do mapa: a medida tem aviso próprio e segue em dois pontos */
-    var v = u.S._vaoLivre(e.clientX, e.clientY); if (v.ok && u.S._medirVao(v)) return true;
+    if (u.modo !== "3d" || op() !== "laser" || !umClique() || !sn || sn.mapa) return false;   /* ponto do mapa: a medida tem aviso próprio e segue em dois pontos */
+    if (e.pointerType === "touch" && u.mao) u.mao.dir = "h";   /* o dedo não tem gesto antes do toque: vale a largura, que é o que mais se mede */
+    var v = doLaser(u, e.clientX, e.clientY); if (v.ok && u.S._medirVao(v)) return true;
     u.semOposta = v.motivo; return false;
   }
 
@@ -216,7 +221,7 @@
     if (q === "desliga") { desligar(); return; }
     if (u.op === "linha" || u.E.fase === "fora") return;
     var t = agora();
-    if (q === "mira") { if (u.op === "laser" && P().laser === "vao" && u.E.fase === "livre" && !u.toque && u.m2.vao) { u.p2 = x; olharVao(); } return; }
+    if (q === "mira") { if (u.op === "laser" && umClique() && u.E.fase === "livre" && !u.toque && u.m2.vao) { u.p2 = x; olharVao(); } return; }
     if (!x.b) { prende(x.a, t); u.ima = x.a.snap ? copia(u, x.a) : null; }
     else if (x.fim) { u.B = copia(u, x.b); trava({ ok: true, a: x.a, b: x.b, txt: x.txt, vao: u.E.fase !== "puxando" }, t); }
     else { u.B = copia(u, x.b); u.txt = x.txt; u.ima = x.b.snap ? copia(u, x.b) : null; if (!u.Bv) u.Bv = copia(u, x.b); }
@@ -224,7 +229,7 @@
   }
 
   /* o clique na vista 2D com o laser em "vão livre": o vão a partir do ponto, ou null quando não é o caso */
-  function m2vao(p) { var u = U; return u && u.modo === "2d" && op() === "laser" && P().laser === "vao" && u.m2 && u.m2.vao ? u.m2.vao(p) : null; }
+  function m2vao(p) { var u = U; return u && u.modo === "2d" && op() === "laser" && umClique() && u.m2 && u.m2.vao ? u.m2.vao(p) : null; }
 
   /* ---------------------------------------------------------------
    * O QUADRO
@@ -448,12 +453,12 @@
   function linhaSvg() { return '<svg viewBox="0 0 120 74" aria-hidden="true"><path d="M22 54 98 20" stroke="#22c55e" stroke-width="2.4" fill="none"/><g fill="none" stroke="#22c55e" stroke-width="2"><circle cx="22" cy="54" r="4.5"/><circle cx="98" cy="20" r="4.5"/></g></svg>'; }
   /* OS QUATRO MODOS DO LASER. Só "vão" e "dois pontos" são daqui; Altura é a trena com o eixo Vertical travado e Área é o
    * comando Área: os dois já existem no modelador e são eles que calculam. (Volume o modelador só tem no Ambiente.) */
-  function modoLaser(u) { return u.area ? "area" : P().laser === "vao" ? "vao" : u.modo !== "2d" && u.S.medir && u.S.medir.eixo === "v" && !(u.S.planta && u.S.planta.on) ? "altura" : "dois"; }
+  function modoLaser(u) { return u.area ? "area" : umClique() ? (u.modo === "2d" || P().laser === "vao" ? "vao" : "auto") : u.modo !== "2d" && u.S.medir && u.S.medir.eixo === "v" && !(u.S.planta && u.S.planta.on) ? "altura" : "dois"; }
   function porModo(v) {
     var u = U, S = u && u.S; if (!S) return false;
     if (v === "area") { if (!u.area && S._setArea) S._setArea(true); return true; }
-    if (S.medir && v !== "vao") { if (v === "altura") S.medir.eixo = "v"; else if (S.medir.eixo === "v") S.medir.eixo = "livre"; }
-    P().laser = v === "vao" ? "vao" : "dois"; if (u.area) { grava(); S._setMedir(true); } else { if (S._pintarEixo) S._pintarEixo(); mudar("laser", P().laser); }
+    if (S.medir && v !== "vao" && v !== "auto") { if (v === "altura") S.medir.eixo = "v"; else if (S.medir.eixo === "v") S.medir.eixo = "livre"; }
+    P().laser = v === "auto" || v === "vao" && u.modo === "2d" ? "auto" : v === "vao" ? "vao" : "dois"; if (u.area) { grava(); S._setMedir(true); } else { if (S._pintarEixo) S._pintarEixo(); mudar("laser", P().laser); }
     return true;
   }
   function barra(on) {
@@ -463,7 +468,7 @@
     if (!vis || !h) { if (u.bar && u.bar.parentNode) u.bar.parentNode.removeChild(u.bar); return; }
     estilos(); var o = op(), d2 = u.modo === "2d", b = u.bar || (u.bar = el("div", "", { "class": "fm-barra", "data-bim": "ferramao-barra", role: "group", "aria-label": "Ferramenta de medir" }));
     b.innerHTML = FM().ferramenta("medir").opcoes.map(function (q) { return '<button type="button" data-fm-op="' + q.id + '" aria-pressed="' + (o === q.id) + '" title="' + esc(q.rot) + '">' + (q.id === "linha" ? '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 14 15 4" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="3" cy="14" r="2" fill="currentColor"/><circle cx="15" cy="4" r="2" fill="currentColor"/></svg>' : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + '<span class="fm-rot">' + { trena: "Trena", laser: "Laser", linha: "Linha" }[q.id] + "</span></button>"; }).join("") +
-      (o === "laser" ? "<i></i>" + [["vao", "Vão livre", "Um clique numa face: mede até a primeira superfície em frente"], ["dois", "Dois pontos", "Do 1º ao 2º ponto clicado"], ["altura", "Altura", "Dois pontos, só a diferença na vertical (o eixo Vertical da barra de baixo)"], ["area", "Área", "Clique os cantos e feche no 1º ponto (o comando Área)"]].map(function (q) { return d2 && q[0] !== "vao" && q[0] !== "dois" || q[0] === "altura" && u.S.planta && u.S.planta.on ? "" : '<button type="button" data-fm-laser="' + q[0] + '" aria-pressed="' + (modoLaser(u) === q[0]) + '" title="' + q[2] + '">' + q[1] + "</button>"; }).join("") : "") +
+      (o === "laser" ? "<i></i>" + [d2 ? ["vao", "Vão livre", "Um clique numa face: mede até a primeira superfície em frente"] : ["auto", "Automático", "Um clique: perto da janela mede o vão; perto da quina corre a parede; no resto, o vão do ambiente"], ["dois", "Dois pontos", "Do 1º ao 2º ponto clicado"], ["altura", "Altura", "Dois pontos, só a diferença na vertical (o eixo Vertical da barra de baixo)"], ["area", "Área", "Clique os cantos e feche no 1º ponto (o comando Área)"]].map(function (q) { return d2 && q[0] !== "vao" && q[0] !== "dois" || q[0] === "altura" && u.S.planta && u.S.planta.on ? "" : '<button type="button" data-fm-laser="' + q[0] + '" aria-pressed="' + (modoLaser(u) === q[0]) + '" title="' + q[2] + '">' + q[1] + "</button>"; }).join("") : "") +
       '<i></i><button type="button" class="fm-eng" data-fm-painel="1" title="Ferramentas na mão: escolher e ajustar" aria-label="Ferramentas na mão: escolher e ajustar">' + (typeof Icones !== "undefined" ? Icones.get("ajustes", 15) : "\u2026") + "</button>";
     if (!u.barOuve) { u.barOuve = true; b.addEventListener("click", function (e) { var q = e.target.closest ? e.target.closest("button") : null; if (!q) return; e.stopPropagation(); if (q.hasAttribute("data-fm-op")) escolher("medir", q.getAttribute("data-fm-op")); else if (q.hasAttribute("data-fm-laser")) porModo(q.getAttribute("data-fm-laser")); else abrir(); }); ["pointerdown", "pointermove", "pointerup", "dblclick"].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); }); }); }
     if (b.parentNode !== h) h.appendChild(b);
@@ -499,7 +504,7 @@
       if (f.id !== "medir") return; h += "<h4>" + esc(f.rot) + '</h4><div class="fm-ops" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" class="fm-op" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + (q.id === "linha" ? linhaSvg() : '<img alt="" src="' + PASTA + q.id + '-foto.webp">') + "<span>" + esc(q.rot) + "</span><small>" + { trena: "a fita sai e trava no ponto", laser: "um clique mede o vão livre", linha: "seta normal" }[q.id] + "</small></button>"; }).join("") + "</div>";
     });
     h += '<div style="height:12px"></div>';
-    if (p.itens.medir === "laser") h += '<div class="fm-campo"><span>O laser mede</span>' + seg("laser", [["vao", "Vão livre, um clique"], ["dois", "Dois pontos"]], "O laser mede") + "</div>";
+    if (p.itens.medir === "laser") h += '<div class="fm-campo"><span>O laser mede</span>' + seg("laser", [["auto", "Automático, um clique"], ["dois", "Dois pontos"]], "O laser mede") + "</div>";
     var obras = FM().prontas().filter(function (f) { return f.id !== "medir"; });
     if (obras.length) h += "<h4>As outras ferramentas</h4>" + obras.map(function (f) { return '<div class="fm-ferr" data-fm-linha="' + f.id + '">' + miniatura(f.id) + '<span class="fm-nome"><b>' + esc(f.rot) + "</b><small>" + esc(f.dica) + '</small></span><span class="fm-seg" role="radiogroup" aria-label="' + esc(f.rot) + '">' + f.opcoes.map(function (q) { return '<button type="button" role="radio" data-fm-op="' + f.id + ":" + q.id + '" aria-checked="' + (p.itens[f.id] === q.id) + '">' + esc(q.rot) + "</button>"; }).join("") + "</span></div>"; }).join("") + '<div style="height:12px"></div>';
     h += '<div class="fm-campo"><span>Tamanho</span>' + seg("tam", [["pequeno", "Pequeno"], ["medio", "Médio"]], "Tamanho") + "</div>";
@@ -529,8 +534,8 @@
   function tinta(t) { return !!(t && t.ownerSVGElement && !(t.classList && t.classList.contains("d2-papel"))); }
   function instalar(S, THREE) {
     if (!FM() || !doc) return false; if (U) fim();
-    var u = U = { S: S, THREE: THREE, E: new (FM().Estado)(), modo: null, op: "linha", mx: -999, my: -999, bx: 0, by: 0, v4: new THREE.Vector4(), v3: new THREE.Vector3(), alfa: 0, dentro: false };
-    u.mover = function (e) { if (e.isPrimary === false) return; var x = e.clientX - u.x0, y = e.clientY - u.y0, dn = naVista(e); u.toque = e.pointerType === "touch"; if (x === u.mx && y === u.my && dn === u.dentro) return; u.mx = x; u.my = y; u.mt = agora(); u.dentro = dn; if (u.modo === "2d") u.sobre = tinta(e.target); pedir(); };
+    var u = U = { S: S, THREE: THREE, E: new (FM().Estado)(), modo: null, op: "linha", mx: -999, my: -999, bx: 0, by: 0, v4: new THREE.Vector4(), v3: new THREE.Vector3(), alfa: 0, dentro: false, mao: global.LaserAuto ? new global.LaserAuto.Mao() : null };
+    u.mover = function (e) { if (e.isPrimary === false) return; var x = e.clientX - u.x0, y = e.clientY - u.y0, dn = naVista(e); u.toque = e.pointerType === "touch"; if (u.mao && !u.toque && !e.buttons && dn && u.mx > -900) { if (u.mao.mexeu(x - u.mx, y - u.my)) u.vao = null; } if (x === u.mx && y === u.my && dn === u.dentro) return; u.mx = x; u.my = y; u.mt = agora(); u.dentro = dn; if (u.modo === "2d") u.sobre = tinta(e.target); pedir(); };
     u.baixar = function (e) { medirCaixa(u); u.tocando = true; u.mover(e); };
     u.soltar = function () { u.tocando = false; pedir(); };
     u.sair = function () { u.dentro = false; u.tocando = false; u.vao = null; pedir(); };

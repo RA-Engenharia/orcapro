@@ -46,6 +46,10 @@
   </script>
   <link rel="icon" type="image/svg+xml" href="img/logo-icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
+  <!-- ⚠ O PROGRAMA NATIVBIM (?app=bim) É A MESMA PÁGINA (30/12/2026, pedido 298): a janela e a barra de tarefas pegam o ícone e o nome daqui, e saíam com os
+       do OrçaPRO. Tem de ser aqui no alto, antes de o navegador ler o ícone. O manifest sai porque o ícone dele também é o do OrçaPRO. -->
+  <script data-janela-bim>(function () { if (!/[?&]app=bim(&|$)/.test(location.search || "") || /[?&]demo=1/.test(location.search || "")) return;
+    var i = document.querySelector('link[rel="icon"]'), m = document.querySelector('link[rel="manifest"]'); if (i) i.setAttribute("href", "img/nativbim.svg"); if (m) m.parentNode.removeChild(m); document.title = "NativBIM 2027"; })();</script>
   <meta name="theme-color" content="#0a1d39">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -381,6 +385,7 @@
   <script src="js/bimtrenamapa.js"></script>
   <script src="js/ferramao.js"></script>   <!-- FERRAMENTA NA MÃO: motor, mapa das fotos (gerado) e desenho; quem mede é a trena de sempre -->
   <script src="js/ferramaoatlas.js"></script>
+  <script src="js/laserauto.js"></script>   <!-- a trena a laser como a de verdade: vão da janela e parede de quina a quina, com um clique (297) -->
   <script src="js/ferramaoui.js"></script>
   <script src="js/ferramaogeral.js"></script>   <!-- as outras doze: colher, chave grifo, rolo… acompanham o cursor do comando em uso -->
   <script src="js/bimset.js"></script>

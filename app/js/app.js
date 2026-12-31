@@ -161,7 +161,7 @@
          republica portais: duas janelas aplicando o mesmo update ao mesmo
          tempo é risco, e isso é trabalho da janela principal. */
       this._appBim = !rotaJan && !/[?&]demo=1/.test(location.search || "") && /[?&]app=bim(&|$)/.test(location.search || "");
-      if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "NativBIM"; } catch (eAb) {} }
+      if (this._appBim) { try { document.body.classList.add("programa-bim"); document.title = "NativBIM 2027"; } catch (eAb) {} }
 
       // MODO DEMO (?demo=1) — orçamento genérico para vitrine/teste na página de vendas
       if (/[?&]demo=1/.test(location.search || "")) { return this._iniciarDemo(location.search || ""); }

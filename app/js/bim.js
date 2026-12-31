@@ -12508,12 +12508,37 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (!o) return { ok: false, motivo: 'aberto', a: a, n: n };
     return { ok: true, a: a, b: a.clone().add(n.clone().multiplyScalar(o.dist)), d: o.dist, n: n, nome: nomeDaPeca(o.obj), de: nomeDaPeca(hit.object), texto: fmtDist(o.dist) + ' (vão livre)' };
   };
+  /* A TRENA COMO A DE VERDADE (30/12/2026, js/laserauto.js): janela, porta e quina de parede medem ao longo; no resto, o vão para a frente de sempre.
+     `dir` = "h" (deitada) ou "v" (em pé), pelo gesto do mouse. Na planta do 3D não vale: lá o que se vê é o topo das coisas.
+     ⚠ no CLIQUE a lista das peças é refeita na hora: o que grava a medida não pode vir de lista guardada */
+  var _lasA = null, _lasJ = { L: null, j: [] };
+  S._laserAuto = function (cx, cy, dir) {
+    var previa = cx == null, um = _ultimaMira; if (!window.LaserAuto || planta.on || previa && !um) return S._vaoLivre(cx, cy);
+    var x = previa ? um.x : cx, y = previa ? um.y : cy, mesma = !!um && !!um.hit && Math.abs(um.x - x) < 0.5 && Math.abs(um.y - y) < 0.5 && visivelParaRaio(um.hit.object) && um.chave === chaveDaCena(), hit = mesma ? um.hit : raycastEm(x, y);
+    if (!hit || !hit.face) return S._vaoLivre(cx, cy);
+    if (!previa) _vaoL.t = -1e9;
+    _lasA = _lasA || window.LaserAuto.criar(THREE); _rayVao.layers.mask = ray.layers.mask; _rayVao.near = 0; vaoPerto(new THREE.Ray(hit.point, new THREE.Vector3(0, 1, 0)), 1);
+    if (_lasJ.L !== _vaoL) _lasJ = { L: _vaoL, j: _lasA.aberturas(_vaoL.o.filter(function (o) { return window.LaserAuto.abertura(o) && visivelParaRaio(o); })) };
+    function normal(h) { var mw = h.object.matrixWorld; if (h.object.isInstancedMesh && h.instanceId != null) { var mi = new THREE.Matrix4(); h.object.getMatrixAt(h.instanceId, mi); mw = new THREE.Matrix4().multiplyMatrices(mw, mi); } return h.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(mw)).normalize(); }
+    function lanca(o, d, ate, ignora) {
+      _rayVao.set(o, d); _rayVao.far = ate; var l = _rayVao.intersectObjects(vaoPerto(_rayVao.ray, ate), false), r = [];
+      for (var i = 0; i < l.length && !r.length; i++) if (visivelParaRaio(l[i].object) && !foraDoClip(l[i].point) && !(ignora && ignora(l[i].object))) r.push({ d: l[i].distance, o: l[i].object, i: l[i].object.isInstancedMesh ? l[i].instanceId : null, p: l[i].point });
+      return r;
+    }
+    var n = normal(hit), pc = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), olhar = camera.isPerspectiveCamera ? hit.point.clone().sub(pc) : camera.getWorldDirection(new THREE.Vector3()); if (n.dot(olhar) > 0) n.negate();
+    /* o alcance da quina também em pixels: de longe, 35 cm viram meia dúzia deles e ninguém acerta */
+    var alt = canvasEl.getBoundingClientRect().height || 1, mpx = camera.isPerspectiveCamera ? 2 * olhar.length() * Math.tan(camera.fov * Math.PI / 360) / alt / (camera.zoom || 1) : (camera.top - camera.bottom) / (camera.zoom || 1) / alt, v = null;
+    try { v = _lasA.medir({ p: hit.point.clone(), n: n, o: hit.object, i: hit.object.isInstancedMesh ? hit.instanceId : null }, dir, _lasJ.j, lanca, Math.min(1.2, 26 * mpx)); } catch (e) { if (window.console) console.error('laser automático:', e); }
+    if (!v) return S._vaoLivre(cx, cy);
+    v.nome = v.tipo === 'abertura' ? nomeDaPeca(v.alvo) : v.alvo ? nomeDaPeca(v.alvo) : 'fim da parede'; v.de = nomeDaPeca(hit.object); v.texto = fmtDist(v.d) + ' (' + v.rot + ')'; v.auto = true;
+    return v;
+  };
   /* grava o vão como QUALQUER medida da trena: mesma linha, mesma etiqueta, mesma lista (ponto de vista), mesmo desfazer */
   S._medirVao = function (v) {
     if (!medir.on || !v || !v.ok) return false;
-    var ok = desenharMedida(v.a, v.b, false, 'vão livre', []); if (!ok) return false;
+    var ok = desenharMedida(v.a, v.b, false, v.rot || 'vão livre', []); if (!ok) return false;
     medir.pts = []; atualizarElastico(null); marcarFechamento();
-    S._hint((typeof Icones !== 'undefined' ? Icones.get('medir', 15) : '') + ' Vão livre: ' + fmtDist(v.d) + (v.nome ? ', até: ' + v.nome : '') + (ehToque() ? '. Toque em outra face.' : '. Clique em outra face, ou Esc para sair.'));
+    S._hint((typeof Icones !== 'undefined' ? Icones.get('medir', 15) : '') + ' ' + (v.rot ? v.rot.charAt(0).toUpperCase() + v.rot.slice(1) : 'Vão livre') + ': ' + fmtDist(v.d) + (v.nome ? (v.tipo === 'abertura' ? ', ' : ', até: ') + v.nome : '') + (ehToque() ? '. Toque em outra face.' : '. Clique em outra face, ou Esc para sair.'));
     maoDiz('medida', { ok: true, vao: true, a: pxyz(v.a), b: pxyz(v.b), txt: medir.ultima.rotulo, nome: v.nome });
     return true;
   };
