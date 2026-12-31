@@ -1,4 +1,4 @@
-/*RA:13735336f7a95dcdff52709403c2dc2d:a8d285bbf8f295e129d01d5415a2bdb3*/
+/*RA:23576d84242fe6f2b6010c0cca888a06:5049adc2da55f5290237eaad7d430d55*/
 (function (a) {
 "use strict";
 function b(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
@@ -74,7 +74,7 @@ var n = [
 "componentes", "gerar-ambientes", "editar-contorno", "apoiar", "chamada-circular", "padrao-cotas-projeto",
 "p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
 "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
-"exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
+"exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar", "carimbo-carregar",
 "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe", "hid-vista-calculo",
 "alv-ver", "alv-ferro-sel", "alv-ferro-sempre", "alv-ferro-nunca", "alv-blocos-estilo", "alv-blocos-sempre", "alv-blocos-nunca",
 "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",

@@ -17027,9 +17027,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Bb;
 try {
 (function (a) {
 "use strict";
-function b(n, o) { var p = +n; return isFinite(p) ? p : (o == null ? 0 : o); }
-function c(n) { return Math.round(n * 100) / 100; }
-function d(n) { return String(n == null ? "" : n); }
+function b(p, q) { var r = +p; return isFinite(r) ? r : (q == null ? 0 : q); }
+function c(p) { return Math.round(p * 100) / 100; }
+function d(p) { return String(p == null ? "" : p); }
 var e = {
 "Título": "obra", "Projeto - Título": "obra", "Projeto - Endereço": "local", "Projeto - Cliente": "proprietario",
 "Pavimento": "pavimento", "Desenho - Pavimento": "pavimento", "Conteúdo da Prancha": "conteudo", "Desenho - Título": "conteudo",
@@ -17037,147 +17037,172 @@ var e = {
 "Revisões - Números": "revNumero", "Revisões - Comentários": "revDescricao", "Revisões - Datas": "revData", "Revisões - Autores": "revAutor",
 "Projeto - Tipo": "projeto", "Disciplina": "projeto", "Conferência": "revisor"
 };
-function f(n, o) {
-o = o || {};
-var p = n.objs, q, r = Object.keys(p);
-function s(P) { return P ? p[P] || null : null; }
-function t(P) { var Q = s(P); return Q ? { x: b(Q.x), y: b(Q.y) } : null; }
-var u = [], v = [], w = [], x = [], y = [], z = [];
-r.forEach(function (P) {
-var Q = p[P];
-if (Q._c === "TCadHatch") u.push(Q); else if (Q._c === "TCadLine") v.push(Q); else if (Q._c === "TCadPolygon") w.push(Q);
-else if (Q._c === "TCadText" || Q._c === "TCadField") x.push(Q); else if (Q._c === "TCadCircle") y.push(Q); else if (Q._c === "TCadImage") z.push(Q);
+function f(p, q) {
+q = q || {};
+var r = p.objs, s, t = Object.keys(r);
+function u(R) { return R ? r[R] || null : null; }
+function v(R) { var S = u(R); return S ? { x: b(S.x), y: b(S.y) } : null; }
+var w = [], x = [], y = [], z = [], A = [], B = [];
+t.forEach(function (R) {
+var S = r[R];
+if (S._c === "TCadHatch") w.push(S); else if (S._c === "TCadLine") x.push(S); else if (S._c === "TCadPolygon") y.push(S);
+else if (S._c === "TCadText" || S._c === "TCadField") z.push(S); else if (S._c === "TCadCircle") A.push(S); else if (S._c === "TCadImage") B.push(S);
 });
-var A = 1e9, B = -1e9, C = 1e9, D = -1e9;
-function E(P) { if (!P) return; A = Math.min(A, P.x); B = Math.max(B, P.x); C = Math.min(C, P.y); D = Math.max(D, P.y); }
-v.forEach(function (P) { E(t(P.initialPos)); E(t(P.finalPos)); });
-w.concat(u).forEach(function (P) { (P.points || []).forEach(function (Q) { E(t(Q)); }); });
-if (!(B > A)) throw new Error("A folha não tem moldura nem linhas: não achei o carimbo neste arquivo.");
-var F = o.xMin;
-if (F == null) {
-F = 1e9;
-u.forEach(function (P) { (P.points || []).forEach(function (Q) { var R = t(Q); if (R && R.x > (A + B) / 2) F = Math.min(F, R.x); }); });
-if (F === 1e9) x.forEach(function (P) { var Q = t(P.position); if (Q && Q.x > (A + B) / 2) F = Math.min(F, Q.x - 0.1); });
+var C = 1e9, D = -1e9, E = 1e9, F = -1e9;
+function G(R) { if (!R) return; C = Math.min(C, R.x); D = Math.max(D, R.x); E = Math.min(E, R.y); F = Math.max(F, R.y); }
+x.forEach(function (R) { G(v(R.initialPos)); G(v(R.finalPos)); });
+y.concat(w).forEach(function (R) { (R.points || []).forEach(function (S) { G(v(S)); }); });
+if (!(D > C)) throw new Error("A folha não tem moldura nem linhas: não achei o carimbo neste arquivo.");
+var H = q.xMin;
+if (H == null) {
+H = 1e9;
+w.forEach(function (R) { (R.points || []).forEach(function (S) { var T = v(S); if (T && T.x > (C + D) / 2) H = Math.min(H, T.x); }); });
+if (H === 1e9) z.forEach(function (R) { var S = v(R.position); if (S && S.x > (C + D) / 2) H = Math.min(H, S.x - 0.1); });
 }
-if (!(F < B)) throw new Error("Não achei a coluna do carimbo na metade direita da folha.");
-var G = B, H = D, I = C, J = 10;
-function K(P) { return c((P - F) * J); }
-function L(P) { return c((H - P) * J); }
-var M = { versao: 1, origem: "QiBuilder", nome: o.nome || "Carimbo importado", w: c((G - F) * J), h: c((H - I) * J),
-papel: { w: c((B - A) * J), h: c((D - C) * J) }, linhas: [], faixas: [], textos: [], logo: null, logoImagem: "" };
-var N = 0.02;
-function O(P, Q, R) {
-if (!P || !Q) return;
-if (P.x < F - N && Q.x < F - N) return;
-if (P.x < F - N || Q.x < F - N) {
-var S = (F - P.x) / (Q.x - P.x), T = { x: F, y: P.y + S * (Q.y - P.y) };
-if (P.x < F) P = T; else Q = T;
+if (!(H < D)) throw new Error("Não achei a coluna do carimbo na metade direita da folha.");
+var I = D, J = F, K = E, L = 10;
+function M(R) { return c((R - H) * L); }
+function N(R) { return c((J - R) * L); }
+var O = { versao: 1, origem: "QiBuilder", nome: q.nome || "Carimbo importado", w: c((I - H) * L), h: c((J - K) * L),
+papel: { w: c((D - C) * L), h: c((F - E) * L) }, linhas: [], faixas: [], textos: [], logo: null, logoImagem: "" };
+var P = 0.02;
+function Q(R, S, T) {
+if (!R || !S) return;
+if (R.x < H - P && S.x < H - P) return;
+if (R.x < H - P || S.x < H - P) {
+var U = (H - R.x) / (S.x - R.x), V = { x: H, y: R.y + U * (S.y - R.y) };
+if (R.x < H) R = V; else S = V;
 }
-M.linhas.push({ x1: K(P.x), y1: L(P.y), x2: K(Q.x), y2: L(Q.y), pena: c(Math.max(0.13, b(R, 25) / 100)) });
+O.linhas.push({ x1: M(R.x), y1: N(R.y), x2: M(S.x), y2: N(S.y), pena: c(Math.max(0.13, b(T, 25) / 100)) });
 }
-v.forEach(function (P) { O(t(P.initialPos), t(P.finalPos), P.lineWidth); });
-w.forEach(function (P) {
-var Q = (P.points || []).map(t).filter(Boolean), R;
-for (R = 0; R + 1 < Q.length; R++) O(Q[R], Q[R + 1], P.lineWidth);
-if (P.closed && Q.length > 2) O(Q[Q.length - 1], Q[0], P.lineWidth);
+x.forEach(function (R) { Q(v(R.initialPos), v(R.finalPos), R.lineWidth); });
+y.forEach(function (R) {
+var S = (R.points || []).map(v).filter(Boolean), T;
+for (T = 0; T + 1 < S.length; T++) Q(S[T], S[T + 1], R.lineWidth);
+if (R.closed && S.length > 2) Q(S[S.length - 1], S[0], R.lineWidth);
 });
-u.forEach(function (P) {
-var Q = (P.points || []).map(t).filter(Boolean);
-if (Q.length < 3) return;
-var R = Q.map(function (X) { return X.x; }), S = Q.map(function (X) { return X.y; });
-var T = Math.max(F, Math.min.apply(null, R)), U = Math.max.apply(null, R), V = Math.min.apply(null, S), W = Math.max.apply(null, S);
-if (U <= F) return;
-M.faixas.push({ x: K(T), y: L(W), w: c((U - T) * J), h: c((W - V) * J) });
+w.forEach(function (R) {
+var S = (R.points || []).map(v).filter(Boolean);
+if (S.length < 3) return;
+var T = S.map(function (Z) { return Z.x; }), U = S.map(function (Z) { return Z.y; });
+var V = Math.max(H, Math.min.apply(null, T)), W = Math.max.apply(null, T), X = Math.min.apply(null, U), Y = Math.max.apply(null, U);
+if (W <= H) return;
+O.faixas.push({ x: M(V), y: N(Y), w: c((W - V) * L), h: c((Y - X) * L) });
 });
-y.forEach(function (P) {
-var Q = t(P.center), R = b(P.radiusX), S = 12, T;
-if (!Q || Q.x < F) return;
-for (T = 0; T < S; T++) {
-var U = 2 * Math.PI * T / S, V = 2 * Math.PI * (T + 1) / S;
-O({ x: Q.x + R * Math.cos(U), y: Q.y + R * Math.sin(U) }, { x: Q.x + R * Math.cos(V), y: Q.y + R * Math.sin(V) }, P.lineWidth);
+A.forEach(function (R) {
+var S = v(R.center), T = b(R.radiusX), U = 12, V;
+if (!S || S.x < H) return;
+for (V = 0; V < U; V++) {
+var W = 2 * Math.PI * V / U, X = 2 * Math.PI * (V + 1) / U;
+Q({ x: S.x + T * Math.cos(W), y: S.y + T * Math.sin(W) }, { x: S.x + T * Math.cos(X), y: S.y + T * Math.sin(X) }, R.lineWidth);
 }
 });
-x.forEach(function (P) {
-var Q = t(P.position), R = s(P.font);
-if (!Q || Q.x < F - N) return;
-var S = c(b(R && R.height, 0.2) * J), T = P._c === "TCadField" ? s(P.field) : null;
-var U = P.horizAlignment === 1 ? "C" : (P.horizAlignment === 2 ? "D" : "E");
-var V = { s: d(P.text), x: K(Q.x), y: L(Q.y), h: S, al: U, va: b(P.vertAlignment), negrito: !!(R && R.bold) };
-if (P.textWrap) V.largura = c(b(P.width) * J);
-if (T) { V.qiCampo = d(T.name); var W = V.qiCampo.replace(/°/g, "º"); if (e[W]) V.campo = e[W]; }
-M.textos.push(V);
+z.forEach(function (R) {
+var S = v(R.position), T = u(R.font);
+if (!S || S.x < H - P) return;
+var U = c(b(T && T.height, 0.2) * L), V = R._c === "TCadField" ? u(R.field) : null;
+var W = R.horizAlignment === 1 ? "C" : (R.horizAlignment === 2 ? "D" : "E");
+var X = { s: d(R.text), x: M(S.x), y: N(S.y), h: U, al: W, va: b(R.vertAlignment), negrito: !!(T && T.bold) };
+if (R.textWrap) X.largura = c(b(R.width) * L);
+if (V) { X.qiCampo = d(V.name); var Y = X.qiCampo.replace(/°/g, "º"); if (e[Y]) X.campo = e[Y]; }
+O.textos.push(X);
 });
-z.forEach(function (P) {
-var Q = (P.points || []).map(t).filter(Boolean);
-if (Q.length < 2) return;
-var R = Q.map(function (Y) { return Y.x; }), S = Q.map(function (Y) { return Y.y; });
-var T = Math.min.apply(null, R), U = Math.max.apply(null, R), V = Math.max.apply(null, S), W = Math.min.apply(null, S);
-if (U < F) return;
-M.logo = { x: K(T), y: L(V), w: c((U - T) * J), h: c((V - W) * J) };
-var X = P.imageBlob;
-if (X && X.length > 8 && X[0] === 0x89 && X[1] === 0x50) M.logoImagem = "data:image/png;base64," + g(X);
-else if (X && X.length > 3 && X[0] === 0xFF && X[1] === 0xD8) M.logoImagem = "data:image/jpeg;base64," + g(X);
+B.forEach(function (R) {
+var S = (R.points || []).map(v).filter(Boolean);
+if (S.length < 2) return;
+var T = S.map(function (_) { return _.x; }), U = S.map(function (_) { return _.y; });
+var V = Math.min.apply(null, T), W = Math.max.apply(null, T), X = Math.max.apply(null, U), Y = Math.min.apply(null, U);
+if (W < H) return;
+O.logo = { x: M(V), y: N(X), w: c((W - V) * L), h: c((X - Y) * L) };
+var Z = R.imageBlob;
+if (Z && Z.length > 8 && Z[0] === 0x89 && Z[1] === 0x50) O.logoImagem = "data:image/png;base64," + g(Z);
+else if (Z && Z.length > 3 && Z[0] === 0xFF && Z[1] === 0xD8) O.logoImagem = "data:image/jpeg;base64," + g(Z);
 });
-return M;
+return O;
 }
-function g(n) {
-if (typeof Buffer !== "undefined" && Buffer.from) return Buffer.from(n).toString("base64");
-var o = "", p, q = 8192;
-for (p = 0; p < n.length; p += q) o += String.fromCharCode.apply(null, Array.prototype.slice.call(n.subarray(p, p + q)));
-return a.btoa(o);
+function g(p) {
+if (typeof Buffer !== "undefined" && Buffer.from) return Buffer.from(p).toString("base64");
+var q = "", r, s = 8192;
+for (r = 0; r < p.length; r += s) q += String.fromCharCode.apply(null, Array.prototype.slice.call(p.subarray(r, r + s)));
+return a.btoa(q);
 }
-function h(n) {
-if (!n || n.versao !== 1 || !(b(n.w) > 20) || !(b(n.h) > 20) || !Array.isArray(n.linhas) || !Array.isArray(n.textos)) return null;
-return n;
+function h(p) {
+if (!p || p.versao !== 1 || !(b(p.w) > 20) || !(b(p.h) > 20) || !Array.isArray(p.linhas) || !Array.isArray(p.textos)) return null;
+return p;
 }
-function i(n, o) { return d(n).length * o / 0.716 * 0.58; }
-function j(n, o, p) {
-var q = [];
-d(n).split(/\r?\n/).forEach(function (r) {
-if (!(p > 0) || i(r, o) <= p) { q.push(r); return; }
-var s = r.split(" "), t = "";
-s.forEach(function (u) {
-var v = t ? t + " " + u : u;
-if (i(v, o) > p && t) { q.push(t); t = u; } else t = v;
+var i = { obra: 1, local: 1, proprietario: 1, pavimento: 1, conteudo: 1, data: 1, escala: 1, folhaN: 1, folhas: 1, revNumero: 1, revDescricao: 1, revData: 1, revAutor: 1, projeto: 1, revisor: 1 };
+function j(p) {
+var q; try { q = JSON.parse(d(p).replace(/^\uFEFF/, "")); } catch (v) { throw new Error("O arquivo não é um carimbo do OrçaPRO (não consegui ler)."); }
+if (!h(q)) throw new Error("O arquivo não é um carimbo do OrçaPRO (faltam medidas, linhas ou textos).");
+function r(v, w) { if (typeof v !== "number" || !isFinite(v) || Math.abs(v) > 5000) throw new Error("Carimbo com medida inválida em " + w + "."); return c(v); }
+function s(v, w) { if (v == null) return []; if (!Array.isArray(v) || v.length > 5000) throw new Error("Carimbo com " + w + " inválidas."); return v; }
+function t(v, w) { return { x: r(v && v.x, w), y: r(v && v.y, w), w: r(v && v.w, w), h: r(v && v.h, w) }; }
+var u = { versao: 1, origem: d(q.origem).slice(0, 40), nome: (d(q.nome) || "Carimbo importado").slice(0, 120), w: r(q.w, "largura"), h: r(q.h, "altura"), papel: null, logo: null, logoImagem: "" };
+u.papel = q.papel ? { w: r(q.papel.w, "papel"), h: r(q.papel.h, "papel") } : { w: u.w, h: u.h };
+u.linhas = s(q.linhas, "linhas").map(function (v) { return { x1: r(v && v.x1, "linhas"), y1: r(v && v.y1, "linhas"), x2: r(v && v.x2, "linhas"), y2: r(v && v.y2, "linhas"), pena: r(v && v.pena != null ? v.pena : 0.25, "linhas") }; });
+u.faixas = s(q.faixas, "faixas").map(function (v) { return t(v, "faixas"); });
+u.textos = s(q.textos, "letras").map(function (v) {
+var w = { s: d(v && v.s).slice(0, 2000), x: r(v && v.x, "textos"), y: r(v && v.y, "textos"), h: r(v && v.h, "textos"), al: v.al === "C" || v.al === "D" ? v.al : "E", va: v.va === 1 || v.va === 2 ? v.va : 0, negrito: !!v.negrito };
+if (!(w.h > 0)) throw new Error("Carimbo com medida inválida em textos.");
+if (v.largura > 0) w.largura = r(v.largura, "textos");
+if (v.campo) { if (!Object.prototype.hasOwnProperty.call(i, v.campo)) throw new Error("Carimbo com campo desconhecido: " + d(v.campo).slice(0, 40) + "."); w.campo = v.campo; }
+return w;
 });
-if (t) q.push(t);
-});
-return q;
+if (q.logo && q.logoImagem) {
+if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(d(q.logoImagem))) throw new Error("O logo do carimbo precisa ser uma imagem PNG ou JPEG.");
+u.logo = t(q.logo, "logo"); u.logoImagem = q.logoImagem;
 }
-function k(n, o, p) {
-var q = b(p.k, 1), r = { x: p.x, y: p.y, w: p.w, h: p.h, k: q, retangulos: [], linhas: [], textos: [], logos: [], zonas: [], dados: o, modeloConta: true };
-function s(w) { return c(w * q); }
-r.retangulos.push({ x: 0, y: 0, w: s(n.w), h: s(n.h), camada: "RA-CARIMBO-MOLDURA" });
-n.linhas.forEach(function (w) { r.linhas.push({ x1: s(w.x1), y1: s(w.y1), x2: s(w.x2), y2: s(w.y2), camada: w.pena >= 0.4 ? "RA-CARIMBO-MOLDURA" : "RA-CARIMBO-LINHA" }); });
-(n.faixas || []).forEach(function (w) { r.retangulos.push({ x: s(w.x), y: s(w.y), w: s(w.w), h: s(w.h), camada: "RA-CARIMBO-LINHA", faixa: true }); });
-var t = (o.revisoes && o.revisoes.length) ? o.revisoes[o.revisoes.length - 1] : {};
-var u = d(o.folha).split("/");
-var v = { obra: o.obra, local: o.local, proprietario: o.proprietario, pavimento: o.pavimento, conteudo: o.conteudo, data: o.data, escala: o.escala,
-folhaN: o.folhaN != null ? o.folhaN : u[0], folhas: o.folhas != null ? o.folhas : u[1], revNumero: t.rev, revDescricao: t.desc, revData: t.data,
-revAutor: t.exec, projeto: o.projeto, revisor: t.ver };
-n.textos.forEach(function (w) {
-var x = w.campo ? d(v[w.campo]) : w.s;
-if (w.campo) r.zonas.push({ campo: w.campo, x: s(w.al === "C" ? w.x - 20 : w.x), y: s(w.y - w.h * 1.6), w: s(40), h: s(w.h * 2.2) });
-if (!x) return;
-var y = w.h, z = j(x, y, w.largura || 0), A = y * 1.6;
-var B = w.va === 2 ? w.y + y : (w.va === 1 ? w.y + y / 2 - (z.length - 1) * A / 2 : w.y);
-z.forEach(function (C, D) {
-r.textos.push({ s: C, x: s(w.x), y: s(B + D * A), h: s(y), al: w.al === "D" ? "E" : w.al, camada: w.campo ? "RA-CARIMBO-TEXTO" : "RA-CARIMBO-ROTULO",
-negrito: !!w.negrito, campo: w.campo || "" });
+if (u.w > 0.6 * u.h) throw new Error("O carimbo precisa ser a coluna da folha inteira (mais alta que larga); este tem " + Math.round(u.w) + " × " + Math.round(u.h) + " mm.");
+return u;
+}
+function k(p, q) { return d(p).length * q / 0.716 * 0.58; }
+function l(p, q, r) {
+var s = [];
+d(p).split(/\r?\n/).forEach(function (t) {
+if (!(r > 0) || k(t, q) <= r) { s.push(t); return; }
+var u = t.split(" "), v = "";
+u.forEach(function (w) {
+var x = v ? v + " " + w : w;
+if (k(x, q) > r && v) { s.push(v); v = w; } else v = x;
+});
+if (v) s.push(v);
+});
+return s;
+}
+function m(p, q, r) {
+var s = b(r.k, 1), t = { x: r.x, y: r.y, w: r.w, h: r.h, k: s, retangulos: [], linhas: [], textos: [], logos: [], zonas: [], dados: q, modeloConta: true };
+function u(y) { return c(y * s); }
+t.retangulos.push({ x: 0, y: 0, w: u(p.w), h: u(p.h), camada: "RA-CARIMBO-MOLDURA" });
+p.linhas.forEach(function (y) { t.linhas.push({ x1: u(y.x1), y1: u(y.y1), x2: u(y.x2), y2: u(y.y2), camada: y.pena >= 0.4 ? "RA-CARIMBO-MOLDURA" : "RA-CARIMBO-LINHA" }); });
+(p.faixas || []).forEach(function (y) { t.retangulos.push({ x: u(y.x), y: u(y.y), w: u(y.w), h: u(y.h), camada: "RA-CARIMBO-LINHA", faixa: true }); });
+var v = (q.revisoes && q.revisoes.length) ? q.revisoes[q.revisoes.length - 1] : {};
+var w = d(q.folha).split("/");
+var x = { obra: q.obra, local: q.local, proprietario: q.proprietario, pavimento: q.pavimento, conteudo: q.conteudo, data: q.data, escala: q.escala,
+folhaN: q.folhaN != null ? q.folhaN : w[0], folhas: q.folhas != null ? q.folhas : w[1], revNumero: v.rev, revDescricao: v.desc, revData: v.data,
+revAutor: v.exec, projeto: q.projeto, revisor: v.ver };
+p.textos.forEach(function (y) {
+var z = y.campo ? d(x[y.campo]) : y.s;
+if (y.campo) t.zonas.push({ campo: y.campo, x: u(y.al === "C" ? y.x - 20 : y.x), y: u(y.y - y.h * 1.6), w: u(40), h: u(y.h * 2.2) });
+if (!z) return;
+var A = y.h, B = l(z, A, y.largura || 0), C = A * 1.6;
+var D = y.va === 2 ? y.y + A : (y.va === 1 ? y.y + A / 2 - (B.length - 1) * C / 2 : y.y);
+B.forEach(function (E, F) {
+t.textos.push({ s: E, x: u(y.x), y: u(D + F * C), h: u(A), al: y.al === "D" ? "E" : y.al, camada: y.campo ? "RA-CARIMBO-TEXTO" : "RA-CARIMBO-ROTULO",
+negrito: !!y.negrito, campo: y.campo || "" });
 });
 });
-if (n.logo) r.logos.push({ x: s(n.logo.x), y: s(n.logo.y), w: s(n.logo.w), h: s(n.logo.h), imagem: n.logoImagem || "" });
-return r;
+if (p.logo) t.logos.push({ x: u(p.logo.x), y: u(p.logo.y), w: u(p.logo.w), h: u(p.logo.h), imagem: p.logoImagem || "" });
+return t;
 }
-function l(n, o, p, q) {
-var r = o.h - 2 * q, s = c(r / n.h), t = c(n.w * s);
-var u = { x: p, y: q, w: o.w - p - q, h: r }, v = { x: c(o.w - q - t), y: q, w: t, h: r, k: s };
-return { papel: o, colW: t, modelo: "RA", modeloConta: true, moldura: u, carimbo: v,
-area: { x: p + 3, y: q + 3, w: c(u.w - t - 6), h: r - 6 }, coluna: { x: v.x, y: q, w: t, h: r } };
+function n(p, q, r, s) {
+var t = q.h - 2 * s, u = c(t / p.h), v = c(p.w * u);
+var w = { x: r, y: s, w: q.w - r - s, h: t }, x = { x: c(q.w - s - v), y: s, w: v, h: t, k: u };
+return { papel: q, colW: v, modelo: "RA", modeloConta: true, moldura: w, carimbo: x,
+area: { x: r + 3, y: s + 3, w: c(w.w - v - 6), h: t - 6 }, coluna: { x: x.x, y: s, w: v, h: t } };
 }
-var m = { CAMPOS: e, extrair: f, validar: h, desenhar: k, geometria: l, quebrar: j };
-a.QibCarimbo = m;
-if (typeof module !== "undefined" && module.exports) module.exports = m;
+var o = { CAMPOS: e, extrair: f, validar: h, deArquivo: j, desenhar: m, geometria: n, quebrar: l };
+a.QibCarimbo = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/pranchaui.js ==== */
@@ -157984,7 +158009,7 @@ var n = [
 "componentes", "gerar-ambientes", "editar-contorno", "apoiar", "chamada-circular", "padrao-cotas-projeto",
 "p7-nivel-cota", "p7-estilos-linha", "p7-padroes-linha", "gerenc-estilos-linha", "gerenc-padroes-linha",
 "folha-linha", "folha-retangulo", "folha-circulo", "folha-imagem", "folha-norte", "folha-escala", "folha-nuvem", "folha-polilinha", "folha-arco", "folha-elipse", "folha-poligono", "folha-seta", "folha-hachura", "folha-cota-linear", "folha-cota-alinhada", "folha-cota-cadeia", "folha-chamada", "folha-tabela", "folha-tab-tubos", "folha-tab-conexoes", "folha-tab-acessorios", "folha-tab-modelo", "folha-biblioteca", "folha-salvar-bloco", "folha-legenda", "folha-notas", "folha-formato", "folha-png", "folha-renumerar", "folha-ed-vistas-x", "folha-ed-vistas-y", "folha-ed-girar", "folha-ed-espelhar", "folha-ed-repetir", "folha-ed-alinhar", "folha-ed-distribuir", "folha-ed-agrupar", "folha-ed-desagrupar", "folha-ed-travar", "folha-ed-soltar", "folha-ed-frente", "folha-ed-tras",
-"exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar",
+"exportar-cad", "ifc-instalacoes", "ifc-instalacoes-hid", "qib-importar", "carimbo-carregar",
 "ajustar-paredes", "ajustar-tudo-paredes", "rodape", "rodape-acab", "telhado-auto", "telhado-ambientes", "telhado-param", "hid-detalhe", "hid-vista-calculo",
 "alv-ver", "alv-ferro-sel", "alv-ferro-sempre", "alv-ferro-nunca", "alv-blocos-estilo", "alv-blocos-sempre", "alv-blocos-nunca",
 "mad-cob", "mad-cob-calc", "mad-cob-ver", "mad-cob-ap-auto", "mad-cob-ap-laje", "mad-cob-ap-paredes", "mad-cob-ap-pilares",
@@ -160404,7 +160429,7 @@ na("met-calc-calcular:calcular met-calc-resultados:resultados met-dados-obra:dad
 na("peso-pecas:pesoPecas peso-coletar:pesoColetar peso-tipo:pesoTipo peso-relatorio:pesoRelatorio icar-pontos:icarPontos icar-simular:icarSimular icar-plano:planoRigging");
 na("marc-editar:editarModulo marc-planilha:excel marc-cortecloud:cortecloud marc-csv:csv marc-dxf:dxf marc-etiquetas:identificar marc-ferragens:ferragens marc-serradas:serradas mad-eng-abrir:madEng mad-eng-exemplo:madExemplo mad-eng-calcular:madCalcular mad-calc-abrir:estrutura mad-calc-exemplo:madExemplo mad-calc-calcular:madCalcular mad-calc-resultados:resultados mad-calc-memorial:madMemorial mad-calc-pranchas:madPrancha mad-calc-manual:livro mad-calc-cype:exportarModelo mad-calc-compra:listaCompra");
 na("componentes:componentesHid tubo:tubo conexao:conexao aparelho:aparelho linha-ref:linhaRef hid-perfil:hidPerfil ifc-instalacoes-hid:tubosIfc cota:cota gm-cota-rede:cotaRede cota-todas:cotaTodas cota-planilha:cotaPlanilha cota-limpar:cotaLimpar exa-auto:exaustorAuto vent-renovacao:ventRenovacao vent-exaustao:exaustor vent-coifa:ventCoifa vent-dutos:ventDutos vent-piso:ventPiso hid-detalhe:detalheAlvo verificar-sistemas:verificarSistemas tabela-mep:tabela");
-na("eletroduto:eletroduto ele-perfil:elePerfil ele-m-caixa:caixaPassagem luminaria-mep:luminaria ele-m-aparelhos:aparelhosEle ele-projeto:eleProjeto ele-ramal:eleRamal ele-auto:pontos ele-ilum:eleIlum ele-aparelho-ponto:aparelhoPonto qib-importar:qib ifc-instalacoes:tubosIfc ele-circ:circuitos ele-circ-auditar:circAuditar ele-auditar:eleAuditar ele-criterios:eleCriterios ele-circ-criterios:circCriterios ele-alim:alimentador ele-quadro-alim:quadroAlim ele-curto:curto ele-capacitor:capacitor ele-subestacao:subestacao ele-aterramento:aterramento ele-spda:spda ele-spda-risco:spdaRisco ele-fv:fotovoltaica ele-cab:cabeamento ele-fiacao:fiacao ele-circ-memorial:livro");
+na("eletroduto:eletroduto ele-perfil:elePerfil ele-m-caixa:caixaPassagem luminaria-mep:luminaria ele-m-aparelhos:aparelhosEle ele-projeto:eleProjeto ele-ramal:eleRamal ele-auto:pontos ele-ilum:eleIlum ele-aparelho-ponto:aparelhoPonto qib-importar:qib carimbo-carregar:carimbo ifc-instalacoes:tubosIfc ele-circ:circuitos ele-circ-auditar:circAuditar ele-auditar:eleAuditar ele-criterios:eleCriterios ele-circ-criterios:circCriterios ele-alim:alimentador ele-quadro-alim:quadroAlim ele-curto:curto ele-capacitor:capacitor ele-subestacao:subestacao ele-aterramento:aterramento ele-spda:spda ele-spda-risco:spdaRisco ele-fv:fotovoltaica ele-cab:cabeamento ele-fiacao:fiacao ele-circ-memorial:livro");
 na("pintar-face:pintura dividir-face:dividirFace remover-pintura:pinturaRemover presets-acabamento:presets aplicar-ambiente:ambiente paginar-parede:paginarParede pranchas-paginacao:folhasAcab mob-auto:mobAuto mob-opcoes:mobOpcoes mob-auditar:mobAuditar marm-ambiente:marmAmbiente marm-banho:marmBanho marm-cozinha:marmCozinha marm-executivo:marmExecutivo marm-precos:marmPrecos marm-orcamento:marmOrcamento extrusao:extrusao empurrar:empurrar");
 na("p11-rotular:rotularCurvas p11-entorno-ver:entornoVer p11-entorno-remover:entornoRemover p11-norte:norte p11-cerca:cerca p11-cerca-divisa:cercaDivisa p11-cercas:cercasLista inf-sup-abrir:superficies inf-sup-calor:compararSup inf-sup-xml:supXml inf-mapa-abrir:terrenoMapa inf-via-secao:secaoVia inf-via-corredor:corredor inf-via-intersecao:intersecao inf-via-eixo-ver:eixoViaVer inf-via-familias:familiasVia p11-eixo:eixoVia inf-greide:greide inf-curvas:curvasVia inf-notas:notasServico inf-prancha:pranchaVia");
 na("inf-agua-abrir:chuva inf-quim-abrir:quimica inf-dren-abrir:drenagem inf-rede-abrir:redeAgua inf-esgoto-abrir:redeEsgoto inf-tanque-abrir:tanque inf-lote-abrir:loteamento inf-bueiro-abrir:bueiro inf-ilum-abrir:poste inf-sinal-abrir:placaVia inf-cont-abrir:contencao cont-muro:contMuro cont-cortina:contCortina cont-tirante:contTirante cont-grampeado:contGrampeado cont-rebaixo:contRebaixo terra-equip:terraEquip terra-aterro:terraAterro barragem-terra:barragem ferrovia-via:ferrovia tunel-ferradura:tunel inf-ponte-abrir:ponte inf-pav-abrir:pavimentacao inf-entorno-abrir:entorno3d");
@@ -285116,7 +285141,7 @@ var Y = [
 ];
 var Z = [
 { nome: "Vínculo", ids: ["modelos", "remover-modelos"] },
-{ nome: "Importar", ids: ["ifc-instalacoes", "qib-importar"] },
+{ nome: "Importar", ids: ["ifc-instalacoes", "qib-importar", "carimbo-carregar"] },
 { nome: "Carregar da biblioteca", ids: ["acervo", "familias-param", "familias", "templates", "materiais-proj"] },
 { nome: "Criar família", ids: ["editor-familia", "familia-ia"] }
 ];
@@ -344391,22 +344416,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = n;
 try {
 (function (a) {
 "use strict";
-function b(rb, sb) { if (a[rb]) return a[rb]; if (typeof require === "function") { try { return require(sb); } catch (tb) {} } return null; }
+function b(wb, xb) { if (a[wb]) return a[wb]; if (typeof require === "function") { try { return require(xb); } catch (yb) {} } return null; }
 function c() { return b("Prancha", "./prancha.js"); }
 function d() { return b("AcoPranchas", "./acopranchas.js"); }
 var e = "QGBT";
 function f() { return b("EleTabelas", "./eletabelas.js"); }
 function g() { return b("SvgPdf", "./svgpdf.js"); }
 function h() { return b("BimDxf", "./bimdxf.js"); }
-function i(rb) { return Array.isArray(rb) ? rb : []; }
-function j(rb) { return rb == null ? "" : String(rb); }
-function k(rb) { return typeof rb === "number" && isFinite(rb); }
-function l(rb) { return k(rb) ? String(Math.round(rb * 1000) / 1000) : "NaN"; }
-function m(rb) { return j(rb).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function n(rb, sb) { if (!k(rb)) return "-"; var tb = Math.pow(10, sb == null ? 2 : sb); return (Math.round(rb * tb) / tb).toFixed(sb == null ? 2 : sb).replace(".", ","); }
-function o(rb) { return k(rb) ? String(rb).replace(".", ",") : "-"; }
-function p(rb) { return ("0" + rb).slice(-2); }
-function q() { var rb = new Date(); return p(rb.getDate()) + "/" + p(rb.getMonth() + 1) + "/" + rb.getFullYear(); }
+function i(wb) { return Array.isArray(wb) ? wb : []; }
+function j(wb) { return wb == null ? "" : String(wb); }
+function k(wb) { return typeof wb === "number" && isFinite(wb); }
+function l(wb) { return k(wb) ? String(Math.round(wb * 1000) / 1000) : "NaN"; }
+function m(wb) { return j(wb).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function n(wb, xb) { if (!k(wb)) return "-"; var yb = Math.pow(10, xb == null ? 2 : xb); return (Math.round(wb * yb) / yb).toFixed(xb == null ? 2 : xb).replace(".", ","); }
+function o(wb) { return k(wb) ? String(wb).replace(".", ",") : "-"; }
+function p(wb) { return ("0" + wb).slice(-2); }
+function q() { var wb = new Date(); return p(wb.getDate()) + "/" + p(wb.getMonth() + 1) + "/" + wb.getFullYear(); }
 var r = "RomanS, ISOCPEUR, Arial, Helvetica, sans-serif";
 var s = { hPeq: 2.1, h: 2.5, base: 0.76, titulo: 16, vermelho: "#c00000", tb: { padX: 1.4, padY: 1.1, linhaH: 1.4 },
 uni: { linha: 8.5, xEnt: 8, wCx: 40, hCx: 13, wDr: 36, wDisj: 26 },
@@ -344425,2486 +344450,2558 @@ var t = [
 { id: "fio", rotulo: "Fiação", cor: "#1a1a1a", mm: 0.20, ref: "REF-FIO", cam: ["ELE-COND"] },
 { id: "cham", rotulo: "Chamada da fiação", cor: "#8c9096", mm: 0.13, ref: "REF-CHAMADA", cam: ["ELE-CHAMADA"] },
 { id: "barra", rotulo: "Barramento (unifilar)", cor: "#1f2328", mm: 0.90, ref: "REF-BARRA", cam: ["ELE-BARRA"] }];
-function u(rb) { for (var sb = 0; sb < t.length; sb++) if (t[sb].id === rb) return t[sb]; return null; }
+function u(wb) { for (var xb = 0; xb < t.length; xb++) if (t[xb].id === wb) return t[xb]; return null; }
 var v = u("tom").cor, w = u("int").cor, x = u("luz").cor, y = u("qd").cor;
 function z() {
-var rb = d(), sb = rb.estilo();
-function tb(ub, vb, wb, xb) { sb.camadas[ub] = { mm: vb, dash: xb || null, cor: wb || "#000" }; }
-tb("ELE-BARRA", 0.7); tb("ELE-CIRC", 0.35); tb("ELE-SIMBOLO", 0.25); tb("ELE-TEXTO", 0.18); tb("ELE-TABELA", 0.25); tb("ELE-TITULO", 0.35);
-tb("ELE-MOLDURA", 0.5); tb("ELE-QD", 0.35, "#000", "6 2"); tb("ELE-ARQ", 0.25, "#6a6a6a"); tb("ELE-ARQ-PAR", 0.5, "#4d4d4d"); tb("ELE-ELETRODUTO", 0.34); tb("ELE-ELETRODUTO-PISO", 0.25, "#000", "3 1.5"); tb("ELE-PONTO", 0.25); tb("ELE-PE", 0.25, "#1B7F3B", "4 1.5"); tb("ELE-PEND", 0.25, s.vermelho, "3 1.5");
-tb("ELE-PONTO", 0.25, "#0000ff"); tb("ELE-PONTO2", 0.25); tb("ELE-AREXT", 0.25, "#00b8c8", "3 1.5"); tb("ELE-QUADRO", 0.5); tb("ELE-COND-F", 0.25, "#c62828"); tb("ELE-COND-N", 0.25, "#1e5fc4"); tb("ELE-COND-T", 0.25, "#1f8a3b"); tb("ELE-COND-R", 0.3);
-tb("ELE-TABELA-RESUMO", 0.25); tb("ELE-TABELA-CABOS", 0.13, "#b8bec6"); tb("ELE-TABELA-PECAS", 0.13, "#b8bec6"); tb("ELE-TABELA-ELETRODUTOS", 0.13, "#b8bec6"); tb("ELE-TAB-FIO", 0.13, "#b8bec6"); tb("ELE-TAB-FORTE", 0.35, "#1f2328"); tb("ELE-LEGENDA", 0.25); tb("ELE-ENTRADA", 0.35); tb("ELE-COND", 0.25);
-t.forEach(function (ub) { ub.cam.forEach(function (vb) { tb(vb, ub.mm, ub.cor, ub.dash || null); }); });
-["ELE-COND-F", "ELE-COND-N", "ELE-COND-T", "ELE-COND-R"].forEach(function (ub) { sb.camadas[ub].mm = u("fio").mm; });
-sb.camadas["MET-TABELA"] = sb.camadas["ELE-TABELA"]; sb.camadas["MET-TITULO"] = sb.camadas["ELE-TITULO"]; sb.camadas["MET-FINA"] = sb.camadas["ELE-TEXTO"];
-return sb;
+var wb = d(), xb = wb.estilo();
+function yb(zb, Ab, Bb, Cb) { xb.camadas[zb] = { mm: Ab, dash: Cb || null, cor: Bb || "#000" }; }
+yb("ELE-BARRA", 0.7); yb("ELE-CIRC", 0.35); yb("ELE-SIMBOLO", 0.25); yb("ELE-TEXTO", 0.18); yb("ELE-TABELA", 0.25); yb("ELE-TITULO", 0.35);
+yb("ELE-MOLDURA", 0.5); yb("ELE-QD", 0.35, "#000", "6 2"); yb("ELE-ARQ", 0.25, "#6a6a6a"); yb("ELE-ARQ-PAR", 0.5, "#4d4d4d"); yb("ELE-ELETRODUTO", 0.34); yb("ELE-ELETRODUTO-PISO", 0.25, "#000", "3 1.5"); yb("ELE-PONTO", 0.25); yb("ELE-PE", 0.25, "#1B7F3B", "4 1.5"); yb("ELE-PEND", 0.25, s.vermelho, "3 1.5");
+yb("ELE-PONTO", 0.25, "#0000ff"); yb("ELE-PONTO2", 0.25); yb("ELE-AREXT", 0.25, "#00b8c8", "3 1.5"); yb("ELE-QUADRO", 0.5); yb("ELE-COND-F", 0.25, "#c62828"); yb("ELE-COND-N", 0.25, "#1e5fc4"); yb("ELE-COND-T", 0.25, "#1f8a3b"); yb("ELE-COND-R", 0.3);
+yb("ELE-TABELA-RESUMO", 0.25); yb("ELE-TABELA-CABOS", 0.13, "#b8bec6"); yb("ELE-TABELA-PECAS", 0.13, "#b8bec6"); yb("ELE-TABELA-ELETRODUTOS", 0.13, "#b8bec6"); yb("ELE-TAB-FIO", 0.13, "#b8bec6"); yb("ELE-TAB-FORTE", 0.35, "#1f2328"); yb("ELE-LEGENDA", 0.25); yb("ELE-ENTRADA", 0.35); yb("ELE-COND", 0.25);
+t.forEach(function (zb) { zb.cam.forEach(function (Ab) { yb(Ab, zb.mm, zb.cor, zb.dash || null); }); });
+["ELE-COND-F", "ELE-COND-N", "ELE-COND-T", "ELE-COND-R"].forEach(function (zb) { xb.camadas[zb].mm = u("fio").mm; });
+xb.camadas["MET-TABELA"] = xb.camadas["ELE-TABELA"]; xb.camadas["MET-TITULO"] = xb.camadas["ELE-TITULO"]; xb.camadas["MET-FINA"] = xb.camadas["ELE-TEXTO"];
+return xb;
 }
-function A(rb, sb, tb, ub, vb, wb) { rb.linha(sb, tb, ub, vb, wb, ' data-cam="' + wb + '"'); }
-function B(rb, sb, tb, ub, vb, wb) { rb.ret(sb, tb, ub, vb, wb, ' data-cam="' + wb + '"'); }
-function C(rb, sb, tb, ub, vb, wb) { wb = wb || {}; wb.attr = (wb.attr || "") + ' data-cam="' + (wb.cor ? "ELE-PEND" : "ELE-TEXTO") + '"'; return rb.texto(sb, tb, ub, vb, wb); }
+function A(wb, xb, yb, zb, Ab, Bb) { wb.linha(xb, yb, zb, Ab, Bb, ' data-cam="' + Bb + '"'); }
+function B(wb, xb, yb, zb, Ab, Bb) { wb.ret(xb, yb, zb, Ab, Bb, ' data-cam="' + Bb + '"'); }
+function C(wb, xb, yb, zb, Ab, Bb) { Bb = Bb || {}; Bb.attr = (Bb.attr || "") + ' data-cam="' + (Bb.cor ? "ELE-PEND" : "ELE-TEXTO") + '"'; return wb.texto(xb, yb, zb, Ab, Bb); }
 var D = [["CIRC.", 0.045], ["DESCRIÇÃO", 0.17], ["TENSÃO / FASES", 0.06], ["PONTOS", 0.04], ["POTÊNCIA (VA)", 0.055], ["IB (A)", 0.045], ["MÉTODO (TAB. 33)", 0.06],
 ["CIRC. NO ELETRODUTO / FA", 0.07], ["FT", 0.03], ["SEÇÃO F / PE (mm²)", 0.065], ["IZ CORRIGIDA (A)", 0.055], ["DISJUNTOR (A / POLOS)", 0.065], ["DR 30 mA", 0.045], ["L (m)", 0.04], ["QUEDA (%)", 0.045], ["SITUAÇÃO", 0.11]];
-function E(rb, sb, tb, ub, vb, wb, xb, yb) {
-var zb = wb.map(function (Db) { return Db[1] * vb; }), Ab = [tb]; zb.forEach(function (Db) { Ab.push(Ab[Ab.length - 1] + Db); });
-var Bb = s.tb;
-function Cb(Db, Eb, Fb) {
-var Gb = Db.map(function (Ib, Jb) { return sb.quebrar(j(Ib), yb, zb[Jb] - 2 * Bb.padX); }), Hb = Math.max.apply(null, Gb.map(function (Ib) { return Ib.length; }).concat([1])) * yb * Bb.linhaH + 2 * Bb.padY;
-Db.forEach(function (Ib, Jb) {
-B(rb, Ab[Jb], ub, zb[Jb], Hb, "ELE-TABELA");
-Gb[Jb].forEach(function (Kb, Lb) { C(rb, Ab[Jb] + Bb.padX, ub + Bb.padY + yb * s.base + Lb * yb * Bb.linhaH, Kb, yb, { peso: Eb ? 0.16 : undefined, cor: Fb && Fb[Jb] ? s.vermelho : undefined }); });
+function E(wb, xb, yb, zb, Ab, Bb, Cb, Db) {
+var Eb = Bb.map(function (Ib) { return Ib[1] * Ab; }), Fb = [yb]; Eb.forEach(function (Ib) { Fb.push(Fb[Fb.length - 1] + Ib); });
+var Gb = s.tb;
+function Hb(Ib, Jb, Kb) {
+var Lb = Ib.map(function (Nb, Ob) { return xb.quebrar(j(Nb), Db, Eb[Ob] - 2 * Gb.padX); }), Mb = Math.max.apply(null, Lb.map(function (Nb) { return Nb.length; }).concat([1])) * Db * Gb.linhaH + 2 * Gb.padY;
+Ib.forEach(function (Nb, Ob) {
+B(wb, Fb[Ob], zb, Eb[Ob], Mb, "ELE-TABELA");
+Lb[Ob].forEach(function (Pb, Qb) { C(wb, Fb[Ob] + Gb.padX, zb + Gb.padY + Db * s.base + Qb * Db * Gb.linhaH, Pb, Db, { peso: Jb ? 0.16 : undefined, cor: Kb && Kb[Ob] ? s.vermelho : undefined }); });
 });
-ub += Hb;
+zb += Mb;
 }
-Cb(wb.map(function (Db) { return Db[0]; }), true);
-xb.forEach(function (Db) { Cb(Db.cel, Db.forte, Db.pend); });
-return ub;
+Hb(Bb.map(function (Ib) { return Ib[0]; }), true);
+Cb.forEach(function (Ib) { Hb(Ib.cel, Ib.forte, Ib.pend); });
+return zb;
 }
-function F(rb) {
-var sb = f(), tb = rb.demanda, ub = tb.entrada;
-var vb = [
-"CARGA INSTALADA (ND-5.1): " + n(tb.cargaInstalada_kW, 2) + " kW (iluminação e tomadas " + n(tb.luzTomadas_kW, 2) + " kW)",
-"DEMANDA (CEMIG ND-5.1 8.2.3): a = " + (k(tb.luzTomadas_kW) && k(tb.fdLuzTomadas) && rb.criterios && rb.criterios.fpNaoAquecimento && k(rb.criterios.fpNaoAquecimento.valor) ? n(tb.luzTomadas_kW, 2) + " kW × " + n(tb.fdLuzTomadas, 2) + " (FD, Tabela 10) ÷ " + n(rb.criterios.fpNaoAquecimento.valor, 2) + " (kW para kVA) = " + n(tb.a, 2) : n(tb.a, 2) + " (FD " + n(tb.fdLuzTomadas, 2) + ", Tabela 10)") + " · b1 = " + n(tb.b1, 2) + " · b3 = " + n(tb.b3, 2) + " · b4 = " + n(tb.b4, 2) + " · b5 = " + n(tb.b5, 2) + " · c = " + n(tb.c, 2) + " · d = " + n(tb.d, 2) + "  →  D = " + n(tb.demanda_kVA, 2) + " kVA",
-tb.tipo ? "FORNECIMENTO: tipo " + tb.tipo + " (" + tb.motivoTipo + ")" : "FORNECIMENTO: não verificado — " + tb.motivoTipo,
-ub ? "PADRÃO DE ENTRADA (" + ub.tabela + "): faixa " + ub.faixa + " · disjuntor IEC " + ub.disjuntor_A + " A · cobre " + ub.condutor_mm2 + " mm² · eletroduto PVC " + ub.eletrodutoPVC_mm + " mm · " + ub.hastes + " haste(s) · aterramento Cu nu " + ub.aterramento_mm2 + " mm² · PE " + ub.pe_mm2 + " mm² (mínimos)" : "PADRÃO DE ENTRADA: não verificado"
+function F(wb) {
+var xb = f(), yb = wb.demanda, zb = yb.entrada;
+var Ab = [
+"CARGA INSTALADA (ND-5.1): " + n(yb.cargaInstalada_kW, 2) + " kW (iluminação e tomadas " + n(yb.luzTomadas_kW, 2) + " kW)",
+"DEMANDA (CEMIG ND-5.1 8.2.3): a = " + (k(yb.luzTomadas_kW) && k(yb.fdLuzTomadas) && wb.criterios && wb.criterios.fpNaoAquecimento && k(wb.criterios.fpNaoAquecimento.valor) ? n(yb.luzTomadas_kW, 2) + " kW × " + n(yb.fdLuzTomadas, 2) + " (FD, Tabela 10) ÷ " + n(wb.criterios.fpNaoAquecimento.valor, 2) + " (kW para kVA) = " + n(yb.a, 2) : n(yb.a, 2) + " (FD " + n(yb.fdLuzTomadas, 2) + ", Tabela 10)") + " · b1 = " + n(yb.b1, 2) + " · b3 = " + n(yb.b3, 2) + " · b4 = " + n(yb.b4, 2) + " · b5 = " + n(yb.b5, 2) + " · c = " + n(yb.c, 2) + " · d = " + n(yb.d, 2) + "  →  D = " + n(yb.demanda_kVA, 2) + " kVA",
+yb.tipo ? "FORNECIMENTO: tipo " + yb.tipo + " (" + yb.motivoTipo + ")" : "FORNECIMENTO: não verificado — " + yb.motivoTipo,
+zb ? "PADRÃO DE ENTRADA (" + zb.tabela + "): faixa " + zb.faixa + " · disjuntor IEC " + zb.disjuntor_A + " A · cobre " + zb.condutor_mm2 + " mm² · eletroduto PVC " + zb.eletrodutoPVC_mm + " mm · " + zb.hastes + " haste(s) · aterramento Cu nu " + zb.aterramento_mm2 + " mm² · PE " + zb.pe_mm2 + " mm² (mínimos)" : "PADRÃO DE ENTRADA: não verificado"
 ];
-var wb = [
-"DISJUNTOR GERAL: " + (rb.geral.In ? rb.geral.In + " A, " + rb.geral.polos + "P" : "não verificado") + " (IB de demanda " + n(rb.geral.ib, 1) + " A na fase mais carregada)",
-"ALIMENTADOR: " + (rb.alimentador.secao ? (rb.fases.fases.length + " fase(s) + N " + o(rb.alimentador.secao) + " mm² + PE " + o(rb.alimentador.pe) + " mm², " + n(rb.alimentador.comprimento, 1) + " m" + (rb.alimentador.provisorio ? " (PROVISÓRIO)" : "") + ", queda " + n(rb.alimentador.dv, 2) + " %") : "não verificado"),
-"DR 30 mA: " + (rb.drs.length ? rb.drs.map(function (xb) { return xb.id + " " + (xb.In || "?") + " A " + xb.polos + "P (" + xb.circuitos.join(", ") + ")"; }).join(" · ") : "nenhum circuito exige"),
-"DPS: " + (rb.dps.exigido ? rb.dps.quantidade + " × classe " + rb.dps.classe + ", Uc " + rb.dps.uc_V + " V, " + (rb.dps.classe === "I" ? "Iimp " + n(rb.dps.iimp_kA, 1) : "In " + rb.dps.in_kA) + " kA (fases + neutro)" : "não exigido pelo critério adotado"),
-"QUADRO: " + (rb.quadroModelo ? rb.quadroModelo.espacos + " espaços (" + (rb.quadroModelo.material === "aco" ? "chapa de aço, barramento " + rb.quadroModelo.corrente : "PVC") + ", de embutir) para " + rb.modulos + " módulos com a reserva de " + rb.reserva + " (" + sb.T59.item + ")" :
-rb.quadro && rb.quadro.existente && isFinite(rb.quadro.espacos) && rb.quadro.espacos >= rb.modulos ? "quadro do modelo com " + rb.quadro.espacos + " espaços (comporta " + rb.modulos + " módulos com a reserva de " + rb.reserva + ")" :
-isFinite(rb.modulos) && rb.modulos > 0 ? rb.modulos + " módulos com a reserva de " + rb.reserva + " — nenhum quadro da SINAPI comporta " + rb.modulos + " espaços: dividir em dois quadros" : "não verificado")
+var Bb = [
+"DISJUNTOR GERAL: " + (wb.geral.In ? wb.geral.In + " A, " + wb.geral.polos + "P" : "não verificado") + " (IB de demanda " + n(wb.geral.ib, 1) + " A na fase mais carregada)",
+"ALIMENTADOR: " + (wb.alimentador.secao ? (wb.fases.fases.length + " fase(s) + N " + o(wb.alimentador.secao) + " mm² + PE " + o(wb.alimentador.pe) + " mm², " + n(wb.alimentador.comprimento, 1) + " m" + (wb.alimentador.provisorio ? " (PROVISÓRIO)" : "") + ", queda " + n(wb.alimentador.dv, 2) + " %") : "não verificado"),
+"DR 30 mA: " + (wb.drs.length ? wb.drs.map(function (Cb) { return Cb.id + " " + (Cb.In || "?") + " A " + Cb.polos + "P (" + Cb.circuitos.join(", ") + ")"; }).join(" · ") : "nenhum circuito exige"),
+"DPS: " + (wb.dps.exigido ? wb.dps.quantidade + " × classe " + wb.dps.classe + ", Uc " + wb.dps.uc_V + " V, " + (wb.dps.classe === "I" ? "Iimp " + n(wb.dps.iimp_kA, 1) : "In " + wb.dps.in_kA) + " kA (fases + neutro)" : "não exigido pelo critério adotado"),
+"QUADRO: " + (wb.quadroModelo ? wb.quadroModelo.espacos + " espaços (" + (wb.quadroModelo.material === "aco" ? "chapa de aço, barramento " + wb.quadroModelo.corrente : "PVC") + ", de embutir) para " + wb.modulos + " módulos com a reserva de " + wb.reserva + " (" + xb.T59.item + ")" :
+wb.quadro && wb.quadro.existente && isFinite(wb.quadro.espacos) && wb.quadro.espacos >= wb.modulos ? "quadro do modelo com " + wb.quadro.espacos + " espaços (comporta " + wb.modulos + " módulos com a reserva de " + wb.reserva + ")" :
+isFinite(wb.modulos) && wb.modulos > 0 ? wb.modulos + " módulos com a reserva de " + wb.reserva + " — nenhum quadro da SINAPI comporta " + wb.modulos + " espaços: dividir em dois quadros" : "não verificado")
 ];
-return { esq: vb, dir: wb };
+return { esq: Ab, dir: Bb };
 }
-function G(rb) {
-var sb = rb.D, tb = rb.geo.area, ub = d(), vb = f(), wb = rb.A, xb = s.hPeq, yb = tb.y + 2;
-yb += ub.tituloVista(sb, tb.x + 4, yb, "QUADRO DE CARGAS - " + rb.qdNome, "TABELA - SEM ESCALA") + 2;
-var zb = [], Ab = { va: 0 }, Bb = {};
-wb.circuitos.forEach(function (Lb) {
-var Mb = Lb.dim, Nb = Mb.ok && !Lb.semRota.length, Ob = [];
-if (!Mb.ok) Ob.push("NÃO ATENDE: " + Mb.motivos.join("; "));
-if (Lb.semRota.length) Ob.push("não verificado: falta eletroduto (" + Lb.semRota.length + " ponto(s), L estimado)");
-if (i(Lb.pontos).some(function (Pb) { return wb.existe[Pb] && wb.existe[Pb].potPendente; })) Ob.push("não verificado: falta a potência da placa");
-if (i(Lb.pontos).some(function (Pb) { return wb.existe[Pb] && wb.existe[Pb].potEstimada; })) Ob.push("potência estimada: informar a capacidade");
-zb.push({ cel: [Lb.id, Lb.nome, (Lb.tensao || "") + " V " + (Lb.fases || "?"), Lb.pontos.filter(function (Pb) { return wb.existe[Pb] && wb.existe[Pb].kind !== "interruptor"; }).length, n(Mb.va, 0), n(Mb.ib, 2),
-Mb.metodo.ref + " (nº " + Mb.metodo.metodo + ", " + Mb.metodo.apl + ")", Mb.nAgrup + " / " + n(Mb.fa, 2) + (Mb.desprezado ? " (6.2.5.5.2)" : ""), n(Mb.ft, 2), o(Mb.secao) + " / " + o(Mb.pe), n(Mb.izc, 1),
-(Mb.In || "-") + " / " + Lb.polos + "P", Lb.drId || "-", n(Mb.L, 1) + (Mb.estimado ? " (est.)" : ""), n(Mb.dv, 2), Ob.length ? Ob.join("; ") : "atende"],
-pend: [0, 0, !Lb.fases, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Mb.estimado, !Mb.ok, Ob.length > 0] });
-Ab.va += Mb.va;
-if (Lb.fases) Lb.fases.split("").forEach(function (Pb) { Bb[Pb] = (Bb[Pb] || 0) + Mb.va / Lb.fases.length; });
+function G(wb) {
+var xb = wb.D, yb = wb.geo.area, zb = d(), Ab = f(), Bb = wb.A, Cb = s.hPeq, Db = yb.y + 2;
+Db += zb.tituloVista(xb, yb.x + 4, Db, "QUADRO DE CARGAS - " + wb.qdNome, "TABELA - SEM ESCALA") + 2;
+var Eb = [], Fb = { va: 0 }, Gb = {};
+Bb.circuitos.forEach(function (Qb) {
+var Rb = Qb.dim, Sb = Rb.ok && !Qb.semRota.length, Tb = [];
+if (!Rb.ok) Tb.push("NÃO ATENDE: " + Rb.motivos.join("; "));
+if (Qb.semRota.length) Tb.push("não verificado: falta eletroduto (" + Qb.semRota.length + " ponto(s), L estimado)");
+if (i(Qb.pontos).some(function (Ub) { return Bb.existe[Ub] && Bb.existe[Ub].potPendente; })) Tb.push("não verificado: falta a potência da placa");
+if (i(Qb.pontos).some(function (Ub) { return Bb.existe[Ub] && Bb.existe[Ub].potEstimada; })) Tb.push("potência estimada: informar a capacidade");
+Eb.push({ cel: [Qb.id, Qb.nome, (Qb.tensao || "") + " V " + (Qb.fases || "?"), Qb.pontos.filter(function (Ub) { return Bb.existe[Ub] && Bb.existe[Ub].kind !== "interruptor"; }).length, n(Rb.va, 0), n(Rb.ib, 2),
+Rb.metodo.ref + " (nº " + Rb.metodo.metodo + ", " + Rb.metodo.apl + ")", Rb.nAgrup + " / " + n(Rb.fa, 2) + (Rb.desprezado ? " (6.2.5.5.2)" : ""), n(Rb.ft, 2), o(Rb.secao) + " / " + o(Rb.pe), n(Rb.izc, 1),
+(Rb.In || "-") + " / " + Qb.polos + "P", Qb.drId || "-", n(Rb.L, 1) + (Rb.estimado ? " (est.)" : ""), n(Rb.dv, 2), Tb.length ? Tb.join("; ") : "atende"],
+pend: [0, 0, !Qb.fases, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Rb.estimado, !Rb.ok, Tb.length > 0] });
+Fb.va += Rb.va;
+if (Qb.fases) Qb.fases.split("").forEach(function (Ub) { Gb[Ub] = (Gb[Ub] || 0) + Rb.va / Qb.fases.length; });
 });
-zb.push({ cel: ["", "TOTAL INSTALADO", "", "", n(Ab.va, 0), "", "", "", "", "", "", "", "", "", "", Object.keys(Bb).sort().map(function (Lb) { return "fase " + Lb + ": " + n(Bb[Lb], 0) + " VA"; }).join("; ")], forte: true });
-yb = E(sb, ub, tb.x + 4, yb, tb.w - 8, D, zb, xb) + 6;
-var Cb = wb.demanda, Db = tb.x + 4, Eb = (tb.w - 8) / 2 - 3, Fb = F(wb), Gb = Fb.esq, Hb = Fb.dir, Ib = Cb.entrada;
-var Jb = yb, Kb = yb;
-Gb.forEach(function (Lb, Mb) { ub.quebrar(Lb, s.h, Eb).forEach(function (Nb) { C(sb, Db, Jb + s.h, Nb, s.h, { cor: (Mb === 2 && !Cb.tipo) || (Mb === 3 && !Ib) ? s.vermelho : undefined }); Jb += s.h * s.notaLinha; }); Jb += s.notaEntre; });
-Hb.forEach(function (Lb) { ub.quebrar(Lb, s.h, Eb).forEach(function (Mb) { C(sb, Db + Eb + 6, Kb + s.h, Mb, s.h, { cor: /não verificado|PROVISÓRIO/.test(Mb) ? s.vermelho : undefined }); Kb += s.h * s.notaLinha; }); Kb += s.notaEntre; });
-return { escala: "SEM ESCALA", yFim: Math.max(Jb, Kb) };
+Eb.push({ cel: ["", "TOTAL INSTALADO", "", "", n(Fb.va, 0), "", "", "", "", "", "", "", "", "", "", Object.keys(Gb).sort().map(function (Qb) { return "fase " + Qb + ": " + n(Gb[Qb], 0) + " VA"; }).join("; ")], forte: true });
+Db = E(xb, zb, yb.x + 4, Db, yb.w - 8, D, Eb, Cb) + 6;
+var Hb = Bb.demanda, Ib = yb.x + 4, Jb = (yb.w - 8) / 2 - 3, Kb = F(Bb), Lb = Kb.esq, Mb = Kb.dir, Nb = Hb.entrada;
+var Ob = Db, Pb = Db;
+Lb.forEach(function (Qb, Rb) { zb.quebrar(Qb, s.h, Jb).forEach(function (Sb) { C(xb, Ib, Ob + s.h, Sb, s.h, { cor: (Rb === 2 && !Hb.tipo) || (Rb === 3 && !Nb) ? s.vermelho : undefined }); Ob += s.h * s.notaLinha; }); Ob += s.notaEntre; });
+Mb.forEach(function (Qb) { zb.quebrar(Qb, s.h, Jb).forEach(function (Rb) { C(xb, Ib + Jb + 6, Pb + s.h, Rb, s.h, { cor: /não verificado|PROVISÓRIO/.test(Rb) ? s.vermelho : undefined }); Pb += s.h * s.notaLinha; }); Pb += s.notaEntre; });
+return { escala: "SEM ESCALA", yFim: Math.max(Ob, Pb) };
 }
-function H(rb) { return (rb.circuitos.length + rb.drs.length) * s.uni.linha + rb.drs.length * 2 + 52; }
-function I(rb, sb) {
-var tb = rb.D, ub = rb.geo.area, vb = d(), wb = rb.A, xb = s.uni, yb = s.h, zb = sb != null ? sb : ub.y + 2;
-zb += vb.tituloVista(tb, ub.x + 4, zb, "DIAGRAMA UNIFILAR - " + rb.qdNome, "SEM ESCALA") + 6;
-var Ab = ub.x + xb.xEnt, Bb = wb.demanda.entrada;
-B(tb, Ab, zb, xb.wCx, xb.hCx, "ELE-SIMBOLO");
-C(tb, Ab + 2, zb + 4.5, "MEDIÇÃO CEMIG", yb, { peso: 0.16 });
-C(tb, Ab + 2, zb + 9, wb.demanda.tipo ? "TIPO " + wb.demanda.tipo + (Bb ? " - " + Bb.faixa + " - " + Bb.disjuntor_A + " A" : "") : "não verificado", yb, { cor: wb.demanda.tipo ? undefined : s.vermelho });
-var Cb = zb + xb.hCx / 2, Db = Ab + xb.wCx + 52;
-A(tb, Ab + xb.wCx, Cb, Db, Cb, "ELE-CIRC");
-var Eb = wb.alimentador, Fb = Eb.secao ? wb.fases.fases.length + "#" + o(Eb.secao) + " + N" + o(Eb.secao) + " + PE" + o(Eb.pe) + " mm²" : "alimentador não verificado";
-C(tb, Ab + xb.wCx + 3, Cb - 1.6, Fb, yb, { cor: Eb.secao ? undefined : s.vermelho });
-C(tb, Ab + xb.wCx + 3, Cb + 4.2, n(Eb.comprimento, 1) + " m" + (Eb.provisorio ? " (PROVISÓRIO)" : ""), yb, { cor: Eb.provisorio ? s.vermelho : undefined });
-var Gb = wb.circuitos, Hb = zb - 4, Ib = ub.w - (Db - ub.x) - 8, Jb = (Gb.length + wb.drs.length) * xb.linha + wb.drs.length * 2 + 30;
-B(tb, Db, Hb, Ib, Jb, "ELE-QD");
-C(tb, Db + 2, Hb + 4.5, rb.qdNome + " - " + (wb.quadroModelo ? wb.quadroModelo.espacos + " ESPAÇOS" : "QUADRO") + (rb.qdAmb ? " - " + rb.qdAmb : ""), yb, { peso: 0.16 });
-var Kb = Db + 6;
-B(tb, Kb, Cb - 3, 18, 6, "ELE-SIMBOLO"); C(tb, Kb + 9, Cb + 0.8, (wb.geral.In || "?") + "A " + wb.geral.polos + "P", yb, { al: "C" });
-A(tb, Db, Cb, Kb, Cb, "ELE-CIRC");
-var Lb = Db + 60;
-A(tb, Kb + 18, Cb, Lb, Cb, "ELE-CIRC");
-if (wb.dps.exigido) {
-var Mb = Kb + 26; A(tb, Mb, Cb, Mb, Cb + 8, "ELE-CIRC"); B(tb, Mb - 6, Cb + 8, 12, 6, "ELE-SIMBOLO"); C(tb, Mb, Cb + 11.8, "DPS", yb, { al: "C" });
-A(tb, Mb, Cb + 14, Mb, Cb + 18, "ELE-PE"); A(tb, Mb - 3, Cb + 18, Mb + 3, Cb + 18, "ELE-PE");
-C(tb, Mb - 7, Cb + 12.4, wb.dps.quantidade + "x CL." + wb.dps.classe + " 175V " + (wb.dps.classe === "I" ? n(wb.dps.iimp_kA, 1) : wb.dps.in_kA) + "kA", yb, { al: "D" });
+function H(wb) { return (wb.circuitos.length + wb.drs.length) * s.uni.linha + wb.drs.length * 2 + 52; }
+function I(wb, xb) {
+var yb = wb.D, zb = wb.geo.area, Ab = d(), Bb = wb.A, Cb = s.uni, Db = s.h, Eb = xb != null ? xb : zb.y + 2;
+Eb += Ab.tituloVista(yb, zb.x + 4, Eb, "DIAGRAMA UNIFILAR - " + wb.qdNome, "SEM ESCALA") + 6;
+var Fb = zb.x + Cb.xEnt, Gb = Bb.demanda.entrada;
+B(yb, Fb, Eb, Cb.wCx, Cb.hCx, "ELE-SIMBOLO");
+C(yb, Fb + 2, Eb + 4.5, "MEDIÇÃO CEMIG", Db, { peso: 0.16 });
+C(yb, Fb + 2, Eb + 9, Bb.demanda.tipo ? "TIPO " + Bb.demanda.tipo + (Gb ? " - " + Gb.faixa + " - " + Gb.disjuntor_A + " A" : "") : "não verificado", Db, { cor: Bb.demanda.tipo ? undefined : s.vermelho });
+var Hb = Eb + Cb.hCx / 2, Ib = Fb + Cb.wCx + 52;
+A(yb, Fb + Cb.wCx, Hb, Ib, Hb, "ELE-CIRC");
+var Jb = Bb.alimentador, Kb = Jb.secao ? Bb.fases.fases.length + "#" + o(Jb.secao) + " + N" + o(Jb.secao) + " + PE" + o(Jb.pe) + " mm²" : "alimentador não verificado";
+C(yb, Fb + Cb.wCx + 3, Hb - 1.6, Kb, Db, { cor: Jb.secao ? undefined : s.vermelho });
+C(yb, Fb + Cb.wCx + 3, Hb + 4.2, n(Jb.comprimento, 1) + " m" + (Jb.provisorio ? " (PROVISÓRIO)" : ""), Db, { cor: Jb.provisorio ? s.vermelho : undefined });
+var Lb = Bb.circuitos, Mb = Eb - 4, Nb = zb.w - (Ib - zb.x) - 8, Ob = (Lb.length + Bb.drs.length) * Cb.linha + Bb.drs.length * 2 + 30;
+B(yb, Ib, Mb, Nb, Ob, "ELE-QD");
+C(yb, Ib + 2, Mb + 4.5, wb.qdNome + " - " + (Bb.quadroModelo ? Bb.quadroModelo.espacos + " ESPAÇOS" : "QUADRO") + (wb.qdAmb ? " - " + wb.qdAmb : ""), Db, { peso: 0.16 });
+var Pb = Ib + 6;
+B(yb, Pb, Hb - 3, 18, 6, "ELE-SIMBOLO"); C(yb, Pb + 9, Hb + 0.8, (Bb.geral.In || "?") + "A " + Bb.geral.polos + "P", Db, { al: "C" });
+A(yb, Ib, Hb, Pb, Hb, "ELE-CIRC");
+var Qb = Ib + 60;
+A(yb, Pb + 18, Hb, Qb, Hb, "ELE-CIRC");
+if (Bb.dps.exigido) {
+var Rb = Pb + 26; A(yb, Rb, Hb, Rb, Hb + 8, "ELE-CIRC"); B(yb, Rb - 6, Hb + 8, 12, 6, "ELE-SIMBOLO"); C(yb, Rb, Hb + 11.8, "DPS", Db, { al: "C" });
+A(yb, Rb, Hb + 14, Rb, Hb + 18, "ELE-PE"); A(yb, Rb - 3, Hb + 18, Rb + 3, Hb + 18, "ELE-PE");
+C(yb, Rb - 7, Hb + 12.4, Bb.dps.quantidade + "x CL." + Bb.dps.classe + " 175V " + (Bb.dps.classe === "I" ? n(Bb.dps.iimp_kA, 1) : Bb.dps.in_kA) + "kA", Db, { al: "D" });
 }
-var Nb = zb + 6, Ob = Nb + (Gb.length + wb.drs.length) * xb.linha + 6;
-A(tb, Lb, Math.min(Nb, Cb), Lb, Ob, "ELE-BARRA");
-C(tb, Lb + 2, Ob + 4, "BARRAMENTO " + wb.fases.fases.join("-") + " + N + PE", yb);
-var Pb = Nb + xb.linha, Qb = Lb + 6, Rb = Qb + xb.wDr + 12, Sb = Rb + xb.wDisj + 4;
-function Tb(Ub, Vb) {
-var Wb = Ub.dim;
-A(tb, Vb, Pb, Rb, Pb, "ELE-CIRC");
-B(tb, Rb, Pb - 3, xb.wDisj, 6, "ELE-SIMBOLO"); C(tb, Rb + xb.wDisj / 2, Pb + 0.8, (Wb.In || "?") + "A " + Ub.polos + "P", yb, { al: "C" });
-A(tb, Rb + xb.wDisj, Pb, Sb - 2, Pb, "ELE-CIRC");
-var Xb = Ub.id + "  " + Ub.nome + "  -  " + n(Wb.va, 0) + " VA  -  " + (Ub.tensao || "") + " V " + (Ub.fases || "?") + "  -  " + o(Wb.secao) + " mm² + PE " + o(Wb.pe) + " mm²" + (Wb.ok ? "" : "  -  NÃO ATENDE");
-var Yb = ub.x + ub.w - 6 - Sb, Zb = vb.quebrar(Xb, yb, Yb);
-C(tb, Sb, Pb + 0.8, Zb[0], yb, { cor: Wb.ok ? undefined : s.vermelho });
-Pb += xb.linha * Math.max(1, Zb.length > 1 ? 1.5 : 1);
-if (Zb.length > 1) C(tb, Sb, Pb - xb.linha * 0.5 + 0.8, Zb.slice(1).join(" "), yb, { cor: Wb.ok ? undefined : s.vermelho });
+var Sb = Eb + 6, Tb = Sb + (Lb.length + Bb.drs.length) * Cb.linha + 6;
+A(yb, Qb, Math.min(Sb, Hb), Qb, Tb, "ELE-BARRA");
+C(yb, Qb + 2, Tb + 4, "BARRAMENTO " + Bb.fases.fases.join("-") + " + N + PE", Db);
+var Ub = Sb + Cb.linha, Vb = Qb + 6, Wb = Vb + Cb.wDr + 12, Xb = Wb + Cb.wDisj + 4;
+function Yb(Zb, _b) {
+var $b = Zb.dim;
+A(yb, _b, Ub, Wb, Ub, "ELE-CIRC");
+B(yb, Wb, Ub - 3, Cb.wDisj, 6, "ELE-SIMBOLO"); C(yb, Wb + Cb.wDisj / 2, Ub + 0.8, ($b.In || "?") + "A " + Zb.polos + "P", Db, { al: "C" });
+A(yb, Wb + Cb.wDisj, Ub, Xb - 2, Ub, "ELE-CIRC");
+var ac = Zb.id + "  " + Zb.nome + "  -  " + n($b.va, 0) + " VA  -  " + (Zb.tensao || "") + " V " + (Zb.fases || "?") + "  -  " + o($b.secao) + " mm² + PE " + o($b.pe) + " mm²" + ($b.ok ? "" : "  -  NÃO ATENDE");
+var bc = zb.x + zb.w - 6 - Xb, cc = Ab.quebrar(ac, Db, bc);
+C(yb, Xb, Ub + 0.8, cc[0], Db, { cor: $b.ok ? undefined : s.vermelho });
+Ub += Cb.linha * Math.max(1, cc.length > 1 ? 1.5 : 1);
+if (cc.length > 1) C(yb, Xb, Ub - Cb.linha * 0.5 + 0.8, cc.slice(1).join(" "), Db, { cor: $b.ok ? undefined : s.vermelho });
 }
-Gb.filter(function (Ub) { return !Ub.drId; }).forEach(function (Ub) { Tb(Ub, Lb); });
-wb.drs.forEach(function (Ub) {
-var Vb = Pb;
-A(tb, Lb, Vb, Qb, Vb, "ELE-CIRC");
-B(tb, Qb, Vb - 3.5, xb.wDr, 7, "ELE-SIMBOLO"); C(tb, Qb + xb.wDr / 2, Vb + 0.8, Ub.id + " " + (Ub.In || "?") + "A 30mA", yb, { al: "C", cor: Ub.In ? undefined : s.vermelho });
-var Wb = Qb + xb.wDr + 4, Xb = [];
-Gb.filter(function (Yb) { return Yb.drId === Ub.id; }).forEach(function (Yb) { Xb.push(Pb); Tb(Yb, Wb); });
-A(tb, Qb + xb.wDr, Vb, Wb, Vb, "ELE-CIRC");
-if (Xb.length > 1) A(tb, Wb, Xb[0], Wb, Xb[Xb.length - 1], "ELE-CIRC");
-Pb += 2;
+Lb.filter(function (Zb) { return !Zb.drId; }).forEach(function (Zb) { Yb(Zb, Qb); });
+Bb.drs.forEach(function (Zb) {
+var _b = Ub;
+A(yb, Qb, _b, Vb, _b, "ELE-CIRC");
+B(yb, Vb, _b - 3.5, Cb.wDr, 7, "ELE-SIMBOLO"); C(yb, Vb + Cb.wDr / 2, _b + 0.8, Zb.id + " " + (Zb.In || "?") + "A 30mA", Db, { al: "C", cor: Zb.In ? undefined : s.vermelho });
+var $b = Vb + Cb.wDr + 4, ac = [];
+Lb.filter(function (bc) { return bc.drId === Zb.id; }).forEach(function (bc) { ac.push(Ub); Yb(bc, $b); });
+A(yb, Vb + Cb.wDr, _b, $b, _b, "ELE-CIRC");
+if (ac.length > 1) A(yb, $b, ac[0], $b, ac[ac.length - 1], "ELE-CIRC");
+Ub += 2;
 });
-C(tb, Sb, Pb + 2.5, "RESERVA: " + wb.reserva + " espaço(s) (" + f().T59.item + ")", yb);
+C(yb, Xb, Ub + 2.5, "RESERVA: " + Bb.reserva + " espaço(s) (" + f().T59.item + ")", Db);
 return { escala: "SEM ESCALA" };
 }
 var J = { escalas: [50, 75, 100, 125, 150, 200, 250], escalasU: [50, 75, 100, 125, 150, 200, 250], hPonto: 2.0, rLuz: 2.0, tri: 1.8, legW: 92, folgaTit: 14, rotMin: 14 };
-function K(rb, sb, tb, ub, vb, wb) {
-if (rb && rb.pavTrecho && rb.pavTrecho[sb] != null) return rb.pavTrecho[sb] === ub;
-var xb = (Number(tb.p1.y) + Number(tb.p2.y)) / 2; return !(xb < vb - 0.6 || (wb != null && xb >= wb - 0.4));
+function K(wb, xb, yb, zb, Ab, Bb) {
+if (wb && wb.pavTrecho && wb.pavTrecho[xb] != null) return wb.pavTrecho[xb] === zb;
+var Cb = (Number(yb.p1.y) + Number(yb.p2.y)) / 2; return !(Cb < Ab - 0.6 || (Bb != null && Cb >= Bb - 0.4));
 }
-function L(rb) {
-var sb = b("EleCircuitos", "./elecircuitos.js"); if (sb && sb.pavimentosComEletrica) return sb.pavimentosComEletrica(rb);
-var tb = rb.leitura || {}, ub = {}, vb = i(tb.pavimentos);
-var wb = {}; i(rb.circuitos).forEach(function (xb) { i(xb.pontos).forEach(function (yb) { wb[yb] = 1; }); });
-i(rb.pontos).forEach(function (xb) { if (wb[xb.id]) ub[xb.pav || 0] = 1; });
-return Object.keys(ub).map(Number).sort().map(function (xb) { return { k: xb, nome: (vb[xb] && vb[xb].nome) || ("Pavimento " + (xb + 1)) }; });
+function L(wb) {
+var xb = b("EleCircuitos", "./elecircuitos.js"); if (xb && xb.pavimentosComEletrica) return xb.pavimentosComEletrica(wb);
+var yb = wb.leitura || {}, zb = {}, Ab = i(yb.pavimentos);
+var Bb = {}; i(wb.circuitos).forEach(function (Cb) { i(Cb.pontos).forEach(function (Db) { Bb[Db] = 1; }); });
+i(wb.pontos).forEach(function (Cb) { if (Bb[Cb.id]) zb[Cb.pav || 0] = 1; });
+return Object.keys(zb).map(Number).sort().map(function (Cb) { return { k: Cb, nome: (Ab[Cb] && Ab[Cb].nome) || ("Pavimento " + (Cb + 1)) }; });
 }
-function M(rb, sb) {
-var tb = rb.D, ub = rb.geo.area, vb = d(), wb = rb.A, xb = wb.leitura || {}, yb = J.hPonto;
-var zb = Object.keys(xb.porParede || {}).map(function (gc) { return xb.porParede[gc]; }).filter(function (gc) { return (gc.pav || 0) === sb.k && i(gc.pts).length >= 3; });
-var Ab = i(xb.ambientes).filter(function (gc) { return (gc.pav || 0) === sb.k; });
-var Bb = [];
-zb.forEach(function (gc) { i(gc.pts).forEach(function (hc) { Bb.push(hc); }); });
-Ab.forEach(function (gc) { i(gc.pts).forEach(function (hc) { Bb.push(hc); }); });
-if (!Bb.length) return { escala: "SEM ESCALA" };
-var Cb = Math.min.apply(null, Bb.map(function (gc) { return gc[0]; })), Db = Math.max.apply(null, Bb.map(function (gc) { return gc[0]; }));
-var Eb = Math.min.apply(null, Bb.map(function (gc) { return gc[1]; })), Fb = Math.max.apply(null, Bb.map(function (gc) { return gc[1]; }));
-var Gb = ub.w - J.legW - 16, Hb = ub.h - J.folgaTit - 10, Ib = J.escalas[J.escalas.length - 1];
-for (var Jb = 0; Jb < J.escalas.length; Jb++) { var Kb = 1000 / J.escalas[Jb]; if ((Db - Cb) * Kb <= Gb && (Fb - Eb) * Kb <= Hb) { Ib = J.escalas[Jb]; break; } }
-var Lb = 1000 / Ib, Mb = ub.y + 2;
-Mb += vb.tituloVista(tb, ub.x + 4, Mb, "PLANTA DE PONTOS E ELETRODUTOS - " + j(sb.nome).toUpperCase(), "ESCALA 1:" + Ib) + 4;
-var Nb = ub.x + 8 + (Gb - (Db - Cb) * Lb) / 2, Ob = Mb + 2;
-function Pb(gc, hc) { return [Nb + (gc - Cb) * Lb, Ob + (hc - Eb) * Lb]; }
-var Qb = function (gc) { return ' data-cam="' + gc + '"'; };
-var Rb = [ub.x + 4, Mb, ub.x + 8 + Gb + 4, ub.y + ub.h - 4];
-zb.forEach(function (gc) { tb.poli(gc.pts.map(function (hc) { return Pb(hc[0], hc[1]); }), "ELE-ARQ", true, Qb("ELE-ARQ")); });
-i(xb.vaos).forEach(function (gc) {
-if ((gc.pav || 0) !== sb.k) return;
-var hc = (xb.porParede || {})[gc.parede]; if (!hc) return;
-var ic = Number(hc.rotY) || 0, jc = [Math.cos(ic), -Math.sin(ic)], kc = [Math.sin(ic), Math.cos(ic)], lc = [hc.cx + jc[0] * gc.t, hc.cz + jc[1] * gc.t], mc = gc.largura / 2, nc = (hc.espessura || 0.15) / 2 + 0.005;
-var oc = [[lc[0] - jc[0] * mc - kc[0] * nc, lc[1] - jc[1] * mc - kc[1] * nc], [lc[0] + jc[0] * mc - kc[0] * nc, lc[1] + jc[1] * mc - kc[1] * nc], [lc[0] + jc[0] * mc + kc[0] * nc, lc[1] + jc[1] * mc + kc[1] * nc], [lc[0] - jc[0] * mc + kc[0] * nc, lc[1] - jc[1] * mc + kc[1] * nc]].map(function (pc) { return Pb(pc[0], pc[1]); });
-tb.s.push('<polygon points="' + oc.map(function (pc) { return l(pc[0]) + "," + l(pc[1]); }).join(" ") + '" fill="#fff" stroke="none"/>');
-A(tb, oc[0][0], oc[0][1], oc[3][0], oc[3][1], "ELE-ARQ"); A(tb, oc[1][0], oc[1][1], oc[2][0], oc[2][1], "ELE-ARQ");
-if (gc.tipo === "janela") A(tb, (oc[0][0] + oc[3][0]) / 2, (oc[0][1] + oc[3][1]) / 2, (oc[1][0] + oc[2][0]) / 2, (oc[1][1] + oc[2][1]) / 2, "ELE-ARQ");
+function M(wb, xb) {
+var yb = wb.D, zb = wb.geo.area, Ab = d(), Bb = wb.A, Cb = Bb.leitura || {}, Db = J.hPonto;
+var Eb = Object.keys(Cb.porParede || {}).map(function (lc) { return Cb.porParede[lc]; }).filter(function (lc) { return (lc.pav || 0) === xb.k && i(lc.pts).length >= 3; });
+var Fb = i(Cb.ambientes).filter(function (lc) { return (lc.pav || 0) === xb.k; });
+var Gb = [];
+Eb.forEach(function (lc) { i(lc.pts).forEach(function (mc) { Gb.push(mc); }); });
+Fb.forEach(function (lc) { i(lc.pts).forEach(function (mc) { Gb.push(mc); }); });
+if (!Gb.length) return { escala: "SEM ESCALA" };
+var Hb = Math.min.apply(null, Gb.map(function (lc) { return lc[0]; })), Ib = Math.max.apply(null, Gb.map(function (lc) { return lc[0]; }));
+var Jb = Math.min.apply(null, Gb.map(function (lc) { return lc[1]; })), Kb = Math.max.apply(null, Gb.map(function (lc) { return lc[1]; }));
+var Lb = zb.w - J.legW - 16, Mb = zb.h - J.folgaTit - 10, Nb = J.escalas[J.escalas.length - 1];
+for (var Ob = 0; Ob < J.escalas.length; Ob++) { var Pb = 1000 / J.escalas[Ob]; if ((Ib - Hb) * Pb <= Lb && (Kb - Jb) * Pb <= Mb) { Nb = J.escalas[Ob]; break; } }
+var Qb = 1000 / Nb, Rb = zb.y + 2;
+Rb += Ab.tituloVista(yb, zb.x + 4, Rb, "PLANTA DE PONTOS E ELETRODUTOS - " + j(xb.nome).toUpperCase(), "ESCALA 1:" + Nb) + 4;
+var Sb = zb.x + 8 + (Lb - (Ib - Hb) * Qb) / 2, Tb = Rb + 2;
+function Ub(lc, mc) { return [Sb + (lc - Hb) * Qb, Tb + (mc - Jb) * Qb]; }
+var Vb = function (lc) { return ' data-cam="' + lc + '"'; };
+var Wb = [zb.x + 4, Rb, zb.x + 8 + Lb + 4, zb.y + zb.h - 4];
+Eb.forEach(function (lc) { yb.poli(lc.pts.map(function (mc) { return Ub(mc[0], mc[1]); }), "ELE-ARQ", true, Vb("ELE-ARQ")); });
+i(Cb.vaos).forEach(function (lc) {
+if ((lc.pav || 0) !== xb.k) return;
+var mc = (Cb.porParede || {})[lc.parede]; if (!mc) return;
+var nc = Number(mc.rotY) || 0, oc = [Math.cos(nc), -Math.sin(nc)], pc = [Math.sin(nc), Math.cos(nc)], qc = [mc.cx + oc[0] * lc.t, mc.cz + oc[1] * lc.t], rc = lc.largura / 2, sc = (mc.espessura || 0.15) / 2 + 0.005;
+var tc = [[qc[0] - oc[0] * rc - pc[0] * sc, qc[1] - oc[1] * rc - pc[1] * sc], [qc[0] + oc[0] * rc - pc[0] * sc, qc[1] + oc[1] * rc - pc[1] * sc], [qc[0] + oc[0] * rc + pc[0] * sc, qc[1] + oc[1] * rc + pc[1] * sc], [qc[0] - oc[0] * rc + pc[0] * sc, qc[1] - oc[1] * rc + pc[1] * sc]].map(function (uc) { return Ub(uc[0], uc[1]); });
+yb.s.push('<polygon points="' + tc.map(function (uc) { return l(uc[0]) + "," + l(uc[1]); }).join(" ") + '" fill="#fff" stroke="none"/>');
+A(yb, tc[0][0], tc[0][1], tc[3][0], tc[3][1], "ELE-ARQ"); A(yb, tc[1][0], tc[1][1], tc[2][0], tc[2][1], "ELE-ARQ");
+if (lc.tipo === "janela") A(yb, (tc[0][0] + tc[3][0]) / 2, (tc[0][1] + tc[3][1]) / 2, (tc[1][0] + tc[2][0]) / 2, (tc[1][1] + tc[2][1]) / 2, "ELE-ARQ");
 });
-var Sb = wb.grafo || {}, Tb = Sb.trechos || {}, Ub = (i(xb.pavimentos)[sb.k] || {}).cota || 0, Vb = (i(xb.pavimentos)[sb.k + 1] || {}).cota;
-var Wb = [], Xb = 0;
-Object.keys(Tb).forEach(function (gc) {
-var hc = Tb[gc]; if (!hc || !hc.p1 || !hc.p2) return;
-if (!K(wb, gc, hc, sb.k, Ub, Vb)) return;
-var ic = Pb(hc.p1.x, hc.p1.z), jc = Pb(hc.p2.x, hc.p2.z), kc = Math.sqrt(Math.pow(jc[0] - ic[0], 2) + Math.pow(jc[1] - ic[1], 2)); Xb++;
-if (kc < 0.4) { tb.circ(ic[0], ic[1], 0.7, "ELE-ELETRODUTO", Qb("ELE-ELETRODUTO")); return; }
-A(tb, ic[0], ic[1], jc[0], jc[1], hc.aplicacao === "piso" ? "ELE-ELETRODUTO-PISO" : "ELE-ELETRODUTO");
-if (kc >= J.rotMin) Wb.push({ m: [(ic[0] + jc[0]) / 2, (ic[1] + jc[1]) / 2], s: "Ø" + (hc.dn || "?") + (i(wb.porTrecho && wb.porTrecho[gc]).length ? " " + wb.porTrecho[gc].join(",") : ""), L: kc });
+var Xb = Bb.grafo || {}, Yb = Xb.trechos || {}, Zb = (i(Cb.pavimentos)[xb.k] || {}).cota || 0, _b = (i(Cb.pavimentos)[xb.k + 1] || {}).cota;
+var $b = [], ac = 0;
+Object.keys(Yb).forEach(function (lc) {
+var mc = Yb[lc]; if (!mc || !mc.p1 || !mc.p2) return;
+if (!K(Bb, lc, mc, xb.k, Zb, _b)) return;
+var nc = Ub(mc.p1.x, mc.p1.z), oc = Ub(mc.p2.x, mc.p2.z), pc = Math.sqrt(Math.pow(oc[0] - nc[0], 2) + Math.pow(oc[1] - nc[1], 2)); ac++;
+if (pc < 0.4) { yb.circ(nc[0], nc[1], 0.7, "ELE-ELETRODUTO", Vb("ELE-ELETRODUTO")); return; }
+A(yb, nc[0], nc[1], oc[0], oc[1], mc.aplicacao === "piso" ? "ELE-ELETRODUTO-PISO" : "ELE-ELETRODUTO");
+if (pc >= J.rotMin) $b.push({ m: [(nc[0] + oc[0]) / 2, (nc[1] + oc[1]) / 2], s: "Ø" + (mc.dn || "?") + (i(Bb.porTrecho && Bb.porTrecho[lc]).length ? " " + Bb.porTrecho[lc].join(",") : ""), L: pc });
 });
-var Yb = {}; i(wb.circuitos).forEach(function (gc) { i(gc.pontos).forEach(function (hc) { Yb[hc] = gc.id; }); });
-var Zb = [];
-i(wb.pontos).forEach(function (gc) {
-if ((gc.pav || 0) !== sb.k || !gc.caixaP) return;
-var hc = Pb(gc.caixaP[0], gc.caixaP[2]), ic = Yb[gc.id] || "?", jc;
-if (gc.kind === "luz") { tb.circ(hc[0], hc[1], J.rLuz, "ELE-PONTO-LUZ", Qb("ELE-PONTO-LUZ")); A(tb, hc[0] - J.rLuz * 0.7, hc[1] - J.rLuz * 0.7, hc[0] + J.rLuz * 0.7, hc[1] + J.rLuz * 0.7, "ELE-PONTO-LUZ"); A(tb, hc[0] - J.rLuz * 0.7, hc[1] + J.rLuz * 0.7, hc[0] + J.rLuz * 0.7, hc[1] - J.rLuz * 0.7, "ELE-PONTO-LUZ"); jc = ic; }
-else if (gc.kind === "interruptor") { tb.ponto(hc[0], hc[1], 0.6, w); var kc = j(gc.tipoId), lc = Number(kc.replace(/\D/g, "")) || 1; jc = (/^p/.test(kc) ? "S3w" : (/^i/.test(kc) ? "S4w" : (/^m/.test(kc) ? "S misto" : "S"))) + (lc > 1 ? " x" + lc : ""); }
-else if (gc.kind === "tue" && gc.direta) { B(tb, hc[0] - 1.2, hc[1] - 1.2, 2.4, 2.4, "ELE-PONTO-TOM"); jc = "LD " + ic; }
-else if (gc.kind === "tue") { tb.poli([[hc[0], hc[1] - J.tri], [hc[0] + J.tri, hc[1] + J.tri * 0.8], [hc[0] - J.tri, hc[1] + J.tri * 0.8]], "ELE-PONTO-TOM", true, Qb("ELE-PONTO-TOM")); jc = "TUE " + ic; }
-else { tb.cheio([[hc[0], hc[1] - J.tri], [hc[0] + J.tri, hc[1] + J.tri * 0.8], [hc[0] - J.tri, hc[1] + J.tri * 0.8]], v, Qb("ELE-PONTO-TOM")); jc = ic; }
-Zb.push({ q: hc, s: jc });
+var bc = {}; i(Bb.circuitos).forEach(function (lc) { i(lc.pontos).forEach(function (mc) { bc[mc] = lc.id; }); });
+var cc = [];
+i(Bb.pontos).forEach(function (lc) {
+if ((lc.pav || 0) !== xb.k || !lc.caixaP) return;
+var mc = Ub(lc.caixaP[0], lc.caixaP[2]), nc = bc[lc.id] || "?", oc;
+if (lc.kind === "luz") { yb.circ(mc[0], mc[1], J.rLuz, "ELE-PONTO-LUZ", Vb("ELE-PONTO-LUZ")); A(yb, mc[0] - J.rLuz * 0.7, mc[1] - J.rLuz * 0.7, mc[0] + J.rLuz * 0.7, mc[1] + J.rLuz * 0.7, "ELE-PONTO-LUZ"); A(yb, mc[0] - J.rLuz * 0.7, mc[1] + J.rLuz * 0.7, mc[0] + J.rLuz * 0.7, mc[1] - J.rLuz * 0.7, "ELE-PONTO-LUZ"); oc = nc; }
+else if (lc.kind === "interruptor") { yb.ponto(mc[0], mc[1], 0.6, w); var pc = j(lc.tipoId), qc = Number(pc.replace(/\D/g, "")) || 1; oc = (/^p/.test(pc) ? "S3w" : (/^i/.test(pc) ? "S4w" : (/^m/.test(pc) ? "S misto" : "S"))) + (qc > 1 ? " x" + qc : ""); }
+else if (lc.kind === "tue" && lc.direta) { B(yb, mc[0] - 1.2, mc[1] - 1.2, 2.4, 2.4, "ELE-PONTO-TOM"); oc = "LD " + nc; }
+else if (lc.kind === "tue") { yb.poli([[mc[0], mc[1] - J.tri], [mc[0] + J.tri, mc[1] + J.tri * 0.8], [mc[0] - J.tri, mc[1] + J.tri * 0.8]], "ELE-PONTO-TOM", true, Vb("ELE-PONTO-TOM")); oc = "TUE " + nc; }
+else { yb.cheio([[mc[0], mc[1] - J.tri], [mc[0] + J.tri, mc[1] + J.tri * 0.8], [mc[0] - J.tri, mc[1] + J.tri * 0.8]], v, Vb("ELE-PONTO-TOM")); oc = nc; }
+cc.push({ q: mc, s: oc });
 });
-i(Sb.nos).forEach(function (gc) { if (gc.tipo === "caixa" && /^elecp-/.test(j(gc.ref))) { var hc = Pb(gc.p[0], gc.p[2]); B(tb, hc[0] - 1, hc[1] - 1, 2, 2, "ELE-PONTO"); } });
-if (wb.quadro && wb.quadro.p && (wb.quadro.y == null || Math.abs(wb.quadro.y - Ub) < 1.5)) {
-var _b = Pb(wb.quadro.p[0], wb.quadro.p[2]); B(tb, _b[0] - 3, _b[1] - 1.5, 6, 3, "ELE-PONTO"); tb.cheio([[_b[0] - 3, _b[1] - 1.5], [_b[0] + 3, _b[1] - 1.5], [_b[0] - 3, _b[1] + 1.5]], "#000", Qb("ELE-PONTO"));
-Zb.push({ q: [_b[0], _b[1] - 3.5], s: "QD1" });
+i(Xb.nos).forEach(function (lc) { if (lc.tipo === "caixa" && /^elecp-/.test(j(lc.ref))) { var mc = Ub(lc.p[0], lc.p[2]); B(yb, mc[0] - 1, mc[1] - 1, 2, 2, "ELE-PONTO"); } });
+if (Bb.quadro && Bb.quadro.p && (Bb.quadro.y == null || Math.abs(Bb.quadro.y - Zb) < 1.5)) {
+var dc = Ub(Bb.quadro.p[0], Bb.quadro.p[2]); B(yb, dc[0] - 3, dc[1] - 1.5, 6, 3, "ELE-PONTO"); yb.cheio([[dc[0] - 3, dc[1] - 1.5], [dc[0] + 3, dc[1] - 1.5], [dc[0] - 3, dc[1] + 1.5]], "#000", Vb("ELE-PONTO"));
+cc.push({ q: [dc[0], dc[1] - 3.5], s: "QD1" });
 }
-function $b(gc, hc) { return [Math.max(Rb[0], gc[0] - hc), Math.max(Rb[1], gc[1] - hc), Math.min(Rb[2], gc[0] + hc), Math.min(Rb[3], gc[1] + hc)]; }
-var ac = 0;
-function bc(gc, hc, ic, jc, kc) {
-var lc = vb.largTexto(hc, ic);
-for (var mc = 0; mc < jc.length; mc++) { var nc = tb.procura([gc[0], gc[1] + 0.08 * ic], lc, 0.94 * ic, $b(gc, jc[mc]), { passo: 0.5, folga: 0.5 }); if (nc) { tb.texto(nc[0], nc[1] - 0.08 * ic, hc, ic, { al: "C", meio: true, attr: Qb("ELE-TEXTO") }); return true; } }
-if (kc) { ac++; return false; }
-tb.texto(gc[0], gc[1], hc, ic, { al: "C", meio: true, attr: Qb("ELE-TEXTO") }); return true;
+function ec(lc, mc) { return [Math.max(Wb[0], lc[0] - mc), Math.max(Wb[1], lc[1] - mc), Math.min(Wb[2], lc[0] + mc), Math.min(Wb[3], lc[1] + mc)]; }
+var fc = 0;
+function gc(lc, mc, nc, oc, pc) {
+var qc = Ab.largTexto(mc, nc);
+for (var rc = 0; rc < oc.length; rc++) { var sc = yb.procura([lc[0], lc[1] + 0.08 * nc], qc, 0.94 * nc, ec(lc, oc[rc]), { passo: 0.5, folga: 0.5 }); if (sc) { yb.texto(sc[0], sc[1] - 0.08 * nc, mc, nc, { al: "C", meio: true, attr: Vb("ELE-TEXTO") }); return true; } }
+if (pc) { fc++; return false; }
+yb.texto(lc[0], lc[1], mc, nc, { al: "C", meio: true, attr: Vb("ELE-TEXTO") }); return true;
 }
-Ab.forEach(function (gc) { bc(Pb(gc.cx, gc.cz), j(gc.nome).toUpperCase(), 2.5, [8, 16, 30]); });
-Zb.forEach(function (gc) { bc([gc.q[0] + 3.2, gc.q[1] - 2.2], gc.s, yb, [6, 12, 20]); });
-var cc = ub.x + ub.w - J.legW - 2, dc = Mb + 4, ec = 2.2;
-C(tb, cc, dc, "LEGENDA", 3, { peso: 0.26 }); dc += 6;
-var fc = [["luz", "ponto de luz no teto (caixa octogonal) - circuito"], ["int", "interruptor: S simples, S3w paralelo, S4w intermediário (x módulos)"], ["tug", "tomada de uso geral 2P+T - circuito"], ["tue", "tomada de uso específico (TUE) - circuito"],
+Fb.forEach(function (lc) { gc(Ub(lc.cx, lc.cz), j(lc.nome).toUpperCase(), 2.5, [8, 16, 30]); });
+cc.forEach(function (lc) { gc([lc.q[0] + 3.2, lc.q[1] - 2.2], lc.s, Db, [6, 12, 20]); });
+var hc = zb.x + zb.w - J.legW - 2, ic = Rb + 4, jc = 2.2;
+C(yb, hc, ic, "LEGENDA", 3, { peso: 0.26 }); ic += 6;
+var kc = [["luz", "ponto de luz no teto (caixa octogonal) - circuito"], ["int", "interruptor: S simples, S3w paralelo, S4w intermediário (x módulos)"], ["tug", "tomada de uso geral 2P+T - circuito"], ["tue", "tomada de uso específico (TUE) - circuito"],
 ["ld", "ligação direta (caixa 4x2, sem tomada) - circuito"], ["cp", "caixa de passagem"], ["qd", "quadro de distribuição QD1"], ["el", "eletroduto embutido no teto (laje/forro) - Ø DN · circuitos"], ["elp", "eletroduto embutido no piso"], ["sb", "subida/descida de eletroduto na parede"]];
-fc.forEach(function (gc) {
-var hc = cc + 3, ic = dc - 0.9, jc = gc[0];
-if (jc === "luz") { tb.circ(hc, ic, 1.6, "ELE-PONTO-LUZ", Qb("ELE-PONTO-LUZ")); A(tb, hc - 1.1, ic - 1.1, hc + 1.1, ic + 1.1, "ELE-PONTO-LUZ"); A(tb, hc - 1.1, ic + 1.1, hc + 1.1, ic - 1.1, "ELE-PONTO-LUZ"); }
-else if (jc === "int") tb.ponto(hc, ic, 0.6, w);
-else if (jc === "tug") tb.cheio([[hc, ic - 1.5], [hc + 1.5, ic + 1.2], [hc - 1.5, ic + 1.2]], v, Qb("ELE-PONTO-TOM"));
-else if (jc === "tue") tb.poli([[hc, ic - 1.5], [hc + 1.5, ic + 1.2], [hc - 1.5, ic + 1.2]], "ELE-PONTO-TOM", true, Qb("ELE-PONTO-TOM"));
-else if (jc === "ld") B(tb, hc - 1.2, ic - 1.2, 2.4, 2.4, "ELE-PONTO-TOM");
-else if (jc === "cp") B(tb, hc - 1, ic - 1, 2, 2, "ELE-PONTO");
-else if (jc === "qd") { B(tb, hc - 3, ic - 1.5, 6, 3, "ELE-PONTO"); tb.cheio([[hc - 3, ic - 1.5], [hc + 3, ic - 1.5], [hc - 3, ic + 1.5]], "#000", Qb("ELE-PONTO")); }
-else if (jc === "el") A(tb, hc - 3, ic, hc + 3, ic, "ELE-ELETRODUTO");
-else if (jc === "elp") A(tb, hc - 3, ic, hc + 3, ic, "ELE-ELETRODUTO-PISO");
-else tb.circ(hc, ic, 0.7, "ELE-ELETRODUTO", Qb("ELE-ELETRODUTO"));
-vb.quebrar(gc[1], ec, J.legW - 10).forEach(function (kc, lc) { C(tb, cc + 8, dc + lc * ec * 1.4, kc, ec); dc += lc ? ec * 1.4 : 0; });
-dc += ec * 2.2;
+kc.forEach(function (lc) {
+var mc = hc + 3, nc = ic - 0.9, oc = lc[0];
+if (oc === "luz") { yb.circ(mc, nc, 1.6, "ELE-PONTO-LUZ", Vb("ELE-PONTO-LUZ")); A(yb, mc - 1.1, nc - 1.1, mc + 1.1, nc + 1.1, "ELE-PONTO-LUZ"); A(yb, mc - 1.1, nc + 1.1, mc + 1.1, nc - 1.1, "ELE-PONTO-LUZ"); }
+else if (oc === "int") yb.ponto(mc, nc, 0.6, w);
+else if (oc === "tug") yb.cheio([[mc, nc - 1.5], [mc + 1.5, nc + 1.2], [mc - 1.5, nc + 1.2]], v, Vb("ELE-PONTO-TOM"));
+else if (oc === "tue") yb.poli([[mc, nc - 1.5], [mc + 1.5, nc + 1.2], [mc - 1.5, nc + 1.2]], "ELE-PONTO-TOM", true, Vb("ELE-PONTO-TOM"));
+else if (oc === "ld") B(yb, mc - 1.2, nc - 1.2, 2.4, 2.4, "ELE-PONTO-TOM");
+else if (oc === "cp") B(yb, mc - 1, nc - 1, 2, 2, "ELE-PONTO");
+else if (oc === "qd") { B(yb, mc - 3, nc - 1.5, 6, 3, "ELE-PONTO"); yb.cheio([[mc - 3, nc - 1.5], [mc + 3, nc - 1.5], [mc - 3, nc + 1.5]], "#000", Vb("ELE-PONTO")); }
+else if (oc === "el") A(yb, mc - 3, nc, mc + 3, nc, "ELE-ELETRODUTO");
+else if (oc === "elp") A(yb, mc - 3, nc, mc + 3, nc, "ELE-ELETRODUTO-PISO");
+else yb.circ(mc, nc, 0.7, "ELE-ELETRODUTO", Vb("ELE-ELETRODUTO"));
+Ab.quebrar(lc[1], jc, J.legW - 10).forEach(function (pc, qc) { C(yb, hc + 8, ic + qc * jc * 1.4, pc, jc); ic += qc ? jc * 1.4 : 0; });
+ic += jc * 2.2;
 });
-vb.quebrar(Xb + " trecho(s) de eletroduto e " + Zb.length + " ponto(s) neste pavimento" + (ac ? "; " + ac + " rótulo(s) de eletroduto sem lugar livre: ver o modelo" : ""), ec, J.legW - 4).forEach(function (gc, hc) { C(tb, cc, dc + 2 + hc * ec * 1.4, gc, ec); });
-return { escala: "1:" + Ib, eletrodutos: Xb, pontos: Zb.length };
+Ab.quebrar(ac + " trecho(s) de eletroduto e " + cc.length + " ponto(s) neste pavimento" + (fc ? "; " + fc + " rótulo(s) de eletroduto sem lugar livre: ver o modelo" : ""), jc, J.legW - 4).forEach(function (lc, mc) { C(yb, hc, ic + 2 + mc * jc * 1.4, lc, jc); });
+return { escala: "1:" + Nb, eletrodutos: ac, pontos: cc.length };
 }
 var N = "#0000ff", O = "#e00000", P = "#00a000";
 var Q = 0;
-function R(rb) { return Math.max(rb, Q); }
+function R(wb) { return Math.max(wb, Q); }
 var S = { h: 2.4, padX: 1.0, padY: 0.6, linhaH: 1.3, legW: 86, maxColuna: 13, fillA: "#ecdfcf", fillB: "#e3e3e3", fillC: "#fdf8c9", fillF: "#ffd9d9", fillN: "#dbe7ff", fillT: "#c9efd2", fillCab: "#ffffff", fillCabeca: "#eef1f4", fillTotal: "#e4e9ee" };
 var T = { "A": ["FASE A", "F", 0, S.fillF], "B": ["FASE B", "F", 1, S.fillF], "C": ["FASE C", "F", 2, S.fillF], "N": ["Neutro", "N", 3, S.fillN], "PE": ["TERRA", "PE", 4, S.fillT], "R": ["Retorno", "R", 5, S.fillCab] };
-function U(rb) { return ' data-cam="' + rb + '"'; }
-function V(rb, sb, tb, ub, vb, wb, xb, yb, zb, Ab, Bb) {
-Bb = Bb || {};
-var Cb = [tb], Db = 0; vb.forEach(function (Hb) { Cb.push(Cb[Cb.length - 1] + Hb); Db += Hb; });
-if (Bb.titulo) { var Eb = Bb.hTit || 4.2, Fb = Eb * 2.2; B(rb, tb, ub, Db, Fb, zb); C(rb, tb + Db / 2, ub + Fb / 2, Bb.titulo, Eb, { al: "C", meio: true, peso: 0.32 }); ub += Fb; }
-function Gb(Hb, Ib, Jb, Kb, Lb, Mb, Nb) {
-if (Lb && Lb !== "cab") {
-var Ob = Lb === "peq" ? 1.3 : 2.8, Pb = Ob * 1.5 + 0.8;
-B(rb, tb, ub, Db, Pb, zb); C(rb, tb + 0.8, ub + Pb / 2, j(Hb[0]), Ob, { meio: true, peso: Lb === "peq" ? undefined : 0.12 }); ub += Pb; return;
+function U(wb) { return ' data-cam="' + wb + '"'; }
+function V(wb, xb, yb, zb, Ab, Bb, Cb, Db, Eb, Fb, Gb) {
+Gb = Gb || {};
+var Hb = [yb], Ib = 0; Ab.forEach(function (Mb) { Hb.push(Hb[Hb.length - 1] + Mb); Ib += Mb; });
+if (Gb.titulo) { var Jb = Gb.hTit || 4.2, Kb = Jb * 2.2; B(wb, yb, zb, Ib, Kb, Eb); C(wb, yb + Ib / 2, zb + Kb / 2, Gb.titulo, Jb, { al: "C", meio: true, peso: 0.32 }); zb += Kb; }
+function Lb(Mb, Nb, Ob, Pb, Qb, Rb, Sb) {
+if (Qb && Qb !== "cab") {
+var Tb = Qb === "peq" ? 1.3 : 2.8, Ub = Tb * 1.5 + 0.8;
+B(wb, yb, zb, Ib, Ub, Eb); C(wb, yb + 0.8, zb + Ub / 2, j(Mb[0]), Tb, { meio: true, peso: Qb === "peq" ? undefined : 0.12 }); zb += Ub; return;
 }
-var Qb = Hb.map(function (Sb, Tb) { return sb.quebrar(j(Sb), Mb, vb[Tb] - 2 * S.padX); }), Rb = Math.max.apply(null, Qb.map(function (Sb) { return Sb.length; }).concat([1])) * Mb * S.linhaH + 2 * S.padY;
-if (Nb) Rb = Math.max(Rb, Nb);
-Hb.forEach(function (Sb, Tb) {
-var Ub = Jb && Jb[Tb] || (Lb === "cab" ? S.fillCabeca : Ib ? S.fillTotal : null);
-if (Ub) rb.fundo(Cb[Tb], ub, vb[Tb], Rb, Ub);
-B(rb, Cb[Tb], ub, vb[Tb], Rb, zb);
-var Vb = Ab && Ab[Tb] || "E", Wb = Vb === "D" ? Cb[Tb] + vb[Tb] - S.padX : (Vb === "C" ? Cb[Tb] + vb[Tb] / 2 : Cb[Tb] + S.padX), Xb = Qb[Tb].length, Yb = ub + Rb / 2 - (Xb - 1) * Mb * S.linhaH / 2;
-Qb[Tb].forEach(function (Zb, _b) { C(rb, Wb, Yb + _b * Mb * S.linhaH, Zb, Mb, { al: Vb, meio: true, peso: Ib ? 0.16 : undefined, cor: Kb && Kb[Tb] ? s.vermelho : undefined }); });
+var Vb = Mb.map(function (Xb, Yb) { return xb.quebrar(j(Xb), Rb, Ab[Yb] - 2 * S.padX); }), Wb = Math.max.apply(null, Vb.map(function (Xb) { return Xb.length; }).concat([1])) * Rb * S.linhaH + 2 * S.padY;
+if (Sb) Wb = Math.max(Wb, Sb);
+Mb.forEach(function (Xb, Yb) {
+var Zb = Ob && Ob[Yb] || (Qb === "cab" ? S.fillCabeca : Nb ? S.fillTotal : null);
+if (Zb) wb.fundo(Hb[Yb], zb, Ab[Yb], Wb, Zb);
+B(wb, Hb[Yb], zb, Ab[Yb], Wb, Eb);
+var _b = Fb && Fb[Yb] || "E", $b = _b === "D" ? Hb[Yb] + Ab[Yb] - S.padX : (_b === "C" ? Hb[Yb] + Ab[Yb] / 2 : Hb[Yb] + S.padX), ac = Vb[Yb].length, bc = zb + Wb / 2 - (ac - 1) * Rb * S.linhaH / 2;
+Vb[Yb].forEach(function (cc, dc) { C(wb, $b, bc + dc * Rb * S.linhaH, cc, Rb, { al: _b, meio: true, peso: Nb ? 0.16 : undefined, cor: Pb && Pb[Yb] ? s.vermelho : undefined }); });
 });
-ub += Rb;
+zb += Wb;
 }
-if (wb) Gb(wb.map(function (Hb) { return typeof Hb === "string" ? Hb : Hb.t; }), true, wb.map(function (Hb) { return typeof Hb === "string" ? null : Hb.fill; }), null, "cab", yb, 0);
-xb.forEach(function (Hb) { Gb(Hb.cel, Hb.forte, Hb.fill, Hb.pend, Hb.peq ? "peq" : (Hb.rotulo ? "rot" : null), Hb.h || yb, 0); });
-return ub;
+if (Bb) Lb(Bb.map(function (Mb) { return typeof Mb === "string" ? Mb : Mb.t; }), true, Bb.map(function (Mb) { return typeof Mb === "string" ? null : Mb.fill; }), null, "cab", Db, 0);
+Cb.forEach(function (Mb) { Lb(Mb.cel, Mb.forte, Mb.fill, Mb.pend, Mb.peq ? "peq" : (Mb.rotulo ? "rot" : null), Mb.h || Db, 0); });
+return zb;
 }
-function W(rb, sb, tb, ub, vb) {
-var wb = d().largTexto(ub, vb) + vb * 0.35;
-C(rb, sb, tb + vb * 0.8, ub, vb, { peso: 0.7 }); A(rb, sb, tb + vb * 1.0, sb + wb, tb + vb * 1.0, "ELE-TITULO");
-return tb + vb * 1.3;
+function W(wb, xb, yb, zb, Ab) {
+var Bb = d().largTexto(zb, Ab) + Ab * 0.35;
+C(wb, xb, yb + Ab * 0.8, zb, Ab, { peso: 0.7 }); A(wb, xb, yb + Ab * 1.0, xb + Bb, yb + Ab * 1.0, "ELE-TITULO");
+return yb + Ab * 1.3;
 }
-function X(rb, sb, tb, ub, vb, wb, xb, yb) { yb = yb || S.h; sb.quebrar(wb, yb, vb).forEach(function (zb) { C(rb, tb, ub + yb, zb, yb, { cor: xb }); ub += yb * 1.4; }); return ub; }
-function Y(rb, sb) {
-var tb = 0, ub = true, vb = false;
-i(sb.pontos).forEach(function (wb) { var xb = rb.existe && rb.existe[wb]; if (!xb || xb.kind === "interruptor") return; vb = true; if (!k(xb.w)) ub = false; else tb += xb.w; });
-return ub && vb ? tb : null;
+function X(wb, xb, yb, zb, Ab, Bb, Cb, Db) { Db = Db || S.h; xb.quebrar(Bb, Db, Ab).forEach(function (Eb) { C(wb, yb, zb + Db, Eb, Db, { cor: Cb }); zb += Db * 1.4; }); return zb; }
+function Y(wb, xb) {
+var yb = 0, zb = true, Ab = false;
+i(xb.pontos).forEach(function (Bb) { var Cb = wb.existe && wb.existe[Bb]; if (!Cb || Cb.kind === "interruptor") return; Ab = true; if (!k(Cb.w)) zb = false; else yb += Cb.w; });
+return zb && Ab ? yb : null;
 }
-function Z(rb) {
-var sb = i(rb.fases && rb.fases.fases).length ? rb.fases.fases : ["A"], tb = {}, ub = [], vb = [], wb = true;
-rb.circuitos.forEach(function (xb) { if (Y(rb, xb) == null) wb = false; });
-sb.forEach(function (xb) { tb[xb] = 0; });
-rb.circuitos.forEach(function (xb) {
-var yb = xb.dim, zb = {}, Ab = !!xb.fases && /^[ABC]+$/.test(j(xb.fases)) && k(yb.va), Bb = wb ? Y(rb, xb) : yb.va;
-sb.forEach(function (Cb) { zb[Cb] = 0; });
-if (Ab) xb.fases.split("").forEach(function (Cb) { if (zb[Cb] != null) { zb[Cb] += Bb / xb.fases.length; tb[Cb] += Bb / xb.fases.length; } });
-else vb.push(xb);
-ub.push({ ci: xb, f: zb, ok: Ab, base: Bb });
+function Z(wb) {
+var xb = i(wb.fases && wb.fases.fases).length ? wb.fases.fases : ["A"], yb = {}, zb = [], Ab = [], Bb = true;
+wb.circuitos.forEach(function (Cb) { if (Y(wb, Cb) == null) Bb = false; });
+xb.forEach(function (Cb) { yb[Cb] = 0; });
+wb.circuitos.forEach(function (Cb) {
+var Db = Cb.dim, Eb = {}, Fb = !!Cb.fases && /^[ABC]+$/.test(j(Cb.fases)) && k(Db.va), Gb = Bb ? Y(wb, Cb) : Db.va;
+xb.forEach(function (Hb) { Eb[Hb] = 0; });
+if (Fb) Cb.fases.split("").forEach(function (Hb) { if (Eb[Hb] != null) { Eb[Hb] += Gb / Cb.fases.length; yb[Hb] += Gb / Cb.fases.length; } });
+else Ab.push(Cb);
+zb.push({ ci: Cb, f: Eb, ok: Fb, base: Gb });
 });
-return { fases: sb, tot: tb, linhas: ub, sem: vb, emW: wb, un: wb ? "W" : "VA" };
+return { fases: xb, tot: yb, linhas: zb, sem: Ab, emW: Bb, un: Bb ? "W" : "VA" };
 }
 var _ = { A: S.fillA, B: S.fillB, C: S.fillC };
-function $(rb, sb, tb, ub, vb, wb, xb) {
-var yb = Z(wb), zb = yb.fases.length, Ab = 0.33 * vb / zb, Bb = [0.06 * vb, 0.30 * vb, 0.10 * vb, 0.12 * vb, 0.09 * vb];
-var Cb = ["Circ.", "Descrição", "Disjuntor", "Potência (VA)", "Seção (mm²)"], Db = ["C", "E", "D", "D", "D"];
-yb.fases.forEach(function (Nb) { Bb.push(Ab); Cb.push({ t: "Fase " + Nb, fill: _[Nb] }); Db.push("D"); });
-var Eb = [], Fb = 0, Gb = [null, null, null, null, null], Hb = yb.un;
-yb.fases.forEach(function (Nb) { Gb.push(_[Nb]); });
-Eb.push({ cel: [e], rotulo: true });
-yb.linhas.forEach(function (Nb) {
-var Ob = Nb.ci, Pb = Ob.dim, Qb = [Ob.id.replace(/^C/, ""), Ob.nome, n(Pb.In, 2) + " A", n(Pb.va, 0) + " VA", o(Pb.secao)], Rb = [0, 0, !Pb.In, !k(Pb.va), !k(Pb.secao)];
-yb.fases.forEach(function (Sb) { if (!Nb.ok) { Qb.push(Sb === yb.fases[0] ? "SEM FASE" : "-"); Rb.push(true); } else { Qb.push(n(Nb.f[Sb], 0) + " " + Hb); Rb.push(false); } });
-if (k(Pb.va)) Fb += Pb.va;
-Eb.push({ cel: Qb, fill: Gb, pend: Rb });
+function $(wb, xb, yb, zb, Ab, Bb, Cb) {
+var Db = Z(Bb), Eb = Db.fases.length, Fb = 0.33 * Ab / Eb, Gb = [0.06 * Ab, 0.30 * Ab, 0.10 * Ab, 0.12 * Ab, 0.09 * Ab];
+var Hb = ["Circ.", "Descrição", "Disjuntor", "Potência (VA)", "Seção (mm²)"], Ib = ["C", "E", "D", "D", "D"];
+Db.fases.forEach(function (Sb) { Gb.push(Fb); Hb.push({ t: "Fase " + Sb, fill: _[Sb] }); Ib.push("D"); });
+var Jb = [], Kb = 0, Lb = [null, null, null, null, null], Mb = Db.un;
+Db.fases.forEach(function (Sb) { Lb.push(_[Sb]); });
+Jb.push({ cel: [e], rotulo: true });
+Db.linhas.forEach(function (Sb) {
+var Tb = Sb.ci, Ub = Tb.dim, Vb = [Tb.id.replace(/^C/, ""), Tb.nome, n(Ub.In, 2) + " A", n(Ub.va, 0) + " VA", o(Ub.secao)], Wb = [0, 0, !Ub.In, !k(Ub.va), !k(Ub.secao)];
+Db.fases.forEach(function (Xb) { if (!Sb.ok) { Vb.push(Xb === Db.fases[0] ? "SEM FASE" : "-"); Wb.push(true); } else { Vb.push(n(Sb.f[Xb], 0) + " " + Mb); Wb.push(false); } });
+if (k(Ub.va)) Kb += Ub.va;
+Jb.push({ cel: Vb, fill: Lb, pend: Wb });
 });
-yb.sem.forEach(function (Nb) { xb.push(Nb.id + " (" + Nb.nome + "): sem fase definida - a carga NÃO entra nos totais por fase (resolva o fornecimento ou a fase do circuito)."); });
-var Ib = wb.geral, Jb = wb.alimentador, Kb = [yb.fases.join(","), e, Ib.In ? n(Ib.In, 2) + " A" : "?", n(Fb, 0) + " VA", Jb && Jb.secao ? o(Jb.secao) : "-"], Lb = [0, 0, !Ib.In, 0, !(Jb && Jb.secao)];
-yb.fases.forEach(function (Nb) { Kb.push(n(yb.tot[Nb], 0) + " " + Hb); Lb.push(false); });
-Eb.push({ cel: ["QG"], rotulo: true });
-Eb.push({ cel: Kb, fill: Gb, pend: Lb, forte: true });
-var Mb = ["Totais:", "", "", n(Fb, 0) + " VA", ""]; yb.fases.forEach(function (Nb) { Mb.push(n(yb.tot[Nb], 0) + " " + Hb); });
-Eb.push({ cel: Mb, forte: true, h: 2.6 });
-ub = V(rb, sb, tb, ub, Bb, Cb, Eb, S.h, "ELE-TABELA-RESUMO", Db, { titulo: "Resumo dos Circuitos" });
-ub = V(rb, sb, tb, ub + 0.5, [9].concat(yb.fases.map(function () { return 5; })), null, [{ cel: ["Fases:"].concat(yb.fases), fill: [null].concat(yb.fases.map(function (Nb) { return _[Nb]; })), h: 1.8 }], S.h, "ELE-TABELA-RESUMO", ["C"].concat(yb.fases.map(function () { return "C"; })));
-if (!yb.emW) ub = X(rb, sb, tb, ub + 0.5, vb, "Fases em VA: nem todo circuito tem a potência ativa (W) dos pontos no modelo (W = VA x 0,92 nos aparelhos que não são de aquecimento, CEMIG ND-5.1).", s.vermelho);
-if (yb.sem.length) ub = X(rb, sb, tb, ub + 0.5, vb, yb.sem.length + " circuito(s) sem fase: " + yb.sem.map(function (Nb) { return Nb.id; }).join(", ") + " - não somados nos totais por fase (pendência).", s.vermelho);
-return ub;
+Db.sem.forEach(function (Sb) { Cb.push(Sb.id + " (" + Sb.nome + "): sem fase definida - a carga NÃO entra nos totais por fase (resolva o fornecimento ou a fase do circuito)."); });
+var Nb = Bb.geral, Ob = Bb.alimentador, Pb = [Db.fases.join(","), e, Nb.In ? n(Nb.In, 2) + " A" : "?", n(Kb, 0) + " VA", Ob && Ob.secao ? o(Ob.secao) : "-"], Qb = [0, 0, !Nb.In, 0, !(Ob && Ob.secao)];
+Db.fases.forEach(function (Sb) { Pb.push(n(Db.tot[Sb], 0) + " " + Mb); Qb.push(false); });
+Jb.push({ cel: ["QG"], rotulo: true });
+Jb.push({ cel: Pb, fill: Lb, pend: Qb, forte: true });
+var Rb = ["Totais:", "", "", n(Kb, 0) + " VA", ""]; Db.fases.forEach(function (Sb) { Rb.push(n(Db.tot[Sb], 0) + " " + Mb); });
+Jb.push({ cel: Rb, forte: true, h: 2.6 });
+zb = V(wb, xb, yb, zb, Gb, Hb, Jb, S.h, "ELE-TABELA-RESUMO", Ib, { titulo: "Resumo dos Circuitos" });
+zb = V(wb, xb, yb, zb + 0.5, [9].concat(Db.fases.map(function () { return 5; })), null, [{ cel: ["Fases:"].concat(Db.fases), fill: [null].concat(Db.fases.map(function (Sb) { return _[Sb]; })), h: 1.8 }], S.h, "ELE-TABELA-RESUMO", ["C"].concat(Db.fases.map(function () { return "C"; })));
+if (!Db.emW) zb = X(wb, xb, yb, zb + 0.5, Ab, "Fases em VA: nem todo circuito tem a potência ativa (W) dos pontos no modelo (W = VA x 0,92 nos aparelhos que não são de aquecimento, CEMIG ND-5.1).", s.vermelho);
+if (Db.sem.length) zb = X(wb, xb, yb, zb + 0.5, Ab, Db.sem.length + " circuito(s) sem fase: " + Db.sem.map(function (Sb) { return Sb.id; }).join(", ") + " - não somados nos totais por fase (pendência).", s.vermelho);
+return zb;
 }
-function aa(rb) {
-var sb = b("EleCircuitos", "./elecircuitos.js"), tb = null;
-try { tb = sb && sb.cabos ? sb.cabos(rb) : null; } catch (yb) { tb = null; }
-var ub = {}, vb = 0, wb = 0;
-i(tb).forEach(function (yb) {
-var zb = T[yb.funcao]; if (!zb || !k(yb.metros) || !k(yb.secao)) return;
-var Ab = zb[2] + "|" + yb.secao, Bb = ub[Ab] || (ub[Ab] = { nome: zb[0], tipo: zb[1], ordem: zb[2], secao: yb.secao, m: 0, fill: zb[3] });
-Bb.m += yb.metros; vb += yb.estimado || 0;
+function aa(wb) {
+var xb = b("EleCircuitos", "./elecircuitos.js"), yb = null;
+try { yb = xb && xb.cabos ? xb.cabos(wb) : null; } catch (Db) { yb = null; }
+var zb = {}, Ab = 0, Bb = 0;
+i(yb).forEach(function (Db) {
+var Eb = T[Db.funcao]; if (!Eb || !k(Db.metros) || !k(Db.secao)) return;
+var Fb = Eb[2] + "|" + Db.secao, Gb = zb[Fb] || (zb[Fb] = { nome: Eb[0], tipo: Eb[1], ordem: Eb[2], secao: Db.secao, m: 0, fill: Eb[3] });
+Gb.m += Db.metros; Ab += Db.estimado || 0;
 });
-var xb = Object.keys(ub).map(function (yb) { return ub[yb]; }).sort(function (yb, zb) { return yb.ordem - zb.ordem || yb.secao - zb.secao; });
-xb.forEach(function (yb) { wb += yb.m; });
-return { colunas: xb, total: wb, estimado: vb };
+var Cb = Object.keys(zb).map(function (Db) { return zb[Db]; }).sort(function (Db, Eb) { return Db.ordem - Eb.ordem || Db.secao - Eb.secao; });
+Cb.forEach(function (Db) { Bb += Db.m; });
+return { colunas: Cb, total: Bb, estimado: Ab };
 }
 var ba = { "F": "Fase", "N": "Neutro", "PE": "Terra (PE)", "R": "Retorno" }, ca = { "F": "#c62828", "N": "#1e63c4", "PE": "#1f8a3b", "R": "#1f2328" };
 function da() { return b("EleTabela", "./eletabela.js"); }
-function ea(rb, sb, tb, ub, vb, wb, xb) {
-var yb = aa(wb), zb = yb.colunas, Ab = yb.estimado;
-var Bb = "Quantitativo de Cabos Flexíveis em Metros (mm²)";
-if (!zb.length) {
-ub = da().desenhar(rb, sb, tb, ub, { titulo: Bb, w: vb, cam: "ELE-TABELA-CABOS", cols: [{ w: 0.56, t: "Condutor", al: "E" }, { w: 0.2, t: "Seção", un: "(mm²)", al: "V" }, { w: 0.24, t: "Comprimento", un: "(m)", al: "V" }], linhas: [{ c: ["-", "-", "-"], pend: [true, true, true] }] });
-xb.push("Quantitativo de cabos: a fiação do modelo não tem condutores lançados (trechos × circuitos) - rode \"Circuitos e quadro\" com os eletrodutos traçados; nada foi inventado.");
-return ub;
+function ea(wb, xb, yb, zb, Ab, Bb, Cb) {
+var Db = aa(Bb), Eb = Db.colunas, Fb = Db.estimado;
+var Gb = "Quantitativo de Cabos Flexíveis em Metros (mm²)";
+if (!Eb.length) {
+zb = da().desenhar(wb, xb, yb, zb, { titulo: Gb, w: Ab, cam: "ELE-TABELA-CABOS", cols: [{ w: 0.56, t: "Condutor", al: "E" }, { w: 0.2, t: "Seção", un: "(mm²)", al: "V" }, { w: 0.24, t: "Comprimento", un: "(m)", al: "V" }], linhas: [{ c: ["-", "-", "-"], pend: [true, true, true] }] });
+Cb.push("Quantitativo de cabos: a fiação do modelo não tem condutores lançados (trechos × circuitos) - rode \"Circuitos e quadro\" com os eletrodutos traçados; nada foi inventado.");
+return zb;
 }
-var Cb = yb.total, Db = [], Eb = {}, Fb = [], Gb = [], Hb = {}, Ib = {};
-zb.forEach(function (Nb) { if (Nb.tipo === "F") Eb[Nb.ordem] = 1; });
-var Jb = Object.keys(Eb).length > 1;
-zb.forEach(function (Nb) {
-var Ob = Nb.tipo === "F" && Jb ? "Fase " + "ABC".charAt(Nb.ordem) : ba[Nb.tipo] || Nb.nome, Pb = o(Nb.secao);
-if (Fb.indexOf(Pb) < 0) Fb.push(Pb);
-if (!Hb[Ob]) { Hb[Ob] = { tipo: Nb.tipo, m: {}, t: 0 }; Gb.push(Ob); }
-Hb[Ob].m[Pb] = (Hb[Ob].m[Pb] || 0) + Nb.m; Hb[Ob].t += Nb.m; Ib[Pb] = (Ib[Pb] || 0) + Nb.m;
+var Hb = Db.total, Ib = [], Jb = {}, Kb = [], Lb = [], Mb = {}, Nb = {};
+Eb.forEach(function (Sb) { if (Sb.tipo === "F") Jb[Sb.ordem] = 1; });
+var Ob = Object.keys(Jb).length > 1;
+Eb.forEach(function (Sb) {
+var Tb = Sb.tipo === "F" && Ob ? "Fase " + "ABC".charAt(Sb.ordem) : ba[Sb.tipo] || Sb.nome, Ub = o(Sb.secao);
+if (Kb.indexOf(Ub) < 0) Kb.push(Ub);
+if (!Mb[Tb]) { Mb[Tb] = { tipo: Sb.tipo, m: {}, t: 0 }; Lb.push(Tb); }
+Mb[Tb].m[Ub] = (Mb[Tb].m[Ub] || 0) + Sb.m; Mb[Tb].t += Sb.m; Nb[Ub] = (Nb[Ub] || 0) + Sb.m;
 });
-Fb.sort(function (Nb, Ob) { return parseFloat(Nb.replace(",", ".")) - parseFloat(Ob.replace(",", ".")); });
-function Kb(Nb) { return Nb ? n(Nb, 1) : "-"; }
-Gb.forEach(function (Nb) { var Ob = Hb[Nb]; Db.push({ c: [Nb].concat(Fb.map(function (Pb) { return Kb(Ob.m[Pb]); }), [n(Ob.t, 1)]), marca: ca[Ob.tipo] }); });
-Db.push({ c: ["Total"].concat(Fb.map(function (Nb) { return Kb(Ib[Nb]); }), [n(Cb, 1)]), total: true });
-var Lb = Math.min(0.26, 0.9 / (Fb.length + 2)), Mb = [{ w: Lb, t: "Condutor", al: "E" }].concat(Fb.map(function (Nb) { return { w: (1 - Lb) / (Fb.length + 1), t: Nb, un: "mm²", al: "D" }; }), [{ w: (1 - Lb) / (Fb.length + 1), t: "Total", un: "(m)", al: "D" }]);
-ub = da().desenhar(rb, sb, tb, ub, { titulo: Bb, w: vb, cam: "ELE-TABELA-CABOS", cols: Mb, linhas: Db });
-ub = X(rb, sb, tb, ub + 0.4, vb, "Total " + n(Cb, 1) + " m (inclui a sobra em cada caixa e no quadro e o alimentador, critério RA)." + (Ab > 0 ? " Inclui " + n(Ab, 1) + " m ESTIMADOS (ponto sem eletroduto até o quadro)." : ""), Ab > 0 ? s.vermelho : "#6b7280", 2.2);
-if (Ab > 0) xb.push("Quantitativo de cabos: " + n(Ab, 1) + " m estimados (ponto sem eletroduto até o quadro) - trace os eletrodutos.");
-return ub;
+Kb.sort(function (Sb, Tb) { return parseFloat(Sb.replace(",", ".")) - parseFloat(Tb.replace(",", ".")); });
+function Pb(Sb) { return Sb ? n(Sb, 1) : "-"; }
+Lb.forEach(function (Sb) { var Tb = Mb[Sb]; Ib.push({ c: [Sb].concat(Kb.map(function (Ub) { return Pb(Tb.m[Ub]); }), [n(Tb.t, 1)]), marca: ca[Tb.tipo] }); });
+Ib.push({ c: ["Total"].concat(Kb.map(function (Sb) { return Pb(Nb[Sb]); }), [n(Hb, 1)]), total: true });
+var Qb = Math.min(0.26, 0.9 / (Kb.length + 2)), Rb = [{ w: Qb, t: "Condutor", al: "E" }].concat(Kb.map(function (Sb) { return { w: (1 - Qb) / (Kb.length + 1), t: Sb, un: "mm²", al: "D" }; }), [{ w: (1 - Qb) / (Kb.length + 1), t: "Total", un: "(m)", al: "D" }]);
+zb = da().desenhar(wb, xb, yb, zb, { titulo: Gb, w: Ab, cam: "ELE-TABELA-CABOS", cols: Rb, linhas: Ib });
+zb = X(wb, xb, yb, zb + 0.4, Ab, "Total " + n(Hb, 1) + " m (inclui a sobra em cada caixa e no quadro e o alimentador, critério RA)." + (Fb > 0 ? " Inclui " + n(Fb, 1) + " m ESTIMADOS (ponto sem eletroduto até o quadro)." : ""), Fb > 0 ? s.vermelho : "#6b7280", 2.2);
+if (Fb > 0) Cb.push("Quantitativo de cabos: " + n(Fb, 1) + " m estimados (ponto sem eletroduto até o quadro) - trace os eletrodutos.");
+return zb;
 }
-function fa(rb) {
-var sb = rb && rb.qto; if (sb) return sb;
-if (rb && rb.estado) { var tb = b("BimInst", "./biminst.js"); if (tb && tb.qto) { try { return tb.qto(rb.estado, rb.avaliarFam); } catch (ub) { return null; } } }
+function fa(wb) {
+var xb = wb && wb.qto; if (xb) return xb;
+if (wb && wb.estado) { var yb = b("BimInst", "./biminst.js"); if (yb && yb.qto) { try { return yb.qto(wb.estado, wb.avaliarFam); } catch (zb) { return null; } } }
 return null;
 }
 var ga = ["Caixas de Embutir", "Disjuntores e Proteções", "Interruptores", "Interruptores + Tomadas", "Placas", "Quadros", "Tomadas", "Tomadas para Telefone e Antena de TV", "Luminárias", "Outros"];
-function ha(rb) {
-var sb = j(rb.peca), tb = sb + " " + j(rb.material) + " " + j(rb.nome);
-if (/^caixa/.test(sb)) return 0;
-if (/interruptor/.test(sb) && /tomada/.test(j(rb.material) + " " + j(rb.nome))) return 3;
-if (/interruptor/.test(sb)) return 2;
-if (/placa/.test(sb)) return 4;
-if (/quadro/.test(sb)) return 5;
-if (/tomada/.test(sb) && /(^| )(tv|rj|telef|antena)/i.test(tb)) return 7;
-if (/tomada/.test(sb)) return 6;
-if (/luminaria/.test(sb)) return 8;
+function ha(wb) {
+var xb = j(wb.peca), yb = xb + " " + j(wb.material) + " " + j(wb.nome);
+if (/^caixa/.test(xb)) return 0;
+if (/interruptor/.test(xb) && /tomada/.test(j(wb.material) + " " + j(wb.nome))) return 3;
+if (/interruptor/.test(xb)) return 2;
+if (/placa/.test(xb)) return 4;
+if (/quadro/.test(xb)) return 5;
+if (/tomada/.test(xb) && /(^| )(tv|rj|telef|antena)/i.test(yb)) return 7;
+if (/tomada/.test(xb)) return 6;
+if (/luminaria/.test(xb)) return 8;
 return 9;
 }
-function ia(rb, sb, tb, ub, vb, wb, xb, yb) {
-var zb = ga.map(function () { return []; }), Ab = {};
-function Bb(Eb, Fb, Gb) { var Hb = Ab[Eb] || (Ab[Eb] = { d: Fb, n: 0 }); Hb.n += Gb; }
-wb.circuitos.forEach(function (Eb) { Bb("c|" + Eb.polos + "|" + Eb.dim.In, "Disjuntor termomagnético " + Eb.polos + "P " + (Eb.dim.In || "?") + " A (circuito)", 1); });
-if (wb.geral && wb.geral.In) Bb("g|" + wb.geral.polos + "|" + wb.geral.In, "Disjuntor geral " + wb.geral.polos + "P " + wb.geral.In + " A", 1);
-i(wb.drs).forEach(function (Eb) { Bb("d|" + Eb.polos + "|" + Eb.In, "IDR Interruptor Diferencial Residual " + (Eb.polos === 2 ? "Bipolar" : Eb.polos + "P") + " In=" + (Eb.In || "?") + "A, 30mA", 1); });
-if (wb.dps && wb.dps.exigido) Bb("p", "DPS - Dispositivo de proteção contra surtos, classe " + wb.dps.classe + ", Uc " + wb.dps.uc_V + " V, " + (wb.dps.classe === "I" ? "Iimp " + n(wb.dps.iimp_kA, 1) : "In " + wb.dps.in_kA) + " kA", wb.dps.quantidade);
-Object.keys(Ab).sort().forEach(function (Eb) { zb[1].push({ d: Ab[Eb].d, n: Ab[Eb].n }); });
-if (xb) {
-i(xb.pecas).filter(function (Eb) { return Eb.sistema === "eletrica"; }).concat(i(xb.dispositivos)).forEach(function (Eb) {
-var Fb = j(Eb.rotulo || (Eb.sinapi && Eb.sinapi.rotulo) || Eb.nome); zb[ha(Eb)].push({ d: Fb, n: Eb.n != null ? Eb.n : Eb.quantidade });
+function ia(wb, xb, yb, zb, Ab, Bb, Cb, Db) {
+var Eb = ga.map(function () { return []; }), Fb = {};
+function Gb(Jb, Kb, Lb) { var Mb = Fb[Jb] || (Fb[Jb] = { d: Kb, n: 0 }); Mb.n += Lb; }
+Bb.circuitos.forEach(function (Jb) { Gb("c|" + Jb.polos + "|" + Jb.dim.In, "Disjuntor termomagnético " + Jb.polos + "P " + (Jb.dim.In || "?") + " A (circuito)", 1); });
+if (Bb.geral && Bb.geral.In) Gb("g|" + Bb.geral.polos + "|" + Bb.geral.In, "Disjuntor geral " + Bb.geral.polos + "P " + Bb.geral.In + " A", 1);
+i(Bb.drs).forEach(function (Jb) { Gb("d|" + Jb.polos + "|" + Jb.In, "IDR Interruptor Diferencial Residual " + (Jb.polos === 2 ? "Bipolar" : Jb.polos + "P") + " In=" + (Jb.In || "?") + "A, 30mA", 1); });
+if (Bb.dps && Bb.dps.exigido) Gb("p", "DPS - Dispositivo de proteção contra surtos, classe " + Bb.dps.classe + ", Uc " + Bb.dps.uc_V + " V, " + (Bb.dps.classe === "I" ? "Iimp " + n(Bb.dps.iimp_kA, 1) : "In " + Bb.dps.in_kA) + " kA", Bb.dps.quantidade);
+Object.keys(Fb).sort().forEach(function (Jb) { Eb[1].push({ d: Fb[Jb].d, n: Fb[Jb].n }); });
+if (Cb) {
+i(Cb.pecas).filter(function (Jb) { return Jb.sistema === "eletrica"; }).concat(i(Cb.dispositivos)).forEach(function (Jb) {
+var Kb = j(Jb.rotulo || (Jb.sinapi && Jb.sinapi.rotulo) || Jb.nome); Eb[ha(Jb)].push({ d: Kb, n: Jb.n != null ? Jb.n : Jb.quantidade });
 });
-} else yb.push("Lista de materiais (peças): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - só as proteções do projeto estão listadas; nada foi inventado.");
-var Cb = [], Db = 0;
-zb.forEach(function (Eb) { Eb.forEach(function (Fb) { if (k(Fb.n)) Db += Fb.n; }); });
-zb.forEach(function (Eb, Fb) {
-if (!Eb.length) return;
-Cb.push({ sub: ga[Fb] });
-Eb.forEach(function (Gb) { Cb.push({ c: [Gb.d, k(Gb.n) ? String(Gb.n) : "-"], pend: [false, !k(Gb.n)] }); });
+} else Db.push("Lista de materiais (peças): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - só as proteções do projeto estão listadas; nada foi inventado.");
+var Hb = [], Ib = 0;
+Eb.forEach(function (Jb) { Jb.forEach(function (Kb) { if (k(Kb.n)) Ib += Kb.n; }); });
+Eb.forEach(function (Jb, Kb) {
+if (!Jb.length) return;
+Hb.push({ sub: ga[Kb] });
+Jb.forEach(function (Lb) { Hb.push({ c: [Lb.d, k(Lb.n) ? String(Lb.n) : "-"], pend: [false, !k(Lb.n)] }); });
 });
-if (!xb) Cb.push({ c: ["quantitativo do modelo não informado", "-"], pend: [true, true] });
-Cb.push({ c: ["Total de peças", String(Db)], total: true });
-return da().desenhar(rb, sb, tb, ub, { titulo: "Lista de Materiais - Peças", w: vb, cam: "ELE-TABELA-PECAS", cols: [{ w: 0.86, t: "Descrição do Material", al: "E" }, { w: 0.14, t: "Quantidade", un: "(peças)", al: "D" }], linhas: Cb });
+if (!Cb) Hb.push({ c: ["quantitativo do modelo não informado", "-"], pend: [true, true] });
+Hb.push({ c: ["Total de peças", String(Ib)], total: true });
+return da().desenhar(wb, xb, yb, zb, { titulo: "Lista de Materiais - Peças", w: Ab, cam: "ELE-TABELA-PECAS", cols: [{ w: 0.86, t: "Descrição do Material", al: "E" }, { w: 0.14, t: "Quantidade", un: "(peças)", al: "D" }], linhas: Hb });
 }
-function ja(rb, sb, tb, ub, vb, wb, xb) {
-var yb = Da(wb), zb = yb.totalLuminarias;
-var Ab = yb.luminarias.map(function (Bb) {
-return { c: [Bb.tipo, String(Bb.qtd), Bb.w ? n(Bb.w, Bb.w % 1 ? 1 : 0) : "-", Bb.lm ? String(Bb.lm) : "-", Bb.vmin == null ? "-" : (Bb.vmin === Bb.vmax ? String(Bb.vmin) : Bb.vmin + " a " + Bb.vmax), Bb.sinapi || "-"] };
+function ja(wb, xb, yb, zb, Ab, Bb, Cb) {
+var Db = Da(Bb), Eb = Db.totalLuminarias;
+var Fb = Db.luminarias.map(function (Gb) {
+return { c: [Gb.tipo, String(Gb.qtd), Gb.w ? n(Gb.w, Gb.w % 1 ? 1 : 0) : "-", Gb.lm ? String(Gb.lm) : "-", Gb.vmin == null ? "-" : (Gb.vmin === Gb.vmax ? String(Gb.vmin) : Gb.vmin + " a " + Gb.vmax), Gb.sinapi || "-"] };
 });
-if (!Ab.length) Ab.push({ c: ["sem luminárias no modelo", "-", "-", "-", "-", "-"], pend: [true, true, true, true, true, true] });
-else Ab.push({ c: ["Total", String(zb), "", "", "", ""], total: true });
-return da().desenhar(rb, sb, tb, ub, { titulo: "Quadro de Luminárias", w: vb, cam: "ELE-TABELA-PECAS", linhas: Ab, cols: [{ w: 0.36, t: "Tipo de luminária", al: "E" }, { w: 0.08, t: "Qtd.", al: "D" }, { w: 0.13, t: "Potência", un: "(W)", al: "D" }, { w: 0.13, t: "Fluxo", un: "(lm)", al: "D" }, { w: 0.18, t: "Carga de projeto", un: "(VA por ponto)", al: "D" }, { w: 0.12, t: "SINAPI", al: "C" }] });
+if (!Fb.length) Fb.push({ c: ["sem luminárias no modelo", "-", "-", "-", "-", "-"], pend: [true, true, true, true, true, true] });
+else Fb.push({ c: ["Total", String(Eb), "", "", "", ""], total: true });
+return da().desenhar(wb, xb, yb, zb, { titulo: "Quadro de Luminárias", w: Ab, cam: "ELE-TABELA-PECAS", linhas: Fb, cols: [{ w: 0.36, t: "Tipo de luminária", al: "E" }, { w: 0.08, t: "Qtd.", al: "D" }, { w: 0.13, t: "Potência", un: "(W)", al: "D" }, { w: 0.13, t: "Fluxo", un: "(lm)", al: "D" }, { w: 0.18, t: "Carga de projeto", un: "(VA por ponto)", al: "D" }, { w: 0.12, t: "SINAPI", al: "C" }] });
 }
-function ka(rb, sb, tb, ub, vb, wb) {
-var xb = i(wb).map(function (yb) { return { c: [j(yb[0]), j(yb[1]), j(yb[2]), j(yb[3]) || "INDICADA"] }; });
-if (!xb.length) xb.push({ c: ["-", "-", "sem folhas", "-"], pend: [true, true, true, true] });
-return da().desenhar(rb, sb, tb, ub, { titulo: "Lista de Folhas", w: vb, cam: "ELE-TABELA-PECAS", linhas: xb, cols: [{ w: 0.10, t: "Folha", al: "C" }, { w: 0.19, t: "Número", al: "E" }, { w: 0.55, t: "Título", al: "E" }, { w: 0.16, t: "Escala", al: "C" }] });
+function ka(wb, xb, yb, zb, Ab, Bb) {
+var Cb = i(Bb).map(function (Db) { return { c: [j(Db[0]), j(Db[1]), j(Db[2]), j(Db[3]) || "INDICADA"] }; });
+if (!Cb.length) Cb.push({ c: ["-", "-", "sem folhas", "-"], pend: [true, true, true, true] });
+return da().desenhar(wb, xb, yb, zb, { titulo: "Lista de Folhas", w: Ab, cam: "ELE-TABELA-PECAS", linhas: Cb, cols: [{ w: 0.10, t: "Folha", al: "C" }, { w: 0.19, t: "Número", al: "E" }, { w: 0.55, t: "Título", al: "E" }, { w: 0.16, t: "Escala", al: "C" }] });
 }
-function la(rb, sb, tb, ub, vb, wb, xb) {
-var yb = [];
-if (wb) {
-i(wb.tubos).filter(function (zb) { return zb.sistema === "eletrica"; }).sort(function (zb, Ab) { return (zb.dn - Ab.dn) || (j(zb.material) < j(Ab.material) ? -1 : 1); }).forEach(function (zb) {
-var Ab = j(zb.sinapi && zb.sinapi.rotulo || zb.nome || zb.material).replace(/ \(elétrica \(eletroduto\)\)$/, "");
-yb.push({ c: [Ab, "Ø" + (zb.dn || "?"), n(zb.metros != null ? zb.metros : zb.quantidade, 2)] });
+function la(wb, xb, yb, zb, Ab, Bb, Cb) {
+var Db = [];
+if (Bb) {
+i(Bb.tubos).filter(function (Eb) { return Eb.sistema === "eletrica"; }).sort(function (Eb, Fb) { return (Eb.dn - Fb.dn) || (j(Eb.material) < j(Fb.material) ? -1 : 1); }).forEach(function (Eb) {
+var Fb = j(Eb.sinapi && Eb.sinapi.rotulo || Eb.nome || Eb.material).replace(/ \(elétrica \(eletroduto\)\)$/, "");
+Db.push({ c: [Fb, "Ø" + (Eb.dn || "?"), n(Eb.metros != null ? Eb.metros : Eb.quantidade, 2)] });
 });
 }
-if (!yb.length && !wb) { yb.push({ c: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); xb.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
-else if (!yb.length) { yb.push({ c: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); xb.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
-return da().desenhar(rb, sb, tb, ub, { titulo: "Lista de Materiais - Eletrodutos", w: vb, cam: "ELE-TABELA-ELETRODUTOS", linhas: yb, cols: [{ w: 0.66, t: "Descrição do Material", al: "E" }, { w: 0.16, t: "Diâmetro Nominal", un: "(mm)", al: "C" }, { w: 0.18, t: "Comprimento", un: "(m)", al: "D" }] });
+if (!Db.length && !Bb) { Db.push({ c: ["quantitativo do modelo não informado", "-", "-"], pend: [true, true, true] }); Cb.push("Lista de materiais (eletrodutos): o quantitativo do modelo não foi informado (opcoes.estado/avaliarFam ou opcoes.qto) - nada foi inventado."); }
+else if (!Db.length) { Db.push({ c: ["quantitativo do modelo sem eletrodutos", "-", "-"], pend: [true, true, true] }); Cb.push("Lista de materiais (eletrodutos): o quantitativo do modelo não tem eletrodutos - nada foi inventado."); }
+return da().desenhar(wb, xb, yb, zb, { titulo: "Lista de Materiais - Eletrodutos", w: Ab, cam: "ELE-TABELA-ELETRODUTOS", linhas: Db, cols: [{ w: 0.66, t: "Descrição do Material", al: "E" }, { w: 0.16, t: "Diâmetro Nominal", un: "(mm)", al: "C" }, { w: 0.18, t: "Comprimento", un: "(m)", al: "D" }] });
 }
 var ma = { F: "ELE-COND-F", N: "ELE-COND-N", PE: "ELE-COND-T", R: "ELE-COND-R" };
-function na(rb, sb, tb, ub, vb, wb, xb) {
-var yb = vb, zb = -ub, Ab = xb || 1.1, Bb = ma[wb] || "ELE-COND-R";
-if (zb > 1e-9 || (Math.abs(zb) <= 1e-9 && yb > 0)) { yb = -yb; zb = -zb; }
-var Cb = -zb, Db = yb, Eb = wb === "F" || wb === "N" ? Ab : 0;
-A(rb, sb - yb * Eb, tb - zb * Eb, sb + yb * Ab, tb + zb * Ab, Bb);
-if (wb === "N") A(rb, sb + yb * Ab, tb + zb * Ab, sb + yb * Ab + Cb * Ab * 0.47, tb + zb * Ab + Db * Ab * 0.47, Bb);
-if (wb === "PE") A(rb, sb + yb * Ab - Cb * Ab * 0.38, tb + zb * Ab - Db * Ab * 0.38, sb + yb * Ab + Cb * Ab * 0.38, tb + zb * Ab + Db * Ab * 0.38, Bb);
+function na(wb, xb, yb, zb, Ab, Bb, Cb) {
+var Db = Ab, Eb = -zb, Fb = Cb || 1.1, Gb = ma[Bb] || "ELE-COND-R";
+if (Eb > 1e-9 || (Math.abs(Eb) <= 1e-9 && Db > 0)) { Db = -Db; Eb = -Eb; }
+var Hb = -Eb, Ib = Db, Jb = Bb === "F" || Bb === "N" ? Fb : 0;
+A(wb, xb - Db * Jb, yb - Eb * Jb, xb + Db * Fb, yb + Eb * Fb, Gb);
+if (Bb === "N") A(wb, xb + Db * Fb, yb + Eb * Fb, xb + Db * Fb + Hb * Fb * 0.47, yb + Eb * Fb + Ib * Fb * 0.47, Gb);
+if (Bb === "PE") A(wb, xb + Db * Fb - Hb * Fb * 0.38, yb + Eb * Fb - Ib * Fb * 0.38, xb + Db * Fb + Hb * Fb * 0.38, yb + Eb * Fb + Ib * Fb * 0.38, Gb);
 }
-function oa(rb, sb, tb, ub, vb, wb) {
-var xb = [], yb = (rb + tb) / 2 + (ub - sb) * 0 , zb = (sb + ub) / 2, Ab = -(ub - sb), Bb = (tb - rb), Cb = Math.sqrt(Ab * Ab + Bb * Bb) || 1;
-var Db = yb + Ab / Cb * vb * 2, Eb = zb + Bb / Cb * vb * 2;
-for (var Fb = 0; Fb <= wb; Fb++) { var Gb = Fb / wb; xb.push([(1 - Gb) * (1 - Gb) * rb + 2 * (1 - Gb) * Gb * Db + Gb * Gb * tb, (1 - Gb) * (1 - Gb) * sb + 2 * (1 - Gb) * Gb * Eb + Gb * Gb * ub]); }
-return xb;
+function oa(wb, xb, yb, zb, Ab, Bb) {
+var Cb = [], Db = (wb + yb) / 2 + (zb - xb) * 0 , Eb = (xb + zb) / 2, Fb = -(zb - xb), Gb = (yb - wb), Hb = Math.sqrt(Fb * Fb + Gb * Gb) || 1;
+var Ib = Db + Fb / Hb * Ab * 2, Jb = Eb + Gb / Hb * Ab * 2;
+for (var Kb = 0; Kb <= Bb; Kb++) { var Lb = Kb / Bb; Cb.push([(1 - Lb) * (1 - Lb) * wb + 2 * (1 - Lb) * Lb * Ib + Lb * Lb * yb, (1 - Lb) * (1 - Lb) * xb + 2 * (1 - Lb) * Lb * Jb + Lb * Lb * zb]); }
+return Cb;
 }
-function pa(rb, sb, tb, ub) {
-rb.circ(sb - 4.6, tb, 1.1, "ELE-SIMBOLO", U("ELE-SIMBOLO")); rb.circ(sb + 4.6, tb, 1.1, "ELE-SIMBOLO", U("ELE-SIMBOLO"));
-rb.poli(oa(sb - 3.6, tb - 0.6, sb + 3.6, tb - 0.6, 3.4, 14), "ELE-SIMBOLO", false, U("ELE-SIMBOLO"));
-for (var vb = 0; vb < ub; vb++) { var wb = sb + (vb - (ub - 1) / 2) * 1.5; A(rb, wb, tb - 5.4, wb + 0.3, tb - 2.4, "ELE-COND-F"); }
+function pa(wb, xb, yb, zb) {
+wb.circ(xb - 4.6, yb, 1.1, "ELE-SIMBOLO", U("ELE-SIMBOLO")); wb.circ(xb + 4.6, yb, 1.1, "ELE-SIMBOLO", U("ELE-SIMBOLO"));
+wb.poli(oa(xb - 3.6, yb - 0.6, xb + 3.6, yb - 0.6, 3.4, 14), "ELE-SIMBOLO", false, U("ELE-SIMBOLO"));
+for (var Ab = 0; Ab < zb; Ab++) { var Bb = xb + (Ab - (zb - 1) / 2) * 1.5; A(wb, Bb, yb - 5.4, Bb + 0.3, yb - 2.4, "ELE-COND-F"); }
 }
-function qa(rb, sb, tb, ub) { B(rb, sb - 4, tb - ub / 2, 8, ub, "ELE-SIMBOLO"); B(rb, sb - 2, tb - ub / 2 - 1.2, 4, 1.2, "ELE-SIMBOLO"); C(rb, sb, tb, "DR", 2.0, { al: "C", meio: true }); }
-function ra(rb, sb, tb) { A(rb, sb, tb, sb, tb + 2, "ELE-PE"); A(rb, sb - 3, tb + 2, sb + 3, tb + 2, "ELE-PE"); A(rb, sb - 2, tb + 3.2, sb + 2, tb + 3.2, "ELE-PE"); A(rb, sb - 1, tb + 4.4, sb + 1, tb + 4.4, "ELE-PE"); }
-function sa(rb, sb, tb) {
-B(rb, sb - 4, tb, 8, 10, "ELE-SIMBOLO"); C(rb, sb - 3.4, tb + 2.2, "DPS", 1.7);
-rb.cheio([[sb + 0.8, tb + 3], [sb - 1.4, tb + 6.6], [sb + 0.1, tb + 6.6], [sb - 0.9, tb + 9.4], [sb + 1.7, tb + 5.4], [sb + 0.2, tb + 5.4]], "#000", U("ELE-SIMBOLO"));
-ra(rb, sb, tb + 10);
+function qa(wb, xb, yb, zb) { B(wb, xb - 4, yb - zb / 2, 8, zb, "ELE-SIMBOLO"); B(wb, xb - 2, yb - zb / 2 - 1.2, 4, 1.2, "ELE-SIMBOLO"); C(wb, xb, yb, "DR", 2.0, { al: "C", meio: true }); }
+function ra(wb, xb, yb) { A(wb, xb, yb, xb, yb + 2, "ELE-PE"); A(wb, xb - 3, yb + 2, xb + 3, yb + 2, "ELE-PE"); A(wb, xb - 2, yb + 3.2, xb + 2, yb + 3.2, "ELE-PE"); A(wb, xb - 1, yb + 4.4, xb + 1, yb + 4.4, "ELE-PE"); }
+function sa(wb, xb, yb) {
+B(wb, xb - 4, yb, 8, 10, "ELE-SIMBOLO"); C(wb, xb - 3.4, yb + 2.2, "DPS", 1.7);
+wb.cheio([[xb + 0.8, yb + 3], [xb - 1.4, yb + 6.6], [xb + 0.1, yb + 6.6], [xb - 0.9, yb + 9.4], [xb + 1.7, yb + 5.4], [xb + 0.2, yb + 5.4]], "#000", U("ELE-SIMBOLO"));
+ra(wb, xb, yb + 10);
 }
-function ta(rb, sb, tb, ub) { B(rb, sb - ub / 2, tb - 4, ub, 8, "ELE-SIMBOLO"); A(rb, sb - ub / 2 + 3.2, tb - 4, sb - ub / 2 + 3.2, tb + 4, "ELE-SIMBOLO"); C(rb, sb + 1.4, tb, "kW.h", 2.4, { al: "C", meio: true }); }
-function ua(rb, sb) {
-var tb = b("EleCatalogoDados", "./elecatalogodados.js"), ub = "";
-try { var vb = tb && tb.item ? tb.item({ 1: "disj_mini_1p_steck", 2: "disj_mini_2p_steck", 3: "disj_mini_3p_steck" }[rb || 1]) : null; ub = vb && vb.eletrico && vb.eletrico.curva || ""; } catch (wb) { ub = ""; }
-return ub ? ub + (sb || "?") : (sb || "?") + "A";
+function ta(wb, xb, yb, zb) { B(wb, xb - zb / 2, yb - 4, zb, 8, "ELE-SIMBOLO"); A(wb, xb - zb / 2 + 3.2, yb - 4, xb - zb / 2 + 3.2, yb + 4, "ELE-SIMBOLO"); C(wb, xb + 1.4, yb, "kW.h", 2.4, { al: "C", meio: true }); }
+function ua(wb, xb) {
+var yb = b("EleCatalogoDados", "./elecatalogodados.js"), zb = "";
+try { var Ab = yb && yb.item ? yb.item({ 1: "disj_mini_1p_steck", 2: "disj_mini_2p_steck", 3: "disj_mini_3p_steck" }[wb || 1]) : null; zb = Ab && Ab.eletrico && Ab.eletrico.curva || ""; } catch (Bb) { zb = ""; }
+return zb ? zb + (xb || "?") : (xb || "?") + "A";
 }
-function va(rb, sb, tb, ub, vb, wb) {
-var xb = 5.4, yb = 12, zb = 7, Ab = 17, Bb = 27, Cb = [], Db = [];
-var Eb = wb.geral && wb.geral.In ? [{ k: "geral", u: wb.geral.polos || 1, lab: ua(wb.geral.polos, wb.geral.In) }] : [];
-var Fb = []; if (wb.dps && wb.dps.exigido) for (var Gb = 0; Gb < wb.dps.quantidade; Gb++) Fb.push({ k: "dps", u: 1, lab: "DPS" });
-var Hb = Eb.concat(Fb); if (Hb.length) Cb.push(Hb);
-wb.circuitos.forEach(function (Sb) { if (!Sb.drId) Db.push({ k: "disj", u: Sb.polos || 1, lab: ua(Sb.polos, Sb.dim.In), id: Sb.id }); });
-var Ib = []; Db.forEach(function (Sb) { Ib.push(Sb); }); if (Ib.length) Cb.push(Ib);
-i(wb.drs).forEach(function (Sb) {
-var Tb = [{ k: "dr", u: Sb.polos || 2, lab: "IDR " + (Sb.In || "?") + "A 30mA" }];
-wb.circuitos.forEach(function (Ub) { if (Ub.drId === Sb.id) Tb.push({ k: "disj", u: Ub.polos || 1, lab: ua(Ub.polos, Ub.dim.In), id: Ub.id }); });
-Cb.push(Tb);
+function va(wb, xb, yb, zb, Ab, Bb) {
+var Cb = 5.4, Db = 12, Eb = 7, Fb = 17, Gb = 27, Hb = [], Ib = [];
+var Jb = Bb.geral && Bb.geral.In ? [{ k: "geral", u: Bb.geral.polos || 1, lab: ua(Bb.geral.polos, Bb.geral.In) }] : [];
+var Kb = []; if (Bb.dps && Bb.dps.exigido) for (var Lb = 0; Lb < Bb.dps.quantidade; Lb++) Kb.push({ k: "dps", u: 1, lab: "DPS" });
+var Mb = Jb.concat(Kb); if (Mb.length) Hb.push(Mb);
+Bb.circuitos.forEach(function (Xb) { if (!Xb.drId) Ib.push({ k: "disj", u: Xb.polos || 1, lab: ua(Xb.polos, Xb.dim.In), id: Xb.id }); });
+var Nb = []; Ib.forEach(function (Xb) { Nb.push(Xb); }); if (Nb.length) Hb.push(Nb);
+i(Bb.drs).forEach(function (Xb) {
+var Yb = [{ k: "dr", u: Xb.polos || 2, lab: "IDR " + (Xb.In || "?") + "A 30mA" }];
+Bb.circuitos.forEach(function (Zb) { if (Zb.drId === Xb.id) Yb.push({ k: "disj", u: Zb.polos || 1, lab: ua(Zb.polos, Zb.dim.In), id: Zb.id }); });
+Hb.push(Yb);
 });
-var Jb = [[]], Kb = 0;
-Cb.forEach(function (Sb, Tb) {
-var Ub = Sb.reduce(function (Vb, Wb) { return Vb + Wb.u; }, 0);
-if (Tb && Sb[0].k === "dr" && Kb + Ub > yb && Kb > 0) { Jb.push([]); Kb = 0; }
-Sb.forEach(function (Vb) { if (Kb + Vb.u > yb) { Jb.push([]); Kb = 0; } Jb[Jb.length - 1].push(Vb); Kb += Vb.u; });
+var Ob = [[]], Pb = 0;
+Hb.forEach(function (Xb, Yb) {
+var Zb = Xb.reduce(function (_b, $b) { return _b + $b.u; }, 0);
+if (Yb && Xb[0].k === "dr" && Pb + Zb > Db && Pb > 0) { Ob.push([]); Pb = 0; }
+Xb.forEach(function (_b) { if (Pb + _b.u > Db) { Ob.push([]); Pb = 0; } Ob[Ob.length - 1].push(_b); Pb += _b.u; });
 });
-var Lb = yb * xb + 2 * zb, Mb = Jb.length * Bb + 22, Nb = tb + (vb - Lb) / 2;
-rb.fundo(Nb, ub, Lb, Mb, "#e6e6e6"); B(rb, Nb, ub, Lb, Mb, "ELE-QUADRO"); B(rb, Nb + 3.2, ub + 3.2, Lb - 6.4, Mb - 6.4, "ELE-QUADRO"); rb.fundo(Nb + 3.6, ub + 3.6, Lb - 7.2, Mb - 7.2, "#b7b7b7");
-for (var Ob = 0; Ob < 8; Ob++) { var Pb = Nb + 6 + Ob * (Lb - 12) / 7.5; rb.poli(oa(Pb - 1.6, ub + 1.6, Pb + 1.6, ub + 1.6, 0.5, 6).concat(oa(Pb + 1.6, ub + 1.6, Pb - 1.6, ub + 1.6, -0.5, 6)), "ELE-QUADRO", true, U("ELE-QUADRO")); }
-for (var Qb = 0; Qb < 5; Qb++) { var Rb = ub + 8 + Qb * (Mb - 16) / 4; rb.circ(Nb + 1.6, Rb, 0.9, "ELE-QUADRO", U("ELE-QUADRO")); rb.circ(Nb + Lb - 1.6, Rb, 0.9, "ELE-QUADRO", U("ELE-QUADRO")); }
-Jb.forEach(function (Sb, Tb) {
-var Ub = ub + 12 + Tb * Bb, Vb = Nb + zb;
-A(rb, Nb + zb - 2, Ub + Ab / 2, Nb + Lb - zb + 2, Ub + Ab / 2, "ELE-QUADRO");
-Sb.forEach(function (Wb) {
-var Xb = Wb.u * xb - 0.4;
-rb.fundo(Vb, Ub, Xb, Ab, Wb.k === "dps" ? "#f3d0d0" : "#f4f4f4"); B(rb, Vb, Ub, Xb, Ab, "ELE-QUADRO");
-for (var Yb = 0; Yb < Wb.u; Yb++) { rb.circ(Vb + (Yb + 0.5) * xb - 0.2, Ub + 1.6, 0.8, "ELE-QUADRO", U("ELE-QUADRO")); rb.circ(Vb + (Yb + 0.5) * xb - 0.2, Ub + Ab - 1.6, 0.8, "ELE-QUADRO", U("ELE-QUADRO")); }
-if (Wb.k === "dr") {
-rb.fundo(Vb + 0.8, Ub + 4, 2.4, 2.4, O); rb.fundo(Vb + 0.8, Ub + 8, 2.4, 3.4, O);
-C(rb, Vb + 4.2, Ub + 6.2, "IDR", 1.3, { peso: 0.1 }); C(rb, Vb + 4.2, Ub + 8.6, Wb.lab.split(" ")[1], 1.3); C(rb, Vb + 4.2, Ub + 11.0, "30mA", 1.3);
+var Qb = Db * Cb + 2 * Eb, Rb = Ob.length * Gb + 22, Sb = yb + (Ab - Qb) / 2;
+wb.fundo(Sb, zb, Qb, Rb, "#e6e6e6"); B(wb, Sb, zb, Qb, Rb, "ELE-QUADRO"); B(wb, Sb + 3.2, zb + 3.2, Qb - 6.4, Rb - 6.4, "ELE-QUADRO"); wb.fundo(Sb + 3.6, zb + 3.6, Qb - 7.2, Rb - 7.2, "#b7b7b7");
+for (var Tb = 0; Tb < 8; Tb++) { var Ub = Sb + 6 + Tb * (Qb - 12) / 7.5; wb.poli(oa(Ub - 1.6, zb + 1.6, Ub + 1.6, zb + 1.6, 0.5, 6).concat(oa(Ub + 1.6, zb + 1.6, Ub - 1.6, zb + 1.6, -0.5, 6)), "ELE-QUADRO", true, U("ELE-QUADRO")); }
+for (var Vb = 0; Vb < 5; Vb++) { var Wb = zb + 8 + Vb * (Rb - 16) / 4; wb.circ(Sb + 1.6, Wb, 0.9, "ELE-QUADRO", U("ELE-QUADRO")); wb.circ(Sb + Qb - 1.6, Wb, 0.9, "ELE-QUADRO", U("ELE-QUADRO")); }
+Ob.forEach(function (Xb, Yb) {
+var Zb = zb + 12 + Yb * Gb, _b = Sb + Eb;
+A(wb, Sb + Eb - 2, Zb + Fb / 2, Sb + Qb - Eb + 2, Zb + Fb / 2, "ELE-QUADRO");
+Xb.forEach(function ($b) {
+var ac = $b.u * Cb - 0.4;
+wb.fundo(_b, Zb, ac, Fb, $b.k === "dps" ? "#f3d0d0" : "#f4f4f4"); B(wb, _b, Zb, ac, Fb, "ELE-QUADRO");
+for (var bc = 0; bc < $b.u; bc++) { wb.circ(_b + (bc + 0.5) * Cb - 0.2, Zb + 1.6, 0.8, "ELE-QUADRO", U("ELE-QUADRO")); wb.circ(_b + (bc + 0.5) * Cb - 0.2, Zb + Fb - 1.6, 0.8, "ELE-QUADRO", U("ELE-QUADRO")); }
+if ($b.k === "dr") {
+wb.fundo(_b + 0.8, Zb + 4, 2.4, 2.4, O); wb.fundo(_b + 0.8, Zb + 8, 2.4, 3.4, O);
+C(wb, _b + 4.2, Zb + 6.2, "IDR", 1.3, { peso: 0.1 }); C(wb, _b + 4.2, Zb + 8.6, $b.lab.split(" ")[1], 1.3); C(wb, _b + 4.2, Zb + 11.0, "30mA", 1.3);
 } else {
-rb.fundo(Vb + Xb * 0.22, Ub + 9.5, Xb * 0.56, 4.2, O);
-C(rb, Vb + Xb / 2, Ub + 8.2, Wb.lab, 1.5, { al: "C", rot: -90, peso: 0.1, meio: true });
+wb.fundo(_b + ac * 0.22, Zb + 9.5, ac * 0.56, 4.2, O);
+C(wb, _b + ac / 2, Zb + 8.2, $b.lab, 1.5, { al: "C", rot: -90, peso: 0.1, meio: true });
 }
-Vb += Wb.u * xb;
+_b += $b.u * Cb;
 });
 });
-return ub + Mb;
+return zb + Rb;
 }
-function wa(rb, sb, tb, ub, vb, wb) {
-var xb = wb.demanda, yb = xb.entrada, zb = wb.alimentador, Ab = wb.geral, Bb = 0, Cb = 84;
-wb.circuitos.forEach(function (Ib) { if (k(Ib.dim.va)) Bb += Ib.dim.va; });
-B(rb, tb, ub, vb, Cb, "ELE-QD");
-C(rb, tb + 4, ub + 7, "Painel  ENTRADA", 3.2);
-C(rb, tb + 4, ub + 14, "Pot. Instalada", 3.0); C(rb, tb + 4 + 44, ub + 14, n(Bb, 0) + " VA", 3.0);
-C(rb, tb + 4, ub + 21, "Pot. Demanda", 3.0); C(rb, tb + 4 + 44, ub + 21, k(xb.demanda_kVA) ? n(xb.demanda_kVA * 1000, 0) + " VA" : "não verificado", 3.0, { cor: k(xb.demanda_kVA) ? undefined : s.vermelho });
-var Db = ub + 50, Eb = tb + 8;
-A(rb, Eb, ub + 30, Eb, ub + Cb - 6, "ELE-BARRA"); C(rb, Eb - 2, Db + 14, "Rede da Concessionária", 2.4, { rot: -90, al: "C" });
-rb.ponto(Eb, Db, 1.0);
-A(rb, Eb, Db, Eb + 44, Db, "ELE-CIRC");
-var Fb = (wb.fases && wb.fases.fases ? wb.fases.fases.length : 1);
-na(rb, Eb + 6, Db, 1, 0, "N", 2.2); for (var Gb = 0; Gb < Fb; Gb++) na(rb, Eb + 9 + Gb * 2.6, Db, 1, 0, "F", 2.2);
-C(rb, Eb + 11, Db + 7, (zb && zb.secao ? "#" + o(zb.secao) : "alimentador não verificado") + "mm²", 2.0, { al: "C", cor: zb && zb.secao ? undefined : s.vermelho });
-B(rb, Eb + 20, Db - 12, 66, 28, "ELE-QD"); C(rb, Eb + 53, Db - 14, "Quadro de ENTRADA", 2.0, { al: "C" });
-ta(rb, Eb + 36, Db, 20);
-A(rb, Eb + 46, Db, Eb + 58, Db, "ELE-CIRC"); pa(rb, Eb + 66, Db, Fb); A(rb, Eb + 70.6, Db, tb + vb - 1, Db, "ELE-CIRC");
-C(rb, Eb + 66, Db - 6.2, (yb ? yb.disjuntor_A : "?") + " A", 2.2, { al: "C", cor: yb ? undefined : s.vermelho });
-ra(rb, Eb + 53, Db + 16);
-C(rb, tb + vb - 8, Db - 3.6, e, 2.2, { al: "C" });
-na(rb, tb + vb - 17, Db, 1, 0, "N", 2.0); for (var Hb = 0; Hb < Fb; Hb++) na(rb, tb + vb - 14 + Hb * 2.4, Db, 1, 0, "F", 2.0); na(rb, tb + vb - 14 + Fb * 2.4, Db, 1, 0, "PE", 2.0);
-C(rb, tb + vb - 10, Db + 6, "# " + (zb && zb.secao ? o(zb.secao) : "?") + "mm²", 1.8, { al: "C" });
-if (zb && zb.provisorio) C(rb, Eb + 1.2, Db + 11, n(zb.comprimento, 1) + " m (PROVISÓRIO)", 1.8, { cor: s.vermelho });
-return W(rb, tb, ub + Cb + 2, "Diagrama Unifilar", 4.4);
+function wa(wb, xb, yb, zb, Ab, Bb) {
+var Cb = Bb.demanda, Db = Cb.entrada, Eb = Bb.alimentador, Fb = Bb.geral, Gb = 0, Hb = 84;
+Bb.circuitos.forEach(function (Nb) { if (k(Nb.dim.va)) Gb += Nb.dim.va; });
+B(wb, yb, zb, Ab, Hb, "ELE-QD");
+C(wb, yb + 4, zb + 7, "Painel  ENTRADA", 3.2);
+C(wb, yb + 4, zb + 14, "Pot. Instalada", 3.0); C(wb, yb + 4 + 44, zb + 14, n(Gb, 0) + " VA", 3.0);
+C(wb, yb + 4, zb + 21, "Pot. Demanda", 3.0); C(wb, yb + 4 + 44, zb + 21, k(Cb.demanda_kVA) ? n(Cb.demanda_kVA * 1000, 0) + " VA" : "não verificado", 3.0, { cor: k(Cb.demanda_kVA) ? undefined : s.vermelho });
+var Ib = zb + 50, Jb = yb + 8;
+A(wb, Jb, zb + 30, Jb, zb + Hb - 6, "ELE-BARRA"); C(wb, Jb - 2, Ib + 14, "Rede da Concessionária", 2.4, { rot: -90, al: "C" });
+wb.ponto(Jb, Ib, 1.0);
+A(wb, Jb, Ib, Jb + 44, Ib, "ELE-CIRC");
+var Kb = (Bb.fases && Bb.fases.fases ? Bb.fases.fases.length : 1);
+na(wb, Jb + 6, Ib, 1, 0, "N", 2.2); for (var Lb = 0; Lb < Kb; Lb++) na(wb, Jb + 9 + Lb * 2.6, Ib, 1, 0, "F", 2.2);
+C(wb, Jb + 11, Ib + 7, (Eb && Eb.secao ? "#" + o(Eb.secao) : "alimentador não verificado") + "mm²", 2.0, { al: "C", cor: Eb && Eb.secao ? undefined : s.vermelho });
+B(wb, Jb + 20, Ib - 12, 66, 28, "ELE-QD"); C(wb, Jb + 53, Ib - 14, "Quadro de ENTRADA", 2.0, { al: "C" });
+ta(wb, Jb + 36, Ib, 20);
+A(wb, Jb + 46, Ib, Jb + 58, Ib, "ELE-CIRC"); pa(wb, Jb + 66, Ib, Kb); A(wb, Jb + 70.6, Ib, yb + Ab - 1, Ib, "ELE-CIRC");
+C(wb, Jb + 66, Ib - 6.2, (Db ? Db.disjuntor_A : "?") + " A", 2.2, { al: "C", cor: Db ? undefined : s.vermelho });
+ra(wb, Jb + 53, Ib + 16);
+C(wb, yb + Ab - 8, Ib - 3.6, e, 2.2, { al: "C" });
+na(wb, yb + Ab - 17, Ib, 1, 0, "N", 2.0); for (var Mb = 0; Mb < Kb; Mb++) na(wb, yb + Ab - 14 + Mb * 2.4, Ib, 1, 0, "F", 2.0); na(wb, yb + Ab - 14 + Kb * 2.4, Ib, 1, 0, "PE", 2.0);
+C(wb, yb + Ab - 10, Ib + 6, "# " + (Eb && Eb.secao ? o(Eb.secao) : "?") + "mm²", 1.8, { al: "C" });
+if (Eb && Eb.provisorio) C(wb, Jb + 1.2, Ib + 11, n(Eb.comprimento, 1) + " m (PROVISÓRIO)", 1.8, { cor: s.vermelho });
+return W(wb, yb, zb + Hb + 2, "Diagrama Unifilar", 4.4);
 }
-function xa(rb, sb, tb, ub, vb, wb) {
-var xb = {}; wb.circuitos.forEach(function (Bb) { xb[Bb.polos] = 1; }); if (wb.geral && wb.geral.polos) xb[wb.geral.polos] = 1;
-var yb = [];
-[1, 2, 3].forEach(function (Bb) { if (xb[Bb]) yb.push(["disj", Bb, "Disjuntor Termomagnético " + ({ 1: "Monopolar", 2: "Bipolar", 3: "Tripolar" })[Bb], 12]); });
-yb.push(["cond", 0, "Condutores Fase, Neutro e Terra, respectivamente", 9]);
-if (wb.dps && wb.dps.exigido) yb.push(["dps", 0, "DPS-Dispositivo de proteção contra surtos", 19]);
-if (i(wb.drs).length) yb.push(["dr", 0, "IDR-Interruptor Diferencial Residual (Imax=30mA)", 14]);
-yb.push(["med", 0, "Medidor de Energia", 11]);
-B(rb, tb, ub, vb, 8, "ELE-LEGENDA"); C(rb, tb + vb / 2, ub + 4, "LEGENDA  DIAGRAMAS", 3.0, { al: "C", meio: true, peso: 0.2 });
-var zb = ub + 8, Ab = tb + 11;
-yb.forEach(function (Bb) {
-B(rb, tb, zb, vb, Bb[3], "ELE-LEGENDA"); A(rb, tb + 22, zb, tb + 22, zb + Bb[3], "ELE-LEGENDA");
-var Cb = zb + Bb[3] / 2 + (Bb[0] === "disj" ? 1.5 : 0);
-if (Bb[0] === "disj") pa(rb, Ab, Cb + 1, Bb[1]);
-else if (Bb[0] === "cond") { A(rb, tb + 2, Cb, tb + 20, Cb, "ELE-CIRC"); na(rb, tb + 6, Cb, 1, 0, "F", 1.6); na(rb, tb + 11, Cb, 1, 0, "N", 1.6); na(rb, tb + 16, Cb, 1, 0, "PE", 1.6); }
-else if (Bb[0] === "dps") sa(rb, Ab, zb + 2);
-else if (Bb[0] === "dr") qa(rb, Ab, Cb + 1, 7);
-else ta(rb, Ab, Cb, 15);
-sb.quebrar(Bb[2], 1.9, vb - 25).forEach(function (Db, Eb, Fb) { C(rb, tb + 24, Cb + (Eb - (Fb.length - 1) / 2) * 2.6, Db, 1.9, { meio: true }); });
-zb += Bb[3];
+function xa(wb, xb, yb, zb, Ab, Bb) {
+var Cb = {}; Bb.circuitos.forEach(function (Gb) { Cb[Gb.polos] = 1; }); if (Bb.geral && Bb.geral.polos) Cb[Bb.geral.polos] = 1;
+var Db = [];
+[1, 2, 3].forEach(function (Gb) { if (Cb[Gb]) Db.push(["disj", Gb, "Disjuntor Termomagnético " + ({ 1: "Monopolar", 2: "Bipolar", 3: "Tripolar" })[Gb], 12]); });
+Db.push(["cond", 0, "Condutores Fase, Neutro e Terra, respectivamente", 9]);
+if (Bb.dps && Bb.dps.exigido) Db.push(["dps", 0, "DPS-Dispositivo de proteção contra surtos", 19]);
+if (i(Bb.drs).length) Db.push(["dr", 0, "IDR-Interruptor Diferencial Residual (Imax=30mA)", 14]);
+Db.push(["med", 0, "Medidor de Energia", 11]);
+B(wb, yb, zb, Ab, 8, "ELE-LEGENDA"); C(wb, yb + Ab / 2, zb + 4, "LEGENDA  DIAGRAMAS", 3.0, { al: "C", meio: true, peso: 0.2 });
+var Eb = zb + 8, Fb = yb + 11;
+Db.forEach(function (Gb) {
+B(wb, yb, Eb, Ab, Gb[3], "ELE-LEGENDA"); A(wb, yb + 22, Eb, yb + 22, Eb + Gb[3], "ELE-LEGENDA");
+var Hb = Eb + Gb[3] / 2 + (Gb[0] === "disj" ? 1.5 : 0);
+if (Gb[0] === "disj") pa(wb, Fb, Hb + 1, Gb[1]);
+else if (Gb[0] === "cond") { A(wb, yb + 2, Hb, yb + 20, Hb, "ELE-CIRC"); na(wb, yb + 6, Hb, 1, 0, "F", 1.6); na(wb, yb + 11, Hb, 1, 0, "N", 1.6); na(wb, yb + 16, Hb, 1, 0, "PE", 1.6); }
+else if (Gb[0] === "dps") sa(wb, Fb, Eb + 2);
+else if (Gb[0] === "dr") qa(wb, Fb, Hb + 1, 7);
+else ta(wb, Fb, Hb, 15);
+xb.quebrar(Gb[2], 1.9, Ab - 25).forEach(function (Ib, Jb, Kb) { C(wb, yb + 24, Hb + (Jb - (Kb.length - 1) / 2) * 2.6, Ib, 1.9, { meio: true }); });
+Eb += Gb[3];
 });
-return W(rb, tb, zb + 2, "Legenda Diagrama Unifilar", 4.4);
+return W(wb, yb, Eb + 2, "Legenda Diagrama Unifilar", 4.4);
 }
 var ya = "abcdefghijklmnopqrstuvwxyz";
-function za(rb) { return rb < 26 ? ya.charAt(rb) : ya.charAt(Math.floor(rb / 26) - 1) + ya.charAt(rb % 26); }
-function Aa(rb, sb) {
-var tb = {}, ub = {}, vb = {}, wb = 0, xb = {}, yb = {}, zb = 0, Ab = {}, Bb = {};
-i(sb && sb.familias).forEach(function (Cb) { if (Cb && Cb.id != null) xb[String(Cb.id)] = Cb; });
-i(rb.pontos).forEach(function (Cb) {
-var Db = Cb.amb;
-if (Cb.kind === "luz") { var Eb = xb[String(Cb.id)] && xb[String(Cb.id)].inst || {}; if (j(Eb.Ambiente_ligacao)) Db = j(Eb.Ambiente_ligacao); }
-var Fb = tb[Db] || (tb[Db] = { ints: [], luz: [] });
-if (Cb.kind === "interruptor") {
-var Gb = Ja(Cb).nm, Hb = [], Ib = xb[String(Cb.id)] && xb[String(Cb.id)].inst || {}, Jb = j(Ib.Comandos).split(",").map(function (Mb) { return Mb.trim(); });
-for (var Kb = 0; Kb < Gb; Kb++) {
-var Lb = Jb[Kb] || "";
-if (Lb && yb[Lb]) Hb.push(yb[Lb]);
-else if (!Lb && Gb === 1 && Ja(Cb).tipo === "p" && Ab[Cb.amb]) { Hb.push(Ab[Cb.amb]); delete Ab[Cb.amb]; }
-else if (!Lb && Gb === 1 && Ja(Cb).tipo === "i" && Bb[Cb.amb]) Hb.push(Bb[Cb.amb]);
-else { Hb.push(za(wb++)); if (Lb) yb[Lb] = Hb[Kb]; else if (Gb === 1 && Ja(Cb).tipo === "p") { Ab[Cb.amb] = Hb[Kb]; Bb[Cb.amb] = Hb[Kb]; } }
+function za(wb) { return wb < 26 ? ya.charAt(wb) : ya.charAt(Math.floor(wb / 26) - 1) + ya.charAt(wb % 26); }
+function Aa(wb, xb) {
+var yb = {}, zb = {}, Ab = {}, Bb = 0, Cb = {}, Db = {}, Eb = 0, Fb = {}, Gb = {};
+i(xb && xb.familias).forEach(function (Hb) { if (Hb && Hb.id != null) Cb[String(Hb.id)] = Hb; });
+i(wb.pontos).forEach(function (Hb) {
+var Ib = Hb.amb;
+if (Hb.kind === "luz") { var Jb = Cb[String(Hb.id)] && Cb[String(Hb.id)].inst || {}; if (j(Jb.Ambiente_ligacao)) Ib = j(Jb.Ambiente_ligacao); }
+var Kb = yb[Ib] || (yb[Ib] = { ints: [], luz: [] });
+if (Hb.kind === "interruptor") {
+var Lb = Ja(Hb).nm, Mb = [], Nb = Cb[String(Hb.id)] && Cb[String(Hb.id)].inst || {}, Ob = j(Nb.Comandos).split(",").map(function (Rb) { return Rb.trim(); });
+for (var Pb = 0; Pb < Lb; Pb++) {
+var Qb = Ob[Pb] || "";
+if (Qb && Db[Qb]) Mb.push(Db[Qb]);
+else if (!Qb && Lb === 1 && Ja(Hb).tipo === "p" && Fb[Hb.amb]) { Mb.push(Fb[Hb.amb]); delete Fb[Hb.amb]; }
+else if (!Qb && Lb === 1 && Ja(Hb).tipo === "i" && Gb[Hb.amb]) Mb.push(Gb[Hb.amb]);
+else { Mb.push(za(Bb++)); if (Qb) Db[Qb] = Mb[Pb]; else if (Lb === 1 && Ja(Hb).tipo === "p") { Fb[Hb.amb] = Mb[Pb]; Gb[Hb.amb] = Mb[Pb]; } }
 }
-Fb.ints.push(Cb); vb[Cb.id] = Hb; ub[Cb.id] = Hb[0];
-Jb.forEach(function (Mb, Nb) { if (Mb && !yb[Mb]) yb[Mb] = Hb[Math.min(Nb, Hb.length - 1)]; });
-} else if (Cb.kind === "luz") Fb.luz.push(Cb);
+Kb.ints.push(Hb); Ab[Hb.id] = Mb; zb[Hb.id] = Mb[0];
+Ob.forEach(function (Rb, Sb) { if (Rb && !Db[Rb]) Db[Rb] = Mb[Math.min(Sb, Mb.length - 1)]; });
+} else if (Hb.kind === "luz") Kb.luz.push(Hb);
 });
-Object.keys(tb).forEach(function (Cb) {
-var Db = tb[Cb];
-Db.luz.forEach(function (Eb, Fb) {
-var Gb = xb[String(Eb.id)] && xb[String(Eb.id)].inst || {}, Hb = j(Gb.Comando).trim();
-if (Hb && yb[Hb]) { ub[Eb.id] = yb[Hb]; return; }
-if (!Db.ints.length) return;
-zb++;
-var Ib = Db.ints[Math.min(Fb, Db.ints.length - 1)]; ub[Eb.id] = ub[(Db.ints[0].paralelo || /^p/.test(j(Db.ints[0].tipoId))) ? Db.ints[0].id : Ib.id];
-});
-});
-return { mapa: ub, modulos: vb, semVinculo: zb };
-}
-function Ba(rb) {
-var sb = k(rb.potLamp) && rb.potLamp > 0 ? Math.round(rb.potLamp * 10) / 10 : 0, tb = k(rb.fluxoLm) && rb.fluxoLm > 0 ? Math.round(rb.fluxoLm) : 0;
-return sb ? String(sb).replace(".", ",") + " W" + (tb ? " / " + tb + " lm" : "") : (tb ? tb + " lm" : "");
-}
-function Ca(rb) {
-var sb = {}, tb = {};
-i(rb && rb.pontos).forEach(function (ub) {
-if (ub.kind !== "luz" || !k(ub.va)) return;
-var vb = sb[ub.amb == null ? "~" + ub.id : ub.amb] = sb[ub.amb == null ? "~" + ub.id : ub.amb] || []; vb.push(ub);
-});
-Object.keys(sb).forEach(function (ub) {
-var vb = sb[ub], wb = Math.round(vb.reduce(function (Ab, Bb) { return Ab + Bb.va; }, 0) + 1e-9), xb = 0;
-var yb = vb.map(function (Ab, Bb) { var Cb = Math.floor(Ab.va + 1e-9); xb += Cb; return { id: Ab.id, i: Bb, fl: Cb, fr: Ab.va - Cb }; });
-var zb = Math.max(0, Math.min(yb.length, wb - xb));
-yb.slice().sort(function (Ab, Bb) { return (Bb.fr - Ab.fr) || (Ab.i - Bb.i); }).forEach(function (Ab, Bb) { Ab.v = Ab.fl + (Bb < zb ? 1 : 0); });
-yb.forEach(function (Ab) { tb[Ab.id] = Ab.v; });
-});
-return tb;
-}
-function Da(rb) {
-var sb = Ca(rb), tb = {}, ub = {}, vb = [], wb = {}, xb = [], yb = 0;
-i(rb && rb.leitura && rb.leitura.ambientes).forEach(function (zb) { tb[zb.id] = j(zb.nome); });
-i(rb && rb.pontos).forEach(function (zb) {
-if (zb.kind !== "luz") return;
-var Ab = sb[zb.id] != null ? sb[zb.id] : (k(zb.va) ? Math.round(zb.va) : null);
-if (Ab != null) {
-var Bb = zb.amb == null || !tb[zb.amb] ? "~fora" : zb.amb;
-if (!ub[Bb]) { ub[Bb] = { id: Bb, nome: Bb === "~fora" ? "Fora dos ambientes lidos" : tb[zb.amb], vas: [], soma: 0 }; vb.push(Bb); }
-ub[Bb].vas.push(Ab); ub[Bb].soma += Ab;
-}
-var Cb = j(zb.lumTipo) || "Luminária (tipo não informado)", Db = k(zb.potLamp) ? zb.potLamp : 0, Eb = k(zb.fluxoLm) ? zb.fluxoLm : 0, Fb = j(zb.lumSinapi), Gb = [Cb, Db, Eb, Fb].join("|");
-var Hb = wb[Gb] || (wb[Gb] = { tipo: Cb, w: Db, lm: Eb, sinapi: Fb, qtd: 0, vmin: null, vmax: null });
-if (!Hb.qtd) xb.push(Gb); Hb.qtd++; yb++;
-if (Ab != null) { Hb.vmin = Hb.vmin == null ? Ab : Math.min(Hb.vmin, Ab); Hb.vmax = Hb.vmax == null ? Ab : Math.max(Hb.vmax, Ab); }
-});
-return { ambientes: vb.map(function (zb) { var Ab = ub[zb]; Ab.texto = Ab.nome + ": " + Ab.vas.join(" + ") + " = " + Ab.soma + " VA"; return Ab; }), luminarias: xb.map(function (zb) { return wb[zb]; }), totalLuminarias: yb };
-}
-function Ea(rb, sb) { var tb = rb && rb.criterios; return tb && tb.alturaMedia && tb.alturaBaixa && tb.alturaAlta ? tb : (sb && sb.criteriosObra ? sb.criteriosObra() : (sb && sb.criterios ? sb.criterios() : {})); }
-function Fa(rb, sb, tb) {
-var ub = { F: 0, N: 0, PE: 0, R: 0 }, vb = false;
-i(rb.porTrecho && rb.porTrecho[tb]).forEach(function (wb) { var xb = sb[wb], yb = xb && xb.cond && xb.cond[tb]; if (yb) { vb = true; ub.F += yb.F || 0; ub.N += yb.N || 0; ub.PE += yb.PE || 0; ub.R += yb.R || 0; } });
-return vb ? ub : null;
-}
-var Ga = b("EleSimbolos", "./elesimbolos.js"), Ha = Ga.classeAlt, Ia = Ga.ampDe, Ja = Ga.intTipo;
-var Ka = Ga.criar({ L: A, T: C, cm: U, hPl: R, largTexto: function (rb, sb) { return d().largTexto(rb, sb); }, C_TOM: v, C_INT: w, C_LUZ: x, C_QD: y });
-var La = Ka.simTomada, Ma = Ka.simPontoForca, Na = Ka.simLuz, Oa = Ka.simFita, Pa = Ka.simInt, Qa = Ka.simQuadro;
-function Ra(rb, sb, tb, ub, vb, wb, xb, yb) {
-var zb = yb ? 9.6 : 7.4, Ab = yb ? 2.7 : R(1.9), Bb = ub;
-wb.forEach(function (Cb) {
-var Db = Cb.k, Eb = Cb.h2 ? Cb.h2 * (yb ? 1.2 : 1) : zb, Fb = tb + 11, Gb = Bb + zb / 2;
-B(rb, tb, Bb, vb, Eb, "ELE-LEGENDA");
-if (Db === "tug") La(rb, Fb - 2.7, Gb, Cb.classe, Cb.amp, Cb.piso, 0);
-else if (Db === "luz") Na(rb, Fb, Gb, "100", "1", "a", false, 0);
-else if (Db === "fita") Oa(rb, [Fb - 7, Gb], [Fb + 7, Gb]);
-else if (Db === "luzp") { Na(rb, Fb - 1, Gb + 3.4, "100", "1", "a", true, -Math.PI / 2, true); C(rb, Fb + 4.2, Gb - 0.4, "100", 3.0); C(rb, Fb + 4.2, Gb + 3.2, "1 a", 3.0); }
-else if (Db === "int") Pa(rb, Fb - 3, Gb, Cb.letras, Cb.tipo, 0);
-else if (Db === "tue") Ma(rb, Fb - 2.7, Gb, false, 0);
-else if (Db === "ld") { Ma(rb, Fb - 2.7, Gb, true, 0); C(rb, Fb - 4.5, Gb + 3.4, "h=\"x\"m", R(1.5)); }
-else if (Db === "cp") B(rb, Fb - 1.1, Gb - 1.1, 2.2, 2.2, "ELE-PONTO");
-else if (Db === "qd") { B(rb, Fb - 3.5, Gb - 1.15, 7, 2.3, "ELE-PONTO"); rb.cheio([[Fb - 3.5, Gb + 1.15], [Fb + 3.5, Gb - 1.15], [Fb + 3.5, Gb + 1.15]], y, U("ELE-PONTO")); A(rb, Fb - 6.5, Gb, Fb - 3.5, Gb, "ELE-PONTO"); A(rb, Fb + 3.5, Gb, Fb + 6.5, Gb, "ELE-PONTO"); }
-else if (Db === "el") A(rb, Fb - 6, Gb, Fb + 6, Gb, "ELE-ELETRODUTO");
-else if (Db === "elw") A(rb, Fb - 6, Gb, Fb + 6, Gb, "ELE-ELETRODUTO-PAR");
-else if (Db === "elp") A(rb, Fb - 6, Gb, Fb + 6, Gb, "ELE-ELETRODUTO-PISO");
-else if (Db === "sb") rb.circ(Fb, Gb, 0.9, "ELE-ELETRODUTO", U("ELE-ELETRODUTO"));
-else if (Db === "med") { B(rb, Fb - 6, Gb - 2.4, 12, 4.8, "ELE-PONTO"); C(rb, Fb - 5, Gb - 0.4, "MED", R(1.6)); }
-else if (Db === "cond") { A(rb, Fb - 7, Gb, Fb + 7, Gb, "ELE-ELETRODUTO"); na(rb, Fb - 4.5, Gb, 1, 0, "F", 1.6); na(rb, Fb - 1.5, Gb, 1, 0, "N", 1.6); na(rb, Fb + 1.7, Gb, 1, 0, "PE", 1.6); na(rb, Fb + 4.7, Gb, 1, 0, "R", 1.6); }
-var Hb = sb.quebrar(Cb.t, Ab, vb - 26);
-Hb.forEach(function (Ib, Jb) { C(rb, tb + 23, Gb + (Jb - (Hb.length - 1) / 2) * Ab * 1.42, Ib, Ab, { meio: true }); });
-Bb += Eb;
-});
-void xb;
-return W(rb, tb, Bb + 2, "Legenda Planta Baixa", 4.6);
-}
-function Sa(rb) {
-var sb = function (ub) { var vb = rb[ub]; return vb ? "a " + Math.round(vb.valor * 100) + "cm do piso acabado" : "a \"x\" cm do piso acabado"; }, tb = [];
-[10, 20].forEach(function (ub) {
-[["baixa", "Baixa", "alturaBaixa"], ["media", "Média", "alturaMedia"], ["alta", "Alta", "alturaAlta"]].forEach(function (vb) { tb.push({ k: "tug", classe: vb[0], amp: ub, t: "Tomada " + vb[1] + " 2P+T, " + ub + "A, " + sb(vb[2]) }); });
-});
-tb.push({ k: "tug", classe: "baixa", amp: 10, piso: true, t: "Tomada de Piso 2P+T, 10A" }); tb.push({ k: "tug", classe: "baixa", amp: 20, piso: true, t: "Tomada de Piso 2P+T, 20A" });
-tb.push({ k: "tue", t: "Ponto de Força (tomada de uso específico), a \"x\" cm do piso acabado" }); tb.push({ k: "ld", h2: 10.4, t: "Ponto de Força com saída de fio (ligação direta), a \"x\" cm do piso acabado" });
-tb.push({ k: "int", tipo: "s", letras: ["a"], h2: 8, t: "Interruptor simples de uma seção" }); tb.push({ k: "int", tipo: "s", letras: ["a", "b"], h2: 11, t: "Conjunto de 2 Interruptores simples" });
-tb.push({ k: "int", tipo: "s", letras: ["a", "b", "c"], h2: 12, t: "Conjunto de 3 Interruptores simples" }); tb.push({ k: "int", tipo: "p", letras: ["a"], h2: 8, t: "Interruptor paralelo (three-way)" });
-tb.push({ k: "int", tipo: "i", letras: ["a"], h2: 8, t: "Interruptor intermediário (four-way) - S4w" });
-tb.push({ k: "cond", t: "Condutores Fase, Neutro, Terra e Retorno, respectivamente" });
-tb.push({ k: "luz", h2: 12, t: "Ponto de luz embutido no teto" }); tb.push({ k: "luzp", h2: 12, t: "Ponto de luz na parede, a \"x\" cm do piso acabado" });
-tb.push({ k: "fita", t: "Fita de LED (sanca), no comprimento real; o círculo na ponta é o ponto do driver" });
-tb.push({ k: "el", t: "Eletroduto corrugado flexível sobre o forro ou na laje (teto)" }); tb.push({ k: "elw", t: "Eletroduto corrugado flexível embutido na parede" }); tb.push({ k: "elp", t: "Eletroduto embutido no piso" });
-tb.push({ k: "cp", t: "Caixa de passagem" }); tb.push({ k: "sb", t: "Subida / descida de eletroduto na parede" });
-tb.push({ k: "qd", h2: 9, t: "Quadro de distribuição de luz e força embutido" }); tb.push({ k: "med", t: "Caixa para medidor" });
-return tb;
-}
-function Ta(rb, sb) {
-if (!sb) return rb;
-var tb = function (vb) {
-if (vb.k === "tug") return "tug:" + vb.classe + ":" + vb.amp + ":" + (vb.piso ? 1 : 0);
-if (vb.k === "int") return "int:" + (vb.tipo === "p" ? "p:1" : vb.tipo === "i" ? "i:1" : "s:" + vb.letras.length);
-return vb.k;
-};
-var ub = rb.filter(function (vb) { return sb[tb(vb)]; });
-return ub.length ? ub : rb;
-}
-function Ua(rb, sb, tb, ub, vb, wb, xb, yb, zb) {
-var Ab = Q; Q = k(wb) ? wb : 2.0;
-try { var Bb = b("EleRegras", "./eleregras.js"), Cb = Ea(vb, Bb); return Ra(rb, d(), sb, tb, ub, yb ? Sa(Cb) : Ta(Sa(Cb), xb), vb, zb); }
-finally { Q = Ab; }
-}
-function Va(rb, sb) {
-var tb = rb.leitura || {}, ub = [];
-Object.keys(tb.porParede || {}).forEach(function (xb) { var yb = tb.porParede[xb]; if ((yb.pav || 0) === sb.k && i(yb.pts).length >= 3) i(yb.pts).forEach(function (zb) { ub.push(zb); }); });
-i(tb.ambientes).filter(function (xb) { return (xb.pav || 0) === sb.k; }).forEach(function (xb) { i(xb.pts).forEach(function (yb) { ub.push(yb); }); });
-if (!ub.length) return null;
-var vb = ub.map(function (xb) { return xb[0]; }), wb = ub.map(function (xb) { return xb[1]; });
-return { dx: Math.max.apply(null, vb) - Math.min.apply(null, vb), dz: Math.max.apply(null, wb) - Math.min.apply(null, wb) };
-}
-function Wa(rb, sb, tb, ub) {
-var vb = Va(rb, sb); if (!vb) return null;
-for (var wb = 0; wb < J.escalasU.length; wb++) { var xb = 1000 / J.escalasU[wb]; if (vb.dx * xb <= tb && vb.dz * xb <= ub) return J.escalasU[wb]; }
-return null;
-}
-function Xa(rb, sb, tb) {
-var ub = rb.D, vb = tb, wb = d(), xb = rb.A, yb = xb.leitura || {}, zb = b("EleRegras", "./eleregras.js"), Ab = Ea(xb, zb), Bb = zb;
-var Cb = Ya(xb, sb); if (!Cb) return { escala: "SEM ESCALA" };
-var Db = Cb.x0, Eb = Cb.x1, Fb = Cb.z0, Gb = Cb.z1;
-var Hb = vb.w - 16, Ib = vb.h - 24, Jb = J.escalasU[J.escalasU.length - 1];
-for (var Kb = 0; Kb < J.escalasU.length; Kb++) { var Lb = 1000 / J.escalasU[Kb]; if ((Eb - Db) * Lb <= Hb && (Gb - Fb) * Lb <= Ib) { Jb = J.escalasU[Kb]; break; } }
-var Mb = 1000 / Jb, Nb = vb.x + 8 + (Hb - (Eb - Db) * Mb) / 2, Ob = vb.y + 4 + Math.max(0, (Ib - (Gb - Fb) * Mb) / 2);
-var Pb = ab(ub, xb, sb, { k: Mb, x0: Db, z0: Fb, ox: Nb, oy: Ob, areaD: [vb.x + 2, vb.y + 2, vb.x + vb.w - 2, vb.y + vb.h - 18], estado: rb.op && rb.op.estado });
-var Qb = Pb.nLig, Rb = Pb.nTronco, Sb = Pb.omitidos, Tb = Pb.legUso, Ub = Pb.diag, Vb = Pb.lc || {};
-var Wb = rb.legendaCompleta ? Sa(Ab) : Ta(Sa(Ab), Tb);
-var Xb = rb.leg || {}, Yb = Ra(new wb.Desenho(ub.E, []), wb, 0, 0, Xb.w || S.legW, Wb, xb), Zb = Math.max(Xb.y != null ? Xb.y : vb.y, (Xb.baixo != null ? Xb.baixo : vb.y + vb.h) - Yb);
-Xb.hLeg = Yb; Xb.yReal = Zb; Xb.fim = Ra(ub, wb, Xb.x != null ? Xb.x : vb.x, Zb, Xb.w || S.legW, Wb, xb); rb.legItens = Wb;
-var _b = rb.tituloPlanta || "Planta Baixa", $b = vb.y + vb.h - 12;
-$b = W(ub, vb.x + 2, $b, _b, 5.2); C(ub, vb.x + 4, $b + 3.4, "1 : " + Jb, 2.8);
-wb.quebrar(Qb + " ligação(ões) de desenho (" + Rb + " tronco(s) a partir do QD) e " + (xb.pontos.filter(function (ac) { return (ac.pav || 0) === sb.k && ac.caixaP; }).length) + " ponto(s) neste pavimento" + (Sb ? "; " + Sb + " rótulo(s) sem lugar livre (a linha não pode ser coberta): ver as tabelas" : "") + ". Traçado de desenho ponto a ponto (representação): os metros de eletroduto e de cabo das listas vêm do modelo 3D." + (Vb.semVinculo ? " Letra de comando: " + Vb.semVinculo + " luminária(s) sem vínculo interruptor-luminária no modelo: letra pela ordem do interruptor no ambiente." : " Letra de comando: pelo vínculo interruptor-luminária do modelo."), 1.6, vb.w - 16 - wb.largTexto(_b, 5.2)).forEach(function (ac, bc) { C(ub, vb.x + 8 + wb.largTexto(_b, 5.2), vb.y + vb.h - 8 + bc * 2.2, ac, 1.6); });
-void Tb;
-return { escala: "1:" + Jb, eletrodutos: Qb, pontos: Pb.nSimb, esc: Jb, diag: Ub };
-}
-function Ya(rb, sb, tb) {
-var ub = rb.leitura || {}, vb = [];
-Object.keys(ub.porParede || {}).forEach(function (yb) { var zb = ub.porParede[yb]; if ((zb.pav || 0) === sb.k && i(zb.pts).length >= 3) i(zb.pts).forEach(function (Ab) { vb.push(Ab); }); });
-if (tb) i(ub.paredesPlanta).forEach(function (yb) { if ((yb.pav || 0) === sb.k && i(yb.pts).length >= 3) i(yb.pts).forEach(function (zb) { vb.push(zb); }); });
-i(ub.ambientes).forEach(function (yb) { if ((yb.pav || 0) === sb.k) i(yb.pts).forEach(function (zb) { vb.push(zb); }); });
-if (!vb.length) return null;
-var wb = vb.map(function (yb) { return yb[0]; }), xb = vb.map(function (yb) { return yb[1]; });
-return { x0: Math.min.apply(null, wb), x1: Math.max.apply(null, wb), z0: Math.min.apply(null, xb), z1: Math.max.apply(null, xb) };
-}
-function Za(rb, sb) {
-var tb = Ya(rb, sb, true); if (!tb) return null;
-var ub = { x0: tb.x0, x1: tb.x1, z0: tb.z0, z1: tb.z1 }, vb = rb.leitura || {}, wb = {}, xb = (i(vb.pavimentos)[sb.k] || {}).cota || 0, yb = (i(vb.pavimentos)[sb.k + 1] || {}).cota;
-function zb(Bb, Cb) { if (!k(Bb) || !k(Cb)) return; if (Bb < ub.x0) ub.x0 = Bb; if (Bb > ub.x1) ub.x1 = Bb; if (Cb < ub.z0) ub.z0 = Cb; if (Cb > ub.z1) ub.z1 = Cb; }
-i(rb.circuitos).forEach(function (Bb) { i(Bb.pontos).forEach(function (Cb) { wb[Cb] = 1; }); });
-i(rb.pontos).forEach(function (Bb) { if ((Bb.pav || 0) === sb.k && Bb.caixaP && wb[Bb.id]) zb(Number(Bb.caixaP[0]), Number(Bb.caixaP[2])); });
-if (rb.quadro && rb.quadro.p && (rb.quadro.y == null || Math.abs(rb.quadro.y - xb) < 1.5)) zb(Number(rb.quadro.p[0]), Number(rb.quadro.p[2]));
-var Ab = (rb.grafo && rb.grafo.trechos) || {};
-Object.keys(Ab).forEach(function (Bb) { var Cb = Ab[Bb]; if (!Cb || !Cb.p1 || !Cb.p2 || !K(rb, Bb, Cb, sb.k, xb, yb)) return; zb(Number(Cb.p1.x), Number(Cb.p1.z)); zb(Number(Cb.p2.x), Number(Cb.p2.z)); });
-return ub;
-}
-function _a(rb, sb, tb, ub, vb) {
-var wb = b("ArqDesenho", "./arqdesenho.js"), xb = sb.porParede || {}, yb = [], zb = {};
-var Ab = i(sb.paredesPlanta && sb.paredesPlanta.length ? sb.paredesPlanta : Object.keys(xb).map(function (Gb) { return xb[Gb]; })).filter(function (Gb) { return (Gb.pav || 0) === tb.k && i(Gb.pts).length >= 3; });
-var Bb = {}; Ab.forEach(function (Gb) { Bb[Gb.id] = Gb; });
-var Cb = i(sb.vaos).filter(function (Gb) { return (Gb.pav || 0) === tb.k; }).map(function (Gb) {
-var Hb = Bb[Gb.parede] || xb[Gb.parede]; if (!Hb || !k(Hb.cx) || !k(Hb.cz)) return null;
-var Ib = Number(Hb.rotY) || 0, Jb = [Math.cos(Ib), -Math.sin(Ib)];
-return { id: Gb.id, parede: Gb.parede, largura: Gb.largura, x: Hb.cx + Jb[0] * (Number(Gb.t) || 0), z: Hb.cz + Jb[1] * (Number(Gb.t) || 0) };
-}).filter(Boolean);
-var Db = Ab.filter(function (Gb) { return !Gb.arco; }), Eb = Ab.filter(function (Gb) { return !!Gb.arco; });
-if (wb && wb.emendarParedes) { try { Db = wb.emendarParedes(Db); } catch (Gb) { } }
-if (wb && wb.cortarParedesNosVaos) { try { Db = wb.cortarParedesNosVaos(Db, Cb, yb); } catch (Gb) { yb = []; } }
-var Fb = Db.concat(Eb).map(function (Gb) { return i(Gb.pts).map(function (Hb) { return ub(Hb[0], Hb[1]); }); });
-Fb.forEach(function (Gb) { rb.poli(Gb, "ELE-ARQ-PAR", true, U("ELE-ARQ-PAR")); });
-Fb.forEach(function (Gb) { rb.cheio(Gb, vb || "#d9d9d9", U("ELE-ARQ")); });
-i(sb.pilaresPlanta).filter(function (Gb) { return (Gb.pav || 0) === tb.k && i(Gb.pts).length >= 3; }).forEach(function (Gb) {
-var Hb = Gb.pts.map(function (Ib) { return ub(Ib[0], Ib[1]); }); rb.cheio(Hb, "#8c8c8c", U("ELE-ARQ")); rb.poli(Hb, "ELE-ARQ", true, U("ELE-ARQ"));
-});
-yb.forEach(function (Gb) { zb[Gb.id] = 1; });
-return zb;
-}
-function $a(rb) {
-var sb = {}, tb = 0, ub = 0;
-i(rb).forEach(function (vb) { var wb = Number(vb) || 0; if (wb) sb[wb] = (sb[wb] || 0) + 1; });
-Object.keys(sb).map(Number).sort(function (vb, wb) { return vb - wb; }).forEach(function (vb) { if (sb[vb] > ub || (sb[vb] === ub && vb === 2.5)) { ub = sb[vb]; tb = vb; } });
-return tb || 2.5;
-}
-function ab(rb, sb, tb, ub) {
-ub = ub || {};
-var vb = Q; Q = k(ub.tmin) ? ub.tmin : 0;
-if (ub.etapas) {
-var wb = Q;
-ub.etapas.com = function (xb) { var yb = Q; Q = wb; try { return xb(); } finally { Q = yb; } };
-}
-try { return bb(rb, sb, tb, ub); } finally { Q = vb; }
-}
-function bb(rb, sb, tb, ub) {
-var vb = d(), wb = sb.leitura || {}, xb = b("EleRegras", "./eleregras.js"), yb = Ea(sb, xb), zb = xb;
-var Ab = Object.keys(wb.porParede || {}).map(function (tf) { return wb.porParede[tf]; }).filter(function (tf) { return (tf.pav || 0) === tb.k && i(tf.pts).length >= 3; });
-var Bb = i(wb.ambientes).filter(function (tf) { return (tf.pav || 0) === tb.k; });
-var Cb = ub.k, Db = ub.x0, Eb = ub.z0, Fb = ub.ox, Gb = ub.oy, Hb = ub.areaD, Ib = typeof ub.marca === "function" ? ub.marca : function () {}, Jb = !!ub.rapido;
-var Kb = typeof ub.peca === "function" ? ub.peca : function () {};
-function Lb(tf, uf) { return [Fb + (tf - Db) * Cb, Gb + (uf - Eb) * Cb]; }
-Ib("arquitetura");
-var Mb = ub.paredesArq ? _a(rb, wb, tb, Lb, ub.corParede) : null;
-if (!Mb) Ab.forEach(function (tf) { var uf = tf.pts.map(function (vf) { return Lb(vf[0], vf[1]); }); rb.cheio(uf, "#a8a8a8", U("ELE-ARQ")); rb.poli(uf, "ELE-ARQ", true, U("ELE-ARQ")); });
-Bb.forEach(function (tf) { if (tf.cls && tf.cls.grupo === "externa") rb.poli(i(tf.pts).map(function (uf) { return Lb(uf[0], uf[1]); }), "ELE-AREXT", true, U("ELE-AREXT")); });
-i(wb.vaos).forEach(function (tf) {
-if ((tf.pav || 0) !== tb.k) return;
-var uf = (wb.porParede || {})[tf.parede]; if (!uf) return;
-var vf = Number(uf.rotY) || 0, wf = [Math.cos(vf), -Math.sin(vf)], xf = [Math.sin(vf), Math.cos(vf)], yf = [uf.cx + wf[0] * tf.t, uf.cz + wf[1] * tf.t], zf = tf.largura / 2, Af = (uf.espessura || 0.15) / 2 + 0.005;
-var Bf = [[yf[0] - wf[0] * zf - xf[0] * Af, yf[1] - wf[1] * zf - xf[1] * Af], [yf[0] + wf[0] * zf - xf[0] * Af, yf[1] + wf[1] * zf - xf[1] * Af], [yf[0] + wf[0] * zf + xf[0] * Af, yf[1] + wf[1] * zf + xf[1] * Af], [yf[0] - wf[0] * zf + xf[0] * Af, yf[1] - wf[1] * zf + xf[1] * Af]].map(function (Jf) { return Lb(Jf[0], Jf[1]); });
-if (!Mb) rb.s.push('<polygon points="' + Bf.map(function (Jf) { return l(Jf[0]) + "," + l(Jf[1]); }).join(" ") + '" fill="#fff" stroke="none"/>');
-else if (!Mb[tf.id]) rb.cheio(Bf, "#ffffff", U("ELE-ARQ"));
-A(rb, Bf[0][0], Bf[0][1], Bf[3][0], Bf[3][1], "ELE-ARQ"); A(rb, Bf[1][0], Bf[1][1], Bf[2][0], Bf[2][1], "ELE-ARQ");
-if (tf.tipo === "janela") A(rb, (Bf[0][0] + Bf[3][0]) / 2, (Bf[0][1] + Bf[3][1]) / 2, (Bf[1][0] + Bf[2][0]) / 2, (Bf[1][1] + Bf[2][1]) / 2, "ELE-ARQ");
-else if (tf.tipo !== "vao" && !/correr/i.test(j(tf.famId)) && !tf.correr) {
-var Cf = tf.abreFora ? 1 : -1, Df = tf.maoDireita ? 1 : -1;
-function Qd(Jf, Kf) { return Lb(yf[0] + wf[0] * Jf + xf[0] * Kf, yf[1] + wf[1] * Jf + xf[1] * Kf); }
-var Ef = Qd(Df * zf, 0), Ff = Qd(Df * zf, Cf * tf.largura), Gf = [];
-A(rb, Ef[0], Ef[1], Ff[0], Ff[1], "ELE-ARQ");
-for (var Hf = 0; Hf <= 14; Hf++) { var If = Hf / 14 * Math.PI / 2; Gf.push(Qd(Df * (zf - tf.largura * Math.sin(If)), Cf * tf.largura * Math.cos(If))); }
-rb.poli(Gf, "ELE-ARQ", false, U("ELE-ARQ"));
-}
-});
-var Nb = sb.grafo || {}, Ob = Nb.trechos || {}, Pb = (i(wb.pavimentos)[tb.k] || {}).cota || 0, Qb = (i(wb.pavimentos)[tb.k + 1] || {}).cota;
-var Rb = Aa(sb, ub.estado), Sb = Rb.mapa, Tb = Ca(sb), Ub = {}, Vb = {}, Wb = {}, Xb = { el: 0, elp: 0, sb: 0, cond: 0, cp: 0, qd: 0 }, Yb = 0, Zb = 0;
-i(sb.circuitos).forEach(function (tf) { Vb[tf.id] = tf; i(tf.pontos).forEach(function (uf) { Wb[uf] = tf.id; }); });
-Object.keys(Ob).forEach(function (tf) {
-var uf = Ob[tf]; if (!uf || !uf.p1 || !uf.p2) return;
-if (!K(sb, tf, uf, tb.k, Pb, Qb)) return;
-if (Math.abs(Number(uf.p1.x) - Number(uf.p2.x)) + Math.abs(Number(uf.p1.z) - Number(uf.p2.z)) < 0.02) Xb.sb++; else if (uf.aplicacao === "piso") Xb.elp++; else Xb.el++;
-});
-function _b(tf, uf) { return Math.sqrt(Math.pow(uf[0] - tf[0], 2) + Math.pow(uf[1] - tf[1], 2)); }
-function $b(tf, uf, vf) { var wf = vf[0] - uf[0], xf = vf[1] - uf[1], yf = wf * wf + xf * xf || 1e-9, zf = Math.max(0, Math.min(1, ((tf[0] - uf[0]) * wf + (tf[1] - uf[1]) * xf) / yf)); return Math.hypot(tf[0] - (uf[0] + zf * wf), tf[1] - (uf[1] + zf * xf)); }
-function ac(tf, uf) {
-var vf = false;
-for (var wf = 0, xf = uf.length - 1; wf < uf.length; xf = wf++) { var yf = uf[wf][0], zf = uf[wf][1], Af = uf[xf][0], Bf = uf[xf][1]; if (((zf > tf[1]) !== (Bf > tf[1])) && (tf[0] < (Af - yf) * (tf[1] - zf) / (Bf - zf) + yf)) vf = !vf; }
-return vf;
-}
-function bc(tf, uf, vf) {
-var wf = vf * vf * 1.01, xf = tf[0], yf = tf[1];
-for (var zf = 0, Af = uf.length; zf < Af; zf++) {
-var Bf = uf[zf], Cf = uf[(zf + 1) % Af], Df = Cf[0] - Bf[0], Ef = Cf[1] - Bf[1], Ff = Df * Df + Ef * Ef || 1e-9, Gf = ((xf - Bf[0]) * Df + (yf - Bf[1]) * Ef) / Ff; if (Gf < 0) Gf = 0; else if (Gf > 1) Gf = 1;
-var Hf = xf - (Bf[0] + Gf * Df), If = yf - (Bf[1] + Gf * Ef); if (Hf * Hf + If * If < wf && Math.hypot(Hf, If) < vf) return true;
-}
-return false;
-}
-function cc(tf, uf) { var vf = 1e9; for (var wf = 0; wf < uf.length; wf++) vf = Math.min(vf, $b(tf, uf[wf], uf[(wf + 1) % uf.length])); return vf; }
-var dc = [];
-Ab.forEach(function (tf) { var uf = tf.pts; for (var vf = 0; vf < uf.length; vf++) { var wf = uf[vf], xf = uf[(vf + 1) % uf.length]; if (Math.abs(wf[0] - xf[0]) + Math.abs(wf[1] - xf[1]) > 0.05) dc.push([wf, xf, Number(tf.espessura) || 0.15]); } });
-function ec(tf, uf, vf) {
-var wf = null, xf = null, yf = 1e9;
-Bb.forEach(function (zf) {
-var Af = i(zf.pts); if (Af.length < 3) return;
-if (ac([tf, uf], Af) && (!wf || zf.id === vf)) wf = zf;
-var Bf = cc([tf, uf], Af); if (Bf < yf - 0.03 || (Math.abs(Bf - yf) <= 0.03 && zf.id === vf)) { yf = Bf; xf = zf; }
-});
-return wf || (yf < 0.4 ? xf : null);
-}
-function fc(tf, uf, vf, wf) {
-var xf = null, yf = 1e9;
-dc.forEach(function (zf) {
-var Af = zf[1][0] - zf[0][0], Bf = zf[1][1] - zf[0][1], Cf = Af * Af + Bf * Bf, Df = Math.sqrt(Cf), Ef = Math.max(0, Math.min(1, ((tf - zf[0][0]) * Af + (uf - zf[0][1]) * Bf) / Cf));
-var Ff = zf[0][0] + Ef * Af, Gf = zf[0][1] + Ef * Bf, Hf = Math.sqrt(Math.pow(tf - Ff, 2) + Math.pow(uf - Gf, 2));
-if (Hf >= yf) return;
-var If = -Bf / Df, Jf = Af / Df, Kf;
-if (vf) { if (ac([Ff + If * 0.12, Gf + Jf * 0.12], vf.pts)) Kf = 1; else if (ac([Ff - If * 0.12, Gf - Jf * 0.12], vf.pts)) Kf = -1; else return; }
-else { Kf = (If * (tf - Ff) + Jf * (uf - Gf)) >= 0 ? 1 : -1; if (wf) Kf = -Kf; }
-yf = Hf; xf = { fx: Ff, fz: Gf, nx: If * Kf, nz: Jf * Kf, ed: zf, t: Ef * Df };
-});
-return xf && yf <= 0.25 ? xf : null;
-}
-function gc(tf) {
-var uf = { F: 0, N: 0, PE: 0, R: 0 }, vf = false;
-Object.keys(tf && tf.cond || {}).forEach(function (wf) { var xf = tf.cond[wf]; vf = true; uf.F = Math.max(uf.F, xf.F || 0); uf.N = Math.max(uf.N, xf.N || 0); uf.PE = Math.max(uf.PE, xf.PE || 0); uf.R = Math.max(uf.R, xf.R || 0); });
-return vf ? uf : null;
-}
-function hc(tf, uf, vf, wf, xf, yf) { var zf = Math.cos(uf), Af = Math.sin(uf), Bf = (vf + wf) / 2, Cf = (xf + yf) / 2; return { t: "o", c: [tf[0] + Bf * zf - Cf * Af, tf[1] + Bf * Af + Cf * zf], u: [zf, Af], v: [-Af, zf], hu: (wf - vf) / 2, hv: (yf - xf) / 2 }; }
-function ic(tf) { return tf.t === "c" ? tf.r : Math.sqrt(tf.hu * tf.hu + tf.hv * tf.hv); }
-function jc(tf, uf, vf) {
-if (uf.t === "c") return _b(tf, uf.c) < uf.r + vf;
-var wf = tf[0] - uf.c[0], xf = tf[1] - uf.c[1], yf = uf.hu + uf.hv + vf;
-if (wf > yf || wf < -yf || xf > yf || xf < -yf) return false;
-return Math.abs(wf * uf.u[0] + xf * uf.u[1]) < uf.hu + vf && Math.abs(wf * uf.v[0] + xf * uf.v[1]) < uf.hv + vf;
-}
-function kc(tf, uf, vf) {
-if (tf.t === "c") return tf.r + 0.3;
-var wf = uf[0] - tf.c[0], xf = uf[1] - tf.c[1], yf = wf * tf.u[0] + xf * tf.u[1], zf = wf * tf.v[0] + xf * tf.v[1], Af = vf[0] * tf.u[0] + vf[1] * tf.u[1], Bf = vf[0] * tf.v[0] + vf[1] * tf.v[1], Cf = 1e9;
-if (Math.abs(Af) > 1e-9) Cf = Math.min(Cf, ((Af > 0 ? tf.hu : -tf.hu) - yf) / Af);
-if (Math.abs(Bf) > 1e-9) Cf = Math.min(Cf, ((Bf > 0 ? tf.hv : -tf.hv) - zf) / Bf);
-return Math.max(0, Cf) + 0.3;
-}
-var lc = { F: 2, N: 2, PE: 2 };
-var mc = [], nc = [], oc = {}, pc = {}, qc = {}, rc = {}, sc = [], tc = null;
-var uc = {}; i(ub.estado && ub.estado.familias).forEach(function (tf) { if (tf && tf.id != null) uc[String(tf.id)] = tf; });
-i(sb.pontos).forEach(function (tf) {
-if ((tf.pav || 0) !== tb.k || !tf.caixaP || !Wb[tf.id]) return;
-var uf = Wb[tf.id], vf = tf.caixaP[0], wf = tf.caixaP[2], xf = Lb(vf, wf), yf = ec(vf, wf, tf.amb), zf = Bb.filter(function (Pf) { return Pf.id === tf.amb; })[0];
-var Af = k(tf.h) ? tf.h : 0.3, Bf = tf.kind === "luz" && !!uc[tf.id] && Ga.ehFita(uc[tf.id].famId), Cf = !Bf && tf.kind === "luz" && !!(zf && k(zf.pe) && k(tf.h) && Af < zf.pe - 0.3) && !!fc(vf, wf, yf);
-var Df = tf.kind === "luz" && !zf && k(tf.h) && Af < 2.5 && Ab.some(function (Pf) { return i(Pf.pts).length >= 3 && ac([vf, wf], Pf.pts); }) && !!fc(vf, wf, null, true);
-if (Df) Cf = true;
-var Ef = { p: tf, cid: uf, am: yf, ambE: tf.amb || (yf ? yf.id : null), parede: Cf, fora: !!Df, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: xf, piso: false };
-(rc[uf] = rc[uf] || { amb: {} }).amb[Ef.ambE] = 1;
-if (Bf) {
-var Ff = uc[tf.id], Gf = j(Ff.inst && Ff.inst.Sanca), Hf = !Gf ? null : nc.filter(function (Pf) { return Pf.fitas && Pf.sanca === Gf && Pf.cid === uf; })[0];
-if (Hf) { Hf.vaFita += Tb[tf.id] != null ? Tb[tf.id] : (k(tf.va) ? tf.va : 0); oc[tf.id] = oc[Hf.p.id]; return; }
-Ef.fitas = Gf ? Object.keys(uc).map(function (Pf) { return uc[Pf]; }).filter(function (Pf) { return Ga.ehFita(Pf.famId) && j(Pf.inst && Pf.inst.Sanca) === Gf; }) : [Ff]; Ef.sanca = Gf; Ef.vaFita = Tb[tf.id] != null ? Tb[tf.id] : (k(tf.va) ? tf.va : 0);
-}
-if (tf.kind === "luz" && !Cf) {
-var If = nc.filter(function (Pf) { return Pf.p.kind === "luz" && !Pf.parede && Pf.p.caixaP && Math.hypot(Pf.p.caixaP[0] - vf, Pf.p.caixaP[2] - wf) < 0.03 && Math.abs(Pf.p.caixaP[1] - tf.caixaP[1]) < 0.1; })[0];
-if (If) { oc[tf.id] = oc[If.p.id]; mc.push([If.p.id, tf.id]); return; }
-for (var Jf = 0; Jf < 6 && nc.some(function (Pf) { return Pf.p.kind === "luz" && !Pf.parede && Math.hypot(Pf.q[0] - xf[0], Pf.q[1] - xf[1]) < 8.6; }); Jf++) xf = [xf[0] + 12, xf[1]];
-Ef.q = xf; Ef.o = xf; Ef.cen = xf; Ef.forma = { t: "c", c: xf, r: 4.2 };
-}
-else {
-var Kf = Df ? fc(vf, wf, null, true) : fc(vf, wf, yf), Lf = tf.kind === "interruptor" ? 3.0 : 2.8;
-if (Kf) { Ef.caixa = true; Ef.q = Lb(Kf.fx, Kf.fz); Ef.ang = Math.atan2(Kf.nz, Kf.nx); Ef.nrm = [Kf.nx, Kf.nz]; Ef.t = Kf.t; Ef.edge = dc.indexOf(Kf.ed); }
-else Ef.q = [xf[0] - Lf, xf[1]];
-Ef.o = Ef.caixa ? [Ef.q[0] - Ef.nrm[0] * 1.55, Ef.q[1] - Ef.nrm[1] * 1.55] : Ef.q; Ef.fim = Ef.caixa ? [Ef.q[0] - Ef.nrm[0] * 0.4, Ef.q[1] - Ef.nrm[1] * 0.4] : null;
-Ef.cen = [Ef.o[0] + Ef.nrm[0] * Lf, Ef.o[1] + Ef.nrm[1] * Lf];
-var Mf = Ef.caixa ? 0.45 : 1.1;
-if (tf.kind === "luz") Ef.forma = hc(Ef.o, Ef.ang, Mf, 4.7, -2.8, 2.8);
-else if (tf.kind === "interruptor") {
-var Nf = Ja(tf).tipo;
-var Of = Nf === "p" ? null : nc.filter(function (Pf) { return Pf.p.kind === "interruptor" && Ja(Pf.p).tipo === Nf && Pf.caixa === Ef.caixa && Pf.edge === Ef.edge && Math.hypot(Pf.p.caixaP[0] - vf, Pf.p.caixaP[2] - wf) < 0.15; })[0];
-if (Of) { (Of.junto = Of.junto || []).push(Ef); oc[tf.id] = oc[Of.p.id]; return; }
-Ef.forma = hc(Ef.o, Ef.ang, Mf, 6.2, -2.6, 2.6);
-}
-else if (tf.kind === "tue") Ef.forma = hc(Ef.o, Ef.ang, Mf, 5.4, -1.5, 1.5);
-else { Ef.piso = /piso/.test(j(tf.famId)) || Af < 0.1; Ef.forma = hc(Ef.o, Ef.ang, Mf, Ef.piso ? 5.9 : 5.4, Ef.piso ? -2.1 : -1.9, Ef.piso ? 2.1 : 1.9); }
-}
-nc.push(Ef);
-oc[tf.id] = { id: tf.id, c: Ef.cen, f: Ef.forma, R: ic(Ef.forma) + 1.2, circ: tf.kind === "luz" && !Cf, sm: Ef, fim: Ef.fim || null };
-});
-Bb.forEach(function (tf) {
-var uf = i(sb.pontos).filter(function (xf) { return xf.kind === "luz" && xf.amb === tf.id && xf.caixaP && (xf.pav || 0) === tb.k; })[0];
-if (uf && oc[uf.id]) pc[tf.id] = uf.id;
-else { var vf = uf ? Lb(uf.caixaP[0], uf.caixaP[2]) : Lb(tf.cx, tf.cz), wf = "V:" + tf.id; oc[wf] = { id: wf, c: vf, f: { t: "c", c: vf, r: 0 }, R: 0, circ: false }; pc[tf.id] = wf; }
-});
-var vc = sb.quadro && sb.quadro.p && (sb.quadro.y == null || Math.abs(sb.quadro.y - Pb) < 1.5) ? fc(sb.quadro.p[0], sb.quadro.p[2], ec(sb.quadro.p[0], sb.quadro.p[2], sb.quadro.amb)) : null;
-var wc = sb.quadro && sb.quadro.p && (sb.quadro.y == null || Math.abs(sb.quadro.y - Pb) < 1.5) ? (vc ? Lb(vc.fx, vc.fz) : Lb(sb.quadro.p[0], sb.quadro.p[2])) : null;
-var xc = wc && vc ? [wc[0] + vc.nx * 3.2, wc[1] + vc.nz * 3.2] : wc;
-if (xc) oc.QD = { id: "QD", c: xc, f: { t: "c", c: xc, r: 2.4 }, R: 4.8, circ: false, fim: vc ? [wc[0] + vc.nx * 0.3, wc[1] + vc.nz * 0.3] : null };
-var yc = {};
-function zc(tf, uf, vf) { var wf = {}, xf = {}; Object.keys(uf).forEach(function (yf) { xf[yf] = uf[yf]; }); wf[tf] = { c: xf, papel: vf }; return wf; }
-function Ac(tf, uf) { Object.keys(uf).forEach(function (vf) { var wf = tf[vf] || (tf[vf] = { c: {}, papel: uf[vf].papel }); if (wf.papel !== uf[vf].papel) wf.papel = "misto"; Object.keys(uf[vf].c).forEach(function (xf) { wf.c[xf] = Math.max(wf.c[xf] || 0, uf[vf].c[xf]); }); }); }
-function Bc(tf, uf, vf, wf) {
-if (tf === uf || !oc[tf] || !oc[uf]) return;
-var xf = tf < uf ? tf + "|" + uf : uf + "|" + tf, yf = yc[xf];
-if (!yf) yf = yc[xf] = { a: tf, b: uf, circ: {}, dir: wf };
-Ac(yf.circ, vf);
-}
-function Cc(tf) { var uf = {}; tf.forEach(function (vf) { Ac(uf, vf); }); return uf; }
-function Dc(tf) {
-var uf = Rb.modulos[tf.p.id] || [], vf = [];
-i(sb.pontos).forEach(function (wf) { if (wf.kind === "luz" && (wf.pav || 0) === tb.k && oc[wf.id] && (oc[wf.id].sm ? oc[wf.id].sm.ambE : wf.amb) === tf.ambE && uf.indexOf(Sb[wf.id]) >= 0) vf.push(wf.id); });
-return vf;
-}
-var Ec = [];
-function Fc(tf) {
-var uf = [-tf.nrm[1], tf.nrm[0]], vf = dc[tf.edge], wf = vf ? Math.hypot(vf[1][0] - vf[0][0], vf[1][1] - vf[0][1]) : 0, xf = oc[tf.p.id], yf = 0.6;
-function zf(Jf, Kf) { return Jf ? [Jf[0] + Kf[0], Jf[1] + Kf[1]] : Jf; }
-for (var Af = 0; Af < 6; Af++) {
-var Bf = tf.forma, Cf = Ec.filter(function (Jf) {
-if (Jf.edge !== tf.edge || !Jf.forma || Jf.forma.t !== "o") return false;
-var Kf = Jf.forma, Lf = [Bf.c[0] - Kf.c[0], Bf.c[1] - Kf.c[1]];
-return Math.abs(Lf[0] * uf[0] + Lf[1] * uf[1]) < Bf.hv + Kf.hv + yf - 1e-6 && Math.abs(Lf[0] * tf.nrm[0] + Lf[1] * tf.nrm[1]) < Bf.hu + Kf.hu;
-})[0];
-if (!Cf) break;
-var Df = Cf.forma, Ef = (Bf.c[0] - Df.c[0]) * uf[0] + (Bf.c[1] - Df.c[1]) * uf[1], Ff = (tf.p.caixaP[0] - Cf.p.caixaP[0]) * uf[0] + (tf.p.caixaP[2] - Cf.p.caixaP[2]) * uf[1];
-var Gf = Math.abs(Ef) > 1e-6 ? (Ef > 0 ? 1 : -1) : (Ff < 0 ? -1 : 1), Hf = Gf * (Bf.hv + Df.hv + yf) - Ef, If = [uf[0] * Hf, uf[1] * Hf];
-tf.q = zf(tf.q, If); tf.o = zf(tf.o, If); tf.cen = zf(tf.cen, If); tf.fim = zf(tf.fim, If); Bf.c = zf(Bf.c, If);
-if (wf > 0) tf.t += (If[0] * (vf[1][0] - vf[0][0]) + If[1] * (vf[1][1] - vf[0][1])) / wf / ub.k;
-if (xf) { xf.c = tf.cen; xf.f = Bf; xf.fim = tf.fim || null; if (xf.disco) xf.disco.c = zf(xf.disco.c, If); }
-}
-Ec.push(tf);
-}
-nc.forEach(function (tf) {
-var uf = tf.p, vf = pc[tf.ambE]; if (!vf) return;
-if (uf.kind === "luz") { if (uf.id !== vf) Bc(vf, uf.id, zc(tf.cid, { N: 2, PE: 2, R: 1 }, "luz"), "b"); return; }
-if (uf.kind === "interruptor") {
-var wf = Dc(tf), xf = vf, yf = 1e9;
-wf.forEach(function (Df) { var Ef = _b(oc[Df].c, tf.cen); if (Ef < yf) { yf = Ef; xf = Df; } });
-tf.alvo = xf;
-if (Ja(uf).nm === 1 && Ja(uf).tipo !== "p") {
-var zf = oc[xf], Af = zf ? (zf.c[0] - tf.o[0]) * (-Math.sin(tf.ang)) + (zf.c[1] - tf.o[1]) * Math.cos(tf.ang) : 0;
-tf.latFlip = Af < 0;
-tf.forma = hc(tf.o, tf.ang, tf.caixa ? 0.45 : 1.1, 6.0, tf.latFlip ? -1.0 : -4.2, tf.latFlip ? 4.2 : 1.0); oc[uf.id].f = tf.forma;
-var Bf = tf.latFlip ? 1 : -1; oc[uf.id].disco = { c: [tf.o[0] + Math.cos(tf.ang) * 4.2 - Math.sin(tf.ang) * 2.5 * Bf, tf.o[1] + Math.sin(tf.ang) * 4.2 + Math.cos(tf.ang) * 2.5 * Bf], r: 1.5 };
-}
-if (tf.caixa) Fc(tf);
-Bc(xf, uf.id, zc(tf.cid, { F: 2, R: Ja(uf).tipo === "p" ? 2 : 1 }, "interruptor"), "b");
-i(tf.junto).forEach(function (Df) {
-var Ef = pc[Df.ambE] || xf, Ff = 1e9;
-Dc(Df).forEach(function (Gf) { var Hf = _b(oc[Gf].c, tf.cen); if (Hf < Ff) { Ff = Hf; Ef = Gf; } });
-if (Ef) Bc(Ef, uf.id, zc(Df.cid, { F: 2, R: 1 }, "interruptor"), "b");
-});
-return;
-}
-if (!tf.caixa) { Bc(vf, uf.id, zc(tf.cid, lc, "tomada"), "b"); return; }
-var Cf = tf.ambE + "|" + tf.edge; (qc[Cf] = qc[Cf] || []).push(tf);
-});
-function Gc(tf) {
-var uf = dc[tf.edge], vf = tf.forma; if (!uf || !vf || vf.t !== "o") return;
-var wf = Lb(uf[0][0], uf[0][1]), xf = Lb(uf[1][0], uf[1][1]), yf = _b(wf, xf) || 1e-9, zf = [(xf[0] - wf[0]) / yf, (xf[1] - wf[1]) / yf], Af = (vf.c[0] - wf[0]) * zf[0] + (vf.c[1] - wf[1]) * zf[1];
-var Bf = Ec.filter(function (Gf) { return Gf.edge === tf.edge && Gf.forma && Gf.forma.t === "o"; }).map(function (Gf) { return { s: (Gf.forma.c[0] - wf[0]) * zf[0] + (Gf.forma.c[1] - wf[1]) * zf[1], m: Gf.forma.hv + vf.hv }; });
-function Cf(Gf, Hf) { return Bf.some(function (If) { return Math.abs(Gf - If.s) < If.m + Hf - 1e-6; }); }
-if (Cf(Af, 0)) {
-var Df = []; Bf.forEach(function (Gf) { [Gf.s + Gf.m + 0.6, Gf.s - Gf.m - 0.6].forEach(function (Hf) { if (Hf > vf.hv && Hf < yf - vf.hv && !Cf(Hf, 0.5)) Df.push(Hf); }); });
-Df.sort(function (Gf, Hf) { return Math.abs(Gf - Af) - Math.abs(Hf - Af); });
-if (Df.length && Math.abs(Df[0] - Af) < 12) {
-var Ef = [zf[0] * (Df[0] - Af), zf[1] * (Df[0] - Af)], Ff = oc[tf.p.id]; ["q", "o", "cen", "fim"].forEach(function (Gf) { if (tf[Gf]) tf[Gf] = [tf[Gf][0] + Ef[0], tf[Gf][1] + Ef[1]]; });
-vf.c = [vf.c[0] + Ef[0], vf.c[1] + Ef[1]]; tf.t += (Df[0] - Af) / ub.k; if (Ff) { Ff.c = tf.cen; Ff.f = vf; Ff.fim = tf.fim || null; }
-}
-}
-Ec.push(tf);
-}
-nc.forEach(function (tf) { if (tf.caixa && tf.p.kind !== "interruptor") Gc(tf); });
-Object.keys(qc).forEach(function (tf) {
-var uf = qc[tf].sort(function (Cf, Df) { return Cf.t - Df.t; }), vf = pc[uf[0].ambE], wf = 0, xf = 1e9, yf = uf.map(function (Cf) { return zc(Cf.cid, lc, "tomada"); }), zf = uf.length;
-uf.forEach(function (Cf, Df) { var Ef = _b(oc[vf].c, Cf.cen); if (Ef < xf) { xf = Ef; wf = Df; } });
-Bc(vf, uf[wf].p.id, Cc(yf), "b");
-for (var Af = wf - 1; Af >= 0; Af--) Bc(uf[Af + 1].p.id, uf[Af].p.id, Cc(yf.slice(0, Af + 1)), "b");
-for (var Bf = wf + 1; Bf < zf; Bf++) Bc(uf[Bf - 1].p.id, uf[Bf].p.id, Cc(yf.slice(Bf)), "b");
-});
-Object.keys(rc).sort().forEach(function (tf) {
-var uf = Object.keys(rc[tf].amb).filter(function (Af) { return pc[Af]; });
-if (!uf.length) return;
-var vf = xc || oc[pc[uf[0]]].c, wf = [], xf = uf.slice();
-while (xf.length) { xf.sort(function (Af, Bf) { return _b(oc[pc[Af]].c, vf) - _b(oc[pc[Bf]].c, vf); }); var yf = xf.shift(); wf.push(yf); vf = oc[pc[yf]].c; }
-if (xc) Bc("QD", pc[wf[0]], zc(tf, lc, "tronco"), "a");
-for (var zf = 1; zf < wf.length; zf++) Bc(pc[wf[zf - 1]], pc[wf[zf]], zc(tf, lc, "tronco"), "a");
-});
-var Hc = [];
-function Ic() {
-var tf = b("EleTracado", "./eletracado.js"), uf = null; if (!tf || !tf.caminhos || !Object.keys(Ob).length) return null;
-try { uf = tf.caminhos({ estado: ub.estado, analise: sb }); } catch (Cf) { return null; } if (!uf || !uf.ok || !uf.caminhos.length) return null;
-var vf = {}, wf = {}, xf = {};
-function yf(Cf) { var Df = oc[Cf]; return Df ? Df.id : null; }
-function zf(Cf) {
-if (Cf.tipo === "quadro") return oc.QD ? "QD" : null;
-if (Cf.ponto != null) return yf(Cf.ponto);
-return null;
-}
-function Af(Cf, Df, Ef) { if (!oc[Cf]) oc[Cf] = { id: Cf, c: Df, f: { t: "c", c: Df, r: Ef }, R: Ef + 0.6, circ: false }; return Cf; }
-uf.caminhos.forEach(function (Cf) {
-var Df = Cf.trechos.filter(function (Pf) { return Ob[Pf] && K(sb, Pf, Ob[Pf], tb.k, Pb, Qb); });
-if (!Df.length) {
-[Cf.de, Cf.para].forEach(function (Pf) {
-var Qf = Pf.ponto != null ? yf(Pf.ponto) : null, Rf = Qf && oc[Qf].sm; if (!Rf || xf[Qf]) return; xf[Qf] = 1;
-var Sf = Rf.caixa ? [Rf.q[0] - Rf.nrm[0] * 2.7, Rf.q[1] - Rf.nrm[1] * 2.7] : [Rf.q[0] + ic(Rf.forma) + 1.5, Rf.q[1]], Tf = Pf === Cf.de ? Cf.para : Cf.de;
-Hc.push({ id: "SB:" + Hc.length, c: Sf, sobe: Tf.y > Pf.y, junto: true });
-});
-return;
-}
-var Ef = Df.some(function (Pf) { return Math.max(Number(Ob[Pf].p1.y), Number(Ob[Pf].p2.y)) < Pb - 0.25; });
-if (Ef && [Cf.de, Cf.para].every(function (Pf) { return Pf.ponto == null; })) return;
-var Ff = Df.length === Cf.trechos.length, Gf = zf(Cf.de), Hf = zf(Cf.para);
-function If(Pf, Qf) {
-if (Ff && Pf.tipo !== "quadro" && Pf.ponto == null) return Af("CX:" + (Pf.id || (Pf.x.toFixed(2) + "," + Pf.z.toFixed(2))), Lb(Pf.x, Pf.z), Pf.id ? 1.6 : 0.3);
-if (Ff) return null;
-var Rf = Ob[Qf ? Df[0] : Df[Df.length - 1]], Sf = [Rf.p1, Rf.p2].sort(function (Vf, Wf) { return Math.hypot(Vf.x - Pf.x, Vf.z - Pf.z) + Math.abs(Vf.y - Pf.y) - Math.hypot(Wf.x - Pf.x, Wf.z - Pf.z) - Math.abs(Wf.y - Pf.y); })[0], Tf = Lb(Number(Sf.x), Number(Sf.z));
-var Uf = Hc.filter(function (Vf) { return !Vf.junto && _b(Vf.c, Tf) < 2.4; })[0];
-if (!Uf) { Uf = { id: "SB:" + Hc.length, c: Tf, sobe: Pf.y > Number(Sf.y) }; Hc.push(Uf); Af(Uf.id, Tf, 0.9); }
-return Uf.id;
-}
-Gf = Gf || If(Cf.de, true); Hf = Hf || If(Cf.para, false); if (!Gf || !Hf || Gf === Hf) return;
-var Jf = {}; Cf.circuitos.forEach(function (Pf) {
-var Qf = { F: 0, N: 0, PE: 0, R: 0 }, Rf = false, Sf = (Vb[Pf] && Vb[Pf].cond) || {};
-Df.forEach(function (Tf) { if (!Sf[Tf]) return; Rf = true; Object.keys(Qf).forEach(function (Uf) { Qf[Uf] = Math.max(Qf[Uf], Sf[Tf][Uf] || 0); }); });
-if (Rf) Jf[Pf] = { c: Qf, papel: "real" };
-});
-var Kf = [Gf].concat(Ff ? Cf.passagem.map(function (Pf) { return Af("CX:" + Pf.id, Lb(Pf.x, Pf.z), 1.6); }) : [], [Hf]);
-for (var Lf = 0; Lf + 1 < Kf.length; Lf++) {
-var Mf = Kf[Lf], Nf = Kf[Lf + 1], Of = Mf < Nf ? Mf + "|" + Nf : Nf + "|" + Mf; if (Mf === Nf) continue; wf[Of] = (wf[Of] || 0) + 1; xf[Mf] = xf[Nf] = 1;
-vf[wf[Of] > 1 ? Of + "#" + wf[Of] : Of] = { a: Mf, b: Nf, circ: Jf, dir: "a", par: wf[Of], onde: Cf.onde === "parede" ? "par" : Cf.onde, dn: Cf.dn, trechos: Df };
-}
-});
-Object.keys(vf).forEach(function (Cf) { vf[Cf].pares = wf[Cf.split("#")[0]]; });
-var Bf = nc.filter(function (Cf) { return oc[Cf.p.id] && !xf[oc[Cf.p.id].id]; });
-if (!nc.length || Bf.length > nc.length / 2) { Hc.length = 0; Object.keys(oc).forEach(function (Cf) { if (/^(CX|SB):/.test(Cf)) delete oc[Cf]; }); return null; }
-return { edges: vf, falta: Bf.map(function (Cf) { return Cf.p.id; }) };
-}
-var Jc = Ic(); if (Jc) yc = Jc.edges;
-for (var Kc = 0, Lc = !Jc; Lc && Kc < 10; Kc++) {
-Lc = false;
-Object.keys(yc).forEach(function (tf) {
-var uf = yc[tf]; if (!uf) return;
-var vf = oc[uf.a], wf = oc[uf.b], xf = _b(vf.c, wf.c), yf = null, zf = 1e9; if (xf < 1e-6) return;
-var Af = (wf.c[0] - vf.c[0]) / xf, Bf = (wf.c[1] - vf.c[1]) / xf;
-Object.keys(oc).forEach(function (Cf) {
-if (Cf === uf.a || Cf === uf.b) return;
-var Df = oc[Cf], Ef = (Df.c[0] - vf.c[0]) * Af + (Df.c[1] - vf.c[1]) * Bf, Ff = Math.abs(-(Df.c[0] - vf.c[0]) * Bf + (Df.c[1] - vf.c[1]) * Af);
-if (Ef > 1 && Ef < xf - 1 && Ff < (Df.circ ? Df.R : 6.0) && Ef < zf) { zf = Ef; yf = Cf; }
-});
-if (!yf) return;
-delete yc[tf]; Bc(uf.a, yf, uf.circ, uf.dir); Bc(yf, uf.b, uf.circ, uf.dir); Lc = true;
-});
-Object.keys(oc).forEach(function (tf) {
-var uf = Object.keys(yc).filter(function (Kf) { return yc[Kf].a === tf || yc[Kf].b === tf; });
-for (var vf = 0; vf < uf.length; vf++) for (var wf = vf + 1; wf < uf.length; wf++) {
-var xf = yc[uf[vf]], yf = yc[uf[wf]], zf = uf[wf]; if (!xf || !yf) continue;
-var Af = xf.a === tf ? xf.b : xf.a, Bf = yf.a === tf ? yf.b : yf.a, Cf = oc[tf].c, Df = oc[Af].c, Ef = oc[Bf].c;
-var Ff = _b(Cf, Df), Gf = _b(Cf, Ef); if (Ff < 1e-6 || Gf < 1e-6) continue;
-if (Ff > Gf) { var Hf = xf; xf = yf; yf = Hf; Hf = Af; Af = Bf; Bf = Hf; zf = uf[vf]; Hf = Ff; Ff = Gf; Gf = Hf; }
-var If = ((Df[0] - Cf[0]) * (Ef[0] - Cf[0]) + (Df[1] - Cf[1]) * (Ef[1] - Cf[1])) / (Ff * Gf);
-if (If < Math.cos(24 * Math.PI / 180) || Af === Bf) continue;
-var Jf = yf.dir === "a" ? yf.a : yf.b;
-delete yc[zf]; Bc(Af, Bf, yf.circ, Jf === Bf ? "b" : "a"); Lc = true;
-}
-});
-}
-var Mc = Object.keys(oc).filter(function (tf) { return oc[tf].R > 0; }).map(function (tf) { return { id: tf, c: oc[tf].c, R: oc[tf].R }; });
-function Nc(tf, uf, vf, wf, xf) {
-if (vf > 3) return [tf, uf];
-for (var yf = 0; yf < Mc.length; yf++) {
-var zf = Mc[yf];
-if (zf.id === wf || zf.id === xf) continue;
-if ($b(zf.c, tf, uf) < zf.R - 0.35) {
-var Af = uf[0] - tf[0], Bf = uf[1] - tf[1], Cf = Math.hypot(Af, Bf) || 1, Df = Af / Cf, Ef = Bf / Cf, Ff = -Ef, Gf = Df;
-var Hf = (zf.c[0] - tf[0]) * Df + (zf.c[1] - tf[1]) * Ef, If = tf[0] + Df * Hf, Jf = tf[1] + Ef * Hf, Kf = ((zf.c[0] - If) * Ff + (zf.c[1] - Jf) * Gf) > 0 ? -1 : 1;
-var Lf = [If + Kf * Ff * (zf.R + 0.8), Jf + Kf * Gf * (zf.R + 0.8)], Mf = Nc(tf, Lf, vf + 1, wf, xf), Nf = Nc(Lf, uf, vf + 1, wf, xf);
-return Mf.concat(Nf.slice(1));
-}
-}
-return [tf, uf];
-}
-function Oc(tf, uf, vf) {
-var wf = null; try { wf = Vc(Nc(uf, vf, 0, tf.a, tf.b)); } catch (Ef) { return null; }
-if (!wf || wf.length < 2) return null;
-for (var xf = 0; xf < 50; xf++) {
-var yf = false;
-for (var zf = 0; zf + 1 < wf.length && !yf; zf++) for (var Af = zf + 2; Af + 1 < wf.length && !yf; Af++) {
-var Bf = Qc(wf[zf], wf[zf + 1], wf[Af], wf[Af + 1]); if (!Bf) continue;
-wf = wf.slice(0, zf + 1).concat([Bf], wf.slice(Af + 1)); yf = true;
-}
-if (!yf) break;
-}
-var Cf = 0; for (var Df = 0; Df + 1 < wf.length; Df++) Cf += _b(wf[Df], wf[Df + 1]);
-return Cf > 4 * _b(uf, vf) ? null : wf;
-}
-function Pc(tf, uf, vf) {
-var wf = _b(uf, vf) || 1e-9, xf = (vf[0] - uf[0]) / wf, yf = (vf[1] - uf[1]) / wf, zf, Af;
-for (zf = 0; zf + 1 < tf.length; zf++) if ((tf[zf + 1][0] - tf[zf][0]) * xf + (tf[zf + 1][1] - tf[zf][1]) * yf < -0.05) return false;
-for (zf = 0; zf + 1 < tf.length; zf++) for (Af = zf + 2; Af + 1 < tf.length; Af++) if (Qc(tf[zf], tf[zf + 1], tf[Af], tf[Af + 1])) return false;
-return true;
-}
-function Qc(tf, uf, vf, wf) {
-var xf = [uf[0] - tf[0], uf[1] - tf[1]], yf = [wf[0] - vf[0], wf[1] - vf[1]], zf = xf[0] * yf[1] - xf[1] * yf[0]; if (Math.abs(zf) < 1e-12) return null;
-var Af = ((vf[0] - tf[0]) * yf[1] - (vf[1] - tf[1]) * yf[0]) / zf, Bf = ((vf[0] - tf[0]) * xf[1] - (vf[1] - tf[1]) * xf[0]) / zf;
-return Af > 1e-6 && Af < 1 - 1e-6 && Bf > 1e-6 && Bf < 1 - 1e-6 ? [tf[0] + Af * xf[0], tf[1] + Af * xf[1]] : null;
-}
-function Rc(tf, uf, vf, wf) { function xf(yf, zf, Af) { return (zf[0] - yf[0]) * (Af[1] - yf[1]) - (zf[1] - yf[1]) * (Af[0] - yf[0]); } return xf(tf, uf, vf) * xf(tf, uf, wf) < 0 && xf(vf, wf, tf) * xf(vf, wf, uf) < 0; }
-function Sc(tf, uf) {
-var vf = Object.keys(_c);
-for (var wf = 0; wf < vf.length; wf++) {
-var xf = yc[vf[wf]]; if (xf === tf) continue;
-var yf = xf.a === tf.a || xf.b === tf.a ? tf.a : (xf.a === tf.b || xf.b === tf.b ? tf.b : null); if (!yf) continue;
-var zf = oc[yf].c, Af = uf.filter(function (Ef) { return _b(Ef, zf) <= 9; }), Bf = _c[vf[wf]].s;
-for (var Cf = 0; Cf + 1 < Af.length; Cf++) for (var Df = 0; Df < Bf.length; Df++) if (_b(Bf[Df].a, zf) <= 9 && _b(Bf[Df].b, zf) <= 9 && Rc(Af[Cf], Af[Cf + 1], Bf[Df].a, Bf[Df].b)) return true;
-}
-return false;
-}
-function Tc(tf, uf, vf) {
-var wf = _b(uf, vf), xf = (vf[0] - uf[0]) / wf, yf = (vf[1] - uf[1]) / wf, zf = Math.max(10, Math.min(28, Math.ceil(wf / 2.2))), Af = null, Bf = 1e9, Cf = ad(uf, vf, 0.25);
-[0.06, -0.06, 0.03, -0.03, 0.09, -0.09, 0.12, -0.12, 0.15, -0.15, 0.18, -0.18, 0.25, -0.25].forEach(function (Df) {
-var Ef = [(uf[0] + vf[0]) / 2 - yf * 2 * Df * wf, (uf[1] + vf[1]) / 2 + xf * 2 * Df * wf], Ff = [], Gf = 0;
-for (var Hf = 0; Hf <= zf; Hf++) { var If = Hf / zf; Ff.push([(1 - If) * (1 - If) * uf[0] + 2 * (1 - If) * If * Ef[0] + If * If * vf[0], (1 - If) * (1 - If) * uf[1] + 2 * (1 - If) * If * Ef[1] + If * If * vf[1]]); }
-Ff.forEach(function (Kf, Lf) { if (Lf < 2 || Lf > Ff.length - 3) return; Cf.forEach(function (Mf) { var Nf = oc[Mf]; if (Nf.disco && _b(Kf, Nf.disco.c) < Nf.disco.r + 0.8) Gf++; if (Mf !== tf.a && Mf !== tf.b && Nf.R > 0 && jc(Kf, Nf.f, 0.4)) Gf++; }); });
-var Jf = Gf; if (Sc(tf, Ff)) Gf += 3;
-Gf += Math.abs(Df) * 4 + Math.min(2.5, $c(tf, Ff) * 0.15);
-if (Gf < Bf) { Bf = Gf; Af = Ff; Af.livre = Jf < 1; }
-});
-return Af;
-}
-function Uc(tf, uf, vf) {
-var wf = _b(uf, vf), xf = (vf[0] - uf[0]) / wf, yf = (vf[1] - uf[1]) / wf, zf = Math.max(14, Math.min(36, Math.ceil(wf / 2))), Af = null, Bf = 1e9, Cf = null, Df = 1e9, Ef = [-0.45, -0.3, -0.18, -0.08, 0.08, 0.18, 0.3, 0.45], Ff = ad(uf, vf, 0.45);
-Ef.forEach(function (Gf) { Ef.forEach(function (Hf) {
-var If = [uf[0] + xf * wf * 0.33 - yf * Gf * wf, uf[1] + yf * wf * 0.33 + xf * Gf * wf], Jf = [uf[0] + xf * wf * 0.67 - yf * Hf * wf, uf[1] + yf * wf * 0.67 + xf * Hf * wf], Kf = [], Lf = true, Mf;
-for (Mf = 0; Mf <= zf; Mf++) { var Nf = Mf / zf, Of = 1 - Nf; Kf.push([Of * Of * Of * uf[0] + 3 * Of * Of * Nf * If[0] + 3 * Of * Nf * Nf * Jf[0] + Nf * Nf * Nf * vf[0], Of * Of * Of * uf[1] + 3 * Of * Of * Nf * If[1] + 3 * Of * Nf * Nf * Jf[1] + Nf * Nf * Nf * vf[1]]); }
-for (Mf = 2; Mf < Kf.length - 2 && Lf; Mf++) Ff.forEach(function (Qf) { var Rf = oc[Qf]; if (!Lf) return; if (Rf.disco && _b(Kf[Mf], Rf.disco.c) < Rf.disco.r + 0.6) Lf = false; if (Qf !== tf.a && Qf !== tf.b && jc(Kf[Mf], Rf.f, 0.4)) Lf = false; });
-if (!Lf) return;
-var Pf = (Math.abs(Gf) + Math.abs(Hf)) * 6 + Math.abs(Gf - Hf) * 6 + $c(tf, Kf) * 0.8; if (Pf < Bf) { Bf = Pf; Af = Kf; }
-if (Gf * Hf > 0 && Pf < Df && !Sc(tf, Kf)) { Df = Pf; Cf = Kf; }
-}); });
-return Af && Cf && Sc(tf, Af) ? Cf : Af;
-}
-function Vc(tf) {
-if (tf.length < 3) return tf;
-for (var uf = 0; uf < 2; uf++) {
-var vf = [tf[0]];
-for (var wf = 0; wf + 1 < tf.length; wf++) { var xf = tf[wf], yf = tf[wf + 1]; vf.push([0.75 * xf[0] + 0.25 * yf[0], 0.75 * xf[1] + 0.25 * yf[1]], [0.25 * xf[0] + 0.75 * yf[0], 0.25 * xf[1] + 0.75 * yf[1]]); }
-vf.push(tf[tf.length - 1]); tf = vf;
-}
-return tf;
-}
-var Wc = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: Cb, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], naLinha: [], nos: {}, paredesPoly: Ab.map(function (tf) { return tf.pts.map(function (uf) { return Lb(uf[0], uf[1]); }); }), coincidentes: mc, esquematica: !Jc, semEletroduto: Jc ? Jc.falta : [] }, Xc = [], Yc = [];
-dc.forEach(function (tf) { Wc.paredes.push([Lb(tf[0][0], tf[0][1]), Lb(tf[1][0], tf[1][1])]); }); Bb.forEach(function (tf) { Wc.ambs[tf.id] = i(tf.pts).map(function (uf) { return Lb(uf[0], uf[1]); }); });
-Object.keys(oc).forEach(function (tf) { Wc.nos[tf] = oc[tf].c; });
-var Zc = {};
-Object.keys(yc).forEach(function (tf) { var uf = yc[tf]; Zc[uf.a] = (Zc[uf.a] || 0) + 1; Zc[uf.b] = (Zc[uf.b] || 0) + 1; });
-var _c = {};
-function $c(tf, uf, vf) {
-var wf = 1e9, xf = -1e9, yf = 1e9, zf = -1e9, Af = 0, Bf, Cf = [], Df = Object.keys(_c); if (vf == null) vf = 1e9;
-for (Bf = 0; Bf < uf.length; Bf++) { var Ef = uf[Bf]; if (Ef[0] < wf) wf = Ef[0]; if (Ef[0] > xf) xf = Ef[0]; if (Ef[1] < yf) yf = Ef[1]; if (Ef[1] > zf) zf = Ef[1]; }
-for (Bf = 0; Bf + 1 < uf.length; Bf++) { var Ff = uf[Bf], Gf = uf[Bf + 1][0] - Ff[0], Hf = uf[Bf + 1][1] - Ff[1], If = Math.sqrt(Gf * Gf + Hf * Hf); if (If > 1e-6) Cf.push({ a: Ff, b: uf[Bf + 1], ux: Gf / If, uy: Hf / If, L: If, mx: Ff[0] + Gf / 2, my: Ff[1] + Hf / 2 }); }
-for (var Jf = 0; Jf < Df.length && Af < vf; Jf++) {
-var Kf = _c[Df[Jf]], Lf = yc[Df[Jf]]; if (Lf === tf || Kf.x1 < wf - 2.4 || Kf.x0 > xf + 2.4 || Kf.y1 < yf - 2.4 || Kf.y0 > zf + 2.4) continue;
-var Mf = Lf.a === tf.a || Lf.b === tf.a ? tf.a : (Lf.a === tf.b || Lf.b === tf.b ? tf.b : null), Nf = Mf && oc[Mf].c, Of = Nf && (Zc[Mf] || 0) >= 8 ? 10 : 7, Pf = 0;
-for (var Qf = 0; Qf < Kf.s.length; Qf++) {
-var Rf = Kf.s[Qf]; if (Rf.mx + Rf.L / 2 < wf - 2.4 || Rf.mx - Rf.L / 2 > xf + 2.4 || Rf.my + Rf.L / 2 < yf - 2.4 || Rf.my - Rf.L / 2 > zf + 2.4) continue;
-for (Bf = 0; Bf < Cf.length; Bf++) {
-var Sf = Cf[Bf], Tf = (Sf.L + Rf.L) / 2 + 2.4, Uf = Rf.mx - Sf.mx, Vf = Rf.my - Sf.my; if (Uf > Tf || Uf < -Tf || Vf > Tf || Vf < -Tf) continue;
-var Wf = Nf ? Math.sqrt((Sf.mx - Nf[0]) * (Sf.mx - Nf[0]) + (Sf.my - Nf[1]) * (Sf.my - Nf[1])) : 1e9;
-if (Nf && Wf - Sf.L / 2 <= 9.5 && Rc(Sf.a, Sf.b, Rf.a, Rf.b)) Af += 6;
-if (Math.abs(Sf.ux * Rf.uy - Sf.uy * Rf.ux) > 0.18 || Wf < Of) continue;
-var Xf = (Rf.a[0] - Sf.a[0]) * Sf.ux + (Rf.a[1] - Sf.a[1]) * Sf.uy, Yf = (Rf.b[0] - Sf.a[0]) * Sf.ux + (Rf.b[1] - Sf.a[1]) * Sf.uy, Zf = Math.min(Sf.L, Math.max(Xf, Yf)) - Math.max(0, Math.min(Xf, Yf)); if (Zf <= 0) continue;
-var _f = Math.abs((Rf.a[1] - Sf.a[1]) * Sf.ux - (Rf.a[0] - Sf.a[0]) * Sf.uy), $f = Math.abs((Rf.b[1] - Sf.a[1]) * Sf.ux - (Rf.b[0] - Sf.a[0]) * Sf.uy);
-if (Math.min(_f, $f) < 1.4 && Math.max(_f, $f) < 2.4) Pf += Zf;
-}
-}
-if (Pf > 2) Af += Pf;
-}
-return Af;
-}
-function ad(tf, uf, vf) {
-var wf = vf * _b(tf, uf) + 9, xf = Math.min(tf[0], uf[0]) - wf, yf = Math.max(tf[0], uf[0]) + wf, zf = Math.min(tf[1], uf[1]) - wf, Af = Math.max(tf[1], uf[1]) + wf;
-return Object.keys(oc).filter(function (Bf) { var Cf = oc[Bf]; if (!(Cf.R > 0)) return false; var Df = Cf.f.c || Cf.c; return Df[0] > xf && Df[0] < yf && Df[1] > zf && Df[1] < Af; });
-}
-function bd(tf, uf, vf, wf, xf) {
-var yf = _b(uf, vf), zf = (vf[0] - uf[0]) / yf, Af = (vf[1] - uf[1]) / yf, Bf = -Af, Cf = zf, Df = Zc[tf.a] || 0, Ef = Zc[tf.b] || 0, Ff = Df > Ef || (Df === Ef && tf.a < tf.b), Gf = Ff ? 1 : -1;
-if (tf.pares > 1) { Gf = (tf.par % 2 ? 1 : -1) * (tf.a < tf.b ? 1 : -1); xf = null; }
-if (xf) Gf = (Bf * xf[0] + Cf * xf[1]) >= 0 ? 1 : -1;
-var Hf = Math.max(10, Math.min(48, Math.ceil(yf / 2))), If = tf.pares > 1 ? (tf.par > 2 ? [0.18, 0.15] : [0.09, 0.07, 0.12, 0.05]) : [0.09, 0.07, 0.05, 0.03, 0.02, 0.12, 0.08, 0.06, 0.04, 0.1, 0.11, 0.13], Jf = null, Kf = 1e9, Lf = ad(uf, vf, 0.2);
-for (var Mf = 0; Mf < If.length; Mf++) for (var Nf = 0; Nf < (xf || tf.pares > 1 ? 1 : 2); Nf++) {
-var Of = Nf ? -Gf : Gf, Pf = [(uf[0] + vf[0]) / 2 + Bf * Of * 2 * If[Mf] * yf, (uf[1] + vf[1]) / 2 + Cf * Of * 2 * If[Mf] * yf], Qf = [], Rf = true;
-for (var Sf = 0; Sf <= Hf; Sf++) { var Tf = Sf / Hf; Qf.push([(1 - Tf) * (1 - Tf) * uf[0] + 2 * (1 - Tf) * Tf * Pf[0] + Tf * Tf * vf[0], (1 - Tf) * (1 - Tf) * uf[1] + 2 * (1 - Tf) * Tf * Pf[1] + Tf * Tf * vf[1]]); }
-for (var Uf = 0; Uf < Qf.length && Rf; Uf++) Lf.forEach(function (Wf) {
-var Xf = oc[Wf]; if (!Rf || !(Xf.R > 0)) return;
-if (Wf === tf.a || Wf === tf.b) { if (!Xf.fim && Uf > 1 && Uf < Qf.length - 2 && jc(Qf[Uf], Xf.f, -0.3)) Rf = false; if (Xf.disco && _b(Qf[Uf], Xf.disco.c) < Xf.disco.r + 0.8) Rf = false; }
-else if (jc(Qf[Uf], Xf.f, wf)) Rf = false;
-});
-if (!Rf) continue;
-var Vf = $c(tf, Qf, Kf); if (Vf === 0) return Qf;
-if (Vf < Kf) { Kf = Vf; Jf = Qf; }
-}
-return Jf;
-}
-function cd(tf, uf) { uf = Math.max(0, Math.min(tf.L, uf)); var vf = 1; while (vf < tf.pts.length - 1 && tf.cum[vf] < uf) vf++; var wf = (tf.cum[vf] - tf.cum[vf - 1]) || 1e-9, xf = (uf - tf.cum[vf - 1]) / wf; return [tf.pts[vf - 1][0] + (tf.pts[vf][0] - tf.pts[vf - 1][0]) * xf, tf.pts[vf - 1][1] + (tf.pts[vf][1] - tf.pts[vf - 1][1]) * xf]; }
-function dd(tf, uf) { var vf = cd(tf, uf - 0.8), wf = cd(tf, uf + 0.8), xf = _b(vf, wf) || 1; return { p: cd(tf, uf), u: [(wf[0] - vf[0]) / xf, (wf[1] - vf[1]) / xf] }; }
-var ed = [];
-Object.keys(Ob).forEach(function (tf) {
-var uf = Ob[tf]; if (!uf || !uf.p1 || !uf.p2 || !K(sb, tf, uf, tb.k, Pb, Qb)) return;
-if (Math.abs(Number(uf.p2.x) - Number(uf.p1.x)) + Math.abs(Number(uf.p2.z) - Number(uf.p1.z)) < 0.05) return;
-ed.push({ a: [Number(uf.p1.x), Number(uf.p1.z)], b: [Number(uf.p2.x), Number(uf.p2.z)], y: Number(uf.p1.y), apl: uf.aplicacao === "piso" ? "piso" : (uf.aplicacao === "parede" ? "par" : "teto") });
-});
-function fd(tf) { return [Db + (tf[0] - Fb) / Cb, Eb + (tf[1] - Gb) / Cb]; }
-function gd(tf, uf, vf) { var wf = vf[0] - uf[0], xf = vf[1] - uf[1], yf = wf * wf + xf * xf || 1e-9, zf = Math.max(0, Math.min(1, ((tf[0] - uf[0]) * wf + (tf[1] - uf[1]) * xf) / yf)); return Math.hypot(tf[0] - (uf[0] + zf * wf), tf[1] - (uf[1] + zf * xf)); }
-function hd(tf, uf, vf) {
-var wf = { teto: 0, par: 0, piso: 0 }, xf = fd(tf), yf = fd(uf), zf = 0;
-if (ed.length) for (var Af = 0; Af <= 8; Af++) {
-var Bf = [xf[0] + (yf[0] - xf[0]) * Af / 8, xf[1] + (yf[1] - xf[1]) * Af / 8], Cf = 0.5, Df = null;
-ed.forEach(function (Ef) { var Ff = gd(Bf, Ef.a, Ef.b); if (Ff < Cf) { Cf = Ff; Df = Ef.apl; } });
-if (Df) { wf[Df]++; zf++; }
-}
-if (!zf) return "teto";
-return wf.piso > wf.teto ? "piso" : "teto";
-}
-var id = ed.filter(function (tf) { return tf.apl === "par"; });
-function jd(tf, uf, vf) { return Math.hypot(tf.a[0] - uf[0], tf.a[1] - uf[1]) <= vf ? tf.b : (Math.hypot(tf.b[0] - uf[0], tf.b[1] - uf[1]) <= vf ? tf.a : null); }
-function kd(tf) {
-if (!tf || !tf.caixa || !tf.p.caixaP) return [];
-var uf = tf.p.caixaP, vf = [[uf[0], uf[2], 0]], wf = {}, xf = [];
-while (vf.length) {
-var yf = vf.shift();
-for (var zf = 0; zf < id.length; zf++) {
-if (wf[zf] || Math.abs(id[zf].y - uf[1]) > 0.25) continue;
-var Af = jd(id[zf], yf, yf[2] ? 0.04 : 0.12); if (!Af) continue;
-wf[zf] = 1; var Bf = [Af[0], Af[1], 1]; vf.push(Bf); xf.push(Bf);
-}
-}
-return xf;
-}
-function ld(tf, uf) { return tf.some(function (vf) { return Math.hypot(vf[0] - uf[0], vf[1] - uf[2]) <= 0.12; }); }
-var md = 2.0;
-function nd(tf, uf, vf) {
-var wf = dc[tf.edge] ? Math.min(0.25, dc[tf.edge][2]) : 0.15, xf = vf ? Math.min(wf / 2 * Cb, Math.max(0.5, (wf * Cb - md) / 2)) : wf / 2 * Cb;
-var yf = (uf[0] - tf.q[0]) * tf.nrm[0] + (uf[1] - tf.q[1]) * tf.nrm[1] + xf;
-return [uf[0] - tf.nrm[0] * yf, uf[1] - tf.nrm[1] * yf];
-}
-var od = {};
-var pd = k(ub.secaoPadrao) ? ub.secaoPadrao : $a(i(sb.circuitos).map(function (tf) { return tf.dim && tf.dim.secao; }));
-function qd(tf, uf) {
-var vf = tf.sm; if (!vf || !vf.caixa || !tf.fim || od[tf.id] || vf.edge < 0) return null;
-var wf = kd(vf); if (!wf.length) return null;
-if (nc.some(function (Gf) { return Gf !== vf && Gf.caixa && Gf.p.caixaP && ld(wf, Gf.p.caixaP); })) return null;
-var xf = dc[vf.edge], yf = xf[1][0] - xf[0][0], zf = xf[1][1] - xf[0][1], Af = Math.hypot(yf, zf) || 1, Bf = null, Cf = 0.15;
-wf.forEach(function (Gf) { var Hf = Math.abs((Gf[0] - vf.p.caixaP[0]) * yf + (Gf[1] - vf.p.caixaP[2]) * zf) / Af; if (Hf > Cf) { Cf = Hf; Bf = Gf; } });
-if (!Bf) return null;
-var Df = nd(vf, tf.fim, uf), Ef = Lb(Bf[0], Bf[1]), Ff = (Ef[0] - Df[0]) * yf / Af + (Ef[1] - Df[1]) * zf / Af;
-return [tf.fim, Df, [Df[0] + yf / Af * Ff, Df[1] + zf / Af * Ff]];
-}
-var rd = { teto: "ELE-ELETRODUTO", par: "ELE-ELETRODUTO-PAR", piso: "ELE-ELETRODUTO-PISO" }, sd = { teto: 0, par: 0, piso: 0 };
-var td = i(ub.moveis).map(function (tf) { var uf = Lb(tf[0], tf[1]), vf = Lb(tf[2], tf[3]); return [uf[0], uf[1], vf[0], vf[1]]; }), ud = false;
-function vd(tf) { for (var uf = 0; uf < td.length; uf++) { var vf = td[uf]; if (Math.max(vf[0], vf[2]) < tf[0] || Math.min(vf[0], vf[2]) > tf[2] || Math.max(vf[1], vf[3]) < tf[1] || Math.min(vf[1], vf[3]) > tf[3]) continue; if (Rd([vf[0], vf[1]], [vf[2], vf[3]], tf)) return true; } return false; }
-var wd = rb.sg.length;
-var xd = {};
-function yd(tf) { return typeof ub.dnDe !== "function" ? null : (Jc ? (tf.dn && tf.dn !== ub.dnPadrao ? "Ø" + tf.dn : null) : ub.dnDe(tf.a, tf.b)); }
-function zd(tf, uf) {
-var vf = { s: [], x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 };
-uf.forEach(function (wf, xf) {
-vf.x0 = Math.min(vf.x0, wf[0]); vf.x1 = Math.max(vf.x1, wf[0]); vf.y0 = Math.min(vf.y0, wf[1]); vf.y1 = Math.max(vf.y1, wf[1]); if (!xf) return;
-var yf = uf[xf - 1], zf = wf[0] - yf[0], Af = wf[1] - yf[1], Bf = Math.sqrt(zf * zf + Af * Af); if (Bf > 1e-6) vf.s.push({ a: yf, b: wf, ux: zf / Bf, uy: Af / Bf, L: Bf, mx: yf[0] + zf / 2, my: yf[1] + Af / 2 });
-});
-_c[tf] = vf;
-}
-function Ad(tf) {
-var uf = oc[tf.a], vf = oc[tf.b], wf = _b(uf.c, vf.c); if (wf < 1e-6) return null;
-var xf = (vf.c[0] - uf.c[0]) / wf, yf = (vf.c[1] - uf.c[1]) / wf, zf = kc(uf.f, uf.c, [xf, yf]), Af = kc(vf.f, vf.c, [-xf, -yf]);
-var Bf = !!(uf.sm && vf.sm && uf.sm.caixa && vf.sm.caixa && uf.sm.edge >= 0 && uf.sm.edge === vf.sm.edge && uf.sm.p.amb === vf.sm.p.amb);
-return { p1: uf.fim && !Bf ? uf.fim : [uf.c[0] + xf * zf, uf.c[1] + yf * zf], p2: vf.fim && !Bf ? vf.fim : [vf.c[0] - xf * Af, vf.c[1] - yf * Af], mesmaP: Bf, Lq: wf };
-}
-var Bd = Object.keys(yc).sort();
-function Cd(tf, uf) { return !!(tf.sm && uf.sm && tf.sm.caixa && uf.sm.caixa && tf.sm.edge >= 0 && tf.sm.edge === uf.sm.edge && tf.fim && uf.fim); }
-function Dd(tf, uf) { return ld(kd(tf.sm), uf.sm.p.caixaP) || ld(kd(uf.sm), tf.sm.p.caixaP); }
-var Ed = {};
-(function () {
-var tf = [];
-function uf(vf, wf, xf, yf) { var zf = _b(xf, yf); if (zf > 0.5) tf.push({ k: vf, a: xf, u: [(yf[0] - xf[0]) / zf, (yf[1] - xf[1]) / zf], L: zf, nrm: wf.nrm }); }
-Bd.forEach(function (vf) {
-var wf = oc[yc[vf].a], xf = oc[yc[vf].b]; if (!wf || !xf) return;
-if (Cd(wf, xf)) { if (Dd(wf, xf)) uf(vf, wf.sm, nd(wf.sm, wf.fim), nd(xf.sm, xf.fim)); return; }
-[wf, xf].forEach(function (yf) { var zf = qd(yf); if (zf) uf(vf, yf.sm, zf[1], zf[2]); });
-});
-tf.forEach(function (vf, wf) { tf.slice(wf + 1).forEach(function (xf) {
-if (vf.k === xf.k || vf.nrm[0] * xf.nrm[0] + vf.nrm[1] * xf.nrm[1] > -0.9) return;
-var yf = xf.a[0] - vf.a[0], zf = xf.a[1] - vf.a[1], Af = yf * vf.u[0] + zf * vf.u[1], Bf = Af + xf.L * (xf.u[0] * vf.u[0] + xf.u[1] * vf.u[1]);
-if (Math.abs(yf * vf.u[1] - zf * vf.u[0]) < md && Math.min(vf.L, Math.max(Af, Bf)) - Math.max(0, Math.min(Af, Bf)) > 1) Ed[vf.k] = Ed[xf.k] = true;
-}); });
-})();
-for (var Fd = 0; Fd < 4; Fd++) Bd.forEach(function (tf) {
-var uf = yc[tf], vf = Ad(uf); if (!vf || _b(vf.p1, vf.p2) < 3) return; var wf = vf.mesmaP ? oc[uf.a].sm.nrm : null;
-zd(tf, bd(uf, vf.p1, vf.p2, 0.7, wf) || bd(uf, vf.p1, vf.p2, 0.15, wf) || Uc(uf, vf.p1, vf.p2) || Tc(uf, vf.p1, vf.p2));
-});
-Ib("eletrodutos");
-Bd.forEach(function (tf) {
-var uf = yc[tf], vf = oc[uf.a], wf = oc[uf.b], xf = Ad(uf); if (!xf) return;
-var yf = [vf.id, wf.id].sort().join("|") + "#" + (uf.par || 1); if (xd[yf]) return; xd[yf] = 1;
-var zf = xf.p1, Af = xf.p2, Bf = xf.mesmaP, Cf = xf.Lq;
-var Df = false;
-if ((_b(zf, Af) < 3 || Cf < 8) && vf.fim && wf.fim && uf.a !== "QD" && uf.b !== "QD") { zf = vf.fim; Af = wf.fim; Df = true; if (_b(zf, Af) < 1.5) { Wc.semIdent.push({ k: tf, motivo: "coincidente", desenhado: false }); return; } }
-if (_b(zf, Af) < 3) { Wc.semIdent.push({ k: tf, motivo: "coincidente", desenhado: false }); return; }
-var Ef = Cf < 1.2 * Cb, Ff = "arco", Gf = null;
-var Hf = Cf < 9 && (uf.a === "QD" || uf.b === "QD") && /^SB:/.test(uf.a === "QD" ? uf.b : uf.a);
-var If = Df || Hf ? [zf, Af] : (bd(uf, zf, Af, 0.7, Bf ? vf.sm.nrm : null) || bd(uf, zf, Af, 0.15, Bf ? vf.sm.nrm : null) ||
-((Gf = Tc(uf, zf, Af)).livre ? (Ff = "livre", Gf) : null) ||
-((Gf = Uc(uf, zf, Af)) ? (Ff = "S", Gf) : null) ||
-(!Ef && (Gf = Oc(uf, zf, Af)) && Pc(Gf, zf, Af) ? (Ff = "rota", Gf) : null) || (Ff = "livre", Tc(uf, zf, Af))), Jf = [0], Kf = 0; Yb++;
-if (Df || Hf) Ff = "reta";
-if (uf.a === "QD" || uf.b === "QD") Zb++;
-var Lf = 0, Mf = 0, Nf = Cd(vf, wf), Of = !!Ed[tf];
-if (Nf && (Df || Dd(vf, wf))) {
-If = [vf.fim, nd(vf.sm, vf.fim, Of), nd(wf.sm, wf.fim, Of), wf.fim]; Lf = If.length; Ff = "parede";
-} else if (Df) { Lf = If.length; }
-else if (!Nf) {
-var Pf = qd(vf, Of), Qf = !!Pf; if (!Pf) Pf = qd(wf, Of);
-if (Pf) { var Rf = Pf[Pf.length - 1], Sf = Pf[1], Tf = Qf ? Af : zf, Uf = _b(Sf, Rf) || 1; if (((Tf[0] - Rf[0]) * (Rf[0] - Sf[0]) + (Tf[1] - Rf[1]) * (Rf[1] - Sf[1])) / Uf < -1) Pf = null; }
-if (Pf) {
-var Vf = Pf[Pf.length - 1], Wf = Qf ? Af : zf, Xf = _b(Vf, Wf) > 3 ? (bd(uf, Qf ? Vf : Wf, Qf ? Wf : Vf, 0.7, null) || bd(uf, Qf ? Vf : Wf, Qf ? Wf : Vf, 0.15, null)) : null;
-if (Xf) { od[Qf ? vf.id : wf.id] = 1; if (Qf) If = Pf.concat(Xf.slice(1)); else If = Xf.concat(Pf.slice(0, -1).reverse()); Lf = Pf.length; Mf = Qf ? 0 : Xf.length - 1; Ff = "parede+arco"; }
-}
-}
-var Yf = Lf === If.length ? "par" : (uf.onde || hd(vf.c, wf.c)); uf.local = Yf;
-if (Yf !== "par") sd[Yf]++;
-if (Lf) sd.par++;
-for (var Zf = 0; Zf + 1 < If.length; Zf++) { var _f = Lf && Zf >= Mf && Zf < Mf + Lf - 1; A(rb, If[Zf][0], If[Zf][1], If[Zf + 1][0], If[Zf + 1][1], rd[_f ? "par" : Yf]); Yc.push({ k: tf, a: If[Zf], b: If[Zf + 1] }); rb.sg[rb.sg.length - 1].dono = tf; Kf += _b(If[Zf], If[Zf + 1]); Jf.push(Kf); }
-zd(tf, If);
-Wc.legs.push({ pts: If.slice(), a: uf.a, b: uf.b, k: tf, par: uf.par || 1, trechos: uf.trechos || null, dn: uf.dn || null, via: Ff, parede: Lf ? [Mf, Mf + Lf - 1] : null });
-if (Kf < 12) {
-var $f = yd(uf), ag = If[Math.floor(If.length / 2)];
-Wc.semIdent.push({ k: tf, motivo: "curto", desenhado: true, dn: $f || null });
-if ($f) sc.push({ sm: { cen: [(If[0][0] + If[If.length - 1][0]) / 2, (If[0][1] + If[If.length - 1][1]) / 2], q: ag, nrm: [1, 0], caixa: false }, l1: $f, l2: "", lum: true, dn: true, k: tf });
-return;
-}
-var bg = Object.keys(uf.circ).sort(function (dg, eg) { return Number(dg.replace(/\D/g, "")) - Number(eg.replace(/\D/g, "")); }).map(function (dg) {
-var eg = uf.circ[dg].papel === "real" ? uf.circ[dg].c : gc(Vb[dg]), fg = []; if (!eg) return null;
-["F", "N", "PE", "R"].forEach(function (ig) { var jg = uf.circ[dg].c[ig]; if (!jg) return; for (var kg = 0; kg < Math.min(eg[ig] || 0, jg); kg++) fg.push(ig); });
-fg = fg.slice(0, 6);
-var gg = Number(Vb[dg] && Vb[dg].dim && Vb[dg].dim.secao) || 0, hg = gg && Math.abs(gg - pd) > 1e-6 ? " #" + n(gg, gg % 1 ? 1 : 0) : "";
-return fg.length ? { cid: dg, lab: dg.replace(/^C/, "") + hg, tipos: fg, papel: uf.circ[dg].papel } : null;
-}).filter(Boolean);
-var cg = yd(uf);
-if (cg) bg.push({ cid: "~dn", lab: cg, tipos: [], papel: "dn" });
-Wc.nTrechos++;
-Xc.push({ k: tf, pts: If, cum: Jf, L: Kf, sx: uf.dir === "b" ? 1 : -1, cs: bg, a: uf.a, b: uf.b, parede: !!Lf });
-});
-Ib("simbolos");
-nc.forEach(function (tf) {
-Kb(tf.p.id, (tf.junto || []).map(function (Tf) { return Tf.p.id; }).concat(mc.filter(function (Tf) { return Tf[0] === tf.p.id; }).map(function (Tf) { return Tf[1]; })));
-var uf = tf.p, vf = tf.o, wf = tf.ang, xf = tf.cid.replace(/^C/, ""), yf = k(uf.va) ? n(Tb[uf.id] != null ? Tb[uf.id] : uf.va, 0) : "?", zf = !tf.caixa, Af = tf.caixa;
-if (uf.kind === "luz") {
-Ub[tf.parede ? "luzp" : "luz"] = 1;
-if (tf.fitas) {
-Ub.fita = 1;
-tf.fitas.forEach(function (Tf) {
-var Uf = Ga.pontasFita(Tf), Vf = Lb(Uf[0][0], Uf[0][1]), Wf = Lb(Uf[1][0], Uf[1][1]), Xf = Math.hypot(Wf[0] - Vf[0], Wf[1] - Vf[1]) || 1, Yf = [(Wf[0] - Vf[0]) / Xf, (Wf[1] - Vf[1]) / Xf], Zf = [[0, Xf]];
-nc.forEach(function (_f) {
-if (_f.p.kind !== "luz" || _f.parede) return;
-var $f = _f.cen[0] - Vf[0], ag = _f.cen[1] - Vf[1], bg = $f * Yf[0] + ag * Yf[1], cg = Math.abs($f * Yf[1] - ag * Yf[0]), dg = 3.7; if (cg >= dg) return;
-var eg = Math.sqrt(dg * dg - cg * cg), fg = []; Zf.forEach(function (gg) { if (bg + eg <= gg[0] || bg - eg >= gg[1]) { fg.push(gg); return; } if (bg - eg > gg[0]) fg.push([gg[0], bg - eg]); if (bg + eg < gg[1]) fg.push([bg + eg, gg[1]]); }); Zf = fg;
-});
-Kb(j(Tf.id), []);
-Zf.forEach(function (_f) { if (_f[1] - _f[0] > 0.8) Oa(rb, [Vf[0] + Yf[0] * _f[0], Vf[1] + Yf[1] * _f[0]], [Vf[0] + Yf[0] * _f[1], Vf[1] + Yf[1] * _f[1]]); });
-});
-Kb(uf.id, []);
-}
-if (tf.parede) { Na(rb, vf[0], vf[1], yf, xf, Sb[uf.id] || "?", true, wf, true, zf, Af); sc.push({ sm: tf, l1: yf, l2: xf + " " + (Sb[uf.id] || "?") }); }
-else Na(rb, tf.cen[0], tf.cen[1], tf.fitas ? n(tf.vaFita, 0) : yf, xf, Sb[uf.id] || "?", false, 0);
-var Bf = tf.fitas ? "fita LED " + n(tf.fitas.reduce(function (Tf, Uf) { var Vf = Ga.pontasFita(Uf); return Tf + Math.hypot(Vf[1][0] - Vf[0][0], Vf[1][1] - Vf[0][1]); }, 0), 2) + " m" : Ba(uf); if (Bf) sc.push({ sm: tf, l1: Bf, l2: "", lum: true });
-} else if (uf.kind === "interruptor") {
-var Cf = Ja(uf), Df = oc[tf.alvo || pc[uf.amb]], Ef = Df ? (Df.c[0] - vf[0]) * (-Math.sin(wf)) + (Df.c[1] - vf[1]) * Math.cos(wf) : 0;
-var Ff = Rb.modulos[uf.id] || ["?"], Gf = xf;
-if (tf.junto) {
-Ff = Ff.map(function (Tf) { return xf + Tf; });
-tf.junto.forEach(function (Tf) { (Rb.modulos[Tf.p.id] || ["?"]).forEach(function (Uf) { Ff.push(Tf.cid.replace(/^C/, "") + Uf); }); });
-Gf = "";
-}
-var Hf = Ef < 0, If = null, Jf = Ff.length;
-if (Jf === 1 && Cf.tipo !== "p") {
-Hf = !!tf.latFlip;
-If = { lat: true };
-} else if (Jf === 1) {
-var Kf = function (Tf, Uf) { var Vf = Tf ? -1 : 1, Wf = Cf.tipo === "p" ? 3.5 : 2.3, Xf = vf[0] + Math.cos(wf) * Uf - Math.sin(wf) * (-Wf * Vf), Yf = vf[1] + Math.sin(wf) * Uf + Math.cos(wf) * (-Wf * Vf), Zf = [Xf - 2.2, Yf - 1.6, Xf + 2.2, Yf + 1.6]; return !Yc.some(function (_f) { return Rd(_f.a, _f.b, Zf); }) && !nc.some(function (_f) { return _f !== tf && pf(Zf, _f.forma, 0.3); }); };
-var Lf = [[Hf, 4.9], [!Hf, 4.9], [Hf, 7.6], [!Hf, 7.6], [Hf, 10.4], [!Hf, 10.4]], Mf = false;
-Lf.forEach(function (Tf) { if (!Mf && Kf(Tf[0], Tf[1])) { Mf = true; Hf = Tf[0]; If = { x: Tf[1] }; } });
-if (!Mf) If = { x: 4.9 };
-} else if (Jf === 2 && Cf.tipo !== "p") {
-var Nf = Hf ? -1 : 1, Of = function (Tf) { return Tf.every(function (Uf) { var Vf = vf[0] + Math.cos(wf) * Uf[0] - Math.sin(wf) * Uf[1], Wf = vf[1] + Math.sin(wf) * Uf[0] + Math.cos(wf) * Uf[1], Xf = [Vf - 1.4, Wf - 0.9, Vf + 1.4, Wf + 0.9]; return !Yc.some(function (Yf) { return Rd(Yf.a, Yf.b, Xf); }); }); };
-var Pf = [[[4.9, -2.1 * Nf], [4.9, 2.4 * Nf]], [[4.9, -2.85 * Nf], [4.9, 3.25 * Nf]], [[4.9, 2.4], [7.2, 2.4]], [[4.9, -2.4], [7.2, -2.4]], [[6.4, -2.1 * Nf], [6.4, 2.4 * Nf]]];
-for (var Qf = 0; Qf < Pf.length && !If; Qf++) if (Of(Pf[Qf])) If = { pos2: Pf[Qf] };
-}
-Ub["int:" + (Cf.tipo === "p" ? "p:1" : Cf.tipo === "i" ? "i:1" : "s:" + Math.min(Jf, 3))] = 1;
-var Rf = Pa(rb, vf[0], vf[1], Ff, Cf.tipo, wf, Hf, zf, Gf, Af, If);
-if (Rf) Wc.ints.push({ id: uf.id, c: Rf.c, r: Rf.r, texto: Rf.texto, tam: Rf.tam });
-} else if (uf.kind === "tue" && uf.direta) { Ub.ld = 1; Ma(rb, vf[0], vf[1], true, wf, zf, Af); sc.push({ sm: tf, l1: xf, l2: yf }); }
-else if (uf.kind === "tue") { Ub.tue = 1; Ma(rb, vf[0], vf[1], false, wf, zf, Af); sc.push({ sm: tf, l1: xf, l2: yf }); }
-else { var Sf = Ha(k(uf.h) ? uf.h : 0.3, yb); Ub["tug:" + (tf.piso ? "baixa" : Sf.classe) + ":" + (Ia(uf) === 20 ? 20 : 10) + ":" + (tf.piso ? 1 : 0)] = 1; La(rb, vf[0], vf[1], Sf.classe, Ia(uf), tf.piso, wf, zf, Af); sc.push({ sm: tf, l1: xf, l2: yf }); }
-Wc.simbolos.push({ id: uf.id, kind: uf.kind, parede: tf.parede, caixa: tf.caixa, caixaC: tf.caixa ? [tf.q[0] - tf.nrm[0] * 0.55, tf.q[1] - tf.nrm[1] * 0.55] : null, forma: tf.forma, q: tf.q, nrm: tf.nrm, real: tf.real, amb: tf.am ? tf.am.id : uf.amb, fora: !!tf.fora });
-});
-Kb(null);
-Wc.alturas = [];
-nc.forEach(function (tf) {
-var uf = tf.p, vf = k(uf.h) ? uf.h : null, wf = false;
-if (vf == null || vf <= 0) return;
-if (uf.kind === "luz") wf = !!tf.parede; else if (uf.kind === "tue") wf = true; else if (uf.kind === "tomada" || uf.kind === "tug" || (uf.kind !== "interruptor" && uf.kind !== "luz")) wf = !tf.piso && (Ha(vf, yb).classe !== "baixa" || (yb.alturaBaixa && k(yb.alturaBaixa.valor) && Math.abs(vf - yb.alturaBaixa.valor) > 0.005));
-if (!wf) return;
-var xf = "h=" + n(vf, 2) + " m"; Wc.alturas.push({ id: uf.id, h: vf, texto: xf });
-sc.push({ sm: tf, l1: xf, l2: "", lum: true, alt: true });
-});
-if (wc) { var Gd = vc ? Math.atan2(vc.nz, vc.nx) : 0; Kb(sb.quadro.id); Qa(rb, wc[0], wc[1], Gd, 0.15 * Cb, 0.28 * Cb); Kb(null); Xb.qd++; Ub.qd = 1; tc = [wc[0] + (vc ? vc.nx : 0) * 8, wc[1] + (vc ? vc.nz : 0) * 8]; Wc.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: oc.QD.f, q: wc, nrm: vc ? [vc.nx, vc.nz] : [1, 0], real: wc, amb: sb.quadro.amb }); }
-var Hd = [];
-function Id(tf) { var uf = 0, vf = -1e18; i(wb.pavimentos).forEach(function (wf, xf) { var yf = Number(wf && wf.cota); if (k(yf) && tf >= yf + 0.3 - 1e-6 && yf > vf) { vf = yf; uf = xf; } }); return uf; }
-i(Nb.nos).forEach(function (tf) {
-if (!tf || tf.tipo !== "caixa" || !/^elecp-/.test(j(tf.ref)) || !tf.p) return;
-var uf = Number(tf.p[1]); if (!k(uf) || Id(uf) !== tb.k) return;
-var vf = Lb(tf.p[0], tf.p[2]); Kb(tf.ref); B(rb, vf[0] - 1.1, vf[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); Kb(null); Xb.cp++; Ub.cp = 1;
-Hd.push({ t: "c", c: vf, r: 1.6 });
-});
-Hc.forEach(function (tf) {
-rb.circ(tf.c[0], tf.c[1], 0.9, "ELE-ELETRODUTO", U("ELE-ELETRODUTO")); Xb.sb++; Ub.sb = 1; Hd.push({ t: "c", c: tf.c, r: 1.2 });
-if (!tf.junto) sc.push({ sm: { cen: tf.c, q: tf.c, nrm: [1, 0], caixa: false }, l1: tf.sobe ? "sobe" : "desce", l2: "", lum: true });
-});
-function Jd(tf, uf) { for (var vf = 0; vf < Hd.length; vf++) if (pf(tf, Hd[vf], uf)) return true; return false; }
-var Kd = [], Ld = 2.4, Md = [];
-var Nd = 1.4, Od = 1.4;
-function Pd(tf, uf, vf, wf) {
-var xf = uf[0] - tf[0], yf = uf[1] - tf[1]; if (!((xf * (vf[1] - tf[1]) - yf * (vf[0] - tf[0])) * (xf * (wf[1] - tf[1]) - yf * (wf[0] - tf[0])) < 0)) return false;
-var zf = wf[0] - vf[0], Af = wf[1] - vf[1]; return (zf * (tf[1] - vf[1]) - Af * (tf[0] - vf[0])) * (zf * (uf[1] - vf[1]) - Af * (uf[0] - vf[0])) < 0;
-}
-function Rd(tf, uf, vf) {
-var wf = 0, xf = 1, yf = uf[0] - tf[0], zf = uf[1] - tf[1], Af = [-yf, yf, -zf, zf], Bf = [tf[0] - vf[0], vf[2] - tf[0], tf[1] - vf[1], vf[3] - tf[1]];
-for (var Cf = 0; Cf < 4; Cf++) {
-if (Math.abs(Af[Cf]) < 1e-12) { if (Bf[Cf] < 0) return false; continue; }
-var Df = Bf[Cf] / Af[Cf]; if (Af[Cf] < 0) { if (Df > xf) return false; if (Df > wf) wf = Df; } else { if (Df < wf) return false; if (Df < xf) xf = Df; }
-}
-return xf - wf > 1e-9;
-}
-var Sd = 8, Td = {}, Ud = 0;
-function Vd() {
-for (; Ud < rb.sg.length; Ud++) {
-var tf = rb.sg[Ud], uf = Math.floor(Math.min(tf[0], tf[2]) / Sd), vf = Math.floor(Math.max(tf[0], tf[2]) / Sd), wf = Math.floor(Math.min(tf[1], tf[3]) / Sd), xf = Math.floor(Math.max(tf[1], tf[3]) / Sd);
-for (var yf = uf; yf <= vf; yf++) for (var zf = wf; zf <= xf; zf++) { var Af = yf + "," + zf; (Td[Af] || (Td[Af] = [])).push(Ud); }
-}
-}
-var Wd = [], Xd = 0;
-function Yd(tf, uf, vf, wf, xf) {
-var yf = [], zf = ++Xd, Af = Math.floor(Math.min(tf, vf) / Sd), Bf = Math.floor(Math.max(tf, vf) / Sd), Cf = Math.floor(Math.min(uf, wf) / Sd), Df = Math.floor(Math.max(uf, wf) / Sd);
-for (var Ef = Af; Ef <= Bf; Ef++) for (var Ff = Cf; Ff <= Df; Ff++) { var Gf = Td[Ef + "," + Ff]; if (!Gf) continue; for (var Hf = 0; Hf < Gf.length; Hf++) if (Wd[Gf[Hf]] !== zf && (xf || Gf[Hf] >= wd)) { Wd[Gf[Hf]] = zf; yf.push(rb.sg[Gf[Hf]]); } }
-return yf;
-}
-var Zd = {}, _d = 0;
-function $d() {
-var tf = rb.tb || [];
-for (; _d < tf.length; _d++) { var uf = tf[_d], vf = Math.floor(uf[0] / Sd), wf = Math.floor(uf[2] / Sd), xf = Math.floor(uf[1] / Sd), yf = Math.floor(uf[3] / Sd); for (var zf = vf; zf <= wf; zf++) for (var Af = xf; Af <= yf; Af++) { var Bf = zf + "," + Af; (Zd[Bf] || (Zd[Bf] = [])).push(_d); } }
-}
-function ae(tf, uf, vf, wf) {
-$d();
-var xf = Math.floor(tf / Sd), yf = Math.floor(vf / Sd), zf = Math.floor(uf / Sd), Af = Math.floor(wf / Sd), Bf = rb.tb || [];
-for (var Cf = xf; Cf <= yf; Cf++) for (var Df = zf; Df <= Af; Df++) { var Ef = Zd[Cf + "," + Df]; if (!Ef) continue; for (var Ff = 0; Ff < Ef.length; Ff++) { var Gf = Bf[Ef[Ff]]; if (Gf[0] < vf && Gf[2] > tf && Gf[1] < wf && Gf[3] > uf) return true; } }
-return false;
-}
-function be(tf, uf, vf) {
-var wf = [tf[0] - uf, tf[1] - uf, tf[2] + uf, tf[3] + uf], xf;
-if (ae(wf[0], wf[1], wf[2], wf[3])) return false;
-var yf = Yd(wf[0], wf[1], wf[2], wf[3], vf);
-for (xf = 0; xf < yf.length; xf++) if (Rd([yf[xf][0], yf[xf][1]], [yf[xf][2], yf[xf][3]], wf)) return false;
-return true;
-}
-var ce = Bb.map(function (tf) { return { id: tf.id, pts: i(tf.pts).map(function (uf) { return Lb(uf[0], uf[1]); }) }; }).filter(function (tf) { return tf.pts.length >= 3; });
-ce.forEach(function (tf) { var uf = tf.pts.map(function (wf) { return wf[0]; }), vf = tf.pts.map(function (wf) { return wf[1]; }); tf.bb = [Math.min.apply(null, uf), Math.min.apply(null, vf), Math.max.apply(null, uf), Math.max.apply(null, vf)]; });
-function de(tf) { for (var uf = 0; uf < ce.length; uf++) { var vf = ce[uf].bb; if (tf[0] < vf[0] || tf[0] > vf[2] || tf[1] < vf[1] || tf[1] > vf[3]) continue; if (ac(tf, ce[uf].pts) && cc(tf, ce[uf].pts) >= 0.8) return ce[uf]; } return null; }
-function ee(tf, uf) {
-if (uf.bb && (tf[0] < uf.bb[0] || tf[1] < uf.bb[1] || tf[2] > uf.bb[2] || tf[3] > uf.bb[3])) return false;
-var vf = [tf[0], (tf[0] + tf[2]) / 2, tf[2]], wf = [tf[1], (tf[1] + tf[3]) / 2, tf[3]];
-for (var xf = 0; xf < 3; xf++) for (var yf = 0; yf < 3; yf++) { var zf = [vf[xf], wf[yf]]; if (!ac(zf, uf.pts) || bc(zf, uf.pts, 0.25)) return false; }
-return true;
-}
-var fe = [], ge = {};
-function he(tf) {
-if (tf._segs) return tf._segs;
-var uf = [-tf.du[1] * 0.55, tf.du[0] * 0.55];
-return (tf._segs = [[tf.A, tf.Ls], [tf.Ls, tf.T], [[tf.Ab[0] - uf[0], tf.Ab[1] - uf[1]], [tf.Ab[0] + uf[0], tf.Ab[1] + uf[1]]]].concat(tf.linhas.map(function (vf) { return [[vf.x0, vf.y], [vf.x1, vf.y]]; })));
-}
-function ie(tf, uf, vf) { return tf[0] < uf[2] + vf && tf[2] > uf[0] - vf && tf[1] < uf[3] + vf && tf[3] > uf[1] - vf; }
-var je = {}, ke = null;
-function le(tf) {
-if (!ke) { ke = {}; Yc.forEach(function (Ef, Ff) { var Gf = Math.floor(Math.min(Ef.a[0], Ef.b[0]) / Sd), Hf = Math.floor(Math.max(Ef.a[0], Ef.b[0]) / Sd), If = Math.floor(Math.min(Ef.a[1], Ef.b[1]) / Sd), Jf = Math.floor(Math.max(Ef.a[1], Ef.b[1]) / Sd); for (var Kf = Gf; Kf <= Hf; Kf++) for (var Lf = If; Lf <= Jf; Lf++) (ke[Kf + "," + Lf] || (ke[Kf + "," + Lf] = [])).push(Ff); }); }
-var uf = [], vf = {}, wf = Math.floor((tf[0] - 2.1) / Sd), xf = Math.floor((tf[0] + 2.1) / Sd), yf = Math.floor((tf[1] - 2.1) / Sd), zf = Math.floor((tf[1] + 2.1) / Sd);
-for (var Af = wf; Af <= xf; Af++) for (var Bf = yf; Bf <= zf; Bf++) { var Cf = ke[Af + "," + Bf]; if (Cf) for (var Df = 0; Df < Cf.length; Df++) if (!vf[Cf[Df]]) { vf[Cf[Df]] = 1; uf.push(Yc[Cf[Df]]); } }
-return uf;
-}
-function me(tf) { return [Math.min(tf.box[0], tf.A[0], tf.Ls[0], tf.T[0]), Math.min(tf.box[1], tf.A[1], tf.Ls[1], tf.T[1]), Math.max(tf.box[2], tf.A[0], tf.Ls[0], tf.T[0]), Math.max(tf.box[3], tf.A[1], tf.Ls[1], tf.T[1])]; }
-function ne(tf, uf) {
-var vf = uf.k + "@" + tf[0].toFixed(3) + "," + tf[1].toFixed(3);
-if (je[vf] === undefined) { var wf = le(tf), xf = true; for (var yf = 0; yf < wf.length && xf; yf++) if (wf[yf].k !== uf.k && $b(tf, wf[yf].a, wf[yf].b) < 2.0) xf = false; je[vf] = xf; }
-return je[vf];
-}
-function oe(tf, uf, vf, wf, xf, yf) {
-var zf, Af, Bf = re();
-if (!xf && (!ac(tf, wf.pts) || !ac([(tf[0] + uf[0]) / 2, (tf[1] + uf[1]) / 2], wf.pts))) return 2;
-var Cf = Math.min(tf[0], vf[0]), Df = Math.max(tf[0], vf[0]), Ef = Math.min(tf[1], vf[1]), Ff = Math.max(tf[1], vf[1]);
-for (zf = 0; zf < Bf.length; zf++) {
-var Gf = Bf[zf], Hf = Gf.r + 0.6; if (Gf.x + Hf < Cf || Gf.x - Hf > Df || Gf.y + Hf < Ef || Gf.y - Hf > Ff) continue;
-for (Af = 0; Af <= 12; Af++) if (jc([tf[0] + (vf[0] - tf[0]) * Af / 12, tf[1] + (vf[1] - tf[1]) * Af / 12], Gf.f, 0.5)) return 2;
-}
-var If = Yd(Cf - 0.4, Ef - 0.4, Df + 0.4, Ff + 0.4), Jf = vf[0] - tf[0], Kf = vf[1] - tf[1], Lf = Jf * Jf + Kf * Kf || 1e-9;
-function Mf(Pf, Qf) { var Rf = Math.max(0, Math.min(1, ((Pf - tf[0]) * Jf + (Qf - tf[1]) * Kf) / Lf)), Sf = Pf - (tf[0] + Rf * Jf), Tf = Qf - (tf[1] + Rf * Kf); return Sf * Sf + Tf * Tf < 0.13 && Math.hypot(Sf, Tf) < 0.35; }
-for (zf = 0; zf < If.length; zf++) {
-var Nf = If[zf]; if (Pd(tf, vf, [Nf[0], Nf[1]], [Nf[2], Nf[3]])) return 3;
-if (pe(Nf) !== yf.k && (Mf(Nf[0], Nf[1]) || Mf(Nf[2], Nf[3]))) return 3;
-}
-if (ae(Cf - 0.4, Ef - 0.4, Df + 0.4, Ff + 0.4)) { var Of = rb.tb || []; for (zf = 0; zf < Of.length; zf++) if (Rd(tf, vf, [Of[zf][0] - 0.4, Of[zf][1] - 0.4, Of[zf][2] + 0.4, Of[zf][3] + 0.4])) return 3; }
-return 1;
-}
-function pe(tf) { if (tf.dono !== undefined) return tf.dono; if (tf._dn === undefined) { var uf = ue[tf[0].toFixed(3) + "," + tf[1].toFixed(3) + "," + tf[2].toFixed(3) + "," + tf[3].toFixed(3)]; tf._dn = uf === undefined ? null : uf; } return tf._dn; }
-var qe = null;
-function re() { if (!qe || qe.length !== nc.length) qe = nc.map(function (tf) { var uf = tf.forma; return { f: uf, x: uf.c[0], y: uf.c[1], r: ic(uf), rc: uf.t === "c" ? uf.r : uf.hu + uf.hv }; }); return qe; }
-function se(tf, uf, vf) {
-if (tf[0] < Hb[0] || tf[2] > Hb[2] || tf[1] < Hb[1] || tf[3] > Hb[3]) return false;
-if (!ee(tf, uf)) return false;
-if (!be(tf, 0.25) && !(vf && xe(tf))) return false;
-for (var wf = 0, xf = re(); wf < xf.length; wf++) { var yf = xf[wf], zf = yf.rc + 0.6; if (yf.x + zf < tf[0] || yf.x - zf > tf[2] || yf.y + zf < tf[1] || yf.y - zf > tf[3]) continue; if (pf(tf, yf.f, 0.6)) return false; }
-return !Jd(tf, 0.6);
-}
-function te(tf, uf) {
-var vf, wf, xf = tf.T, yf = tf.A, zf = tf.Ls, Af = tf.box, Bf = tf._env || (tf._env = me(tf));
-void uf;
-var Cf = he(tf);
-for (vf = 0; vf < Md.length; vf++) {
-var Df = Md[vf]; if (Df.vivo === false) continue; if (ie(Af, Df.box, 0.5)) return false;
-var Ef = [Df.box[0] - 0.4, Df.box[1] - 0.4, Df.box[2] + 0.4, Df.box[3] + 0.4]; for (wf = 0; wf < Cf.length; wf++) if (Rd(Cf[wf][0], Cf[wf][1], Ef)) return false;
-}
-for (vf = 0; vf < fe.length; vf++) {
-var Ff = fe[vf]; if (Ff.vivo === false) continue;
-if (!ie(Bf, Ff._env || (Ff._env = me(Ff)), 1.05)) continue;
-if (ie(Af, Ff.box, 0.5)) return false;
-var Gf = he(Ff), Hf = he(tf), If = tf.masc ? [Af[0] - 0.4, Af[1] - 0.4, Af[2] + 0.4, Af[3] + 0.4] : Af, Jf = Ff.masc ? [Ff.box[0] - 0.4, Ff.box[1] - 0.4, Ff.box[2] + 0.4, Ff.box[3] + 0.4] : Ff.box;
-for (wf = 0; wf < Gf.length; wf++) { if (Pd(yf, zf, Gf[wf][0], Gf[wf][1]) || Rd(Gf[wf][0], Gf[wf][1], If)) return false; }
-for (wf = 0; wf < Hf.length; wf++) if (Rd(Hf[wf][0], Hf[wf][1], Jf)) return false;
-if (Pd(yf, zf, Ff.A, Ff.Ls)) return false;
-if ($b(xf, Ff.A, Ff.Ls) < 1.0) return false;
-}
-return true;
-}
-var ue = {};
-var ve = {}, we = {};
-function xe(tf) {
-var uf = [tf[0] - 0.25, tf[1] - 0.25, tf[2] + 0.25, tf[3] + 0.25];
-if (ae(uf[0], uf[1], uf[2], uf[3]) || Ze(tf)) return false;
-var vf = Yd(uf[0], uf[1], uf[2], uf[3]), wf = 0, xf = 0;
-for (var yf = 0; yf < vf.length; yf++) {
-var zf = ye([vf[yf][0], vf[yf][1]], [vf[yf][2], vf[yf][3]], uf); if (zf <= 0) continue;
-xf += zf; if (Math.hypot(vf[yf][2] - vf[yf][0], vf[yf][3] - vf[yf][1]) - zf < 0.05 && zf < 3) continue;
-wf++;
-}
-return wf <= 2 && xf <= 12;
-}
-function ye(tf, uf, vf) {
-var wf = 0, xf = 1, yf = uf[0] - tf[0], zf = uf[1] - tf[1], Af = [[-yf, tf[0] - vf[0]], [yf, vf[2] - tf[0]], [-zf, tf[1] - vf[1]], [zf, vf[3] - tf[1]]];
-for (var Bf = 0; Bf < 4; Bf++) { var Cf = Af[Bf][0], Df = Af[Bf][1]; if (Math.abs(Cf) < 1e-12) { if (Df < 0) return 0; continue; } var Ef = Df / Cf; if (Cf < 0) { if (Ef > xf) return 0; if (Ef > wf) wf = Ef; } else { if (Ef < wf) return 0; if (Ef < xf) xf = Ef; } }
-return Math.max(0, xf - wf) * Math.hypot(yf, zf);
-}
-function ze(tf, uf, vf) {
-var wf = tf.k + "|" + (uf ? "f" : "") + (vf ? "e" : ""); if (we[wf]) return we[wf];
-var xf = [], yf, zf = uf ? 0.02 : 0.04;
-for (yf = 0; yf <= (uf ? 48 : 24); yf++) { xf.push(0.5 + (yf % 2 ? 1 : -1) * Math.ceil(yf / 2) * zf); } xf.unshift(0.5);
-var Af = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], Bf = [8, 10, 6.5, 12, 14.5];
-if (uf) { Af = []; for (var Cf = 20; Cf <= 340; Cf += 10) Af.push(Cf * Math.PI / 180); Bf = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
-if (vf) Bf = Bf.concat([16, 17, 18, 19, 20, 21, 22]);
-var Df = Af.length, Ef = Bf.length, Ff = [], Gf = [], Hf = [], If = Math.sin(18 * Math.PI / 180);
-xf.forEach(function (Kf, Lf) {
-if (Kf < 0.04 || Kf > 0.96) return;
-var Mf = dd(tf, tf.L * Kf), Nf = Mf.p, Of = Mf.u, Pf = de(Nf); if ((!Pf && !vf) || !ne(Nf, tf)) return;
-Ff[Lf] = { p: Nf, u: Of, am: Pf };
-for (var Qf = 0; Qf < Ef; Qf++) for (var Rf = 0; Rf < Df; Rf++) {
-var Sf = Bf[Qf], Tf = Af[Rf], Uf = Of[0] * Math.sin(Tf) + Of[1] * Math.cos(Tf), Vf = Nf[0] + (Of[0] * Math.cos(Tf) - Of[1] * Math.sin(Tf)) * Sf, Wf = Nf[1] + Uf * Sf;
-if (Math.abs((Nf[0] - Vf) / Sf * Of[1] - (Nf[1] - Wf) / Sf * Of[0]) < If) continue;
-Gf.push((Lf * Ef + Qf) * Df + Rf); Hf.push(Math.abs(Kf - 0.5) * 12 + Math.abs(Sf - 9) * 0.35 + Math.abs(Math.abs(Tf) - Math.PI / 2) * 1.5 + (Wf > Nf[1] ? 0.3 : 0));
-}
-});
-var Jf = Gf.map(function (Kf, Lf) { return Lf; }); Jf.sort(function (Kf, Lf) { return Hf[Kf] - Hf[Lf] || Kf - Lf; });
-return (we[wf] = { pts: Ff, angs: Af, ds: Bf, nA: Df, nD: Ef, cod: Jf.map(function (Kf) { return Gf[Kf]; }), lin: new Int8Array(xf.length * Ef * Df), bloq: {} });
-}
-var Ae = 2.6;
-function Be(tf, uf, vf, wf, xf, yf, zf) {
-var Af = tf.k + "|" + uf.map(function (If) { return If.cid; }).join(",") + "|" + vf + (wf ? "f" : "") + (xf ? "e" : "") + (yf ? "m" : "") + (zf ? "j" : "");
-if (ve[Af]) return ve[Af];
-var Bf = uf.map(function (If) { var Jf = zf ? If.lab.indexOf(" #") : -1, Kf = Jf > 0 ? If.lab.slice(0, Jf) : If.lab, Lf = Jf > 0 ? If.lab.slice(Jf + 1) : "", Mf = Math.max(vb.largTexto(Kf, Ld), Lf ? vb.largTexto(Lf, Ld) : 0), Nf = If.tipos.length * Nd + 1.0; return { c: If, l1: Kf, l2: Lf, wl: Mf, wm: Nf, w: Math.max(Nf, Mf) + 1.2 }; }), Cf = Math.ceil(Bf.length / vf), Df = [], Ef, Ff = 0;
-for (Ef = 0; Ef < Bf.length; Ef += Cf) Df.push(Bf.slice(Ef, Ef + Cf));
-Df.forEach(function (If) { var Jf = 2.4; If.forEach(function (Kf) { Jf += Kf.w; }); Ff = Math.max(Ff, Jf); });
-var Gf = ze(tf, wf, xf), Hf = Gf.cod.length * 2;
-return (ve[Af] = { it: tf, M: Gf, W: Ff, linhasG: Df, ext: !!xf, masc: !!yf, alt: zf ? Ae : 0, n: Hf, est: new Int8Array(Hf), posto: {} });
-}
-function Ce(tf, uf) {
-if (tf.est[uf] === 2) return null; if (tf.posto[uf]) return tf.posto[uf];
-var vf = tf.M, wf = vf.cod[uf >> 1], xf = wf % vf.nA, yf = (wf - xf) / vf.nA, zf = yf % vf.nD, Af = vf.pts[(yf - zf) / vf.nD], Bf = Af.p, Cf = Af.u, Df = vf.ds[zf], Ef = vf.angs[xf], Ff = uf % 2 ? -1 : 1, Gf = tf.W;
-var Hf = (yf - zf) / vf.nD * vf.nA + xf;
-if (vf.lin[wf] === 2 || (!vf.lin[wf] && vf.bloq[Hf] <= Df)) { tf.est[uf] = 2; return null; }
-var If = [Cf[0] * Math.cos(Ef) - Cf[1] * Math.sin(Ef), Cf[0] * Math.sin(Ef) + Cf[1] * Math.cos(Ef)], Jf = [Bf[0] + If[0] * Df, Bf[1] + If[1] * Df], Kf = [Bf[0] - Jf[0], Bf[1] - Jf[1]], Lf = [Kf[0] / Df, Kf[1] / Df], Mf = [Bf[0] - Lf[0] * 0.8, Bf[1] - Lf[1] * 0.8];
-var Nf = tf.ext ? de(Jf) : Af.am;
-if (!vf.lin[wf]) {
-var Of = Nf ? oe(Jf, Bf, Mf, Nf, tf.ext, tf.it) : 2; vf.lin[wf] = Of === 1 ? 1 : 2; if (Of === 3 && !(vf.bloq[Hf] <= Df)) vf.bloq[Hf] = Df;
-if (Of !== 1) { tf.est[uf] = 2; return null; }
-}
-var Pf = Math.min(Jf[0], Jf[0] + Ff * Gf), Qf = Math.max(Jf[0], Jf[0] + Ff * Gf), Rf = [Pf, Jf[1] - 4.1 - tf.alt, Qf, Jf[1] + 1.4 + (tf.linhasG.length - 1) * (6.4 + tf.alt)];
-if (!tf.est[uf]) {
-tf.est[uf] = se(Rf, Nf, tf.masc) && !Rd([Jf[0] + Lf[0] * 0.6, Jf[1] + Lf[1] * 0.6], Mf, Rf) ? 1 : 2;
-if (tf.est[uf] === 2) return null;
-}
-var Sf = { T: Bf, u: Cf, A: Jf, du: Lf, h: Ff, W: Gf, box: Rf, am: Nf, ext: tf.ext, masc: tf.masc, Ls: Mf, Ab: [Bf[0] - Lf[0] * 2.6, Bf[1] - Lf[1] * 2.6], linhas: [] };
-tf.linhasG.forEach(function (Tf, Uf) { var Vf = Jf[1] + Uf * (6.4 + tf.alt), Wf = Jf[0] + Ff * 1.2, Xf = []; Tf.forEach(function (Yf) { Xf.push({ cx: Wf + Ff * Yf.w / 2, g: Yf }); Wf += Ff * Yf.w; }); Sf.linhas.push({ y: Vf, x0: Pf, x1: Qf, gs: Xf }); });
-return Sf;
-}
-function De(tf, uf, vf, wf, xf, yf, zf) {
-var Af = [];
-for (var Bf = 1; Bf <= 4 && Af.length < yf; Bf++) {
-if (Bf > 1 && uf.length < Bf + 1) break;
-var Cf = Be(tf, uf, Bf, vf, wf, xf, zf);
-for (var Df = 0; Df < Cf.n && Af.length < yf; Df++) {
-var Ef = Ce(Cf, Df); if (!Ef || !te(Ef, tf)) continue;
-Cf.posto[Df] = Ef; Ef.it = tf; Ef.vivo = true; Ef.cs = uf; Af.push(Ef);
-}
-}
-return Af;
-}
-function Ee(tf, uf, vf, wf, xf) { return De(tf, uf, vf, wf, false, xf); }
-function Fe(tf, uf, vf, wf, xf, yf) { return De(tf, uf, vf, wf, xf, 1, yf)[0] || null; }
-function Ge(tf) {
-var uf = tf.it, vf = tf.A, wf = tf.T, xf = tf.du, yf = tf.Ab;
-if (tf.masc) { rb.fundo(tf.box[0] - 0.25, tf.box[1] - 0.25, tf.box[2] - tf.box[0] + 0.5, tf.box[3] - tf.box[1] + 0.5, "#ffffff"); Wc.chamadaMascara = (Wc.chamadaMascara || 0) + 1; }
-tf.linhas.forEach(function (Af) { A(rb, Af.x0, Af.y, Af.x1, Af.y, "ELE-CHAMADA"); });
-A(rb, vf[0], vf[1], wf[0], wf[1], "ELE-CHAMADA");
-var zf = [];
-tf.linhas.forEach(function (Af) { Af.gs.forEach(function (Bf) {
-var Cf = Bf.g, Df = Bf.cx;
-Cf.c.tipos.forEach(function (Ff, Gf) { na(rb, Df + (Gf - (Cf.c.tipos.length - 1) / 2) * Nd, Af.y, 1, 0, Ff, Od); });
-var Ef = Af.y - Od - 1.5 - (Cf.l2 ? Ae : 0);
-rb.texto(Df, Ef, Cf.l1, Ld, { al: "C", meio: true, attr: U("ELE-TEXTO") });
-if (Cf.l2) rb.texto(Df, Af.y - Od - 1.5, Cf.l2, Ld, { al: "C", meio: true, attr: U("ELE-TEXTO") });
-Wc.numeros.push({ s: Cf.c.lab, x: Df, y: Ef, tipo: "lig", ref: [Df, Af.y], w: Cf.wl });
-Wc.marcas.push({ k: uf.k, a: uf.a, b: uf.b, p: [Df, Af.y], u: [1, 0], cid: Cf.c.cid, cids: [Cf.c.cid], tipos: Cf.c.tipos.slice(), papel: Cf.c.papel });
-zf.push(Cf.c.cid); Xb.cond++;
-}); });
-Wc.chamadas.push({ k: uf.k, a: uf.a, b: uf.b, ext: !!tf.ext, masc: !!tf.masc, amb: tf.am.id, base: [tf.linhas[0].x0, tf.linhas[0].y, tf.linhas[0].x1, tf.linhas[0].y], linhas: tf.linhas.map(function (Af) { return [Af.x0, Af.y, Af.x1, Af.y]; }), lider: [vf, wf], ponta: [wf, yf], box: tf.box, cids: zf });
-}
-function He(tf, uf) {
-return Ie(tf, [[uf[0], uf[1]], [uf[2], uf[1]], [uf[2], uf[3]], [uf[0], uf[3]]]);
-}
-function Ie(tf, uf) {
-var vf = [[uf[1][0] - uf[0][0], uf[1][1] - uf[0][1]], [uf[3][0] - uf[0][0], uf[3][1] - uf[0][1]], [tf[1][0] - tf[0][0], tf[1][1] - tf[0][1]], [tf[3][0] - tf[0][0], tf[3][1] - tf[0][1]]];
-for (var wf = 0; wf < 4; wf++) {
-var xf = vf[wf], yf = 1e18, zf = -1e18, Af = 1e18, Bf = -1e18;
-for (var Cf = 0; Cf < 4; Cf++) { var Df = tf[Cf][0] * xf[0] + tf[Cf][1] * xf[1], Ef = uf[Cf][0] * xf[0] + uf[Cf][1] * xf[1]; if (Df < yf) yf = Df; if (Df > zf) zf = Df; if (Ef < Af) Af = Ef; if (Ef > Bf) Bf = Ef; }
-if (zf < Af || Bf < yf) return false;
-}
-return true;
-}
-function Je(tf, uf) { var vf = dd(tf, uf), wf = vf.u; if (Math.abs(wf[0]) < 0.26 ? wf[1] > 0 : wf[0] < 0) wf = [-wf[0], -wf[1]]; return { p: vf.p, u: wf }; }
-var Ke = i(wb.paredesPlanta && wb.paredesPlanta.length ? wb.paredesPlanta : Ab).filter(function (tf) { return (tf.pav || 0) === tb.k && i(tf.pts).length >= 3; }).map(function (tf) { return i(tf.pts).map(function (uf) { return Lb(uf[0], uf[1]); }); });
-function Le(tf, uf, vf, wf, xf) {
-var yf = uf.w / 2 + (uf.pm < Nd ? 0.15 : 0.3); if (vf - yf < 0.8 || vf + yf > tf.L - 0.8) return null;
-var zf = dd(tf, vf - uf.w / 2).u, Af = dd(tf, vf + uf.w / 2).u; if (zf[0] * Af[0] + zf[1] * Af[1] < 0.88) return null;
-var Bf = Je(tf, vf), Cf = Bf.p, Df = Bf.u, Ef = [Df[1], -Df[0]], Ff = uf.sm + 0.5 + 0.76 * uf.ht + 0.3, Gf = uf.lab2 ? Ff : (uf.c.tipos.length ? uf.sm + 0.3 : 0.2);
-function Hf(bg, cg) { return [Cf[0] + Df[0] * bg + xf * Ef[0] * cg, Cf[1] + Df[1] * bg + xf * Ef[1] * cg]; }
-var If = [Hf(-yf, Ff), Hf(yf, Ff), Hf(yf, -Gf), Hf(-yf, -Gf)];
-var Jf = If.map(function (bg) { return bg[0]; }), Kf = If.map(function (bg) { return bg[1]; }), Lf = [Math.min.apply(null, Jf), Math.min.apply(null, Kf), Math.max.apply(null, Jf), Math.max.apply(null, Kf)];
-if (Lf[0] < Hb[0] || Lf[2] > Hb[2] || Lf[1] < Hb[1] || Lf[3] > Hb[3]) return null;
-var Mf, Nf;
-for (Mf = 0; Mf < wf.length; Mf++) if (He(If, wf[Mf])) return null;
-for (Mf = 0; Mf < Wc.naLinha.length; Mf++) if (Ie(If, Wc.naLinha[Mf].q)) return null;
-var Of = re(), Pf = Of.filter(function (bg) { var cg = bg.rc + 0.6; return !(bg.x + cg < Lf[0] || bg.x - cg > Lf[2] || bg.y + cg < Lf[1] || bg.y - cg > Lf[3]); });
-for (var Qf = -yf; Pf.length && Qf <= yf + 0.2; Qf += 0.4) for (var Rf = -Gf; Rf <= Ff + 0.2; Rf += 0.4) { var Sf = Hf(Math.min(Qf, yf), Math.min(Rf, Ff)); for (Mf = 0; Mf < Pf.length; Mf++) if (jc(Sf, Pf[Mf].f, 0.2)) return null; }
-for (Mf = 0; Mf < Md.length; Mf++) if (Md[Mf].vivo !== false && He(If, [Md[Mf].box[0] - 0.4, Md[Mf].box[1] - 0.4, Md[Mf].box[2] + 0.4, Md[Mf].box[3] + 0.4])) return null;
-$d();
-var Tf = rb.tb || [];
-for (var Uf = Math.floor((Lf[0] - 0.4) / Sd); Uf <= Math.floor((Lf[2] + 0.4) / Sd); Uf++) for (var Vf = Math.floor((Lf[1] - 0.4) / Sd); Vf <= Math.floor((Lf[3] + 0.4) / Sd); Vf++) {
-var Wf = Zd[Uf + "," + Vf]; if (Wf) for (Mf = 0; Mf < Wf.length; Mf++) if (He(If, [Tf[Wf[Mf]][0] - 0.3, Tf[Wf[Mf]][1] - 0.3, Tf[Wf[Mf]][2] + 0.3, Tf[Wf[Mf]][3] + 0.3])) return null;
-}
-var Xf = tf.parede || Ke.some(function (bg) { return ac(Cf, bg); });
-var Yf = Yd(Lf[0] - 0.4, Lf[1] - 0.4, Lf[2] + 0.4, Lf[3] + 0.4, false), Zf = function (bg, cg) { return [(bg - Cf[0]) * Df[0] + (cg - Cf[1]) * Df[1], xf * ((bg - Cf[0]) * Ef[0] + (cg - Cf[1]) * Ef[1])]; }, _f = [-yf - 0.3, -Gf - 0.3, yf + 0.3, Ff + 0.3];
-for (Nf = 0; Nf < Yf.length; Nf++) { if (pe(Yf[Nf]) === tf.k) continue; if (Rd(Zf(Yf[Nf][0], Yf[Nf][1]), Zf(Yf[Nf][2], Yf[Nf][3]), _f)) return null; }
-if (!Xf && !uf.solto) {
-var $f = Yd(Lf[0] - 0.4, Lf[1] - 0.4, Lf[2] + 0.4, Lf[3] + 0.4, true), ag = [-yf - 0.2, uf.sm + 0.2, yf + 0.2, Ff];
-for (Nf = 0; Nf < $f.length; Nf++) if (Yf.indexOf($f[Nf]) < 0 && Rd(Zf($f[Nf][0], $f[Nf][1]), Zf($f[Nf][2], $f[Nf][3]), ag)) return null;
-}
-return { s: vf, p: Cf, u: Df, n: Ef, g: uf, q: If, bb: Lf, lado: xf };
-}
-function Me(tf, uf, vf, wf) {
-Vd();
-function xf(Sf, Tf) {
-var Uf = Sf.lab.indexOf(" #"), Vf = Tf && Uf > 0 ? Sf.lab.slice(0, Uf) : Sf.lab, Wf = Tf && Uf > 0 ? Sf.lab.slice(Uf + 1) : "";
-var Xf = wf === 2, Yf = Xf ? 0.9 : (wf || vf ? 1.0 : Nd), Zf = wf || vf ? Ld * 0.85 : Ld, _f = Xf ? 1.0 : Od;
-var $f = Sf.tipos.length ? (Sf.tipos.length - 1) * Yf + 1.2 : 0, ag = Math.max(vb.largTexto(Vf, Zf), Wf ? vb.largTexto(Wf, Zf) : 0);
-return { c: Sf, l1: Vf, lab2: Wf, wl: vb.largTexto(Vf, Zf), w: Math.max($f, ag), solto: !!vf, pm: Yf, ht: Zf, sm: _f };
-}
-var yf = tf.cs.some(function (Sf) { return Sf.lab.indexOf(" #") > 0; });
-var zf = tf.cs.map(function (Sf) { return xf(Sf, false); });
-var Af = wf || vf ? 0.7 : 1.3, Bf = zf.reduce(function (Sf, Tf) { return Sf + Tf.w; }, 0) + Af * (zf.length - 1), Cf = null, Df = tf.L / 2, Ef;
-for (var Ff = 1; Ff >= -1 && !Cf; Ff -= 2) for (var Gf = 0; Gf <= tf.L / 2 && !Cf; Gf += 1.5) for (var Hf = 0; Hf < (Gf ? 2 : 1) && !Cf; Hf++) {
-var If = Df - Bf / 2 + (Hf ? -Gf : Gf), Jf = [], Kf = If;
-for (Ef = 0; Ef < zf.length; Ef++) { var Lf = Le(tf, zf[Ef], Kf + zf[Ef].w / 2, [], Ff); if (!Lf || Jf.some(function (Sf) { return Ie(Lf.q, Sf.q); })) break; Jf.push(Lf); Kf += zf[Ef].w + Af; }
-if (Ef === zf.length) Cf = Jf;
-}
-var Mf = [];
-if (!Cf && (zf.length > 1 || yf)) {
-var Nf = zf.map(function (Sf, Tf) {
-var Uf = tf.L * (Tf + 0.5) / zf.length, Vf = [], Wf = yf && Sf.c.lab.indexOf(" #") > 0 ? [Sf, xf(Sf.c, true)] : [Sf];
-Wf.forEach(function (Xf, Yf) {
-for (var Zf = 1; Zf >= (Xf.lab2 ? 1 : -1); Zf -= 2) for (var _f = 0; _f <= tf.L && Vf.length < 40 * (Yf + 1); _f += 0.75) for (var $f = 0; $f < (_f ? 2 : 1); $f++) { var ag = Le(tf, Xf, Uf + ($f ? -_f : _f), [], Zf); if (ag) Vf.push(ag); }
-});
-return Vf;
-});
-var Of = [], Pf = [], Qf = [], Rf = 0;
-(function Sf(Tf, Uf) {
-if (++Rf > 4000) return;
-if (Tf === zf.length) { if (Uf.length > Qf.length) Qf = Uf.slice(); return; }
-if (Uf.length + zf.length - Tf <= Qf.length) return;
-for (var Vf = 0; Vf < Nf[Tf].length && Qf.length < zf.length; Vf++) {
-var Wf = Nf[Tf][Vf], Xf = [Wf.bb[0] - 0.4, Wf.bb[1] - 0.4, Wf.bb[2] + 0.4, Wf.bb[3] + 0.4];
-if (Pf.some(function (Yf) { return He(Wf.q, Yf); }) || Uf.some(function (Yf) { return Ie(Wf.q, Yf.q); })) continue;
-Pf.push(Xf); Uf.push(Wf); Sf(Tf + 1, Uf); Uf.pop(); Pf.pop();
-}
-if (Qf.length < zf.length) Sf(Tf + 1, Uf);
-})(0, []);
-if (Qf.length < zf.length && !uf) return false;
-Of = Qf;
-zf.forEach(function (Sf) { if (!Of.some(function (Tf) { return Tf.g.c === Sf.c; })) Mf.push(Sf.c); });
-if (Of.length) Cf = Of;
-}
-if (!Cf) return false;
-Cf.forEach(function (Sf) { Ne(tf, Sf); });
-if (Mf.length) { tf.cs = Mf; return false; }
-return true;
-}
-function Ne(tf, uf) {
-var vf = uf.g.c, wf = uf.p, xf = uf.u, yf = uf.n, zf = uf.q;
-Hd.push({ t: "o", c: [(zf[0][0] + zf[2][0]) / 2, (zf[0][1] + zf[2][1]) / 2], u: xf, v: yf, hu: Math.sqrt(Math.pow(zf[1][0] - zf[0][0], 2) + Math.pow(zf[1][1] - zf[0][1], 2)) / 2 - 0.15, hv: Math.sqrt(Math.pow(zf[3][0] - zf[0][0], 2) + Math.pow(zf[3][1] - zf[0][1], 2)) / 2 - 0.15 });
-var Af = uf.g.ht, Bf = uf.g.sm;
-vf.tipos.forEach(function (Jf, Kf) { var Lf = (Kf - (vf.tipos.length - 1) / 2) * uf.g.pm; na(rb, wf[0] + xf[0] * Lf, wf[1] + xf[1] * Lf, xf[0], xf[1], Jf, Bf); });
-var Cf = uf.lado > 0 ? Bf + 0.5 : -(Bf + 0.5 + 0.76 * Af), Df = wf[0] + yf[0] * Cf, Ef = wf[1] + yf[1] * Cf, Ff = Math.atan2(xf[1], xf[0]) * 180 / Math.PI;
-var Gf = Math.abs(Ff) < 0.5 ? 0 : Math.round(Ff * 10) / 10;
-rb.texto(Df, Ef, uf.g.l1, Af, { al: "C", rot: Gf, attr: U("ELE-TEXTO") });
-if (uf.g.lab2) { var Hf = -(Bf + 0.5 + 0.76 * Af); rb.texto(wf[0] + yf[0] * Hf, wf[1] + yf[1] * Hf, uf.g.lab2, Af, { al: "C", rot: Gf, attr: U("ELE-TEXTO") }); }
-var If = [Df + yf[0] * 0.38 * Af, Ef + yf[1] * 0.38 * Af];
-if (!vf.tipos.length) { Wc.numeros.push({ s: vf.lab, x: If[0], y: If[1], tipo: "dn", ref: wf, w: uf.g.wl }); Wc.naLinha.push({ k: tf.k, s: uf.s, p: wf, u: xf, lab: vf.lab, cid: vf.cid, tipos: [], q: uf.q }); return; }
-Wc.numeros.push({ s: vf.lab, x: If[0], y: If[1], tipo: "lig", ref: wf, w: uf.g.wl });
-Wc.marcas.push({ k: tf.k, a: tf.a, b: tf.b, p: wf, u: xf, cid: vf.cid, cids: [vf.cid], tipos: vf.tipos.slice(), papel: vf.papel });
-Wc.naLinha.push({ k: tf.k, s: uf.s, p: wf, u: xf, lab: vf.lab, cid: vf.cid, tipos: vf.tipos.slice(), q: uf.q });
-Xb.cond++;
-}
-function Oe(tf) {
-var uf = tf.cs.filter(function (yf) { return yf.cid === "~dn"; })[0]; if (!uf || !tf.pts || tf.pts.length < 2) return;
-var vf = tf.pts[0], wf = tf.pts[tf.pts.length - 1], xf = tf.pts[Math.floor(tf.pts.length / 2)];
-sc.push({ sm: { cen: [(vf[0] + wf[0]) / 2, (vf[1] + wf[1]) / 2], q: xf, nrm: [1, 0], caixa: false }, l1: uf.lab, l2: "", lum: true, dn: true, k: tf.k });
-}
-function Pe(tf, uf) {
-Vd();
-Yc.forEach(function (Df) { ue[Df.a[0].toFixed(3) + "," + Df.a[1].toFixed(3) + "," + Df.b[0].toFixed(3) + "," + Df.b[1].toFixed(3)] = Df.k; });
-var vf = tf.slice().sort(function (Df, Ef) { return (Ef.cs.length - Df.cs.length) || (Df.L - Ef.L); }), wf = [];
-function xf(Df) { if (Df.cs.length && Me(Df)) Df.naLinha = true; }
-function yf(Df) {
-if (Df.naLinha) return;
-if (!Df.cs.length) { Wc.semMarca++; Wc.semIdent.push({ k: Df.k, motivo: "sem-condutor", desenhado: true }); return; }
-var Ef = Fe(Df, Df.cs);
-if (Ef) { fe.push(Ef); return; }
-wf.push(Df);
-}
-function zf(Df) {
-var Ef = cd(Df, Df.L / 2), Ff = fe.filter(function (lg) { return lg.vivo && Math.hypot(lg.T[0] - Ef[0], lg.T[1] - Ef[1]) < 55; }).sort(function (lg, mg) { return Math.hypot(lg.T[0] - Ef[0], lg.T[1] - Ef[1]) - Math.hypot(mg.T[0] - Ef[0], mg.T[1] - Ef[1]); }).slice(0, 7), Gf = false, Hf, If;
-Ff = Ff.slice(0, 5);
-var Jf = []; for (Hf = 0; Hf < Ff.length; Hf++) Jf.push([Ff[Hf]]); for (Hf = 0; Hf < Math.min(Ff.length, 4); Hf++) for (If = Hf + 1; If < Math.min(Ff.length, 4); If++) Jf.push([Ff[Hf], Ff[If]]);
-for (Hf = 0; Hf < Jf.length && !Gf; Hf++) {
-var Kf = Jf[Hf], Lf = [];
-Kf.forEach(function (lg) { lg.vivo = false; });
-var Mf = Fe(Df, Df.cs), Nf = !!Mf;
-if (Mf) { fe.push(Mf); Lf.push(Mf); }
-for (If = 0; If < Kf.length && Nf; If++) { var Of = Fe(Kf[If].it, Kf[If].cs); if (Of) { fe.push(Of); Lf.push(Of); } else Nf = false; }
-if (Nf) Gf = true; else { Lf.forEach(function (lg) { lg.vivo = false; }); Kf.forEach(function (lg) { lg.vivo = true; }); }
-}
-if (!Gf && Jb) { Df.semChamada = true; Wc.semMarca++; Wc.semChamada.push(Df.k); Wc.semIdent.push({ k: Df.k, motivo: "sem-lugar", desenhado: true }); Oe(Df); return; }
-if (!Gf) {
-var Pf = Md.filter(function (lg) { return lg.vivo !== false && Math.hypot(lg.cc[0] - Ef[0], lg.cc[1] - Ef[1]) < 70; }).sort(function (lg, mg) { return Math.hypot(lg.cc[0] - Ef[0], lg.cc[1] - Ef[1]) - Math.hypot(mg.cc[0] - Ef[0], mg.cc[1] - Ef[1]); });
-for (Hf = 0; Hf < Pf.length && !Gf; Hf++) {
-var Qf = Pf[Hf]; Qf.vivo = false;
-var Rf = Ee(Df, Df.cs, false, false, 12).concat(Ee(Df, Df.cs, true, false, 12), Ee(Df, Df.cs, true, true, 8));
-for (If = 0; If < Rf.length && !Gf; If++) {
-fe.push(Rf[If]);
-var Sf = _e(Qf.pref, Qf.wB, Qf.hB, Qf.poly, Qf);
-if (!Sf) {
-var Tf = Qf.hh0 || Qf.hh, Uf = Tf * 0.85 >= Q;
-var Vf = Math.max.apply(null, Qf.linhas.map(function (lg) { return vb.largTexto(lg, Tf * 0.85); })), Wf = Qf.linhas.length * Tf * 0.85 * 1.4;
-Sf = Uf ? _e(Qf.pref, Vf, Wf, Qf.poly, Qf) : null;
-if (Sf) { Qf.hh0 = Tf; Qf.hh = Tf * 0.85; Qf.wB = Vf; Qf.hB = Wf; }
-}
-if (Sf) { Qf.cc = Sf; Qf.box = [Sf[0] - Qf.wB / 2, Sf[1] - Qf.hB / 2, Sf[0] + Qf.wB / 2, Sf[1] + Qf.hB / 2]; Qf.vivo = true; Gf = true; } else { Rf[If].vivo = false; }
-}
-if (!Gf) Qf.vivo = true;
-}
-}
-if (!Gf) { var Xf = Fe(Df, Df.cs, true); if (Xf) { fe.push(Xf); Gf = true; } }
-if (!Gf) {
-if (Me(Df, true, true, 2)) { Df.naLinha = true; Gf = true; }
-Vd(); ve = {}; we = {};
-}
-if (!Gf && Df.cs.length > 1) {
-var Yf = Math.ceil(Df.cs.length / 2), Zf = Fe(Df, Df.cs.slice(0, Yf));
-if (Zf) { fe.push(Zf); var _f = Fe(Df, Df.cs.slice(Yf)); if (_f) { fe.push(_f); Gf = true; } else Zf.vivo = false; }
-}
-if (!Gf) { var $f = Fe(Df, Df.cs, true, true); if ($f) { fe.push($f); Gf = true; } else if (Df.cs.length > 1) { var ag = Math.ceil(Df.cs.length / 2), bg = Fe(Df, Df.cs.slice(0, ag), true, true); if (bg) { fe.push(bg); var cg = Fe(Df, Df.cs.slice(ag), true, true); if (cg) { fe.push(cg); Gf = true; } else bg.vivo = false; } } }
-if (!Gf && Df.cs.length > 1) {
-var dg = [], eg = true;
-for (Hf = 0; Hf < Df.cs.length && eg; Hf++) { var fg = Fe(Df, [Df.cs[Hf]], true, true); if (fg) { fe.push(fg); dg.push(fg); } else eg = false; }
-if (eg) Gf = true; else dg.forEach(function (lg) { lg.vivo = false; });
-}
-if (!Gf) { var gg = Fe(Df, Df.cs, true, true, true); if (gg) { fe.push(gg); Gf = true; } }
-if (!Gf && Df.cs.length > 1) {
-var hg = [], ig = true;
-for (Hf = 0; Hf < Df.cs.length && ig; Hf++) { var jg = Fe(Df, [Df.cs[Hf]], true, true, true); if (jg) { fe.push(jg); hg.push(jg); } else ig = false; }
-if (ig) Gf = true; else hg.forEach(function (lg) { lg.vivo = false; });
-}
-if (!Gf && Df.cs.some(function (lg) { return lg.lab.indexOf(" #") > 0; })) { var kg = Fe(Df, Df.cs, true, true, false, true) || Fe(Df, Df.cs, true, true, true, true); if (kg) { fe.push(kg); Gf = true; } }
-if (!Gf) { Df.semChamada = true; Wc.semMarca++; Wc.semChamada.push(Df.k); Wc.semIdent.push({ k: Df.k, motivo: "sem-lugar", desenhado: true }); Oe(Df); }
-}
-function Af() {
-var Df = {};
-fe.filter(function (Ef) { if (!Ef.vivo) return false; var Ff = Ef.T[0].toFixed(1) + "," + Ef.T[1].toFixed(1) + ":" + Ef.linhas.map(function (Gf) { return Gf.gs.map(function (Hf) { return Hf.g.c.lab; }).join("+"); }).join("/"); if (Df[Ff]) return false; Df[Ff] = 1; return true; }).forEach(Ge);
-uf();
-}
-function Bf(Df) { if (!Df.naLinha && Df.cs.length && (Me(Df, false, false, 1) || Me(Df, false, true, 2) || (Df.cs.length > 1 && Me(Df, true)))) Df.naLinha = true; }
-var Cf = vf.slice().sort(function (Df, Ef) { return ((Ef.a === "QD" || Ef.b === "QD") - (Df.a === "QD" || Df.b === "QD")) || (Df.L - Ef.L); });
-cf(Cf, xf, function () { cf(Cf, Bf, function () { Vd(); cf(vf, yf, function () { cf(wf.slice(), zf, Af); }); }); });
-}
-function Qe(tf, uf) { return [Math.max(Hb[0], tf[0] - uf), Math.max(Hb[1], tf[1] - uf), Math.min(Hb[2], tf[0] + uf), Math.min(Hb[3], tf[1] + uf)]; }
-var Re = 0;
-function Se(tf, uf, vf, wf) {
-var xf = null, yf = 1e18, zf = rb.tb || [];
-for (var Af = tf[1] - wf; Af <= tf[1] + wf; Af += 0.5) for (var Bf = tf[0] - wf; Bf <= tf[0] + wf; Bf += 0.5) {
-var Cf = (Bf - tf[0]) * (Bf - tf[0]) + (Af - tf[1]) * (Af - tf[1]); if (Cf >= yf) continue;
-if (Bf - uf / 2 < Hb[0] || Bf + uf / 2 > Hb[2] || Af - vf / 2 < Hb[1] || Af + vf / 2 > Hb[3]) continue;
-var Df = true; for (var Ef = 0; Ef < zf.length && Df; Ef++) { var Ff = zf[Ef]; if (Ff[0] < Bf + uf / 2 + 0.4 && Ff[2] > Bf - uf / 2 - 0.4 && Ff[1] < Af + vf / 2 + 0.4 && Ff[3] > Af - vf / 2 - 0.4) Df = false; }
-if (Df) { yf = Cf; xf = [Bf, Af]; }
-}
-return xf;
-}
-function Te(tf, uf, vf, wf, xf) {
-var yf = Math.max.apply(null, uf.map(function (Cf) { return vb.largTexto(Cf, vf); })), zf = uf.length * vf * 1.25;
-for (var Af = 0; Af < wf.length; Af++) {
-var Bf = rb.procura([tf[0], tf[1]], yf, zf, Qe(tf, wf[Af]), { passo: 0.5, folga: xf || 0.4 });
-if (Bf) { uf.forEach(function (Cf, Df) { rb.texto(Bf[0], Bf[1] - zf / 2 + vf * 0.95 + Df * vf * 1.25, Cf, vf, { al: "C", attr: U("ELE-TEXTO") }); }); return true; }
-}
-Re++; return false;
-}
-function Ue(tf, uf) {
-var vf, wf;
-for (vf = 0; vf < Md.length; vf++) if (Md[vf] !== uf && Md[vf].vivo !== false && ie(tf, Md[vf].box, 0.5)) return false;
-for (vf = 0; vf < fe.length; vf++) { var xf = fe[vf]; if (xf.vivo === false) continue; if (ie(tf, xf.box, 0.5)) return false; var yf = he(xf); for (wf = 0; wf < yf.length; wf++) if (Rd(yf[wf][0], yf[wf][1], [tf[0] - 0.4, tf[1] - 0.4, tf[2] + 0.4, tf[3] + 0.4])) return false; }
-return true;
-}
-function Ve(tf, uf, vf, wf, xf, yf, zf) {
-var Af = null, Bf = 1e18;
-for (var Cf = wf[1] + vf / 2; Cf <= wf[3] - vf / 2 + 1e-9; Cf += yf) for (var Df = wf[0] + uf / 2; Df <= wf[2] - uf / 2 + 1e-9; Df += yf) {
-var Ef = (Df - tf[0]) * (Df - tf[0]) + (Cf - tf[1]) * (Cf - tf[1]); if (Ef >= Bf) continue;
-var Ff = [Df - uf / 2, Cf - vf / 2, Df + uf / 2, Cf + vf / 2], Gf = true;
-for (var Hf = 0; Hf < Md.length && Gf; Hf++) if (Md[Hf] !== xf && Md[Hf].box && ie(Ff, Md[Hf].box, 0.5)) Gf = false;
-if (Gf && zf(Ff)) { Bf = Ef; Af = [Df, Cf]; }
-}
-return Af;
-}
-function We(tf, uf, vf, wf, xf, yf) {
-var zf = null, Af = 1e18, Bf = wf.length >= 3 ? wf.map(function (Zf) { return Zf[0]; }) : [tf[0]], Cf = wf.length >= 3 ? wf.map(function (Zf) { return Zf[1]; }) : [tf[1]], Df = yf ? 0 : 25;
-var Ef = [Math.max(Hb[0], Math.min.apply(null, Bf) - Df), Math.max(Hb[1], Math.min.apply(null, Cf) - Df), Math.min(Hb[2], Math.max.apply(null, Bf) + Df), Math.min(Hb[3], Math.max.apply(null, Cf) + Df)];
-for (var Ff = Ef[1] + vf / 2; Ff <= Ef[3] - vf / 2 + 1e-9; Ff += 1.0) for (var Gf = Ef[0] + uf / 2; Gf <= Ef[2] - uf / 2 + 1e-9; Gf += 1.0) {
-var Hf = (Gf - tf[0]) * (Gf - tf[0]) + (Ff - tf[1]) * (Ff - tf[1]);
-if (Hf >= Af) continue;
-var If = [Gf - uf / 2, Ff - vf / 2, Gf + uf / 2, Ff + vf / 2], Jf = [If[0] - 0.3, If[1] - 0.3, If[2] + 0.3, If[3] + 0.3], Kf = true, Lf = 0, Mf;
-if (yf) { for (Mf = 0; Mf < 9 && Kf; Mf++) { var Nf = [If[0] + uf * (Mf % 3) / 2, If[1] + vf * Math.floor(Mf / 3) / 2]; if (!ac(Nf, wf) || cc(Nf, wf) < 0.4) Kf = false; } if (!Kf) continue; }
-for (Mf = 0; Mf < Md.length && Kf; Mf++) if (Md[Mf] !== xf && Md[Mf].box && ie(If, Md[Mf].box, 0.5)) Kf = false;
-if (!Kf || ae(Jf[0], Jf[1], Jf[2], Jf[3])) continue;
-for (Mf = 0; Mf < nc.length && Kf; Mf++) if (pf(If, nc[Mf].forma, 0.5)) Kf = false;
-if (Kf && Jd(If, 0.5)) Kf = false;
-if (!Kf) continue;
-var Of = ++Xd, Pf = Math.floor(Jf[0] / Sd), Qf = Math.floor(Jf[2] / Sd), Rf = Math.floor(Jf[1] / Sd), Sf = Math.floor(Jf[3] / Sd);
-for (var Tf = Pf; Tf <= Qf && Kf; Tf++) for (var Uf = Rf; Uf <= Sf && Kf; Uf++) {
-var Vf = Td[Tf + "," + Uf]; if (!Vf) continue;
-for (Mf = 0; Mf < Vf.length && Kf; Mf++) { var Wf = Vf[Mf]; if (Wd[Wf] === Of) continue; Wd[Wf] = Of; var Xf = rb.sg[Wf]; if (!Rd([Xf[0], Xf[1]], [Xf[2], Xf[3]], Jf)) continue; if (Wf < wd) Kf = false; else Lf++; }
-}
-if (!Kf) continue;
-var Yf = Lf * 1e6 + Hf; if (Yf < Af) { Af = Yf; zf = [Gf, Ff]; }
-}
-return zf;
-}
-function Xe(tf, uf) {
-var vf = tf.map(function (Of) { return Of[0]; }), wf = tf.map(function (Of) { return Of[1]; }), xf = Math.min.apply(null, vf), yf = Math.max.apply(null, vf), zf = Math.min.apply(null, wf), Af = Math.max.apply(null, wf);
-var Bf = null, Cf = -1, Df = (yf - xf) / 24, Ef = (Af - zf) / 24, Ff = xf, Gf = zf, Hf = 24, If = 24;
-for (var Jf = 0; Jf < 3; Jf++) {
-for (var Kf = 0; Kf <= Hf; Kf++) for (var Lf = 0; Lf <= If; Lf++) {
-var Mf = [Ff + Kf * Df, Gf + Lf * Ef]; if (!ac(Mf, tf)) continue;
-var Nf = cc(Mf, tf) - (uf ? 0.02 * Math.hypot(Mf[0] - uf[0], Mf[1] - uf[1]) : 0); if (Nf > Cf) { Cf = Nf; Bf = Mf; }
-}
-if (!Bf) break;
-Ff = Bf[0] - Df; Gf = Bf[1] - Ef; Df /= 6; Ef /= 6; Hf = 12; If = 12;
-}
-return Bf || uf || [(xf + yf) / 2, (zf + Af) / 2];
-}
-function Ye(tf) {
-var uf = [tf[0] - 0.3, tf[1] - 0.3, tf[2] + 0.3, tf[3] + 0.3], vf, wf;
-if (typeof bf === "number") {
-var xf = ++Xd, yf = Math.floor(uf[0] / Sd), zf = Math.floor(uf[2] / Sd), Af = Math.floor(uf[1] / Sd), Bf = Math.floor(uf[3] / Sd);
-for (var Cf = yf; Cf <= zf; Cf++) for (var Df = Af; Df <= Bf; Df++) {
-var Ef = Td[Cf + "," + Df]; if (!Ef) continue;
-for (vf = 0; vf < Ef.length; vf++) { var Ff = Ef[vf]; if (Ff < bf || Wd[Ff] === xf) continue; Wd[Ff] = xf; var Gf = rb.sg[Ff]; if (Rd([Gf[0], Gf[1]], [Gf[2], Gf[3]], uf)) return true; }
-}
-}
-for (vf = 0; vf < fe.length; vf++) { var Hf = fe[vf]; if (Hf.vivo === false) continue; if (ie(tf, Hf.box, 0.3)) return true; var If = he(Hf); for (wf = 0; wf < If.length; wf++) if (Rd(If[wf][0], If[wf][1], uf)) return true; }
-return false;
-}
-function Ze(tf) {
-var uf = [tf[0] - 0.2, tf[1] - 0.2, tf[2] + 0.2, tf[3] + 0.2], vf = ++Xd, wf = Math.floor(uf[0] / Sd), xf = Math.floor(uf[2] / Sd), yf = Math.floor(uf[1] / Sd), zf = Math.floor(uf[3] / Sd);
-for (var Af = wf; Af <= xf; Af++) for (var Bf = yf; Bf <= zf; Bf++) {
-var Cf = Td[Af + "," + Bf]; if (!Cf) continue;
-for (var Df = 0; Df < Cf.length; Df++) { var Ef = Cf[Df]; if (Ef >= wd || Wd[Ef] === vf) continue; Wd[Ef] = vf; var Ff = rb.sg[Ef]; if (Rd([Ff[0], Ff[1]], [Ff[2], Ff[3]], uf)) return true; }
-}
-return false;
-}
-function _e(tf, uf, vf, wf, xf) {
-var yf = null, zf = 1e18, Af, Bf, Cf = wf.map(function (Lf) { return Lf[0]; }), Df = wf.map(function (Lf) { return Lf[1]; });
-var Ef = [Math.min.apply(null, Cf), Math.min.apply(null, Df), Math.max.apply(null, Cf), Math.max.apply(null, Df)];
-for (var Ff = tf[1] - 40; Ff <= tf[1] + 40; Ff += 1.0) for (var Gf = tf[0] - 60; Gf <= tf[0] + 60; Gf += 1.0) {
-var Hf = (Gf - tf[0]) * (Gf - tf[0]) + (Ff - tf[1]) * (Ff - tf[1]); if (Hf >= zf) continue;
-if (Gf - uf / 2 < Ef[0] || Gf + uf / 2 > Ef[2] || Ff - vf / 2 < Ef[1] || Ff + vf / 2 > Ef[3]) continue;
-var If = true, Jf = [Gf - uf / 2, Ff - vf / 2, Gf + uf / 2, Ff + vf / 2];
-if (!ac([Jf[0], Jf[1]], wf) || !ac([Jf[2], Jf[1]], wf) || !ac([Jf[0], Jf[3]], wf) || !ac([Jf[2], Jf[3]], wf)) continue;
-if (!be(Jf, 0.3, true) || (ud && vd(Jf))) continue;
-for (Af = 0; Af < 3 && If; Af++) for (Bf = 0; Bf < 3 && If; Bf++) { var Kf = [Gf - uf / 2 + uf * Af / 2, Ff - vf / 2 + vf * Bf / 2]; if (!ac(Kf, wf) || cc(Kf, wf) < 0.4) If = false; }
-if (If && Ue(Jf, xf)) { zf = Hf; yf = [Gf, Ff]; }
-}
-return yf;
-}
-var $e = ub.etapas || null, af = null, bf;
-function cf(tf, uf, vf) { if ($e) $e.laco(tf, uf, vf); else { tf.forEach(function (wf) { uf(wf); }); vf(); } }
-function df(tf) { if ($e) $e.fim(tf); else af = tf; }
-Vd();
-var ef = {}, ff = [];
-function gf(tf, uf, vf, wf, xf) {
-var yf = tf.split(/\s+/); if (yf.length < 2) return null;
-var zf = [uf, R(2.4), R(2.0)].filter(function (Kf, Lf, Mf) { return Mf.indexOf(Kf) === Lf && Kf <= uf; });
-for (var Af = 0; Af < zf.length; Af++) {
-var Bf = zf[Af], Cf = Math.max.apply(null, yf.map(function (Kf) { return vb.largTexto(Kf, Bf); })), Df = {};
-var Ef = [vb.largTexto(tf, Bf) * 0.62, Cf].map(function (Kf) { return vb.quebrar(tf, Bf, Math.max(Kf, Cf) + 1e-6); }).filter(function (Kf) { var Lf = Kf.join("|"); if (Df[Lf] || Kf.length < 2) return false; Df[Lf] = 1; return true; });
-for (var Ff = 0; Ff < 2; Ff++) for (var Gf = 0; Gf < Ef.length; Gf++) {
-var Hf = Math.max.apply(null, Ef[Gf].map(function (Kf) { return vb.largTexto(Kf, Bf); })), If = Ef[Gf].length * Bf * 1.4;
-var Jf = Ff ? We(vf, Hf, If, wf, xf, true) : _e(vf, Hf, If, wf, xf);
-if (Jf) return { cc: Jf, linhas: Ef[Gf], w: Hf, h: If, hh: Bf, mascara: !!Ff };
-}
-}
-return null;
-}
-function hf(tf) {
-var uf = j(tf.nome).toUpperCase() + "|" + (k(tf.area) ? tf.area.toFixed(1) : "") + "|" + (k(tf.cx) ? tf.cx.toFixed(1) : "") + "|" + (k(tf.cz) ? tf.cz.toFixed(1) : ""); if (ef[uf]) return; ef[uf] = 1;
-var vf = tf.cls && tf.cls.grupo || "demais", wf = ub.blocoCurto ? [j(tf.nome), n(tf.area, 2) + " m²"] : [j(tf.nome).toUpperCase(), "Área=" + n(tf.area, 2) + " m²", "Perímetro=" + n(tf.perimetro, 2) + " m",
-"Quant. mín. de TUGs=" + (zb && k(tf.area) && k(tf.perimetro) ? zb.nTug(vf, tf.area, tf.perimetro, yb) : "-"), "Pot. de iluminação=" + (zb && k(tf.area) ? n(zb.vaIluminacao(tf.area, yb), 0) + " VA" : "-")];
-var xf = R(ub.blocoCurto ? 3.0 : 1.45), yf = ub.blocoCurto ? [xf, R(2.2)] : null, zf = Math.max.apply(null, wf.map(function (Lf, Mf) { return vb.largTexto(Lf, yf ? yf[Mf] : xf); })), Af = yf ? (yf[0] + yf[1]) * 1.4 : wf.length * xf * 1.4, Bf = Lb(tf.cx, tf.cz), Cf = null, Df = [10, 20, 35, 60, 90, 130];
-var Ef = i(tf.pts).map(function (Lf) { return Lb(Lf[0], Lf[1]); });
-if (Ef.length >= 3) Bf = Xe(Ef, ac(Bf, Ef) ? Bf : null);
-var Ff = { linhas: wf, hh: xf, hs: yf, wB: zf, hB: Af, pref: Bf, poly: Ef, vivo: true, amb: tf.id };
-if (Ef.length >= 3) {
-if (td.length) { ud = true; Cf = _e(Bf, zf, Af, Ef, Ff); ud = false; }
-if (!Cf) Cf = _e(Bf, zf, Af, Ef, Ff);
-if (!Cf) { Cf = We(Bf, zf, Af, Ef, Ff, true); if (Cf) Ff.mascara = true; }
-if (!Cf) {
-var Gf = [wf[0]], Hf = vb.largTexto(wf[0], xf), If = xf * 1.4;
-Cf = _e(Bf, Hf, If, Ef, Ff) || null;
-if (!Cf) { Cf = We(Bf, Hf, If, Ef, Ff, true); if (Cf) Ff.mascara = true; }
-if (!Cf && ub.blocoCurto) {
-var Jf = gf(wf[0], xf, Bf, Ef, Ff);
-if (Jf) { Cf = Jf.cc; Gf = Jf.linhas; Hf = Jf.w; If = Jf.h; Ff.hh = Jf.hh; Ff.hs = null; Ff.cinza = true; Ff.nomeTodo = wf[0]; if (Jf.mascara) Ff.mascara = true; }
-}
-if (!Cf) { ff.push({ x: tf, nome: wf[0], w: Hf, h: If, hh: xf, poly: Ef, pref: Bf }); return; }
-Ff.linhas = Gf; Ff.wB = zf = Hf; Ff.hB = Af = If; Ff.soNome = true;
-}
-Ff.cc = Cf; Ff.box = [Cf[0] - zf / 2, Cf[1] - Af / 2, Cf[0] + zf / 2, Cf[1] + Af / 2]; Md.push(Ff);
-return;
-}
-for (var Kf = 0; Kf < Df.length && !Cf; Kf++) Cf = Ve(Bf, zf, Af, Qe(Bf, Df[Kf]), Ff, 0.5, function (Lf) { return be(Lf, 0.3, true); });
-if (!Cf) { Cf = We(Bf, zf, Af, Ef, Ff); if (Cf) Ff.mascara = true; }
-Cf = Cf || Ve(Bf, zf, Af, Qe(Bf, 50), Ff, 0.5, qf) || Bf;
-Ff.cc = Cf; Ff.box = [Cf[0] - zf / 2, Cf[1] - Af / 2, Cf[0] + zf / 2, Cf[1] + Af / 2]; Md.push(Ff);
-}
-function jf(tf, uf) {
-var vf = _b(tf, uf), wf = Math.max(2, Math.ceil(vf / 0.6)), xf, yf, zf = 0, Af = re();
-for (xf = 0; xf < Md.length; xf++) if (ie([Math.min(tf[0], uf[0]), Math.min(tf[1], uf[1]), Math.max(tf[0], uf[0]), Math.max(tf[1], uf[1])], Md[xf].box, 0.4) && Rd(tf, uf, [Md[xf].box[0] - 0.4, Md[xf].box[1] - 0.4, Md[xf].box[2] + 0.4, Md[xf].box[3] + 0.4])) return -1;
-for (xf = 0; xf <= wf; xf++) {
-var Bf = tf[0] + (uf[0] - tf[0]) * xf / wf, Cf = tf[1] + (uf[1] - tf[1]) * xf / wf;
-if (ae(Bf - 0.35, Cf - 0.35, Bf + 0.35, Cf + 0.35)) return -1;
-for (yf = 0; yf < Af.length; yf++) if (Math.abs(Af[yf].x - Bf) < Af[yf].rc + 0.5 && Math.abs(Af[yf].y - Cf) < Af[yf].rc + 0.5 && jc([Bf, Cf], Af[yf].f, 0.4)) return -1;
-}
-var Df = Yd(tf[0], tf[1], uf[0], uf[1]);
-for (xf = 0; xf < Df.length; xf++) if (Pd(tf, uf, [Df[xf][0], Df[xf][1]], [Df[xf][2], Df[xf][3]])) zf++;
-return zf;
-}
-function kf(tf) {
-var uf = tf.poly, vf = uf.map(function (Qf) { return Qf[0]; }), wf = uf.map(function (Qf) { return Qf[1]; }), xf = [], yf = [], zf = null, Af = 1e18, Bf, Cf, Df, Ef, Ff = re();
-for (var Gf = 0; Gf < (ub.blocoCurto ? 2 : 1) && !xf.length; Gf++) for (Cf = Math.min.apply(null, wf) + 0.6; Cf < Math.max.apply(null, wf); Cf += 0.8) for (Bf = Math.min.apply(null, vf) + 0.6; Bf < Math.max.apply(null, vf); Bf += 0.8) {
-var Hf = [Bf, Cf]; if (!ac(Hf, uf) || cc(Hf, uf) < (Gf ? 0.5 : 0.9) || (Gf ? ae(Bf - 0.5, Cf - 0.5, Bf + 0.5, Cf + 0.5) : !be([Bf - 0.5, Cf - 0.5, Bf + 0.5, Cf + 0.5], 0.2, true))) continue;
-for (Df = 0; Df < Ff.length; Df++) if (jc(Hf, Ff[Df].f, 0.9)) break;
-if (Df === Ff.length) xf.push(Hf);
-}
-if (!xf.length) return false;
-var If = Qe(tf.pref, 55);
-for (Cf = If[1] + tf.h / 2; Cf <= If[3] - tf.h / 2; Cf += 1.5) for (Bf = If[0] + tf.w / 2; Bf <= If[2] - tf.w / 2; Bf += 1.5) yf.push([Bf, Cf, Math.hypot(Bf - tf.pref[0], Cf - tf.pref[1])]);
-yf.sort(function (Qf, Rf) { return Qf[2] - Rf[2]; });
-var Jf = Math.max.apply(null, xf.map(function (Qf) { return _b(Qf, tf.pref); }));
-for (Df = 0; Df < yf.length; Df++) {
-var Kf = yf[Df][0], Lf = yf[Df][1], Mf = [Kf - tf.w / 2, Lf - tf.h / 2, Kf + tf.w / 2, Lf + tf.h / 2];
-if (yf[Df][2] - Jf - tf.w / 2 - 1 > Af) break;
-if (!be(Mf, 0.6, true) || Jd(Mf, 0.6)) continue;
-var Nf = true; for (Ef = 0; Ef < Md.length && Nf; Ef++) if (ie(Mf, Md[Ef].box, 0.8)) Nf = false;
-for (Ef = 0; Ef < Ff.length && Nf; Ef++) if (pf(Mf, Ff[Ef].f, 0.6)) Nf = false;
-if (!Nf) continue;
-var Of = ce.some(function (Qf) { return ac([Kf, Lf], Qf.pts) || ac([Mf[0], Lf], Qf.pts) || ac([Mf[2], Lf], Qf.pts); }) ? 30 : 0;
-[[Mf[0] - 0.7, Lf], [Mf[2] + 0.7, Lf], [Kf, Mf[1] - 0.5], [Kf, Mf[3] + 0.5]].forEach(function (Qf, Rf) {
-for (var Sf = 0; Sf < xf.length; Sf++) {
-var Tf = _b(Qf, xf[Sf]) + Of + (Rf > 1 ? 1.5 : 0); if (Tf >= Af) continue;
-var Uf = jf(Qf, xf[Sf]); if (Uf < 0) continue;
-Tf += 6 * Uf; if (Tf < Af) { Af = Tf; zf = { c: [Kf, Lf], box: Mf, de: Qf, ate: xf[Sf] }; }
-}
-});
-}
-if (!zf) return false;
-A(rb, zf.de[0], zf.de[1], zf.ate[0], zf.ate[1], "ELE-TEXTO");
-var Pf = []; for (Df = 0; Df < 8; Df++) Pf.push([zf.ate[0] + 0.45 * Math.cos(Df * Math.PI / 4), zf.ate[1] + 0.45 * Math.sin(Df * Math.PI / 4)]);
-rb.cheio(Pf, "#000", U("ELE-TEXTO"));
-(tf.linhas || [tf.nome]).forEach(function (Qf, Rf) { rb.texto(zf.c[0], zf.c[1] - tf.h / 2 + tf.hh * 0.95 + Rf * tf.hh * 1.4, Qf, tf.hh, { al: "C", cor: ub.blocoCurto ? "#1f2328" : (tf.linhas ? "#5c5c5c" : undefined), peso: ub.blocoCurto ? 0.2 : undefined, attr: U("ELE-TEXTO") }); });
-Vd();
-tf.feito = { amb: tf.x.id, c: zf.c.slice(), box: zf.box.slice(), mascara: false, soNome: true, nome: tf.nome, guia: [zf.de.slice(), zf.ate.slice()] };
-return true;
-}
-function lf() {
-bf = rb.sg.length;
-if (ff.length) {
-Ib("ambientes");
-ff.forEach(function (tf) {
-if (kf(tf)) return;
-if (ub.blocoCurto && /\s/.test(tf.nome)) {
-var uf = { hh: tf.hh, w: tf.w, h: tf.h }, vf = [R(2.4), R(2.0)].some(function (wf) {
-var xf = Math.max.apply(null, tf.nome.split(/\s+/).map(function (yf) { return vb.largTexto(yf, wf); }));
-return [0.62, 0].some(function (yf) {
-tf.linhas = vb.quebrar(tf.nome, wf, Math.max(vb.largTexto(tf.nome, wf) * yf, xf) + 1e-6); tf.hh = wf; tf.h = tf.linhas.length * wf * 1.4;
-tf.w = Math.max.apply(null, tf.linhas.map(function (zf) { return vb.largTexto(zf, wf); }));
-return kf(tf);
+Object.keys(yb).forEach(function (Hb) {
+var Ib = yb[Hb];
+Ib.luz.forEach(function (Jb, Kb) {
+var Lb = Cb[String(Jb.id)] && Cb[String(Jb.id)].inst || {}, Mb = j(Lb.Comando).trim();
+if (Mb && Db[Mb]) { zb[Jb.id] = Db[Mb]; return; }
+if (!Ib.ints.length) return;
+Eb++;
+var Nb = Ib.ints[Math.min(Kb, Ib.ints.length - 1)]; zb[Jb.id] = zb[(Ib.ints[0].paralelo || /^p/.test(j(Ib.ints[0].tipoId))) ? Ib.ints[0].id : Nb.id];
 });
 });
-if (vf) return;
-tf.linhas = null; tf.hh = uf.hh; tf.w = uf.w; tf.h = uf.h;
+return { mapa: zb, modulos: Ab, semVinculo: Eb };
 }
-Md.push({ linhas: [tf.nome], hh: tf.hh, wB: tf.w, hB: tf.h, pref: tf.pref, poly: tf.poly, vivo: true, amb: tf.x.id, mascara: true, soNome: true, cc: tf.pref, box: [tf.pref[0] - tf.w / 2, tf.pref[1] - tf.h / 2, tf.pref[0] + tf.w / 2, tf.pref[1] + tf.h / 2] });
+function Ba(wb) {
+var xb = k(wb.potLamp) && wb.potLamp > 0 ? Math.round(wb.potLamp * 10) / 10 : 0, yb = k(wb.fluxoLm) && wb.fluxoLm > 0 ? Math.round(wb.fluxoLm) : 0;
+return xb ? String(xb).replace(".", ",") + " W" + (yb ? " / " + yb + " lm" : "") : (yb ? yb + " lm" : "");
+}
+function Ca(wb) {
+var xb = {}, yb = {};
+i(wb && wb.pontos).forEach(function (zb) {
+if (zb.kind !== "luz" || !k(zb.va)) return;
+var Ab = xb[zb.amb == null ? "~" + zb.id : zb.amb] = xb[zb.amb == null ? "~" + zb.id : zb.amb] || []; Ab.push(zb);
 });
-}
-Ib("fiacao");
-Pe(Xc, nf);
-}
-function mf() {
-var tf = vb.largTexto(e, 2.8), uf = 3.5, vf = null, wf = 1e18, xf = vc ? Math.atan2(vc.nz, vc.nx) : 0;
-var yf = hc(wc, xf, -0.15 * Cb - 2, 2, -0.14 * Cb, 0.14 * Cb);
-Vd();
-for (var zf = 0; zf < 3 && !vf; zf++) for (var Af = zf === 1 ? 32 : 16, Bf = -Af; Bf <= Af; Bf += 0.7) for (var Cf = -Af; Cf <= Af; Cf += 0.7) {
-var Df = Cf * Cf + Bf * Bf; if (Df >= wf) continue;
-var Ef = tc[0] + Cf, Ff = tc[1] + Bf, Gf = [Ef - tf / 2, Ff - uf / 2, Ef + tf / 2, Ff + uf / 2], Hf = true;
-if (Gf[0] < Hb[0] || Gf[2] > Hb[2] || Gf[1] < Hb[1] || Gf[3] > Hb[3] || ae(Gf[0] - 0.4, Gf[1] - 0.4, Gf[2] + 0.4, Gf[3] + 0.4) || Ze(Gf) || Ye(Gf) || Jd(Gf, 0.5)) continue;
-if (pf(Gf, yf, 0.6) || Ke.some(function (Mf) { return ac([Ef, Ff], Mf); })) continue;
-for (var If = 0; If < nc.length && Hf; If++) if (pf(Gf, nc[If].forma, 0.5)) Hf = false;
-for (var Jf = 0; Jf < Md.length && Hf; Jf++) if (ie(Gf, Md[Jf].box, 1)) Hf = false;
-for (var Kf = 0; Kf < Wc.naLinha.length && Hf; Kf++) if (Ie([[Gf[0], Gf[1]], [Gf[2], Gf[1]], [Gf[2], Gf[3]], [Gf[0], Gf[3]]], Wc.naLinha[Kf].q)) Hf = false;
-if (zf < 2) for (var Lf = 0; Lf < Yc.length && Hf; Lf++) if (Rd(Yc[Lf].a, Yc[Lf].b, [Gf[0] - 0.5, Gf[1] - 0.5, Gf[2] + 0.5, Gf[3] + 0.5])) Hf = false;
-if (Hf) { wf = Df; vf = [Ef, Ff]; }
-}
-if (vf) rb.texto(vf[0], vf[1] - uf / 2 + 2.8 * 0.95, e, 2.8, { al: "C", attr: U("ELE-TEXTO") }); else Te(tc, [e], 2.8, [4, 8, 16]);
-}
-function nf() {
-if (tc) { Kb(sb.quadro && sb.quadro.id); mf(); Kb(null); }
-Ib("ambientes");
-Wc.blocos = Md.map(function (tf) { return { amb: tf.amb, c: tf.cc.slice(), box: tf.box.slice(), mascara: !!tf.mascara, soNome: !!tf.soNome, nome: tf.nomeTodo || tf.linhas[0] }; }).concat(ff.map(function (tf) { return tf.feito; }).filter(Boolean));
-Md.forEach(function (tf) { if (tf.mascara) rb.fundo(tf.box[0] - 0.35, tf.box[1] - 0.35, tf.box[2] - tf.box[0] + 0.7, tf.box[3] - tf.box[1] + 0.7, "#ffffff"); tf.linhas.forEach(function (uf, vf) { var wf = tf.hs ? tf.hs[vf] : tf.hh, xf = tf.hs ? tf.cc[1] - tf.hB / 2 + (vf ? tf.hs[0] * 1.4 : 0) + wf * 0.95 : tf.cc[1] - tf.hB / 2 + tf.hh * 0.95 + vf * tf.hh * 1.4; var yf = ub.blocoCurto && (tf.soNome || !vf); rb.texto(tf.cc[0], xf, uf, wf, { al: "C", cor: yf ? "#1f2328" : (tf.hs || tf.cinza ? "#5c5c5c" : undefined), peso: yf ? 0.2 : undefined, attr: U("ELE-TEXTO") }); }); });
-sf();
-}
-function pf(tf, uf, vf) {
-var wf, xf, yf = (uf.t === "c" ? uf.r : uf.hu + uf.hv) + vf;
-if (uf.c[0] + yf < tf[0] || uf.c[0] - yf > tf[2] || uf.c[1] + yf < tf[1] || uf.c[1] - yf > tf[3]) return false;
-for (wf = 0; wf <= 4; wf++) for (xf = 0; xf <= 4; xf++) if (jc([tf[0] + (tf[2] - tf[0]) * wf / 4, tf[1] + (tf[3] - tf[1]) * xf / 4], uf, vf)) return true;
-if (uf.t === "c") return false;
-var zf = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]];
-for (wf = 0; wf < zf.length; wf++) { var Af = uf.c[0] + uf.u[0] * uf.hu * zf[wf][0] + uf.v[0] * uf.hv * zf[wf][1], Bf = uf.c[1] + uf.u[1] * uf.hu * zf[wf][0] + uf.v[1] * uf.hv * zf[wf][1]; if (Af > tf[0] - vf && Af < tf[2] + vf && Bf > tf[1] - vf && Bf < tf[3] + vf) return true; }
-return false;
-}
-function qf(tf) { var uf = rb.tb || []; for (var vf = 0; vf < uf.length; vf++) { var wf = uf[vf]; if (wf[0] < tf[2] + 0.3 && wf[2] > tf[0] - 0.3 && wf[1] < tf[3] + 0.3 && wf[3] > tf[1] - 0.3) return false; } return true; }
-function rf(tf) {
-Kb(tf.sm && tf.sm.p ? tf.sm.p.id : null);
-var uf = tf.sm, vf = [tf.l1, tf.l2].filter(function (zf) { return zf !== "" && zf != null; }), wf = null;
-function xf(zf) {
-if (wf && wf.d2 <= 121) return;
-var Af = Math.max.apply(null, vf.map(function (Qf) { return vb.largTexto(Qf, zf); })), Bf = vf.length * zf * 1.25, Cf = null, Df = wf ? wf.d2 : 1e18;
-for (var Ef = -16; Ef <= 16; Ef += 0.7) for (var Ff = -16; Ff <= 16; Ff += 0.7) {
-var Gf = Ff * Ff + Ef * Ef; if (Gf >= Df) continue;
-var Hf = uf.cen[0] + Ff, If = uf.cen[1] + Ef, Jf = [Hf - Af / 2, If - Bf / 2, Hf + Af / 2, If + Bf / 2], Kf = true;
-if (Jf[0] < Hb[0] || Jf[2] > Hb[2] || Jf[1] < Hb[1] || Jf[3] > Hb[3]) continue;
-if (uf.caixa) for (var Lf = 0; Lf < 4 && Kf; Lf++) { var Mf = Lf % 2 ? Jf[2] : Jf[0], Nf = Lf < 2 ? Jf[1] : Jf[3]; if ((Mf - uf.q[0]) * uf.nrm[0] + (Nf - uf.q[1]) * uf.nrm[1] < 0.3) Kf = false; }
-for (var Of = 0; Of < nc.length && Kf; Of++) if (pf(Jf, nc[Of].forma, 0.5)) Kf = false;
-if (Kf && Jd(Jf, 0.5)) Kf = false;
-if (Kf && ub.blocoCurto) for (var Pf = 0; Pf < Md.length && Kf; Pf++) if (ie(Jf, Md[Pf].box, 1.5)) Kf = false;
-if (Kf && ud && vd(Jf)) Kf = false;
-if (Kf && be(Jf, 0.2, true)) { Df = Gf; Cf = [Hf, If]; }
-}
-if (Cf) wf = { d2: Df, c: Cf, hh: zf, w: Af, h2: Bf };
-}
-var yf = ub.blocoCurto ? [tf.lum ? 2.0 : 2.4] : [2.8, 2.2];
-if (ub.blocoCurto && td.length) { ud = true; yf.forEach(xf); ud = false; }
-if (!wf) yf.forEach(xf);
-if (!tf.lum) (ub.blocoCurto ? [2.4, 2.0] : [2.2, 2.0]).forEach(function (zf) {
-if (wf && wf.d2 <= 121) return;
-var Af = Math.max.apply(null, vf.map(function (Nf) { return vb.largTexto(Nf, zf); })), Bf = vf.length * zf * 1.25, Cf = null, Df = 1e18;
-for (var Ef = -20; Ef <= 20; Ef += 0.7) for (var Ff = -20; Ff <= 20; Ff += 0.7) {
-var Gf = Ff * Ff + Ef * Ef; if (Gf >= Df) continue;
-var Hf = uf.cen[0] + Ff, If = uf.cen[1] + Ef, Jf = [Hf - Af / 2, If - Bf / 2, Hf + Af / 2, If + Bf / 2], Kf = true;
-if (Jf[0] < Hb[0] || Jf[2] > Hb[2] || Jf[1] < Hb[1] || Jf[3] > Hb[3]) continue;
-if (ae(Jf[0] - 0.3, Jf[1] - 0.3, Jf[2] + 0.3, Jf[3] + 0.3) || Ze(Jf) || Ye(Jf)) continue;
-for (var Lf = 0; Lf < nc.length && Kf; Lf++) if (pf(Jf, nc[Lf].forma, 0.5)) Kf = false;
-if (Kf && Jd(Jf, 0.5)) Kf = false;
-if (Kf) { var Mf = {}; Yc.forEach(function (Nf) { if (!Mf[Nf.k] && Rd(Nf.a, Nf.b, Jf)) Mf[Nf.k] = 1; }); Gf += 45 * Object.keys(Mf).length + (uf.caixa && (Hf - uf.q[0]) * uf.nrm[0] + (If - uf.q[1]) * uf.nrm[1] < 0.3 ? 200 : 0); if (Gf < Df) { Df = Gf; Cf = [Hf, If]; } }
-}
-if (Cf && (!wf || Df < wf.d2 + 0)) { wf = { d2: Df, c: Cf, hh: zf, w: Af, h2: Bf }; rb.fundo(Cf[0] - Af / 2 - 0.3, Cf[1] - Bf / 2 - 0.3, Af + 0.6, Bf + 0.6, "#ffffff"); Wc.rotMascara = (Wc.rotMascara || 0) + 1; }
+Object.keys(xb).forEach(function (zb) {
+var Ab = xb[zb], Bb = Math.round(Ab.reduce(function (Fb, Gb) { return Fb + Gb.va; }, 0) + 1e-9), Cb = 0;
+var Db = Ab.map(function (Fb, Gb) { var Hb = Math.floor(Fb.va + 1e-9); Cb += Hb; return { id: Fb.id, i: Gb, fl: Hb, fr: Fb.va - Hb }; });
+var Eb = Math.max(0, Math.min(Db.length, Bb - Cb));
+Db.slice().sort(function (Fb, Gb) { return (Gb.fr - Fb.fr) || (Fb.i - Gb.i); }).forEach(function (Fb, Gb) { Fb.v = Fb.fl + (Gb < Eb ? 1 : 0); });
+Db.forEach(function (Fb) { yb[Fb.id] = Fb.v; });
 });
-if (!wf && tf.lum) { if (tf.dn) { Wc.dnSemLugar = (Wc.dnSemLugar || 0) + 1; } else if (tf.alt) Wc.altSemLugar = (Wc.altSemLugar || 0) + 1; else Wc.lumSemLugar = (Wc.lumSemLugar || 0) + 1; return; }
-if (!wf) { Re++; return; }
-vf.forEach(function (zf, Af) { rb.texto(wf.c[0], wf.c[1] - wf.h2 / 2 + wf.hh * 0.95 + Af * wf.hh * 1.25, zf, wf.hh, { al: "C", attr: U("ELE-TEXTO") }); });
-Wc.numeros.push({ s: vf.join(" "), x: wf.c[0], y: wf.c[1], tipo: "pt", ref: uf.cen, w: wf.w });
-if (tf.dn) (Wc.dnSoltos = Wc.dnSoltos || []).push(tf.k);
-}
-function sf() {
-Ib("textos");
-Vd();
-cf(sc, rf, function () {
-Kb(null);
-if (sd.teto) Ub.el = 1; if (sd.par) Ub.elw = 1; if (sd.piso) Ub.elp = 1;
-if (Xc.some(function (tf) { return tf.cs && tf.cs.some(function (uf) { return uf.tipos && uf.tipos.length; }); })) Ub.cond = 1;
-df({ nLig: Yb, nTronco: Zb, omitidos: Re, nSimb: nc.length, legUso: Ub, diag: Wc, uso: Xb, lc: Rb });
-});
-}
-cf(Bb, hf, lf);
-return af;
-}
-function cb(rb, sb, tb, ub, vb, wb) {
-var xb = wb.circuitos, yb = 0, zb = Z(wb), Ab = {}, Bb = 9.6, Cb = 2.0;
-zb.linhas.forEach(function (Xb) { Ab[Xb.ci.id] = Xb.ok ? Xb.ci.fases : null; });
-xb.forEach(function (Xb) { if (k(Xb.dim.va)) yb += Xb.dim.va; });
-var Db = xb.length, Eb = tb + 0.24 * vb, Fb = tb + 0.37 * vb, Gb = tb + 0.275 * vb, Hb = tb + 0.325 * vb, Ib = tb + 0.52 * vb, Jb = tb + 0.60 * vb, Kb = tb + 0.725 * vb, Lb = tb + vb - Kb - 1;
-var Mb = ub + 26, Nb = Mb + Db * Bb + 4, Ob = 0.48 * vb;
-B(rb, tb, ub, Ob, Nb - ub + 4, "ELE-QD");
-C(rb, tb + 0.12 * vb * 0.0 + 12, ub + 7, "Painel  QD1" + (wb.quadro && wb.quadro.ambNome ? " (" + j(wb.quadro.ambNome) + ")" : ""), 3.4);
-C(rb, tb + 12, ub + 13.5, "Pot. Instalada", 3.2); C(rb, tb + 52, ub + 13.5, n(yb, 0) + " VA", 3.2);
-C(rb, tb + 12, ub + 20, "Pot. Demanda", 3.2); C(rb, tb + 52, ub + 20, k(wb.demanda.demanda_kVA) ? n(wb.demanda.demanda_kVA * 1000, 0) + " VA" : "não verificado", 3.2, { cor: k(wb.demanda.demanda_kVA) ? undefined : s.vermelho });
-A(rb, Eb, Mb - 3, Eb, Nb, "ELE-BARRA");
-var Pb = {}; i(wb.drs).forEach(function (Xb) { Pb[Xb.id] = Xb; });
-var Qb = xb.filter(function (Xb) { return !Xb.drId; });
-i(wb.drs).forEach(function (Xb) { xb.filter(function (Yb) { return Yb.drId === Xb.id; }).forEach(function (Yb) { Qb.push(Yb); }); });
-var Rb = Mb + Bb / 2, Sb = {}, Tb = {};
-Qb.forEach(function (Xb) {
-var Yb = Xb.dim, Zb = Ab[Xb.id], _b = Xb.drId ? Pb[Xb.drId] : null;
-rb.ponto(Eb, Rb, 1.0);
-if (_b) {
-if (!Sb[_b.id]) {
-Sb[_b.id] = 1; Tb[_b.id] = [Rb];
-A(rb, Eb, Rb, Gb - 4.5, Rb, "ELE-CIRC"); qa(rb, Gb, Rb + 0.5, 6); A(rb, Gb + 4.5, Rb, Hb, Rb, "ELE-CIRC"); rb.ponto(Hb, Rb, 1.0);
-C(rb, Gb, Rb - 4.4, "In:" + (_b.In || "?") + "A-30mA", 1.8, { al: "C", cor: _b.In ? undefined : s.vermelho });
-} else { Tb[_b.id].push(Rb); }
-A(rb, Hb, Rb, Fb - 4.6, Rb, "ELE-CIRC");
-} else A(rb, Eb, Rb, Fb - 4.6, Rb, "ELE-CIRC");
-pa(rb, Fb, Rb, Xb.polos || 1); A(rb, Fb + 4.6, Rb, Kb, Rb, "ELE-CIRC");
-C(rb, Fb, Rb - 6.4, (Xb.polos || "?") + "P/" + (Yb.In || "?") + "A", 1.9, { al: "C", cor: Yb.In ? undefined : s.vermelho });
-na(rb, Ib - 1.6, Rb, 0, 1, "N", 2.0); na(rb, Ib, Rb, 0, 1, "F", 2.0); na(rb, Ib + 1.6, Rb, 0, 1, "F", 2.0); na(rb, Ib + 3.4, Rb, 0, 1, "PE", 2.0);
-C(rb, Ib + 1.2, Rb - 3.6, Xb.id.replace(/^C/, ""), 1.9, { al: "C" }); C(rb, Ib + 1.2, Rb + 3.6, "# " + o(Yb.secao) + "mm²", 1.9, { al: "C", cor: k(Yb.secao) ? undefined : s.vermelho });
-C(rb, Jb, Rb - 1.0, "POT.: (" + n(Yb.va, 0) + " VA)", 1.9, { cor: k(Yb.va) ? undefined : s.vermelho });
-C(rb, Jb + 1.6, Rb + 3.6, Zb ? "FASE " + Zb.split("").join("+") : "SEM FASE", 1.9, { cor: Zb ? undefined : s.vermelho });
-rb.fundo(Kb, Rb - 3.2, Lb, 6.4, "#fff"); B(rb, Kb, Rb - 3.2, Lb, 6.4, "ELE-SIMBOLO");
-var $b = sb.quebrar(Xb.id.replace(/^C/, "") + "-" + Xb.nome, 1.9, Lb - 3);
-if ($b.length > 2) $b = [$b[0], $b[1]];
-$b.forEach(function (ac, bc) { C(rb, Kb + Lb / 2, Rb + (bc - ($b.length - 1) / 2) * 2.5, ac, 1.9, { al: "C", meio: true, cor: Yb.ok ? undefined : s.vermelho }); });
-Rb += Bb;
-});
-Object.keys(Tb).forEach(function (Xb) { var Yb = Tb[Xb]; if (Yb.length > 1) A(rb, Hb, Yb[0], Hb, Yb[Yb.length - 1], "ELE-CIRC"); });
-var Ub = Mb + Db * Bb * 0.55, Vb = tb + 0.12 * vb;
-A(rb, tb - 4, Ub, Eb, Ub, "ELE-CIRC"); pa(rb, tb + 0.055 * vb, Ub, wb.geral.polos || 1); rb.ponto(Vb, Ub, 1.0);
-C(rb, tb + 0.055 * vb, Ub - 5.0, "In " + (wb.geral.In ? wb.geral.In : "?") + " A", 1.9, { al: "C", cor: wb.geral.In ? undefined : s.vermelho });
-if (wb.dps && wb.dps.exigido) {
-A(rb, Vb, Ub, Vb, Ub + 14, "ELE-CIRC"); for (var Wb = 0; Wb < (wb.fases.fases.length); Wb++) na(rb, Vb, Ub + 3 + Wb * 2.0, 1, 0, "F", 2.2); na(rb, Vb, Ub + 3 + wb.fases.fases.length * 2.0, 1, 0, "N", 2.2);
-sa(rb, Vb, Ub + 14);
-C(rb, Vb - 6, Ub + 20, wb.dps.uc_V + " V", 1.9, { al: "D" }); C(rb, Vb - 6, Ub + 24, (wb.dps.classe === "I" ? n(wb.dps.iimp_kA, 1) : wb.dps.in_kA) + " kA", 1.9, { al: "D" });
-}
-return Math.max(Nb, Ub + 36) + 6;
-}
-function db(rb) {
-var sb = rb.D, tb = rb.geo, ub = tb.area, vb = tb.coluna, wb = d(), xb = rb.A, yb = rb.op || {}, zb = [], Ab = rb.pav, Bb = fa(yb);
-var Cb = ub.x + 4, Db = 164, Eb = Cb + Db + 6, Fb = 170, Gb = Eb + Fb + 6, Hb = ub.x + ub.w - 3 - Gb, Ib = ub.y + 3;
-var Jb = ia(sb, wb, Cb, Ib, Db, xb, Bb, zb);
-var Kb = la(sb, wb, Eb, $(sb, wb, Eb, Ib, Fb, xb, zb) + 8, Fb, Bb, zb);
-var Lb = ea(sb, wb, Gb, Ib, Hb, xb, zb) + 6, Mb = W(sb, Gb, va(sb, wb, Gb, Lb, 92, xb) + 3, "Quadro Distribuição", 4.4);
-var Nb = xa(sb, wb, Gb + 100, Lb, Math.min(Hb - 100, 130), xb), Ob = wa(sb, wb, Cb, Jb + 8, Db, xb);
-var Pb = Math.max(Ob, Kb, Mb, Nb);
-if (Pb - ub.y > ub.h * 0.56) return { ok: false, motivo: "as tabelas do topo passam de " + Math.round(Pb - ub.y) + " mm" };
-var Qb = Cb + S.legW + 6, Rb = { x: Qb, y: Pb + 4, w: ub.x + ub.w - 3 - Qb, h: ub.y + ub.h - 2 - (Pb + 4) }, Sb = null;
-if (!rb.semPlanta) {
-var Tb = Wa(xb, Ab, Rb.w - 16, Rb.h - 24);
-if (!Tb || Tb > 100) return { ok: false, dividir: true, motivo: "a planta não cabe até 1:100 ao lado das tabelas (" + (Tb ? "1:" + Tb : "nem 1:250") + ")" };
-if (Tb > 50 && !rb.aceitaReduzida) return { ok: false, dividir: true, motivo: "a planta só cabe a 1:" + Tb + " ao lado das tabelas: vai sozinha numa folha" };
-rb.leg = { x: Cb, y: Pb + 4, w: S.legW, baixo: ub.y + ub.h - 3 }; rb.tituloPlanta = rb.tituloPlanta || "Planta Baixa";
-Sb = Xa(rb, Ab, Rb);
-if (!rb.leg.fim || rb.leg.yReal < Pb + 2) return { ok: false, motivo: "a legenda da planta não cabe" };
-}
-var Ub = cb(sb, wb, vb.x + 3, vb.y + 3, vb.w - 6, xb), Vb = Ub + 2;
-var Wb = F(xb), Xb = vb.w - 8;
-C(sb, vb.x + 4, Vb + 3, "DEMANDA E PADRÃO DE ENTRADA", 3.0, { peso: 0.2 }); Vb += 5.5;
-Wb.esq.concat(Wb.dir).forEach(function (Yb) { wb.quebrar(Yb, S.h, Xb).forEach(function (Zb) { C(sb, vb.x + 4, Vb + S.h, Zb, S.h, { cor: /não verificado|PROVISÓRIO/.test(Zb) ? s.vermelho : undefined }); Vb += S.h * 1.4; }); Vb += 0.8; });
-if (Vb > tb.carimbo.y - 40) return { ok: false, motivo: "o unifilar e o resumo não deixam lugar para as notas" };
-return { ok: true, escala: Sb ? "1:" + Sb.esc : "SEM ESCALA", colY: Vb + 2, pend: zb, esc: Sb ? Sb.esc : null, diag: Sb ? Sb.diag : null };
-}
-function eb(rb, sb, tb, ub) {
-var vb = d(), wb = sb.coluna, xb = sb.carimbo, yb = wb.x + 4, zb = wb.w - 7, Ab = ub != null ? ub : wb.y + 5, Bb = xb.y - 3, Cb = s.hPeq;
-A(rb, wb.x, wb.y, wb.x, xb.y, "ELE-MOLDURA");
-var Db = false;
-tb.forEach(function (Eb) {
-if (Ab + 6 > Bb) { Db = true; return; }
-C(rb, yb, Ab + 3, Eb.titulo, 3, { peso: 0.26, cor: Eb.cor }); Ab += 5.5;
-Eb.itens.forEach(function (Fb, Gb) {
-var Hb = (Gb + 1) + "- ", Ib = vb.largTexto(Hb, Cb);
-vb.quebrar(Fb, Cb, zb - Ib).forEach(function (Jb, Kb) { if (Ab + Cb > Bb) { Db = true; return; } if (!Kb) C(rb, yb, Ab + Cb, Hb, Cb, { cor: Eb.cor }); C(rb, yb + Ib, Ab + Cb, Jb, Cb, { cor: Eb.cor }); Ab += Cb * s.notaLinha; });
-Ab += s.notaEntre;
-});
-Ab += s.blocoEntre;
-});
-return !Db;
-}
-function fb(rb, sb) {
-var tb = f();
-var ub = [
-"Divisão: iluminação separada de tomadas (" + tb.n5410("4.2.5.5") + "); aparelho acima de 10 A em circuito independente (9.5.3.1); tomadas de cozinha, copa e área de serviço em circuitos só delas (9.5.3.2).",
-"Condutores de cobre, isolação PVC 70 °C, 450/750 V" + (Object.keys(rb.cabo1kv || {}).length ? " (nos trechos marcados com cabo 0,6/1 kV, o cabo é o 0,6/1 kV)" : "") + ". Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
-"Queda de tensão: até 4 % no circuito terminal e 5 % do ponto de entrega (6.2.7), cobre a 70 °C (" + tb.RESISTENCIA.fonte + ").",
-"DR 30 mA onde a 5.1.3.2.2 exige; DPS no quadro (5.4.2.1.1; Uc pela Tabela 49).",
-"Cores (6.1.5.3): neutro azul-claro, PE verde; fase vermelho (A, B e C identificadas por anilha) e retorno preto: padrão RA (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
-"Demanda e padrão de entrada: " + tb.CEMIG.fonte + ".",
-"Eletrodutos: corrugado reforçado na laje, corrugado na parede e no forro; DN pelo número de condutores (" + tb.OCUPACAO.fonte + "); caixa de passagem a cada 15 m menos 3 m por curva (6.2.11.1.6 b)."];
-var vb = i(rb.pendencias).map(function (xb) { return xb.texto; }).concat(i(rb.avisos).filter(function (xb) { return /PROVISÓRIO|ESTIMADO/.test(xb); })).concat(i(sb));
-var wb = [{ titulo: "NOTAS", itens: ub }];
-if (vb.length) wb.push({ titulo: "PENDÊNCIAS", itens: vb, cor: s.vermelho });
-return wb;
-}
-function gb(rb, sb) {
-sb = sb || {};
-var tb = [], ub = c(), vb = d();
-if (!ub || !ub.carimboRA || !vb) return { ok: false, folhas: [], avisos: ["Motores de prancha (prancha.js, acopranchas.js) não carregados."] };
-if (!rb || !rb.ok || !i(rb.circuitos).length) return { ok: false, folhas: [], avisos: ["Sem circuitos calculados: rode \"Circuitos e quadro\" antes das pranchas."] };
-var wb = z(), xb = ub.FORMATOS && ub.FORMATOS[sb.formato] ? sb.formato : "A1", yb = ub.geometria(xb, "paisagem", "RA");
-var zb = j(sb.codigo).trim() || "ELE", Ab = (j(sb.revisao).trim() || "R00").toUpperCase(), Bb = j(sb.data).trim() || q();
-var Cb = (rb.quadro && rb.quadro.id ? "QD1" : "QD1"), Db = rb.quadro && rb.quadro.ambNome ? j(rb.quadro.ambNome).toUpperCase() : "";
-var Eb = [];
-function Fb(Wb, Xb, Yb) {
-var Zb = Yb || new vb.Desenho(wb, []), _b = { D: Zb, geo: yb, A: rb, qdNome: Cb, qdAmb: Db }, $b = {}, ac = Eb.length;
-try { $b = Xb(_b) || {}; }
-catch (bc) { tb.push("Folha " + p(ac + 1) + " (" + Wb.titulo + "): " + (bc && bc.message ? bc.message : String(bc))); C(Zb, yb.area.x + 10, yb.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", 4.2, { cor: s.vermelho }); }
-Eb.push({ def: Wb, D: Zb, escala: ($b && $b.escala) || "SEM ESCALA", rotulo: p(ac + 1), res: $b });
-return $b;
-}
-var Gb = !sb.semPlanta && rb.leitura ? L(rb) : [], Hb = null, Ib = "", Jb = null, Kb = false;
-if (sb.folhaUnica !== false && Gb.length) {
-Jb = { D: new vb.Desenho(wb, []), geo: yb, A: rb, qdNome: Cb, qdAmb: Db, op: sb, pav: Gb[0], tituloPlanta: "Planta Baixa" };
-try { Hb = db(Jb); } catch (Wb) { Hb = { ok: false, motivo: Wb && Wb.message ? Wb.message : String(Wb) }; }
-if (Hb.ok && !eb(new vb.Desenho(wb, null), yb, fb(rb, Hb.pend), Hb.colY)) Hb = { ok: false, motivo: "as notas e pendências não cabem na coluna" };
-if (!Hb.ok && Hb.dividir && sb.dividir !== false) {
-var Lb = { D: new vb.Desenho(wb, []), geo: yb, A: rb, qdNome: Cb, qdAmb: Db, op: sb, pav: Gb[0], semPlanta: true };
-var Mb; try { Mb = db(Lb); } catch (Wb) { Mb = { ok: false, motivo: Wb && Wb.message ? Wb.message : String(Wb) }; }
-if (Mb.ok && !eb(new vb.Desenho(wb, null), yb, fb(rb, Mb.pend), Mb.colY)) Mb = { ok: false, motivo: "as notas e pendências não cabem na coluna" };
-if (Mb.ok) { Hb = Mb; Jb = Lb; Kb = true; }
-}
-if (!Hb.ok) { Ib = Hb.motivo; Hb = null; }
-}
-var Nb = false;
-if (Hb) {
-if (Kb) Gb.forEach(function (Wb) { Ob(Wb); });
-Fb({ id: "projeto-eletrico", titulo: Kb ? "QUADRO, DIAGRAMAS E TABELAS" : "PROJETO ELÉTRICO", tipo: "unica" }, function () { return Hb; }, Jb.D);
-} else {
-if (sb.folhaUnica !== false && Gb.length) tb.push("Folha única não coube (" + Ib + "): saiu no modo de várias folhas.");
-Fb({ id: "quadro-cargas", titulo: "QUADRO DE CARGAS E DIAGRAMA UNIFILAR", tipo: "quadro" }, function (Wb) {
-var Xb = G(Wb), Yb = (Xb.yFim || yb.area.y) + 12;
-if (yb.area.y + yb.area.h - Yb >= H(rb)) { I(Wb, Yb); Nb = true; }
-return Xb;
-});
-if (!Nb) { Eb[0].def.titulo = "QUADRO DE CARGAS"; Fb({ id: "unifilar", titulo: "DIAGRAMA UNIFILAR", tipo: "unifilar" }, function (Wb) { return I(Wb); }); }
-}
-function Ob(Wb) {
-Fb({ id: "planta-" + Wb.k, titulo: "PLANTA DE PONTOS E ELETRODUTOS - " + j(Wb.nome).toUpperCase(), tipo: "planta" }, function (Xb) {
-var Yb = Xb.geo.area, Zb = Yb.x + 4 + S.legW + 6;
-Xb.op = sb; Xb.tituloPlanta = "Planta Baixa - " + j(Wb.nome); Xb.leg = { x: Yb.x + 4, y: Yb.y + 4, w: S.legW, baixo: Yb.y + Yb.h - 3 };
-return Xa(Xb, Wb, { x: Zb, y: Yb.y + 2, w: Yb.x + Yb.w - 3 - Zb, h: Yb.h - 4 });
-});
-}
-Gb.forEach(function (Wb, Xb) {
-if (Kb || (Hb && Xb === 0)) return;
-Fb({ id: "planta-" + Wb.k, titulo: "PLANTA DE PONTOS E ELETRODUTOS - " + j(Wb.nome).toUpperCase(), tipo: "planta" }, function (Yb) {
-if (!Hb) return M(Yb, Wb);
-var Zb = Yb.geo.area, _b = Zb.x + 4 + S.legW + 6;
-Yb.op = sb; Yb.tituloPlanta = "Planta Baixa - " + j(Wb.nome); Yb.leg = { x: Zb.x + 4, y: Zb.y + 4, w: S.legW, baixo: Zb.y + Zb.h - 3 };
-return Xa(Yb, Wb, { x: _b, y: Zb.y + 2, w: Zb.x + Zb.w - 3 - _b, h: Zb.h - 4 });
-});
-});
-var Pb = sb.empresa, Qb = Pb && typeof Pb === "object" ? Pb : null, Rb = Ab.replace(/^R/i, "") || "00";
-var Sb = ub.normalizar({ id: "elepranchas", nome: "Projeto elétrico", formato: xb, orientacao: "paisagem", origem: "ele",
-carimbo: { modelo: "RA", empresa: Qb ? "" : j(Pb), responsavel: j(sb.responsavel), registro: j(sb.registro), titulo: j(sb.tituloProfissional),
-obra: j(sb.obra), proprietario: j(sb.proprietario), contratante: j(sb.contratante), local: j(sb.local),
-codigo: zb, data: Bb, revisoes: [[Rb, j(sb.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", Bb]] },
-folhas: Eb.map(function (Wb, Xb) { return { id: Wb.def.id, n: Xb + 1, conteudo: Wb.def.titulo, escala: Wb.escala, numero: zb + " " + Ab }; }) });
-var Tb = { folhas: [], sobreposicoes: 0 }, Ub = Eb.length;
-var Vb = Eb.map(function (Wb, Xb) {
-var Yb = Wb.D, Zb = Sb.folhas[Xb], _b = yb.papel.w, $b = yb.papel.h, ac = yb.moldura, bc = new vb.Desenho(wb, null);
-B(bc, ac.x, ac.y, ac.w, ac.h, "ELE-MOLDURA");
-if (!eb(bc, yb, fb(rb, Wb.res && Wb.res.pend), Wb.res && Wb.res.colY) && Xb === 0) tb.push("Notas e pendências não couberam inteiras na coluna: veja o memorial.");
-vb.carimbo(bc, Sb, Zb, yb, Qb, sb.logo || null, Wb.rotulo + "/" + p(Ub));
-var cc = zb + "-" + Wb.rotulo;
-var dc = '<svg xmlns="http://www.w3.org/2000/svg" width="' + l(_b) + 'mm" height="' + l($b) + 'mm" viewBox="0 0 ' + l(_b) + " " + l($b) + '" font-family="' + r + '" data-folha="' + m(Wb.def.id) + '" data-numero="' + m(cc) + '">' +
-"<title>" + m(cc + " - " + Wb.def.titulo + " - " + Ab) + "</title>" + '<rect x="0" y="0" width="' + l(_b) + '" height="' + l($b) + '" fill="#fff"/>' +
-'<g data-corpo="1">' + Yb.svg() + '</g><g data-folha-moldura="1">' + bc.svg() + "</g></svg>";
-var ec = Yb.caixas || [], fc = vb.sobreposicoes(ec);
-Tb.folhas.push({ numero: cc, textos: ec.length, sobreposicoes: fc.length, pares: fc.slice(0, s.parEx) });
-Tb.sobreposicoes += fc.length;
-if (fc.length) tb.push("Folha " + cc + ": " + fc.length + " par(es) de textos sobrepostos (ex.: " + fc.slice(0, s.parAviso).map(function (gc) { return gc[0] + " x " + gc[1]; }).join("; ") + ").");
-return { diagPlanta: Wb.res && Wb.res.diag, id: Wb.def.id, rotulo: Wb.rotulo, numero: cc, titulo: Wb.def.titulo, formato: xb, escala: Wb.escala, svg: dc, caixasTexto: ec };
-});
-Vb.forEach(function (Wb) { if (/NaN|undefined/.test(Wb.svg)) tb.push("Folha " + Wb.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-return { ok: true, folhas: Vb, avisos: tb, verificacao: Tb };
-}
-function hb(rb) { var sb = {}, tb = /([\w:-]+)="([^"]*)"/g, ub; while ((ub = tb.exec(rb))) sb[ub[1]] = ub[2]; return sb; }
-function ib(rb) { return j(rb).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
-function jb(rb) { var sb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(j(rb)); return sb ? [parseInt(sb[1], 16), parseInt(sb[2], 16), parseInt(sb[3], 16)] : null; }
-function kb(rb) {
-var sb = jb(rb); if (!sb) return 7; var tb = sb[0], ub = sb[1], vb = sb[2];
-if (tb === ub && ub === vb) return tb < 40 ? 7 : (tb > 215 ? 7 : 8);
-if (Math.max(tb, ub, vb) - Math.min(tb, ub, vb) < 14) return Math.max(tb, ub, vb) < 120 ? 7 : 8;
-var wb = Math.max(tb, ub, vb), xb = [[255, 0, 0, 1], [255, 255, 0, 2], [0, 255, 0, 3], [0, 255, 255, 4], [0, 0, 255, 5], [255, 0, 255, 6]], yb = 7, zb = 1e9;
-xb.forEach(function (Ab) { var Bb = Math.pow(tb / wb * 255 - Ab[0], 2) + Math.pow(ub / wb * 255 - Ab[1], 2) + Math.pow(vb / wb * 255 - Ab[2], 2); if (Bb < zb) { zb = Bb; yb = Ab[3]; } });
 return yb;
 }
-function lb(rb) {
-var sb = {}; [S.fillA, S.fillB, S.fillC, S.fillF].forEach(function (Ab) { sb[Ab.toLowerCase()] = 1; });
-var tb = h(); if (!tb || !rb || !rb.ok || !rb.folhas.length) return null;
-var ub = tb.novoDoc({ unidade: "mm" }), vb = z(), wb = d(), xb = 0; ub.escala = 1;
-function yb(Ab, Bb, Cb) {
-var Db = Bb ? (/MOLDURA/.test(Ab || "") ? "FOLHA-MOLDURA" : "FOLHA-CARIMBO") : (/^ELE-/.test(Ab || "") ? Ab : "ELE-SIMBOLO"), Eb = vb.camadas[Db] || {};
-ub.especificar(Db, Eb.mm || +Cb["stroke-width"] || 0.18, (Cb["stroke-dasharray"] || Eb.dash) ? "TRACEJADO" : null, Db === "ELE-PEND" ? 1 : (Db === "ELE-PE" ? 3 : (!Bb && Eb.cor ? kb(Eb.cor) : 7)));
-return ub.camada(Db);
+function Da(wb) {
+var xb = Ca(wb), yb = {}, zb = {}, Ab = [], Bb = {}, Cb = [], Db = 0;
+i(wb && wb.leitura && wb.leitura.ambientes).forEach(function (Eb) { yb[Eb.id] = j(Eb.nome); });
+i(wb && wb.pontos).forEach(function (Eb) {
+if (Eb.kind !== "luz") return;
+var Fb = xb[Eb.id] != null ? xb[Eb.id] : (k(Eb.va) ? Math.round(Eb.va) : null);
+if (Fb != null) {
+var Gb = Eb.amb == null || !yb[Eb.amb] ? "~fora" : Eb.amb;
+if (!zb[Gb]) { zb[Gb] = { id: Gb, nome: Gb === "~fora" ? "Fora dos ambientes lidos" : yb[Eb.amb], vas: [], soma: 0 }; Ab.push(Gb); }
+zb[Gb].vas.push(Fb); zb[Gb].soma += Fb;
 }
-function zb(Ab, Bb, Cb) { var Db = jb(Bb); if (Ab && !Cb && Db && Math.max(Db[0], Db[1], Db[2]) >= 60 && !(Db[0] === Db[1] && Db[1] === Db[2])) Ab.cor = Bb; return Ab; }
-rb.folhas.forEach(function (Ab) {
-var Bb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(Ab.svg) || [], Cb = +Bb[1] || 0, Db = +Bb[2] || 0, Eb = Ab.svg.indexOf('<g data-folha-moldura="1">');
-function Fb(cc, dc) { return [xb + (+cc), Db - (+dc)]; }
-var Gb = /<(line|polygon|polyline|rect|circle|text)\b([^>]*?)(\/?)>([^<]*)/g, Hb;
-while ((Hb = Gb.exec(Ab.svg))) {
-var Ib = Hb[1], Jb = hb(Hb[2]), Kb = Jb.stroke && Jb.stroke !== "none" ? Jb.stroke : null, Lb = Eb >= 0 && Hb.index > Eb, Mb = Jb["data-cam"];
-if (Ib === "line" && Kb) { var Nb = Fb(Jb.x1, Jb.y1), Ob = Fb(Jb.x2, Jb.y2); zb(ub.linha(yb(Mb, Lb, Jb), Nb[0], Nb[1], Ob[0], Ob[1]), Kb, Lb); }
-else if ((Ib === "polygon" || Ib === "polyline") && Kb) zb(ub.poli(yb(Mb, Lb, Jb), j(Jb.points).trim().split(/\s+/).map(function (cc) { var dc = cc.split(","); return Fb(dc[0], dc[1]); }), Ib === "polygon"), Kb, Lb);
-else if (Ib === "rect" && (Kb || sb[String(Jb.fill || "").toLowerCase()])) {
-var Pb = +Jb.x, Qb = +Jb.y, Rb = +Jb.width, Sb = +Jb.height, Tb = [Fb(Pb, Qb), Fb(Pb + Rb, Qb), Fb(Pb + Rb, Qb + Sb), Fb(Pb, Qb + Sb)];
-var Ub = String(Jb.fill || "").toLowerCase(); if (sb[Ub]) ub.hachura(ub.camada("ELE-FASE-COR", 0.13, null, 8), [Tb], null, true, { cor: Ub });
-if (Kb) ub.poli(yb(Mb, Lb, Jb), Tb, true);
-}
-else if (Ib === "polygon" && Jb["data-qr"]) ub.hachura(ub.camada("ELE-QR", 0.13, null, 7), [j(Jb.points).trim().split(/\s+/).map(function (cc) { var dc = cc.split(","); return Fb(dc[0], dc[1]); })], null, true);
-else if (Ib === "circle" && Kb) { var Vb = Fb(Jb.cx, Jb.cy); zb(ub.circulo(yb(Mb, Lb, Jb), Vb[0], Vb[1], +Jb.r), Kb, Lb); }
-else if (Ib === "text" && Hb[3] !== "/") {
-var Wb = ib(Hb[4]); if (!Wb.trim()) continue;
-var Xb = Fb(Jb.x, Jb.y), Yb = Jb["text-anchor"], Zb = +Jb["font-size"], _b = Jb.fill && Jb.fill !== "none" ? jb(Jb.fill) : null, $b = !!_b && _b[0] - _b[1] > 60;
-var ac = ub.camada(Lb ? ($b ? "FOLHA-TEXTO-PEND" : "FOLHA-TEXTO") : ($b ? "ELE-TEXTO-PEND" : "ELE-TEXTO"), 0.18, null, $b ? 1 : 7);
-if (Yb === "end") Xb = [Xb[0] - wb.largTexto(Wb, Zb), Xb[1]];
-var bc = /rotate\((-?[\d.]+)/.exec(Jb.transform || ""); ub.texto(ac, Xb[0], Xb[1], Zb * s.letraDxf, Wb, bc ? -Number(bc[1]) : 0, Yb === "middle");
-}
-}
-xb += Cb + 40;
+var Hb = j(Eb.lumTipo) || "Luminária (tipo não informado)", Ib = k(Eb.potLamp) ? Eb.potLamp : 0, Jb = k(Eb.fluxoLm) ? Eb.fluxoLm : 0, Kb = j(Eb.lumSinapi), Lb = [Hb, Ib, Jb, Kb].join("|");
+var Mb = Bb[Lb] || (Bb[Lb] = { tipo: Hb, w: Ib, lm: Jb, sinapi: Kb, qtd: 0, vmin: null, vmax: null });
+if (!Mb.qtd) Cb.push(Lb); Mb.qtd++; Db++;
+if (Fb != null) { Mb.vmin = Mb.vmin == null ? Fb : Math.min(Mb.vmin, Fb); Mb.vmax = Mb.vmax == null ? Fb : Math.max(Mb.vmax, Fb); }
 });
-return tb.escrever(ub);
+return { ambientes: Ab.map(function (Eb) { var Fb = zb[Eb]; Fb.texto = Fb.nome + ": " + Fb.vas.join(" + ") + " = " + Fb.soma + " VA"; return Fb; }), luminarias: Cb.map(function (Eb) { return Bb[Eb]; }), totalLuminarias: Db };
 }
-function mb(rb, sb) {
-if (!rb || !rb.ok) return null;
-if (sb === "svg") return rb.folhas.map(function (ub) { return { nome: ub.numero + " " + ub.titulo + ".svg", svg: ub.svg }; });
-if (sb === "pdf") { var tb = g(); return tb ? tb.pdf(rb.folhas.map(function (ub) { return ub.svg; }), { titulo: "Projeto elétrico" }) : null; }
-if (sb === "dxf") return lb(rb);
+function Ea(wb, xb) { var yb = wb && wb.criterios; return yb && yb.alturaMedia && yb.alturaBaixa && yb.alturaAlta ? yb : (xb && xb.criteriosObra ? xb.criteriosObra() : (xb && xb.criterios ? xb.criterios() : {})); }
+function Fa(wb, xb, yb) {
+var zb = { F: 0, N: 0, PE: 0, R: 0 }, Ab = false;
+i(wb.porTrecho && wb.porTrecho[yb]).forEach(function (Bb) { var Cb = xb[Bb], Db = Cb && Cb.cond && Cb.cond[yb]; if (Db) { Ab = true; zb.F += Db.F || 0; zb.N += Db.N || 0; zb.PE += Db.PE || 0; zb.R += Db.R || 0; } });
+return Ab ? zb : null;
+}
+var Ga = b("EleSimbolos", "./elesimbolos.js"), Ha = Ga.classeAlt, Ia = Ga.ampDe, Ja = Ga.intTipo;
+var Ka = Ga.criar({ L: A, T: C, cm: U, hPl: R, largTexto: function (wb, xb) { return d().largTexto(wb, xb); }, C_TOM: v, C_INT: w, C_LUZ: x, C_QD: y });
+var La = Ka.simTomada, Ma = Ka.simPontoForca, Na = Ka.simLuz, Oa = Ka.simFita, Pa = Ka.simInt, Qa = Ka.simQuadro;
+function Ra(wb, xb, yb, zb, Ab, Bb, Cb, Db) {
+var Eb = Db ? 9.6 : 7.4, Fb = Db ? 2.7 : R(1.9), Gb = zb;
+Bb.forEach(function (Hb) {
+var Ib = Hb.k, Jb = Hb.h2 ? Hb.h2 * (Db ? 1.2 : 1) : Eb, Kb = yb + 11, Lb = Gb + Eb / 2;
+B(wb, yb, Gb, Ab, Jb, "ELE-LEGENDA");
+if (Ib === "tug") La(wb, Kb - 2.7, Lb, Hb.classe, Hb.amp, Hb.piso, 0);
+else if (Ib === "luz") Na(wb, Kb, Lb, "100", "1", "a", false, 0);
+else if (Ib === "fita") Oa(wb, [Kb - 7, Lb], [Kb + 7, Lb]);
+else if (Ib === "luzp") { Na(wb, Kb - 1, Lb + 3.4, "100", "1", "a", true, -Math.PI / 2, true); C(wb, Kb + 4.2, Lb - 0.4, "100", 3.0); C(wb, Kb + 4.2, Lb + 3.2, "1 a", 3.0); }
+else if (Ib === "int") Pa(wb, Kb - 3, Lb, Hb.letras, Hb.tipo, 0);
+else if (Ib === "tue") Ma(wb, Kb - 2.7, Lb, false, 0);
+else if (Ib === "ld") { Ma(wb, Kb - 2.7, Lb, true, 0); C(wb, Kb - 4.5, Lb + 3.4, "h=\"x\"m", R(1.5)); }
+else if (Ib === "cp") B(wb, Kb - 1.1, Lb - 1.1, 2.2, 2.2, "ELE-PONTO");
+else if (Ib === "qd") { B(wb, Kb - 3.5, Lb - 1.15, 7, 2.3, "ELE-PONTO"); wb.cheio([[Kb - 3.5, Lb + 1.15], [Kb + 3.5, Lb - 1.15], [Kb + 3.5, Lb + 1.15]], y, U("ELE-PONTO")); A(wb, Kb - 6.5, Lb, Kb - 3.5, Lb, "ELE-PONTO"); A(wb, Kb + 3.5, Lb, Kb + 6.5, Lb, "ELE-PONTO"); }
+else if (Ib === "el") A(wb, Kb - 6, Lb, Kb + 6, Lb, "ELE-ELETRODUTO");
+else if (Ib === "elw") A(wb, Kb - 6, Lb, Kb + 6, Lb, "ELE-ELETRODUTO-PAR");
+else if (Ib === "elp") A(wb, Kb - 6, Lb, Kb + 6, Lb, "ELE-ELETRODUTO-PISO");
+else if (Ib === "sb") wb.circ(Kb, Lb, 0.9, "ELE-ELETRODUTO", U("ELE-ELETRODUTO"));
+else if (Ib === "med") { B(wb, Kb - 6, Lb - 2.4, 12, 4.8, "ELE-PONTO"); C(wb, Kb - 5, Lb - 0.4, "MED", R(1.6)); }
+else if (Ib === "cond") { A(wb, Kb - 7, Lb, Kb + 7, Lb, "ELE-ELETRODUTO"); na(wb, Kb - 4.5, Lb, 1, 0, "F", 1.6); na(wb, Kb - 1.5, Lb, 1, 0, "N", 1.6); na(wb, Kb + 1.7, Lb, 1, 0, "PE", 1.6); na(wb, Kb + 4.7, Lb, 1, 0, "R", 1.6); }
+var Mb = xb.quebrar(Hb.t, Fb, Ab - 26);
+Mb.forEach(function (Nb, Ob) { C(wb, yb + 23, Lb + (Ob - (Mb.length - 1) / 2) * Fb * 1.42, Nb, Fb, { meio: true }); });
+Gb += Jb;
+});
+void Cb;
+return W(wb, yb, Gb + 2, "Legenda Planta Baixa", 4.6);
+}
+function Sa(wb) {
+var xb = function (zb) { var Ab = wb[zb]; return Ab ? "a " + Math.round(Ab.valor * 100) + "cm do piso acabado" : "a \"x\" cm do piso acabado"; }, yb = [];
+[10, 20].forEach(function (zb) {
+[["baixa", "Baixa", "alturaBaixa"], ["media", "Média", "alturaMedia"], ["alta", "Alta", "alturaAlta"]].forEach(function (Ab) { yb.push({ k: "tug", classe: Ab[0], amp: zb, t: "Tomada " + Ab[1] + " 2P+T, " + zb + "A, " + xb(Ab[2]) }); });
+});
+yb.push({ k: "tug", classe: "baixa", amp: 10, piso: true, t: "Tomada de Piso 2P+T, 10A" }); yb.push({ k: "tug", classe: "baixa", amp: 20, piso: true, t: "Tomada de Piso 2P+T, 20A" });
+yb.push({ k: "tue", t: "Ponto de Força (tomada de uso específico), a \"x\" cm do piso acabado" }); yb.push({ k: "ld", h2: 10.4, t: "Ponto de Força com saída de fio (ligação direta), a \"x\" cm do piso acabado" });
+yb.push({ k: "int", tipo: "s", letras: ["a"], h2: 8, t: "Interruptor simples de uma seção" }); yb.push({ k: "int", tipo: "s", letras: ["a", "b"], h2: 11, t: "Conjunto de 2 Interruptores simples" });
+yb.push({ k: "int", tipo: "s", letras: ["a", "b", "c"], h2: 12, t: "Conjunto de 3 Interruptores simples" }); yb.push({ k: "int", tipo: "p", letras: ["a"], h2: 8, t: "Interruptor paralelo (three-way)" });
+yb.push({ k: "int", tipo: "i", letras: ["a"], h2: 8, t: "Interruptor intermediário (four-way) - S4w" });
+yb.push({ k: "cond", t: "Condutores Fase, Neutro, Terra e Retorno, respectivamente" });
+yb.push({ k: "luz", h2: 12, t: "Ponto de luz embutido no teto" }); yb.push({ k: "luzp", h2: 12, t: "Ponto de luz na parede, a \"x\" cm do piso acabado" });
+yb.push({ k: "fita", t: "Fita de LED (sanca), no comprimento real; o círculo na ponta é o ponto do driver" });
+yb.push({ k: "el", t: "Eletroduto corrugado flexível sobre o forro ou na laje (teto)" }); yb.push({ k: "elw", t: "Eletroduto corrugado flexível embutido na parede" }); yb.push({ k: "elp", t: "Eletroduto embutido no piso" });
+yb.push({ k: "cp", t: "Caixa de passagem" }); yb.push({ k: "sb", t: "Subida / descida de eletroduto na parede" });
+yb.push({ k: "qd", h2: 9, t: "Quadro de distribuição de luz e força embutido" }); yb.push({ k: "med", t: "Caixa para medidor" });
+return yb;
+}
+function Ta(wb, xb) {
+if (!xb) return wb;
+var yb = function (Ab) {
+if (Ab.k === "tug") return "tug:" + Ab.classe + ":" + Ab.amp + ":" + (Ab.piso ? 1 : 0);
+if (Ab.k === "int") return "int:" + (Ab.tipo === "p" ? "p:1" : Ab.tipo === "i" ? "i:1" : "s:" + Ab.letras.length);
+return Ab.k;
+};
+var zb = wb.filter(function (Ab) { return xb[yb(Ab)]; });
+return zb.length ? zb : wb;
+}
+function Ua(wb, xb, yb, zb, Ab, Bb, Cb, Db, Eb) {
+var Fb = Q; Q = k(Bb) ? Bb : 2.0;
+try { var Gb = b("EleRegras", "./eleregras.js"), Hb = Ea(Ab, Gb); return Ra(wb, d(), xb, yb, zb, Db ? Sa(Hb) : Ta(Sa(Hb), Cb), Ab, Eb); }
+finally { Q = Fb; }
+}
+function Va(wb, xb) {
+var yb = wb.leitura || {}, zb = [];
+Object.keys(yb.porParede || {}).forEach(function (Cb) { var Db = yb.porParede[Cb]; if ((Db.pav || 0) === xb.k && i(Db.pts).length >= 3) i(Db.pts).forEach(function (Eb) { zb.push(Eb); }); });
+i(yb.ambientes).filter(function (Cb) { return (Cb.pav || 0) === xb.k; }).forEach(function (Cb) { i(Cb.pts).forEach(function (Db) { zb.push(Db); }); });
+if (!zb.length) return null;
+var Ab = zb.map(function (Cb) { return Cb[0]; }), Bb = zb.map(function (Cb) { return Cb[1]; });
+return { dx: Math.max.apply(null, Ab) - Math.min.apply(null, Ab), dz: Math.max.apply(null, Bb) - Math.min.apply(null, Bb) };
+}
+function Wa(wb, xb, yb, zb) {
+var Ab = Va(wb, xb); if (!Ab) return null;
+for (var Bb = 0; Bb < J.escalasU.length; Bb++) { var Cb = 1000 / J.escalasU[Bb]; if (Ab.dx * Cb <= yb && Ab.dz * Cb <= zb) return J.escalasU[Bb]; }
 return null;
 }
-function nb(rb, sb) {
-var tb = b("EleMemorial", "./elememorial.js");
-if (tb && tb.gerar && rb && rb.ok) { var ub = tb.gerar(rb, sb); if (ub && ub.ok) return ub; }
-return ob(rb, sb);
+function Xa(wb, xb, yb) {
+var zb = wb.D, Ab = yb, Bb = d(), Cb = wb.A, Db = Cb.leitura || {}, Eb = b("EleRegras", "./eleregras.js"), Fb = Ea(Cb, Eb), Gb = Eb;
+var Hb = Ya(Cb, xb); if (!Hb) return { escala: "SEM ESCALA" };
+var Ib = Hb.x0, Jb = Hb.x1, Kb = Hb.z0, Lb = Hb.z1;
+var Mb = Ab.w - 16, Nb = Ab.h - 24, Ob = J.escalasU[J.escalasU.length - 1];
+for (var Pb = 0; Pb < J.escalasU.length; Pb++) { var Qb = 1000 / J.escalasU[Pb]; if ((Jb - Ib) * Qb <= Mb && (Lb - Kb) * Qb <= Nb) { Ob = J.escalasU[Pb]; break; } }
+var Rb = 1000 / Ob, Sb = Ab.x + 8 + (Mb - (Jb - Ib) * Rb) / 2, Tb = Ab.y + 4 + Math.max(0, (Nb - (Lb - Kb) * Rb) / 2);
+var Ub = ab(zb, Cb, xb, { k: Rb, x0: Ib, z0: Kb, ox: Sb, oy: Tb, areaD: [Ab.x + 2, Ab.y + 2, Ab.x + Ab.w - 2, Ab.y + Ab.h - 18], estado: wb.op && wb.op.estado });
+var Vb = Ub.nLig, Wb = Ub.nTronco, Xb = Ub.omitidos, Yb = Ub.legUso, Zb = Ub.diag, _b = Ub.lc || {};
+var $b = wb.legendaCompleta ? Sa(Fb) : Ta(Sa(Fb), Yb);
+var ac = wb.leg || {}, bc = Ra(new Bb.Desenho(zb.E, []), Bb, 0, 0, ac.w || S.legW, $b, Cb), cc = Math.max(ac.y != null ? ac.y : Ab.y, (ac.baixo != null ? ac.baixo : Ab.y + Ab.h) - bc);
+ac.hLeg = bc; ac.yReal = cc; ac.fim = Ra(zb, Bb, ac.x != null ? ac.x : Ab.x, cc, ac.w || S.legW, $b, Cb); wb.legItens = $b;
+var dc = wb.tituloPlanta || "Planta Baixa", ec = Ab.y + Ab.h - 12;
+ec = W(zb, Ab.x + 2, ec, dc, 5.2); C(zb, Ab.x + 4, ec + 3.4, "1 : " + Ob, 2.8);
+Bb.quebrar(Vb + " ligação(ões) de desenho (" + Wb + " tronco(s) a partir do QD) e " + (Cb.pontos.filter(function (fc) { return (fc.pav || 0) === xb.k && fc.caixaP; }).length) + " ponto(s) neste pavimento" + (Xb ? "; " + Xb + " rótulo(s) sem lugar livre (a linha não pode ser coberta): ver as tabelas" : "") + ". Traçado de desenho ponto a ponto (representação): os metros de eletroduto e de cabo das listas vêm do modelo 3D." + (_b.semVinculo ? " Letra de comando: " + _b.semVinculo + " luminária(s) sem vínculo interruptor-luminária no modelo: letra pela ordem do interruptor no ambiente." : " Letra de comando: pelo vínculo interruptor-luminária do modelo."), 1.6, Ab.w - 16 - Bb.largTexto(dc, 5.2)).forEach(function (fc, gc) { C(zb, Ab.x + 8 + Bb.largTexto(dc, 5.2), Ab.y + Ab.h - 8 + gc * 2.2, fc, 1.6); });
+void Yb;
+return { escala: "1:" + Ob, eletrodutos: Vb, pontos: Ub.nSimb, esc: Ob, diag: Zb };
 }
-function ob(rb, sb) {
-sb = sb || {};
-var tb = f(), ub = [];
-if (!rb || !rb.ok) return { titulo: "Memorial descritivo e de cálculo — instalações elétricas", secoes: [], html: "", texto: "" };
-var vb = rb.demanda, wb = vb.entrada, xb = rb.criterios;
-ub.push({ titulo: "1. Normas e ressalva", itens: [
-"ABNT NBR 5410 — Instalações elétricas de baixa tensão. " + tb.NORMA.ressalva,
-tb.CEMIG.fonte + " — tipo de fornecimento, padrão de entrada e cálculo da demanda (PDF público da CEMIG).",
-"SINAPI MG 06/2026 (não desonerado) — orçamento. Fabricantes: " + tb.FONTES.SIL + "; " + tb.FONTES.PLASTUBOS + "; " + tb.FONTES.LAPP + ".",
-"NR-10 (projeto sob responsabilidade de profissional legalmente habilitado; circuitos identificados; desligamento com impedimento de reenergização)."] });
-ub.push({ titulo: "2. Fornecimento e demanda", itens: [
-"Tensão " + xb.tensaoFN.valor + "/" + xb.tensaoFF.valor + " V (rede secundária da CEMIG). Esquema de aterramento adotado: TN-S a partir do quadro (critério RA — conferir com o padrão da CEMIG).",
-"Potência instalada: " + n(vb.cargaInstalada_kW, 2) + " kW, dos quais iluminação e tomadas " + n(vb.luzTomadas_kW, 2) + " kW (carga mínima de iluminação da NBR 5410 9.5.2.1.2 e das tomadas 9.5.2.2.2, ou a dos aparelhos — a maior).",
-"Demanda provável (ND-5.1 " + tb.CEMIG.demanda.item + ", " + tb.CEMIG.demanda.formula + "): a = " + n(vb.a, 2) + " kVA (fator " + n(vb.fdLuzTomadas, 2) + " da " + tb.CEMIG.tabela10.item + ", kVA = kW/0,92); b1 (chuveiros) = " + n(vb.b1, 2) + "; b3 (fornos e fogões, " + tb.CEMIG.tabela12.item + ") = " + n(vb.b3, 2) + "; b4 (lavar/secar) = " + n(vb.b4, 2) + "; b5 (demais) = " + n(vb.b5, 2) + "; c (ar-condicionado) = " + n(vb.c, 2) + "; d (motores) = " + n(vb.d, 2) + " — fatores da " + tb.CEMIG.tabela13.item + ". D = " + n(vb.demanda_kVA, 2) + " kVA.",
-vb.tipo ? "Fornecimento tipo " + vb.tipo + ": " + vb.motivoTipo + "." : "Fornecimento: " + vb.motivoTipo + ".",
-wb ? "Padrão de entrada (" + wb.tabela + ", valores mínimos): faixa " + wb.faixa + ", disjuntor termomagnético IEC " + wb.disjuntor_A + " A curva C ou D pós-medidor, " + wb.fios + " fios, cobre " + wb.condutor_mm2 + " mm² (cabo), eletroduto PVC " + wb.eletrodutoPVC_mm + " mm ou aço " + wb.eletrodutoAco_mm + " mm, " + wb.hastes + " haste(s), aterramento cobre nu " + wb.aterramento_mm2 + " mm², condutor de proteção " + wb.pe_mm2 + " mm². Poste, caixa de medição e afastamentos: capítulo 7 e desenhos 66-67 da ND-5.1 (não transcritos — conferir)." : "Padrão de entrada: não verificado."] });
-ub.push({ titulo: "3. Quadro de distribuição", itens: [
-(rb.quadro && rb.quadro.regra ? "Posição: " + rb.quadro.regra + "." : "Posição: a do modelo.") + " Local de fácil acesso, identificado (" + tb.n5410("6.5.4.8 e 6.5.4.9") + ").",
-"Disjuntor geral " + (rb.geral.In ? rb.geral.In + " A, " + rb.geral.polos + " polos" : "não verificado") + "; " + rb.geral.regra + ".",
-"Alimentador: " + (rb.alimentador.secao ? o(rb.alimentador.secao) + " mm² (fases e neutro) + PE " + o(rb.alimentador.pe) + " mm², " + n(rb.alimentador.comprimento, 1) + " m" + (rb.alimentador.provisorio ? " (PROVISÓRIO: o padrão de entrada não está no modelo — " + xb.alimentadorComprimento.fonte + ")" : "") + ", queda " + n(rb.alimentador.dv, 2) + " % (Tabela 36 B1, " + rb.alimentador.nCarr + " condutores carregados)." : "não verificado."),
-"Espaços: " + rb.modulos + " módulos (disjuntores, DR, DPS, geral e reserva de " + rb.reserva + " pela " + tb.T59.item + ")" + (rb.quadroModelo ? " — quadro de " + rb.quadroModelo.espacos + " espaços (SINAPI " + rb.quadroModelo.codigo + ")." : "."),
-rb.dps.exigido ? "DPS: " + rb.dps.regra + "." : "DPS: não adotado (" + xb.dpsAQ2.fonte + ").",
-"DR 30 mA por grupo de até " + xb.drCircuitosMax.valor + " circuitos, ligados ao barramento depois do disjuntor geral: o DR não se protege contra sobrecarga, então a corrente nominal dele cobre a soma dos disjuntores a jusante, limitada à do geral (" + tb.n5410("6.3.6.2.2 a)") + "; critério RA conservador). Não há DR em série: a seletividade entre DR (6.3.6.3) não se aplica — havendo DR geral a montante, ele precisa de IΔn de pelo menos 3 × 30 mA e de não atuar antes do de 30 mA — o tipo S é a forma usual (6.3.6.3.2 e a NOTA).",
-"Temperatura de referência dos condutores " + xb.tempAmbiente.valor + " °C (Tabela 40): no entreforro sob telhado sem ventilação a temperatura pode passar disso — confira e, se passar, ajuste em Critérios dos circuitos (o fator da Tabela 40 cai a 0,87 a 40 °C)."] });
-var yb = rb.circuitos.map(function (Db) {
-var Eb = Db.dim;
-return Db.id + " — " + Db.nome + ": " + n(Eb.va, 0) + " VA em " + Db.tensao + " V (" + (Db.fases || "fase não verificada") + "), IB = " + n(Eb.ib, 2) + " A; método " + Eb.metodo.ref + " (Tabela 33 nº " + Eb.metodo.metodo + ", " + Eb.metodo.apl + "), " + Eb.nAgrup + " circuito(s) no eletroduto mais cheio (FA " + n(Eb.fa, 2) + ", Tabela 42" + (Eb.desprezado ? "; desprezado no agrupamento dos outros pela 6.2.5.5.2" : "") + "), FT " + n(Eb.ft, 2) + " (Tabela 40, " + xb.tempAmbiente.valor + " °C); " +
-"seção " + o(Eb.secao) + " mm² (mínimo " + o(Eb.secMin) + " — Tabela 47), Iz corrigida " + n(Eb.izc, 1) + " A; disjuntor " + Eb.In + " A " + Db.polos + "P (IB ≤ In ≤ Iz — 5.3.4.1); queda " + n(Eb.dv, 2) + " % em " + n(Eb.L, 1) + " m" + (Eb.estimado ? " (comprimento ESTIMADO)" : "") + " (limite " + n(Eb.limiteQueda, 2) + " % — 6.2.7); PE " + o(Eb.pe) + " mm² (Tabela 58)" +
-(Db.drId ? "; DR " + Db.drId + " 30 mA (5.1.3.2.2 " + Db.dr.map(function (Fb) { return Fb + ")"; }).join(", ") + ")" : "") + (Eb.ok ? "." : ". NÃO ATENDE: " + Eb.motivos.join("; ") + ".");
+function Ya(wb, xb, yb) {
+var zb = wb.leitura || {}, Ab = [];
+Object.keys(zb.porParede || {}).forEach(function (Db) { var Eb = zb.porParede[Db]; if ((Eb.pav || 0) === xb.k && i(Eb.pts).length >= 3) i(Eb.pts).forEach(function (Fb) { Ab.push(Fb); }); });
+if (yb) i(zb.paredesPlanta).forEach(function (Db) { if ((Db.pav || 0) === xb.k && i(Db.pts).length >= 3) i(Db.pts).forEach(function (Eb) { Ab.push(Eb); }); });
+i(zb.ambientes).forEach(function (Db) { if ((Db.pav || 0) === xb.k) i(Db.pts).forEach(function (Eb) { Ab.push(Eb); }); });
+if (!Ab.length) return null;
+var Bb = Ab.map(function (Db) { return Db[0]; }), Cb = Ab.map(function (Db) { return Db[1]; });
+return { x0: Math.min.apply(null, Bb), x1: Math.max.apply(null, Bb), z0: Math.min.apply(null, Cb), z1: Math.max.apply(null, Cb) };
+}
+function Za(wb, xb) {
+var yb = Ya(wb, xb, true); if (!yb) return null;
+var zb = { x0: yb.x0, x1: yb.x1, z0: yb.z0, z1: yb.z1 }, Ab = wb.leitura || {}, Bb = {}, Cb = (i(Ab.pavimentos)[xb.k] || {}).cota || 0, Db = (i(Ab.pavimentos)[xb.k + 1] || {}).cota;
+function Eb(Gb, Hb) { if (!k(Gb) || !k(Hb)) return; if (Gb < zb.x0) zb.x0 = Gb; if (Gb > zb.x1) zb.x1 = Gb; if (Hb < zb.z0) zb.z0 = Hb; if (Hb > zb.z1) zb.z1 = Hb; }
+i(wb.circuitos).forEach(function (Gb) { i(Gb.pontos).forEach(function (Hb) { Bb[Hb] = 1; }); });
+i(wb.pontos).forEach(function (Gb) { if ((Gb.pav || 0) === xb.k && Gb.caixaP && Bb[Gb.id]) Eb(Number(Gb.caixaP[0]), Number(Gb.caixaP[2])); });
+if (wb.quadro && wb.quadro.p && (wb.quadro.y == null || Math.abs(wb.quadro.y - Cb) < 1.5)) Eb(Number(wb.quadro.p[0]), Number(wb.quadro.p[2]));
+var Fb = (wb.grafo && wb.grafo.trechos) || {};
+Object.keys(Fb).forEach(function (Gb) { var Hb = Fb[Gb]; if (!Hb || !Hb.p1 || !Hb.p2 || !K(wb, Gb, Hb, xb.k, Cb, Db)) return; Eb(Number(Hb.p1.x), Number(Hb.p1.z)); Eb(Number(Hb.p2.x), Number(Hb.p2.z)); });
+return zb;
+}
+function _a(wb, xb, yb, zb, Ab) {
+var Bb = b("ArqDesenho", "./arqdesenho.js"), Cb = xb.porParede || {}, Db = [], Eb = {};
+var Fb = i(xb.paredesPlanta && xb.paredesPlanta.length ? xb.paredesPlanta : Object.keys(Cb).map(function (Lb) { return Cb[Lb]; })).filter(function (Lb) { return (Lb.pav || 0) === yb.k && i(Lb.pts).length >= 3; });
+var Gb = {}; Fb.forEach(function (Lb) { Gb[Lb.id] = Lb; });
+var Hb = i(xb.vaos).filter(function (Lb) { return (Lb.pav || 0) === yb.k; }).map(function (Lb) {
+var Mb = Gb[Lb.parede] || Cb[Lb.parede]; if (!Mb || !k(Mb.cx) || !k(Mb.cz)) return null;
+var Nb = Number(Mb.rotY) || 0, Ob = [Math.cos(Nb), -Math.sin(Nb)];
+return { id: Lb.id, parede: Lb.parede, largura: Lb.largura, x: Mb.cx + Ob[0] * (Number(Lb.t) || 0), z: Mb.cz + Ob[1] * (Number(Lb.t) || 0) };
+}).filter(Boolean);
+var Ib = Fb.filter(function (Lb) { return !Lb.arco; }), Jb = Fb.filter(function (Lb) { return !!Lb.arco; });
+if (Bb && Bb.emendarParedes) { try { Ib = Bb.emendarParedes(Ib); } catch (Lb) { } }
+if (Bb && Bb.cortarParedesNosVaos) { try { Ib = Bb.cortarParedesNosVaos(Ib, Hb, Db); } catch (Lb) { Db = []; } }
+var Kb = Ib.concat(Jb).map(function (Lb) { return i(Lb.pts).map(function (Mb) { return zb(Mb[0], Mb[1]); }); });
+Kb.forEach(function (Lb) { wb.poli(Lb, "ELE-ARQ-PAR", true, U("ELE-ARQ-PAR")); });
+Kb.forEach(function (Lb) { wb.cheio(Lb, Ab || "#d9d9d9", U("ELE-ARQ")); });
+i(xb.pilaresPlanta).filter(function (Lb) { return (Lb.pav || 0) === yb.k && i(Lb.pts).length >= 3; }).forEach(function (Lb) {
+var Mb = Lb.pts.map(function (Nb) { return zb(Nb[0], Nb[1]); }); wb.cheio(Mb, "#8c8c8c", U("ELE-ARQ")); wb.poli(Mb, "ELE-ARQ", true, U("ELE-ARQ"));
 });
-ub.push({ titulo: "4. Circuitos (divisão: " + tb.n5410("4.2.5.5, 9.5.3.1 e 9.5.3.2") + "; o motor não usa a exceção da 9.5.3.3)", itens: yb });
-ub.push({ titulo: "5. Eletrodutos e caixas", itens: [
-"Eletroduto de PVC corrugado: reforçado embutido na laje (a SINAPI 06/2026 só orça esse em laje), comum na parede e no forro (" + tb.T33.parede.desc + " = método B1; forro = " + tb.T33.forro.desc + ").",
-"Do quadro sai um ramal por grupo de no máximo " + xb.circuitosPorEletroduto.valor + " circuito(s) (" + xb.circuitosPorEletroduto.fonte + "); o aparelho de mais de " + xb.pesadoIb.valor + " A vai em eletroduto só dele.",
-"DN pelo número de condutores da mesma seção (" + tb.OCUPACAO.fonte + ") — taxa de ocupação da " + tb.n5410("6.2.11.1.6 a)") + ": 53 % (1 condutor), 31 % (2), 40 % (3 ou mais). Seções diferentes no mesmo eletroduto contadas como a maior (critério RA).",
-"Caixa de passagem a cada trecho contínuo de 15 m menos 3 m por curva de 90°, no máximo 3 curvas entre caixas (6.2.11.1.6 b e 6.2.11.1.7); emendas só dentro de caixa (6.2.11.1.11)."] });
-ub.push({ titulo: "6. Condutores, cores e identificação", itens: [
-"Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934)." + (Object.keys(rb.cabo1kv || {}).length ? " Nos trechos de eletroduto marcados, cabo 0,6/1 kV." : ""),
-"Padrão RA de cores: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro (6.1.5.3.1), terra verde (6.1.5.3.2 admite verde ou verde-amarelo), retorno preto (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
-"Tomadas de 220 V marcadas com a tensão no espelho (" + tb.n5410("6.5.3.2") + "). Quadro com a advertência da 6.5.4.10 e os circuitos identificados (6.5.4.9; NR-10 10.4.3.1)."] });
-var zb = i(rb.pendencias).map(function (Db) { return Db.texto; }).concat(i(rb.avisos));
-if (zb.length) ub.push({ titulo: "7. Pendências e avisos", itens: zb });
-var Ab = "Memorial descritivo e de cálculo — instalações elétricas" + (sb.obra ? " — " + sb.obra : "");
-var Bb = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + m(Ab) + "</title><style>body{font:13px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#16202a}h1{font-size:18px}h2{font-size:15px;margin-top:18px}li{margin:3px 0}.r{background:#fff3cd;padding:8px;border-radius:6px}</style></head><body>" +
-"<h1>" + m(Ab) + "</h1><p class=\"r\">" + m(tb.NORMA.ressalva) + "</p>" + ub.map(function (Db) { return "<h2>" + m(Db.titulo) + "</h2><ul>" + Db.itens.map(function (Eb) { return "<li>" + m(Eb) + "</li>"; }).join("") + "</ul>"; }).join("") + "</body></html>";
-var Cb = Ab + "\n\n" + ub.map(function (Db) { return Db.titulo + "\n" + Db.itens.map(function (Eb) { return "- " + Eb; }).join("\n"); }).join("\n\n");
-return { titulo: Ab, secoes: ub, html: Bb, texto: Cb };
+Db.forEach(function (Lb) { Eb[Lb.id] = 1; });
+return Eb;
 }
-var pb = { folhas: ka, luminarias: ja, pecas: ia, eletrodutos: la, resumo: $, cabos: ea, quadro: va, entrada: wa,
+function $a(wb) {
+var xb = {}, yb = 0, zb = 0;
+i(wb).forEach(function (Ab) { var Bb = Number(Ab) || 0; if (Bb) xb[Bb] = (xb[Bb] || 0) + 1; });
+Object.keys(xb).map(Number).sort(function (Ab, Bb) { return Ab - Bb; }).forEach(function (Ab) { if (xb[Ab] > zb || (xb[Ab] === zb && Ab === 2.5)) { zb = xb[Ab]; yb = Ab; } });
+return yb || 2.5;
+}
+function ab(wb, xb, yb, zb) {
+zb = zb || {};
+var Ab = Q; Q = k(zb.tmin) ? zb.tmin : 0;
+if (zb.etapas) {
+var Bb = Q;
+zb.etapas.com = function (Cb) { var Db = Q; Q = Bb; try { return Cb(); } finally { Q = Db; } };
+}
+try { return bb(wb, xb, yb, zb); } finally { Q = Ab; }
+}
+function bb(wb, xb, yb, zb) {
+var Ab = d(), Bb = xb.leitura || {}, Cb = b("EleRegras", "./eleregras.js"), Db = Ea(xb, Cb), Eb = Cb;
+var Fb = Object.keys(Bb.porParede || {}).map(function (yf) { return Bb.porParede[yf]; }).filter(function (yf) { return (yf.pav || 0) === yb.k && i(yf.pts).length >= 3; });
+var Gb = i(Bb.ambientes).filter(function (yf) { return (yf.pav || 0) === yb.k; });
+var Hb = zb.k, Ib = zb.x0, Jb = zb.z0, Kb = zb.ox, Lb = zb.oy, Mb = zb.areaD, Nb = typeof zb.marca === "function" ? zb.marca : function () {}, Ob = !!zb.rapido;
+var Pb = typeof zb.peca === "function" ? zb.peca : function () {};
+function Qb(yf, zf) { return [Kb + (yf - Ib) * Hb, Lb + (zf - Jb) * Hb]; }
+Nb("arquitetura");
+var Rb = zb.paredesArq ? _a(wb, Bb, yb, Qb, zb.corParede) : null;
+if (!Rb) Fb.forEach(function (yf) { var zf = yf.pts.map(function (Af) { return Qb(Af[0], Af[1]); }); wb.cheio(zf, "#a8a8a8", U("ELE-ARQ")); wb.poli(zf, "ELE-ARQ", true, U("ELE-ARQ")); });
+Gb.forEach(function (yf) { if (yf.cls && yf.cls.grupo === "externa") wb.poli(i(yf.pts).map(function (zf) { return Qb(zf[0], zf[1]); }), "ELE-AREXT", true, U("ELE-AREXT")); });
+i(Bb.vaos).forEach(function (yf) {
+if ((yf.pav || 0) !== yb.k) return;
+var zf = (Bb.porParede || {})[yf.parede]; if (!zf) return;
+var Af = Number(zf.rotY) || 0, Bf = [Math.cos(Af), -Math.sin(Af)], Cf = [Math.sin(Af), Math.cos(Af)], Df = [zf.cx + Bf[0] * yf.t, zf.cz + Bf[1] * yf.t], Ef = yf.largura / 2, Ff = (zf.espessura || 0.15) / 2 + 0.005;
+var Gf = [[Df[0] - Bf[0] * Ef - Cf[0] * Ff, Df[1] - Bf[1] * Ef - Cf[1] * Ff], [Df[0] + Bf[0] * Ef - Cf[0] * Ff, Df[1] + Bf[1] * Ef - Cf[1] * Ff], [Df[0] + Bf[0] * Ef + Cf[0] * Ff, Df[1] + Bf[1] * Ef + Cf[1] * Ff], [Df[0] - Bf[0] * Ef + Cf[0] * Ff, Df[1] - Bf[1] * Ef + Cf[1] * Ff]].map(function (Of) { return Qb(Of[0], Of[1]); });
+if (!Rb) wb.s.push('<polygon points="' + Gf.map(function (Of) { return l(Of[0]) + "," + l(Of[1]); }).join(" ") + '" fill="#fff" stroke="none"/>');
+else if (!Rb[yf.id]) wb.cheio(Gf, "#ffffff", U("ELE-ARQ"));
+A(wb, Gf[0][0], Gf[0][1], Gf[3][0], Gf[3][1], "ELE-ARQ"); A(wb, Gf[1][0], Gf[1][1], Gf[2][0], Gf[2][1], "ELE-ARQ");
+if (yf.tipo === "janela") A(wb, (Gf[0][0] + Gf[3][0]) / 2, (Gf[0][1] + Gf[3][1]) / 2, (Gf[1][0] + Gf[2][0]) / 2, (Gf[1][1] + Gf[2][1]) / 2, "ELE-ARQ");
+else if (yf.tipo !== "vao" && !/correr/i.test(j(yf.famId)) && !yf.correr) {
+var Hf = yf.abreFora ? 1 : -1, If = yf.maoDireita ? 1 : -1;
+function Qd(Of, Pf) { return Qb(Df[0] + Bf[0] * Of + Cf[0] * Pf, Df[1] + Bf[1] * Of + Cf[1] * Pf); }
+var Jf = Qd(If * Ef, 0), Kf = Qd(If * Ef, Hf * yf.largura), Lf = [];
+A(wb, Jf[0], Jf[1], Kf[0], Kf[1], "ELE-ARQ");
+for (var Mf = 0; Mf <= 14; Mf++) { var Nf = Mf / 14 * Math.PI / 2; Lf.push(Qd(If * (Ef - yf.largura * Math.sin(Nf)), Hf * yf.largura * Math.cos(Nf))); }
+wb.poli(Lf, "ELE-ARQ", false, U("ELE-ARQ"));
+}
+});
+var Sb = xb.grafo || {}, Tb = Sb.trechos || {}, Ub = (i(Bb.pavimentos)[yb.k] || {}).cota || 0, Vb = (i(Bb.pavimentos)[yb.k + 1] || {}).cota;
+var Wb = Aa(xb, zb.estado), Xb = Wb.mapa, Yb = Ca(xb), Zb = {}, _b = {}, $b = {}, ac = { el: 0, elp: 0, sb: 0, cond: 0, cp: 0, qd: 0 }, bc = 0, cc = 0;
+i(xb.circuitos).forEach(function (yf) { _b[yf.id] = yf; i(yf.pontos).forEach(function (zf) { $b[zf] = yf.id; }); });
+Object.keys(Tb).forEach(function (yf) {
+var zf = Tb[yf]; if (!zf || !zf.p1 || !zf.p2) return;
+if (!K(xb, yf, zf, yb.k, Ub, Vb)) return;
+if (Math.abs(Number(zf.p1.x) - Number(zf.p2.x)) + Math.abs(Number(zf.p1.z) - Number(zf.p2.z)) < 0.02) ac.sb++; else if (zf.aplicacao === "piso") ac.elp++; else ac.el++;
+});
+function dc(yf, zf) { return Math.sqrt(Math.pow(zf[0] - yf[0], 2) + Math.pow(zf[1] - yf[1], 2)); }
+function ec(yf, zf, Af) { var Bf = Af[0] - zf[0], Cf = Af[1] - zf[1], Df = Bf * Bf + Cf * Cf || 1e-9, Ef = Math.max(0, Math.min(1, ((yf[0] - zf[0]) * Bf + (yf[1] - zf[1]) * Cf) / Df)); return Math.hypot(yf[0] - (zf[0] + Ef * Bf), yf[1] - (zf[1] + Ef * Cf)); }
+function fc(yf, zf) {
+var Af = false;
+for (var Bf = 0, Cf = zf.length - 1; Bf < zf.length; Cf = Bf++) { var Df = zf[Bf][0], Ef = zf[Bf][1], Ff = zf[Cf][0], Gf = zf[Cf][1]; if (((Ef > yf[1]) !== (Gf > yf[1])) && (yf[0] < (Ff - Df) * (yf[1] - Ef) / (Gf - Ef) + Df)) Af = !Af; }
+return Af;
+}
+function gc(yf, zf, Af) {
+var Bf = Af * Af * 1.01, Cf = yf[0], Df = yf[1];
+for (var Ef = 0, Ff = zf.length; Ef < Ff; Ef++) {
+var Gf = zf[Ef], Hf = zf[(Ef + 1) % Ff], If = Hf[0] - Gf[0], Jf = Hf[1] - Gf[1], Kf = If * If + Jf * Jf || 1e-9, Lf = ((Cf - Gf[0]) * If + (Df - Gf[1]) * Jf) / Kf; if (Lf < 0) Lf = 0; else if (Lf > 1) Lf = 1;
+var Mf = Cf - (Gf[0] + Lf * If), Nf = Df - (Gf[1] + Lf * Jf); if (Mf * Mf + Nf * Nf < Bf && Math.hypot(Mf, Nf) < Af) return true;
+}
+return false;
+}
+function hc(yf, zf) { var Af = 1e9; for (var Bf = 0; Bf < zf.length; Bf++) Af = Math.min(Af, ec(yf, zf[Bf], zf[(Bf + 1) % zf.length])); return Af; }
+var ic = [];
+Fb.forEach(function (yf) { var zf = yf.pts; for (var Af = 0; Af < zf.length; Af++) { var Bf = zf[Af], Cf = zf[(Af + 1) % zf.length]; if (Math.abs(Bf[0] - Cf[0]) + Math.abs(Bf[1] - Cf[1]) > 0.05) ic.push([Bf, Cf, Number(yf.espessura) || 0.15]); } });
+function jc(yf, zf, Af) {
+var Bf = null, Cf = null, Df = 1e9;
+Gb.forEach(function (Ef) {
+var Ff = i(Ef.pts); if (Ff.length < 3) return;
+if (fc([yf, zf], Ff) && (!Bf || Ef.id === Af)) Bf = Ef;
+var Gf = hc([yf, zf], Ff); if (Gf < Df - 0.03 || (Math.abs(Gf - Df) <= 0.03 && Ef.id === Af)) { Df = Gf; Cf = Ef; }
+});
+return Bf || (Df < 0.4 ? Cf : null);
+}
+function kc(yf, zf, Af, Bf) {
+var Cf = null, Df = 1e9;
+ic.forEach(function (Ef) {
+var Ff = Ef[1][0] - Ef[0][0], Gf = Ef[1][1] - Ef[0][1], Hf = Ff * Ff + Gf * Gf, If = Math.sqrt(Hf), Jf = Math.max(0, Math.min(1, ((yf - Ef[0][0]) * Ff + (zf - Ef[0][1]) * Gf) / Hf));
+var Kf = Ef[0][0] + Jf * Ff, Lf = Ef[0][1] + Jf * Gf, Mf = Math.sqrt(Math.pow(yf - Kf, 2) + Math.pow(zf - Lf, 2));
+if (Mf >= Df) return;
+var Nf = -Gf / If, Of = Ff / If, Pf;
+if (Af) { if (fc([Kf + Nf * 0.12, Lf + Of * 0.12], Af.pts)) Pf = 1; else if (fc([Kf - Nf * 0.12, Lf - Of * 0.12], Af.pts)) Pf = -1; else return; }
+else { Pf = (Nf * (yf - Kf) + Of * (zf - Lf)) >= 0 ? 1 : -1; if (Bf) Pf = -Pf; }
+Df = Mf; Cf = { fx: Kf, fz: Lf, nx: Nf * Pf, nz: Of * Pf, ed: Ef, t: Jf * If };
+});
+return Cf && Df <= 0.25 ? Cf : null;
+}
+function lc(yf) {
+var zf = { F: 0, N: 0, PE: 0, R: 0 }, Af = false;
+Object.keys(yf && yf.cond || {}).forEach(function (Bf) { var Cf = yf.cond[Bf]; Af = true; zf.F = Math.max(zf.F, Cf.F || 0); zf.N = Math.max(zf.N, Cf.N || 0); zf.PE = Math.max(zf.PE, Cf.PE || 0); zf.R = Math.max(zf.R, Cf.R || 0); });
+return Af ? zf : null;
+}
+function mc(yf, zf, Af, Bf, Cf, Df) { var Ef = Math.cos(zf), Ff = Math.sin(zf), Gf = (Af + Bf) / 2, Hf = (Cf + Df) / 2; return { t: "o", c: [yf[0] + Gf * Ef - Hf * Ff, yf[1] + Gf * Ff + Hf * Ef], u: [Ef, Ff], v: [-Ff, Ef], hu: (Bf - Af) / 2, hv: (Df - Cf) / 2 }; }
+function nc(yf) { return yf.t === "c" ? yf.r : Math.sqrt(yf.hu * yf.hu + yf.hv * yf.hv); }
+function oc(yf, zf, Af) {
+if (zf.t === "c") return dc(yf, zf.c) < zf.r + Af;
+var Bf = yf[0] - zf.c[0], Cf = yf[1] - zf.c[1], Df = zf.hu + zf.hv + Af;
+if (Bf > Df || Bf < -Df || Cf > Df || Cf < -Df) return false;
+return Math.abs(Bf * zf.u[0] + Cf * zf.u[1]) < zf.hu + Af && Math.abs(Bf * zf.v[0] + Cf * zf.v[1]) < zf.hv + Af;
+}
+function pc(yf, zf, Af) {
+if (yf.t === "c") return yf.r + 0.3;
+var Bf = zf[0] - yf.c[0], Cf = zf[1] - yf.c[1], Df = Bf * yf.u[0] + Cf * yf.u[1], Ef = Bf * yf.v[0] + Cf * yf.v[1], Ff = Af[0] * yf.u[0] + Af[1] * yf.u[1], Gf = Af[0] * yf.v[0] + Af[1] * yf.v[1], Hf = 1e9;
+if (Math.abs(Ff) > 1e-9) Hf = Math.min(Hf, ((Ff > 0 ? yf.hu : -yf.hu) - Df) / Ff);
+if (Math.abs(Gf) > 1e-9) Hf = Math.min(Hf, ((Gf > 0 ? yf.hv : -yf.hv) - Ef) / Gf);
+return Math.max(0, Hf) + 0.3;
+}
+var qc = { F: 2, N: 2, PE: 2 };
+var rc = [], sc = [], tc = {}, uc = {}, vc = {}, wc = {}, xc = [], yc = null;
+var zc = {}; i(zb.estado && zb.estado.familias).forEach(function (yf) { if (yf && yf.id != null) zc[String(yf.id)] = yf; });
+i(xb.pontos).forEach(function (yf) {
+if ((yf.pav || 0) !== yb.k || !yf.caixaP || !$b[yf.id]) return;
+var zf = $b[yf.id], Af = yf.caixaP[0], Bf = yf.caixaP[2], Cf = Qb(Af, Bf), Df = jc(Af, Bf, yf.amb), Ef = Gb.filter(function (Uf) { return Uf.id === yf.amb; })[0];
+var Ff = k(yf.h) ? yf.h : 0.3, Gf = yf.kind === "luz" && !!zc[yf.id] && Ga.ehFita(zc[yf.id].famId), Hf = !Gf && yf.kind === "luz" && !!(Ef && k(Ef.pe) && k(yf.h) && Ff < Ef.pe - 0.3) && !!kc(Af, Bf, Df);
+var If = yf.kind === "luz" && !Ef && k(yf.h) && Ff < 2.5 && Fb.some(function (Uf) { return i(Uf.pts).length >= 3 && fc([Af, Bf], Uf.pts); }) && !!kc(Af, Bf, null, true);
+if (If) Hf = true;
+var Jf = { p: yf, cid: zf, am: Df, ambE: yf.amb || (Df ? Df.id : null), parede: Hf, fora: !!If, nrm: [1, 0], ang: 0, caixa: false, t: 0, edge: -1, real: Cf, piso: false };
+(wc[zf] = wc[zf] || { amb: {} }).amb[Jf.ambE] = 1;
+if (Gf) {
+var Kf = zc[yf.id], Lf = j(Kf.inst && Kf.inst.Sanca), Mf = !Lf ? null : sc.filter(function (Uf) { return Uf.fitas && Uf.sanca === Lf && Uf.cid === zf; })[0];
+if (Mf) { Mf.vaFita += Yb[yf.id] != null ? Yb[yf.id] : (k(yf.va) ? yf.va : 0); tc[yf.id] = tc[Mf.p.id]; return; }
+Jf.fitas = Lf ? Object.keys(zc).map(function (Uf) { return zc[Uf]; }).filter(function (Uf) { return Ga.ehFita(Uf.famId) && j(Uf.inst && Uf.inst.Sanca) === Lf; }) : [Kf]; Jf.sanca = Lf; Jf.vaFita = Yb[yf.id] != null ? Yb[yf.id] : (k(yf.va) ? yf.va : 0);
+}
+if (yf.kind === "luz" && !Hf) {
+var Nf = sc.filter(function (Uf) { return Uf.p.kind === "luz" && !Uf.parede && Uf.p.caixaP && Math.hypot(Uf.p.caixaP[0] - Af, Uf.p.caixaP[2] - Bf) < 0.03 && Math.abs(Uf.p.caixaP[1] - yf.caixaP[1]) < 0.1; })[0];
+if (Nf) { tc[yf.id] = tc[Nf.p.id]; rc.push([Nf.p.id, yf.id]); return; }
+for (var Of = 0; Of < 6 && sc.some(function (Uf) { return Uf.p.kind === "luz" && !Uf.parede && Math.hypot(Uf.q[0] - Cf[0], Uf.q[1] - Cf[1]) < 8.6; }); Of++) Cf = [Cf[0] + 12, Cf[1]];
+Jf.q = Cf; Jf.o = Cf; Jf.cen = Cf; Jf.forma = { t: "c", c: Cf, r: 4.2 };
+}
+else {
+var Pf = If ? kc(Af, Bf, null, true) : kc(Af, Bf, Df), Qf = yf.kind === "interruptor" ? 3.0 : 2.8;
+if (Pf) { Jf.caixa = true; Jf.q = Qb(Pf.fx, Pf.fz); Jf.ang = Math.atan2(Pf.nz, Pf.nx); Jf.nrm = [Pf.nx, Pf.nz]; Jf.t = Pf.t; Jf.edge = ic.indexOf(Pf.ed); }
+else Jf.q = [Cf[0] - Qf, Cf[1]];
+Jf.o = Jf.caixa ? [Jf.q[0] - Jf.nrm[0] * 1.55, Jf.q[1] - Jf.nrm[1] * 1.55] : Jf.q; Jf.fim = Jf.caixa ? [Jf.q[0] - Jf.nrm[0] * 0.4, Jf.q[1] - Jf.nrm[1] * 0.4] : null;
+Jf.cen = [Jf.o[0] + Jf.nrm[0] * Qf, Jf.o[1] + Jf.nrm[1] * Qf];
+var Rf = Jf.caixa ? 0.45 : 1.1;
+if (yf.kind === "luz") Jf.forma = mc(Jf.o, Jf.ang, Rf, 4.7, -2.8, 2.8);
+else if (yf.kind === "interruptor") {
+var Sf = Ja(yf).tipo;
+var Tf = Sf === "p" ? null : sc.filter(function (Uf) { return Uf.p.kind === "interruptor" && Ja(Uf.p).tipo === Sf && Uf.caixa === Jf.caixa && Uf.edge === Jf.edge && Math.hypot(Uf.p.caixaP[0] - Af, Uf.p.caixaP[2] - Bf) < 0.15; })[0];
+if (Tf) { (Tf.junto = Tf.junto || []).push(Jf); tc[yf.id] = tc[Tf.p.id]; return; }
+Jf.forma = mc(Jf.o, Jf.ang, Rf, 6.2, -2.6, 2.6);
+}
+else if (yf.kind === "tue") Jf.forma = mc(Jf.o, Jf.ang, Rf, 5.4, -1.5, 1.5);
+else { Jf.piso = /piso/.test(j(yf.famId)) || Ff < 0.1; Jf.forma = mc(Jf.o, Jf.ang, Rf, Jf.piso ? 5.9 : 5.4, Jf.piso ? -2.1 : -1.9, Jf.piso ? 2.1 : 1.9); }
+}
+sc.push(Jf);
+tc[yf.id] = { id: yf.id, c: Jf.cen, f: Jf.forma, R: nc(Jf.forma) + 1.2, circ: yf.kind === "luz" && !Hf, sm: Jf, fim: Jf.fim || null };
+});
+Gb.forEach(function (yf) {
+var zf = i(xb.pontos).filter(function (Cf) { return Cf.kind === "luz" && Cf.amb === yf.id && Cf.caixaP && (Cf.pav || 0) === yb.k; })[0];
+if (zf && tc[zf.id]) uc[yf.id] = zf.id;
+else { var Af = zf ? Qb(zf.caixaP[0], zf.caixaP[2]) : Qb(yf.cx, yf.cz), Bf = "V:" + yf.id; tc[Bf] = { id: Bf, c: Af, f: { t: "c", c: Af, r: 0 }, R: 0, circ: false }; uc[yf.id] = Bf; }
+});
+var Ac = xb.quadro && xb.quadro.p && (xb.quadro.y == null || Math.abs(xb.quadro.y - Ub) < 1.5) ? kc(xb.quadro.p[0], xb.quadro.p[2], jc(xb.quadro.p[0], xb.quadro.p[2], xb.quadro.amb)) : null;
+var Bc = xb.quadro && xb.quadro.p && (xb.quadro.y == null || Math.abs(xb.quadro.y - Ub) < 1.5) ? (Ac ? Qb(Ac.fx, Ac.fz) : Qb(xb.quadro.p[0], xb.quadro.p[2])) : null;
+var Cc = Bc && Ac ? [Bc[0] + Ac.nx * 3.2, Bc[1] + Ac.nz * 3.2] : Bc;
+if (Cc) tc.QD = { id: "QD", c: Cc, f: { t: "c", c: Cc, r: 2.4 }, R: 4.8, circ: false, fim: Ac ? [Bc[0] + Ac.nx * 0.3, Bc[1] + Ac.nz * 0.3] : null };
+var Dc = {};
+function Ec(yf, zf, Af) { var Bf = {}, Cf = {}; Object.keys(zf).forEach(function (Df) { Cf[Df] = zf[Df]; }); Bf[yf] = { c: Cf, papel: Af }; return Bf; }
+function Fc(yf, zf) { Object.keys(zf).forEach(function (Af) { var Bf = yf[Af] || (yf[Af] = { c: {}, papel: zf[Af].papel }); if (Bf.papel !== zf[Af].papel) Bf.papel = "misto"; Object.keys(zf[Af].c).forEach(function (Cf) { Bf.c[Cf] = Math.max(Bf.c[Cf] || 0, zf[Af].c[Cf]); }); }); }
+function Gc(yf, zf, Af, Bf) {
+if (yf === zf || !tc[yf] || !tc[zf]) return;
+var Cf = yf < zf ? yf + "|" + zf : zf + "|" + yf, Df = Dc[Cf];
+if (!Df) Df = Dc[Cf] = { a: yf, b: zf, circ: {}, dir: Bf };
+Fc(Df.circ, Af);
+}
+function Hc(yf) { var zf = {}; yf.forEach(function (Af) { Fc(zf, Af); }); return zf; }
+function Ic(yf) {
+var zf = Wb.modulos[yf.p.id] || [], Af = [];
+i(xb.pontos).forEach(function (Bf) { if (Bf.kind === "luz" && (Bf.pav || 0) === yb.k && tc[Bf.id] && (tc[Bf.id].sm ? tc[Bf.id].sm.ambE : Bf.amb) === yf.ambE && zf.indexOf(Xb[Bf.id]) >= 0) Af.push(Bf.id); });
+return Af;
+}
+var Jc = [];
+function Kc(yf) {
+var zf = [-yf.nrm[1], yf.nrm[0]], Af = ic[yf.edge], Bf = Af ? Math.hypot(Af[1][0] - Af[0][0], Af[1][1] - Af[0][1]) : 0, Cf = tc[yf.p.id], Df = 0.6;
+function Ef(Of, Pf) { return Of ? [Of[0] + Pf[0], Of[1] + Pf[1]] : Of; }
+for (var Ff = 0; Ff < 6; Ff++) {
+var Gf = yf.forma, Hf = Jc.filter(function (Of) {
+if (Of.edge !== yf.edge || !Of.forma || Of.forma.t !== "o") return false;
+var Pf = Of.forma, Qf = [Gf.c[0] - Pf.c[0], Gf.c[1] - Pf.c[1]];
+return Math.abs(Qf[0] * zf[0] + Qf[1] * zf[1]) < Gf.hv + Pf.hv + Df - 1e-6 && Math.abs(Qf[0] * yf.nrm[0] + Qf[1] * yf.nrm[1]) < Gf.hu + Pf.hu;
+})[0];
+if (!Hf) break;
+var If = Hf.forma, Jf = (Gf.c[0] - If.c[0]) * zf[0] + (Gf.c[1] - If.c[1]) * zf[1], Kf = (yf.p.caixaP[0] - Hf.p.caixaP[0]) * zf[0] + (yf.p.caixaP[2] - Hf.p.caixaP[2]) * zf[1];
+var Lf = Math.abs(Jf) > 1e-6 ? (Jf > 0 ? 1 : -1) : (Kf < 0 ? -1 : 1), Mf = Lf * (Gf.hv + If.hv + Df) - Jf, Nf = [zf[0] * Mf, zf[1] * Mf];
+yf.q = Ef(yf.q, Nf); yf.o = Ef(yf.o, Nf); yf.cen = Ef(yf.cen, Nf); yf.fim = Ef(yf.fim, Nf); Gf.c = Ef(Gf.c, Nf);
+if (Bf > 0) yf.t += (Nf[0] * (Af[1][0] - Af[0][0]) + Nf[1] * (Af[1][1] - Af[0][1])) / Bf / zb.k;
+if (Cf) { Cf.c = yf.cen; Cf.f = Gf; Cf.fim = yf.fim || null; if (Cf.disco) Cf.disco.c = Ef(Cf.disco.c, Nf); }
+}
+Jc.push(yf);
+}
+sc.forEach(function (yf) {
+var zf = yf.p, Af = uc[yf.ambE]; if (!Af) return;
+if (zf.kind === "luz") { if (zf.id !== Af) Gc(Af, zf.id, Ec(yf.cid, { N: 2, PE: 2, R: 1 }, "luz"), "b"); return; }
+if (zf.kind === "interruptor") {
+var Bf = Ic(yf), Cf = Af, Df = 1e9;
+Bf.forEach(function (If) { var Jf = dc(tc[If].c, yf.cen); if (Jf < Df) { Df = Jf; Cf = If; } });
+yf.alvo = Cf;
+if (Ja(zf).nm === 1 && Ja(zf).tipo !== "p") {
+var Ef = tc[Cf], Ff = Ef ? (Ef.c[0] - yf.o[0]) * (-Math.sin(yf.ang)) + (Ef.c[1] - yf.o[1]) * Math.cos(yf.ang) : 0;
+yf.latFlip = Ff < 0;
+yf.forma = mc(yf.o, yf.ang, yf.caixa ? 0.45 : 1.1, 6.0, yf.latFlip ? -1.0 : -4.2, yf.latFlip ? 4.2 : 1.0); tc[zf.id].f = yf.forma;
+var Gf = yf.latFlip ? 1 : -1; tc[zf.id].disco = { c: [yf.o[0] + Math.cos(yf.ang) * 4.2 - Math.sin(yf.ang) * 2.5 * Gf, yf.o[1] + Math.sin(yf.ang) * 4.2 + Math.cos(yf.ang) * 2.5 * Gf], r: 1.5 };
+}
+if (yf.caixa) Kc(yf);
+Gc(Cf, zf.id, Ec(yf.cid, { F: 2, R: Ja(zf).tipo === "p" ? 2 : 1 }, "interruptor"), "b");
+i(yf.junto).forEach(function (If) {
+var Jf = uc[If.ambE] || Cf, Kf = 1e9;
+Ic(If).forEach(function (Lf) { var Mf = dc(tc[Lf].c, yf.cen); if (Mf < Kf) { Kf = Mf; Jf = Lf; } });
+if (Jf) Gc(Jf, zf.id, Ec(If.cid, { F: 2, R: 1 }, "interruptor"), "b");
+});
+return;
+}
+if (!yf.caixa) { Gc(Af, zf.id, Ec(yf.cid, qc, "tomada"), "b"); return; }
+var Hf = yf.ambE + "|" + yf.edge; (vc[Hf] = vc[Hf] || []).push(yf);
+});
+function Lc(yf) {
+var zf = ic[yf.edge], Af = yf.forma; if (!zf || !Af || Af.t !== "o") return;
+var Bf = Qb(zf[0][0], zf[0][1]), Cf = Qb(zf[1][0], zf[1][1]), Df = dc(Bf, Cf) || 1e-9, Ef = [(Cf[0] - Bf[0]) / Df, (Cf[1] - Bf[1]) / Df], Ff = (Af.c[0] - Bf[0]) * Ef[0] + (Af.c[1] - Bf[1]) * Ef[1];
+var Gf = Jc.filter(function (Lf) { return Lf.edge === yf.edge && Lf.forma && Lf.forma.t === "o"; }).map(function (Lf) { return { s: (Lf.forma.c[0] - Bf[0]) * Ef[0] + (Lf.forma.c[1] - Bf[1]) * Ef[1], m: Lf.forma.hv + Af.hv }; });
+function Hf(Lf, Mf) { return Gf.some(function (Nf) { return Math.abs(Lf - Nf.s) < Nf.m + Mf - 1e-6; }); }
+if (Hf(Ff, 0)) {
+var If = []; Gf.forEach(function (Lf) { [Lf.s + Lf.m + 0.6, Lf.s - Lf.m - 0.6].forEach(function (Mf) { if (Mf > Af.hv && Mf < Df - Af.hv && !Hf(Mf, 0.5)) If.push(Mf); }); });
+If.sort(function (Lf, Mf) { return Math.abs(Lf - Ff) - Math.abs(Mf - Ff); });
+if (If.length && Math.abs(If[0] - Ff) < 12) {
+var Jf = [Ef[0] * (If[0] - Ff), Ef[1] * (If[0] - Ff)], Kf = tc[yf.p.id]; ["q", "o", "cen", "fim"].forEach(function (Lf) { if (yf[Lf]) yf[Lf] = [yf[Lf][0] + Jf[0], yf[Lf][1] + Jf[1]]; });
+Af.c = [Af.c[0] + Jf[0], Af.c[1] + Jf[1]]; yf.t += (If[0] - Ff) / zb.k; if (Kf) { Kf.c = yf.cen; Kf.f = Af; Kf.fim = yf.fim || null; }
+}
+}
+Jc.push(yf);
+}
+sc.forEach(function (yf) { if (yf.caixa && yf.p.kind !== "interruptor") Lc(yf); });
+Object.keys(vc).forEach(function (yf) {
+var zf = vc[yf].sort(function (Hf, If) { return Hf.t - If.t; }), Af = uc[zf[0].ambE], Bf = 0, Cf = 1e9, Df = zf.map(function (Hf) { return Ec(Hf.cid, qc, "tomada"); }), Ef = zf.length;
+zf.forEach(function (Hf, If) { var Jf = dc(tc[Af].c, Hf.cen); if (Jf < Cf) { Cf = Jf; Bf = If; } });
+Gc(Af, zf[Bf].p.id, Hc(Df), "b");
+for (var Ff = Bf - 1; Ff >= 0; Ff--) Gc(zf[Ff + 1].p.id, zf[Ff].p.id, Hc(Df.slice(0, Ff + 1)), "b");
+for (var Gf = Bf + 1; Gf < Ef; Gf++) Gc(zf[Gf - 1].p.id, zf[Gf].p.id, Hc(Df.slice(Gf)), "b");
+});
+Object.keys(wc).sort().forEach(function (yf) {
+var zf = Object.keys(wc[yf].amb).filter(function (Ff) { return uc[Ff]; });
+if (!zf.length) return;
+var Af = Cc || tc[uc[zf[0]]].c, Bf = [], Cf = zf.slice();
+while (Cf.length) { Cf.sort(function (Ff, Gf) { return dc(tc[uc[Ff]].c, Af) - dc(tc[uc[Gf]].c, Af); }); var Df = Cf.shift(); Bf.push(Df); Af = tc[uc[Df]].c; }
+if (Cc) Gc("QD", uc[Bf[0]], Ec(yf, qc, "tronco"), "a");
+for (var Ef = 1; Ef < Bf.length; Ef++) Gc(uc[Bf[Ef - 1]], uc[Bf[Ef]], Ec(yf, qc, "tronco"), "a");
+});
+var Mc = [];
+function Nc() {
+var yf = b("EleTracado", "./eletracado.js"), zf = null; if (!yf || !yf.caminhos || !Object.keys(Tb).length) return null;
+try { zf = yf.caminhos({ estado: zb.estado, analise: xb }); } catch (Hf) { return null; } if (!zf || !zf.ok || !zf.caminhos.length) return null;
+var Af = {}, Bf = {}, Cf = {};
+function Df(Hf) { var If = tc[Hf]; return If ? If.id : null; }
+function Ef(Hf) {
+if (Hf.tipo === "quadro") return tc.QD ? "QD" : null;
+if (Hf.ponto != null) return Df(Hf.ponto);
+return null;
+}
+function Ff(Hf, If, Jf) { if (!tc[Hf]) tc[Hf] = { id: Hf, c: If, f: { t: "c", c: If, r: Jf }, R: Jf + 0.6, circ: false }; return Hf; }
+zf.caminhos.forEach(function (Hf) {
+var If = Hf.trechos.filter(function (Uf) { return Tb[Uf] && K(xb, Uf, Tb[Uf], yb.k, Ub, Vb); });
+if (!If.length) {
+[Hf.de, Hf.para].forEach(function (Uf) {
+var Vf = Uf.ponto != null ? Df(Uf.ponto) : null, Wf = Vf && tc[Vf].sm; if (!Wf || Cf[Vf]) return; Cf[Vf] = 1;
+var Xf = Wf.caixa ? [Wf.q[0] - Wf.nrm[0] * 2.7, Wf.q[1] - Wf.nrm[1] * 2.7] : [Wf.q[0] + nc(Wf.forma) + 1.5, Wf.q[1]], Yf = Uf === Hf.de ? Hf.para : Hf.de;
+Mc.push({ id: "SB:" + Mc.length, c: Xf, sobe: Yf.y > Uf.y, junto: true });
+});
+return;
+}
+var Jf = If.some(function (Uf) { return Math.max(Number(Tb[Uf].p1.y), Number(Tb[Uf].p2.y)) < Ub - 0.25; });
+if (Jf && [Hf.de, Hf.para].every(function (Uf) { return Uf.ponto == null; })) return;
+var Kf = If.length === Hf.trechos.length, Lf = Ef(Hf.de), Mf = Ef(Hf.para);
+function Nf(Uf, Vf) {
+if (Kf && Uf.tipo !== "quadro" && Uf.ponto == null) return Ff("CX:" + (Uf.id || (Uf.x.toFixed(2) + "," + Uf.z.toFixed(2))), Qb(Uf.x, Uf.z), Uf.id ? 1.6 : 0.3);
+if (Kf) return null;
+var Wf = Tb[Vf ? If[0] : If[If.length - 1]], Xf = [Wf.p1, Wf.p2].sort(function (_f, $f) { return Math.hypot(_f.x - Uf.x, _f.z - Uf.z) + Math.abs(_f.y - Uf.y) - Math.hypot($f.x - Uf.x, $f.z - Uf.z) - Math.abs($f.y - Uf.y); })[0], Yf = Qb(Number(Xf.x), Number(Xf.z));
+var Zf = Mc.filter(function (_f) { return !_f.junto && dc(_f.c, Yf) < 2.4; })[0];
+if (!Zf) { Zf = { id: "SB:" + Mc.length, c: Yf, sobe: Uf.y > Number(Xf.y) }; Mc.push(Zf); Ff(Zf.id, Yf, 0.9); }
+return Zf.id;
+}
+Lf = Lf || Nf(Hf.de, true); Mf = Mf || Nf(Hf.para, false); if (!Lf || !Mf || Lf === Mf) return;
+var Of = {}; Hf.circuitos.forEach(function (Uf) {
+var Vf = { F: 0, N: 0, PE: 0, R: 0 }, Wf = false, Xf = (_b[Uf] && _b[Uf].cond) || {};
+If.forEach(function (Yf) { if (!Xf[Yf]) return; Wf = true; Object.keys(Vf).forEach(function (Zf) { Vf[Zf] = Math.max(Vf[Zf], Xf[Yf][Zf] || 0); }); });
+if (Wf) Of[Uf] = { c: Vf, papel: "real" };
+});
+var Pf = [Lf].concat(Kf ? Hf.passagem.map(function (Uf) { return Ff("CX:" + Uf.id, Qb(Uf.x, Uf.z), 1.6); }) : [], [Mf]);
+for (var Qf = 0; Qf + 1 < Pf.length; Qf++) {
+var Rf = Pf[Qf], Sf = Pf[Qf + 1], Tf = Rf < Sf ? Rf + "|" + Sf : Sf + "|" + Rf; if (Rf === Sf) continue; Bf[Tf] = (Bf[Tf] || 0) + 1; Cf[Rf] = Cf[Sf] = 1;
+Af[Bf[Tf] > 1 ? Tf + "#" + Bf[Tf] : Tf] = { a: Rf, b: Sf, circ: Of, dir: "a", par: Bf[Tf], onde: Hf.onde === "parede" ? "par" : Hf.onde, dn: Hf.dn, trechos: If };
+}
+});
+Object.keys(Af).forEach(function (Hf) { Af[Hf].pares = Bf[Hf.split("#")[0]]; });
+var Gf = sc.filter(function (Hf) { return tc[Hf.p.id] && !Cf[tc[Hf.p.id].id]; });
+if (!sc.length || Gf.length > sc.length / 2) { Mc.length = 0; Object.keys(tc).forEach(function (Hf) { if (/^(CX|SB):/.test(Hf)) delete tc[Hf]; }); return null; }
+return { edges: Af, falta: Gf.map(function (Hf) { return Hf.p.id; }) };
+}
+var Oc = Nc(); if (Oc) Dc = Oc.edges;
+for (var Pc = 0, Qc = !Oc; Qc && Pc < 10; Pc++) {
+Qc = false;
+Object.keys(Dc).forEach(function (yf) {
+var zf = Dc[yf]; if (!zf) return;
+var Af = tc[zf.a], Bf = tc[zf.b], Cf = dc(Af.c, Bf.c), Df = null, Ef = 1e9; if (Cf < 1e-6) return;
+var Ff = (Bf.c[0] - Af.c[0]) / Cf, Gf = (Bf.c[1] - Af.c[1]) / Cf;
+Object.keys(tc).forEach(function (Hf) {
+if (Hf === zf.a || Hf === zf.b) return;
+var If = tc[Hf], Jf = (If.c[0] - Af.c[0]) * Ff + (If.c[1] - Af.c[1]) * Gf, Kf = Math.abs(-(If.c[0] - Af.c[0]) * Gf + (If.c[1] - Af.c[1]) * Ff);
+if (Jf > 1 && Jf < Cf - 1 && Kf < (If.circ ? If.R : 6.0) && Jf < Ef) { Ef = Jf; Df = Hf; }
+});
+if (!Df) return;
+delete Dc[yf]; Gc(zf.a, Df, zf.circ, zf.dir); Gc(Df, zf.b, zf.circ, zf.dir); Qc = true;
+});
+Object.keys(tc).forEach(function (yf) {
+var zf = Object.keys(Dc).filter(function (Pf) { return Dc[Pf].a === yf || Dc[Pf].b === yf; });
+for (var Af = 0; Af < zf.length; Af++) for (var Bf = Af + 1; Bf < zf.length; Bf++) {
+var Cf = Dc[zf[Af]], Df = Dc[zf[Bf]], Ef = zf[Bf]; if (!Cf || !Df) continue;
+var Ff = Cf.a === yf ? Cf.b : Cf.a, Gf = Df.a === yf ? Df.b : Df.a, Hf = tc[yf].c, If = tc[Ff].c, Jf = tc[Gf].c;
+var Kf = dc(Hf, If), Lf = dc(Hf, Jf); if (Kf < 1e-6 || Lf < 1e-6) continue;
+if (Kf > Lf) { var Mf = Cf; Cf = Df; Df = Mf; Mf = Ff; Ff = Gf; Gf = Mf; Ef = zf[Af]; Mf = Kf; Kf = Lf; Lf = Mf; }
+var Nf = ((If[0] - Hf[0]) * (Jf[0] - Hf[0]) + (If[1] - Hf[1]) * (Jf[1] - Hf[1])) / (Kf * Lf);
+if (Nf < Math.cos(24 * Math.PI / 180) || Ff === Gf) continue;
+var Of = Df.dir === "a" ? Df.a : Df.b;
+delete Dc[Ef]; Gc(Ff, Gf, Df.circ, Of === Gf ? "b" : "a"); Qc = true;
+}
+});
+}
+var Rc = Object.keys(tc).filter(function (yf) { return tc[yf].R > 0; }).map(function (yf) { return { id: yf, c: tc[yf].c, R: tc[yf].R }; });
+function Sc(yf, zf, Af, Bf, Cf) {
+if (Af > 3) return [yf, zf];
+for (var Df = 0; Df < Rc.length; Df++) {
+var Ef = Rc[Df];
+if (Ef.id === Bf || Ef.id === Cf) continue;
+if (ec(Ef.c, yf, zf) < Ef.R - 0.35) {
+var Ff = zf[0] - yf[0], Gf = zf[1] - yf[1], Hf = Math.hypot(Ff, Gf) || 1, If = Ff / Hf, Jf = Gf / Hf, Kf = -Jf, Lf = If;
+var Mf = (Ef.c[0] - yf[0]) * If + (Ef.c[1] - yf[1]) * Jf, Nf = yf[0] + If * Mf, Of = yf[1] + Jf * Mf, Pf = ((Ef.c[0] - Nf) * Kf + (Ef.c[1] - Of) * Lf) > 0 ? -1 : 1;
+var Qf = [Nf + Pf * Kf * (Ef.R + 0.8), Of + Pf * Lf * (Ef.R + 0.8)], Rf = Sc(yf, Qf, Af + 1, Bf, Cf), Sf = Sc(Qf, zf, Af + 1, Bf, Cf);
+return Rf.concat(Sf.slice(1));
+}
+}
+return [yf, zf];
+}
+function Tc(yf, zf, Af) {
+var Bf = null; try { Bf = _c(Sc(zf, Af, 0, yf.a, yf.b)); } catch (Jf) { return null; }
+if (!Bf || Bf.length < 2) return null;
+for (var Cf = 0; Cf < 50; Cf++) {
+var Df = false;
+for (var Ef = 0; Ef + 1 < Bf.length && !Df; Ef++) for (var Ff = Ef + 2; Ff + 1 < Bf.length && !Df; Ff++) {
+var Gf = Vc(Bf[Ef], Bf[Ef + 1], Bf[Ff], Bf[Ff + 1]); if (!Gf) continue;
+Bf = Bf.slice(0, Ef + 1).concat([Gf], Bf.slice(Ff + 1)); Df = true;
+}
+if (!Df) break;
+}
+var Hf = 0; for (var If = 0; If + 1 < Bf.length; If++) Hf += dc(Bf[If], Bf[If + 1]);
+return Hf > 4 * dc(zf, Af) ? null : Bf;
+}
+function Uc(yf, zf, Af) {
+var Bf = dc(zf, Af) || 1e-9, Cf = (Af[0] - zf[0]) / Bf, Df = (Af[1] - zf[1]) / Bf, Ef, Ff;
+for (Ef = 0; Ef + 1 < yf.length; Ef++) if ((yf[Ef + 1][0] - yf[Ef][0]) * Cf + (yf[Ef + 1][1] - yf[Ef][1]) * Df < -0.05) return false;
+for (Ef = 0; Ef + 1 < yf.length; Ef++) for (Ff = Ef + 2; Ff + 1 < yf.length; Ff++) if (Vc(yf[Ef], yf[Ef + 1], yf[Ff], yf[Ff + 1])) return false;
+return true;
+}
+function Vc(yf, zf, Af, Bf) {
+var Cf = [zf[0] - yf[0], zf[1] - yf[1]], Df = [Bf[0] - Af[0], Bf[1] - Af[1]], Ef = Cf[0] * Df[1] - Cf[1] * Df[0]; if (Math.abs(Ef) < 1e-12) return null;
+var Ff = ((Af[0] - yf[0]) * Df[1] - (Af[1] - yf[1]) * Df[0]) / Ef, Gf = ((Af[0] - yf[0]) * Cf[1] - (Af[1] - yf[1]) * Cf[0]) / Ef;
+return Ff > 1e-6 && Ff < 1 - 1e-6 && Gf > 1e-6 && Gf < 1 - 1e-6 ? [yf[0] + Ff * Cf[0], yf[1] + Ff * Cf[1]] : null;
+}
+function Wc(yf, zf, Af, Bf) { function Cf(Df, Ef, Ff) { return (Ef[0] - Df[0]) * (Ff[1] - Df[1]) - (Ef[1] - Df[1]) * (Ff[0] - Df[0]); } return Cf(yf, zf, Af) * Cf(yf, zf, Bf) < 0 && Cf(Af, Bf, yf) * Cf(Af, Bf, zf) < 0; }
+function Xc(yf, zf) {
+var Af = Object.keys(dd);
+for (var Bf = 0; Bf < Af.length; Bf++) {
+var Cf = Dc[Af[Bf]]; if (Cf === yf) continue;
+var Df = Cf.a === yf.a || Cf.b === yf.a ? yf.a : (Cf.a === yf.b || Cf.b === yf.b ? yf.b : null); if (!Df) continue;
+var Ef = tc[Df].c, Ff = zf.filter(function (Jf) { return dc(Jf, Ef) <= 9; }), Gf = dd[Af[Bf]].s;
+for (var Hf = 0; Hf + 1 < Ff.length; Hf++) for (var If = 0; If < Gf.length; If++) if (dc(Gf[If].a, Ef) <= 9 && dc(Gf[If].b, Ef) <= 9 && Wc(Ff[Hf], Ff[Hf + 1], Gf[If].a, Gf[If].b)) return true;
+}
+return false;
+}
+function Yc(yf, zf, Af) {
+var Bf = dc(zf, Af), Cf = (Af[0] - zf[0]) / Bf, Df = (Af[1] - zf[1]) / Bf, Ef = Math.max(10, Math.min(28, Math.ceil(Bf / 2.2))), Ff = null, Gf = 1e9, Hf = fd(zf, Af, 0.25);
+[0.06, -0.06, 0.03, -0.03, 0.09, -0.09, 0.12, -0.12, 0.15, -0.15, 0.18, -0.18, 0.25, -0.25].forEach(function (If) {
+var Jf = [(zf[0] + Af[0]) / 2 - Df * 2 * If * Bf, (zf[1] + Af[1]) / 2 + Cf * 2 * If * Bf], Kf = [], Lf = 0;
+for (var Mf = 0; Mf <= Ef; Mf++) { var Nf = Mf / Ef; Kf.push([(1 - Nf) * (1 - Nf) * zf[0] + 2 * (1 - Nf) * Nf * Jf[0] + Nf * Nf * Af[0], (1 - Nf) * (1 - Nf) * zf[1] + 2 * (1 - Nf) * Nf * Jf[1] + Nf * Nf * Af[1]]); }
+Kf.forEach(function (Pf, Qf) { if (Qf < 2 || Qf > Kf.length - 3) return; Hf.forEach(function (Rf) { var Sf = tc[Rf]; if (Sf.disco && dc(Pf, Sf.disco.c) < Sf.disco.r + 0.8) Lf++; if (Rf !== yf.a && Rf !== yf.b && Sf.R > 0 && oc(Pf, Sf.f, 0.4)) Lf++; }); });
+var Of = Lf; if (Xc(yf, Kf)) Lf += 3;
+Lf += Math.abs(If) * 4 + Math.min(2.5, ed(yf, Kf) * 0.15);
+if (Lf < Gf) { Gf = Lf; Ff = Kf; Ff.livre = Of < 1; }
+});
+return Ff;
+}
+function Zc(yf, zf, Af) {
+var Bf = dc(zf, Af), Cf = (Af[0] - zf[0]) / Bf, Df = (Af[1] - zf[1]) / Bf, Ef = Math.max(14, Math.min(36, Math.ceil(Bf / 2))), Ff = null, Gf = 1e9, Hf = null, If = 1e9, Jf = [-0.45, -0.3, -0.18, -0.08, 0.08, 0.18, 0.3, 0.45], Kf = fd(zf, Af, 0.45);
+Jf.forEach(function (Lf) { Jf.forEach(function (Mf) {
+var Nf = [zf[0] + Cf * Bf * 0.33 - Df * Lf * Bf, zf[1] + Df * Bf * 0.33 + Cf * Lf * Bf], Of = [zf[0] + Cf * Bf * 0.67 - Df * Mf * Bf, zf[1] + Df * Bf * 0.67 + Cf * Mf * Bf], Pf = [], Qf = true, Rf;
+for (Rf = 0; Rf <= Ef; Rf++) { var Sf = Rf / Ef, Tf = 1 - Sf; Pf.push([Tf * Tf * Tf * zf[0] + 3 * Tf * Tf * Sf * Nf[0] + 3 * Tf * Sf * Sf * Of[0] + Sf * Sf * Sf * Af[0], Tf * Tf * Tf * zf[1] + 3 * Tf * Tf * Sf * Nf[1] + 3 * Tf * Sf * Sf * Of[1] + Sf * Sf * Sf * Af[1]]); }
+for (Rf = 2; Rf < Pf.length - 2 && Qf; Rf++) Kf.forEach(function (Vf) { var Wf = tc[Vf]; if (!Qf) return; if (Wf.disco && dc(Pf[Rf], Wf.disco.c) < Wf.disco.r + 0.6) Qf = false; if (Vf !== yf.a && Vf !== yf.b && oc(Pf[Rf], Wf.f, 0.4)) Qf = false; });
+if (!Qf) return;
+var Uf = (Math.abs(Lf) + Math.abs(Mf)) * 6 + Math.abs(Lf - Mf) * 6 + ed(yf, Pf) * 0.8; if (Uf < Gf) { Gf = Uf; Ff = Pf; }
+if (Lf * Mf > 0 && Uf < If && !Xc(yf, Pf)) { If = Uf; Hf = Pf; }
+}); });
+return Ff && Hf && Xc(yf, Ff) ? Hf : Ff;
+}
+function _c(yf) {
+if (yf.length < 3) return yf;
+for (var zf = 0; zf < 2; zf++) {
+var Af = [yf[0]];
+for (var Bf = 0; Bf + 1 < yf.length; Bf++) { var Cf = yf[Bf], Df = yf[Bf + 1]; Af.push([0.75 * Cf[0] + 0.25 * Df[0], 0.75 * Cf[1] + 0.25 * Df[1]], [0.25 * Cf[0] + 0.75 * Df[0], 0.25 * Cf[1] + 0.75 * Df[1]]); }
+Af.push(yf[yf.length - 1]); yf = Af;
+}
+return yf;
+}
+var $c = { legs: [], simbolos: [], numeros: [], paredes: [], ambs: {}, k: Hb, semMarca: 0, semIdent: [], setas: 0, nTrechos: 0, ints: [], semChamada: [], marcas: [], chamadas: [], naLinha: [], nos: {}, paredesPoly: Fb.map(function (yf) { return yf.pts.map(function (zf) { return Qb(zf[0], zf[1]); }); }), coincidentes: rc, esquematica: !Oc, semEletroduto: Oc ? Oc.falta : [] }, ad = [], bd = [];
+ic.forEach(function (yf) { $c.paredes.push([Qb(yf[0][0], yf[0][1]), Qb(yf[1][0], yf[1][1])]); }); Gb.forEach(function (yf) { $c.ambs[yf.id] = i(yf.pts).map(function (zf) { return Qb(zf[0], zf[1]); }); });
+Object.keys(tc).forEach(function (yf) { $c.nos[yf] = tc[yf].c; });
+var cd = {};
+Object.keys(Dc).forEach(function (yf) { var zf = Dc[yf]; cd[zf.a] = (cd[zf.a] || 0) + 1; cd[zf.b] = (cd[zf.b] || 0) + 1; });
+var dd = {};
+function ed(yf, zf, Af) {
+var Bf = 1e9, Cf = -1e9, Df = 1e9, Ef = -1e9, Ff = 0, Gf, Hf = [], If = Object.keys(dd); if (Af == null) Af = 1e9;
+for (Gf = 0; Gf < zf.length; Gf++) { var Jf = zf[Gf]; if (Jf[0] < Bf) Bf = Jf[0]; if (Jf[0] > Cf) Cf = Jf[0]; if (Jf[1] < Df) Df = Jf[1]; if (Jf[1] > Ef) Ef = Jf[1]; }
+for (Gf = 0; Gf + 1 < zf.length; Gf++) { var Kf = zf[Gf], Lf = zf[Gf + 1][0] - Kf[0], Mf = zf[Gf + 1][1] - Kf[1], Nf = Math.sqrt(Lf * Lf + Mf * Mf); if (Nf > 1e-6) Hf.push({ a: Kf, b: zf[Gf + 1], ux: Lf / Nf, uy: Mf / Nf, L: Nf, mx: Kf[0] + Lf / 2, my: Kf[1] + Mf / 2 }); }
+for (var Of = 0; Of < If.length && Ff < Af; Of++) {
+var Pf = dd[If[Of]], Qf = Dc[If[Of]]; if (Qf === yf || Pf.x1 < Bf - 2.4 || Pf.x0 > Cf + 2.4 || Pf.y1 < Df - 2.4 || Pf.y0 > Ef + 2.4) continue;
+var Rf = Qf.a === yf.a || Qf.b === yf.a ? yf.a : (Qf.a === yf.b || Qf.b === yf.b ? yf.b : null), Sf = Rf && tc[Rf].c, Tf = Sf && (cd[Rf] || 0) >= 8 ? 10 : 7, Uf = 0;
+for (var Vf = 0; Vf < Pf.s.length; Vf++) {
+var Wf = Pf.s[Vf]; if (Wf.mx + Wf.L / 2 < Bf - 2.4 || Wf.mx - Wf.L / 2 > Cf + 2.4 || Wf.my + Wf.L / 2 < Df - 2.4 || Wf.my - Wf.L / 2 > Ef + 2.4) continue;
+for (Gf = 0; Gf < Hf.length; Gf++) {
+var Xf = Hf[Gf], Yf = (Xf.L + Wf.L) / 2 + 2.4, Zf = Wf.mx - Xf.mx, _f = Wf.my - Xf.my; if (Zf > Yf || Zf < -Yf || _f > Yf || _f < -Yf) continue;
+var $f = Sf ? Math.sqrt((Xf.mx - Sf[0]) * (Xf.mx - Sf[0]) + (Xf.my - Sf[1]) * (Xf.my - Sf[1])) : 1e9;
+if (Sf && $f - Xf.L / 2 <= 9.5 && Wc(Xf.a, Xf.b, Wf.a, Wf.b)) Ff += 6;
+if (Math.abs(Xf.ux * Wf.uy - Xf.uy * Wf.ux) > 0.18 || $f < Tf) continue;
+var ag = (Wf.a[0] - Xf.a[0]) * Xf.ux + (Wf.a[1] - Xf.a[1]) * Xf.uy, bg = (Wf.b[0] - Xf.a[0]) * Xf.ux + (Wf.b[1] - Xf.a[1]) * Xf.uy, cg = Math.min(Xf.L, Math.max(ag, bg)) - Math.max(0, Math.min(ag, bg)); if (cg <= 0) continue;
+var dg = Math.abs((Wf.a[1] - Xf.a[1]) * Xf.ux - (Wf.a[0] - Xf.a[0]) * Xf.uy), eg = Math.abs((Wf.b[1] - Xf.a[1]) * Xf.ux - (Wf.b[0] - Xf.a[0]) * Xf.uy);
+if (Math.min(dg, eg) < 1.4 && Math.max(dg, eg) < 2.4) Uf += cg;
+}
+}
+if (Uf > 2) Ff += Uf;
+}
+return Ff;
+}
+function fd(yf, zf, Af) {
+var Bf = Af * dc(yf, zf) + 9, Cf = Math.min(yf[0], zf[0]) - Bf, Df = Math.max(yf[0], zf[0]) + Bf, Ef = Math.min(yf[1], zf[1]) - Bf, Ff = Math.max(yf[1], zf[1]) + Bf;
+return Object.keys(tc).filter(function (Gf) { var Hf = tc[Gf]; if (!(Hf.R > 0)) return false; var If = Hf.f.c || Hf.c; return If[0] > Cf && If[0] < Df && If[1] > Ef && If[1] < Ff; });
+}
+function gd(yf, zf, Af, Bf, Cf) {
+var Df = dc(zf, Af), Ef = (Af[0] - zf[0]) / Df, Ff = (Af[1] - zf[1]) / Df, Gf = -Ff, Hf = Ef, If = cd[yf.a] || 0, Jf = cd[yf.b] || 0, Kf = If > Jf || (If === Jf && yf.a < yf.b), Lf = Kf ? 1 : -1;
+if (yf.pares > 1) { Lf = (yf.par % 2 ? 1 : -1) * (yf.a < yf.b ? 1 : -1); Cf = null; }
+if (Cf) Lf = (Gf * Cf[0] + Hf * Cf[1]) >= 0 ? 1 : -1;
+var Mf = Math.max(10, Math.min(48, Math.ceil(Df / 2))), Nf = yf.pares > 1 ? (yf.par > 2 ? [0.18, 0.15] : [0.09, 0.07, 0.12, 0.05]) : [0.09, 0.07, 0.05, 0.03, 0.02, 0.12, 0.08, 0.06, 0.04, 0.1, 0.11, 0.13], Of = null, Pf = 1e9, Qf = fd(zf, Af, 0.2);
+for (var Rf = 0; Rf < Nf.length; Rf++) for (var Sf = 0; Sf < (Cf || yf.pares > 1 ? 1 : 2); Sf++) {
+var Tf = Sf ? -Lf : Lf, Uf = [(zf[0] + Af[0]) / 2 + Gf * Tf * 2 * Nf[Rf] * Df, (zf[1] + Af[1]) / 2 + Hf * Tf * 2 * Nf[Rf] * Df], Vf = [], Wf = true;
+for (var Xf = 0; Xf <= Mf; Xf++) { var Yf = Xf / Mf; Vf.push([(1 - Yf) * (1 - Yf) * zf[0] + 2 * (1 - Yf) * Yf * Uf[0] + Yf * Yf * Af[0], (1 - Yf) * (1 - Yf) * zf[1] + 2 * (1 - Yf) * Yf * Uf[1] + Yf * Yf * Af[1]]); }
+for (var Zf = 0; Zf < Vf.length && Wf; Zf++) Qf.forEach(function ($f) {
+var ag = tc[$f]; if (!Wf || !(ag.R > 0)) return;
+if ($f === yf.a || $f === yf.b) { if (!ag.fim && Zf > 1 && Zf < Vf.length - 2 && oc(Vf[Zf], ag.f, -0.3)) Wf = false; if (ag.disco && dc(Vf[Zf], ag.disco.c) < ag.disco.r + 0.8) Wf = false; }
+else if (oc(Vf[Zf], ag.f, Bf)) Wf = false;
+});
+if (!Wf) continue;
+var _f = ed(yf, Vf, Pf); if (_f === 0) return Vf;
+if (_f < Pf) { Pf = _f; Of = Vf; }
+}
+return Of;
+}
+function hd(yf, zf) { zf = Math.max(0, Math.min(yf.L, zf)); var Af = 1; while (Af < yf.pts.length - 1 && yf.cum[Af] < zf) Af++; var Bf = (yf.cum[Af] - yf.cum[Af - 1]) || 1e-9, Cf = (zf - yf.cum[Af - 1]) / Bf; return [yf.pts[Af - 1][0] + (yf.pts[Af][0] - yf.pts[Af - 1][0]) * Cf, yf.pts[Af - 1][1] + (yf.pts[Af][1] - yf.pts[Af - 1][1]) * Cf]; }
+function id(yf, zf) { var Af = hd(yf, zf - 0.8), Bf = hd(yf, zf + 0.8), Cf = dc(Af, Bf) || 1; return { p: hd(yf, zf), u: [(Bf[0] - Af[0]) / Cf, (Bf[1] - Af[1]) / Cf] }; }
+var jd = [];
+Object.keys(Tb).forEach(function (yf) {
+var zf = Tb[yf]; if (!zf || !zf.p1 || !zf.p2 || !K(xb, yf, zf, yb.k, Ub, Vb)) return;
+if (Math.abs(Number(zf.p2.x) - Number(zf.p1.x)) + Math.abs(Number(zf.p2.z) - Number(zf.p1.z)) < 0.05) return;
+jd.push({ a: [Number(zf.p1.x), Number(zf.p1.z)], b: [Number(zf.p2.x), Number(zf.p2.z)], y: Number(zf.p1.y), apl: zf.aplicacao === "piso" ? "piso" : (zf.aplicacao === "parede" ? "par" : "teto") });
+});
+function kd(yf) { return [Ib + (yf[0] - Kb) / Hb, Jb + (yf[1] - Lb) / Hb]; }
+function ld(yf, zf, Af) { var Bf = Af[0] - zf[0], Cf = Af[1] - zf[1], Df = Bf * Bf + Cf * Cf || 1e-9, Ef = Math.max(0, Math.min(1, ((yf[0] - zf[0]) * Bf + (yf[1] - zf[1]) * Cf) / Df)); return Math.hypot(yf[0] - (zf[0] + Ef * Bf), yf[1] - (zf[1] + Ef * Cf)); }
+function md(yf, zf, Af) {
+var Bf = { teto: 0, par: 0, piso: 0 }, Cf = kd(yf), Df = kd(zf), Ef = 0;
+if (jd.length) for (var Ff = 0; Ff <= 8; Ff++) {
+var Gf = [Cf[0] + (Df[0] - Cf[0]) * Ff / 8, Cf[1] + (Df[1] - Cf[1]) * Ff / 8], Hf = 0.5, If = null;
+jd.forEach(function (Jf) { var Kf = ld(Gf, Jf.a, Jf.b); if (Kf < Hf) { Hf = Kf; If = Jf.apl; } });
+if (If) { Bf[If]++; Ef++; }
+}
+if (!Ef) return "teto";
+return Bf.piso > Bf.teto ? "piso" : "teto";
+}
+var nd = jd.filter(function (yf) { return yf.apl === "par"; });
+function od(yf, zf, Af) { return Math.hypot(yf.a[0] - zf[0], yf.a[1] - zf[1]) <= Af ? yf.b : (Math.hypot(yf.b[0] - zf[0], yf.b[1] - zf[1]) <= Af ? yf.a : null); }
+function pd(yf) {
+if (!yf || !yf.caixa || !yf.p.caixaP) return [];
+var zf = yf.p.caixaP, Af = [[zf[0], zf[2], 0]], Bf = {}, Cf = [];
+while (Af.length) {
+var Df = Af.shift();
+for (var Ef = 0; Ef < nd.length; Ef++) {
+if (Bf[Ef] || Math.abs(nd[Ef].y - zf[1]) > 0.25) continue;
+var Ff = od(nd[Ef], Df, Df[2] ? 0.04 : 0.12); if (!Ff) continue;
+Bf[Ef] = 1; var Gf = [Ff[0], Ff[1], 1]; Af.push(Gf); Cf.push(Gf);
+}
+}
+return Cf;
+}
+function qd(yf, zf) { return yf.some(function (Af) { return Math.hypot(Af[0] - zf[0], Af[1] - zf[2]) <= 0.12; }); }
+var rd = 2.0;
+function sd(yf, zf, Af) {
+var Bf = ic[yf.edge] ? Math.min(0.25, ic[yf.edge][2]) : 0.15, Cf = Af ? Math.min(Bf / 2 * Hb, Math.max(0.5, (Bf * Hb - rd) / 2)) : Bf / 2 * Hb;
+var Df = (zf[0] - yf.q[0]) * yf.nrm[0] + (zf[1] - yf.q[1]) * yf.nrm[1] + Cf;
+return [zf[0] - yf.nrm[0] * Df, zf[1] - yf.nrm[1] * Df];
+}
+var td = {};
+var ud = k(zb.secaoPadrao) ? zb.secaoPadrao : $a(i(xb.circuitos).map(function (yf) { return yf.dim && yf.dim.secao; }));
+function vd(yf, zf) {
+var Af = yf.sm; if (!Af || !Af.caixa || !yf.fim || td[yf.id] || Af.edge < 0) return null;
+var Bf = pd(Af); if (!Bf.length) return null;
+if (sc.some(function (Lf) { return Lf !== Af && Lf.caixa && Lf.p.caixaP && qd(Bf, Lf.p.caixaP); })) return null;
+var Cf = ic[Af.edge], Df = Cf[1][0] - Cf[0][0], Ef = Cf[1][1] - Cf[0][1], Ff = Math.hypot(Df, Ef) || 1, Gf = null, Hf = 0.15;
+Bf.forEach(function (Lf) { var Mf = Math.abs((Lf[0] - Af.p.caixaP[0]) * Df + (Lf[1] - Af.p.caixaP[2]) * Ef) / Ff; if (Mf > Hf) { Hf = Mf; Gf = Lf; } });
+if (!Gf) return null;
+var If = sd(Af, yf.fim, zf), Jf = Qb(Gf[0], Gf[1]), Kf = (Jf[0] - If[0]) * Df / Ff + (Jf[1] - If[1]) * Ef / Ff;
+return [yf.fim, If, [If[0] + Df / Ff * Kf, If[1] + Ef / Ff * Kf]];
+}
+var wd = { teto: "ELE-ELETRODUTO", par: "ELE-ELETRODUTO-PAR", piso: "ELE-ELETRODUTO-PISO" }, xd = { teto: 0, par: 0, piso: 0 };
+var yd = i(zb.moveis).map(function (yf) { var zf = Qb(yf[0], yf[1]), Af = Qb(yf[2], yf[3]); return [zf[0], zf[1], Af[0], Af[1]]; }), zd = false;
+function Ad(yf) { for (var zf = 0; zf < yd.length; zf++) { var Af = yd[zf]; if (Math.max(Af[0], Af[2]) < yf[0] || Math.min(Af[0], Af[2]) > yf[2] || Math.max(Af[1], Af[3]) < yf[1] || Math.min(Af[1], Af[3]) > yf[3]) continue; if (Wd([Af[0], Af[1]], [Af[2], Af[3]], yf)) return true; } return false; }
+var Bd = wb.sg.length;
+var Cd = {};
+function Dd(yf) { return typeof zb.dnDe !== "function" ? null : (Oc ? (yf.dn && yf.dn !== zb.dnPadrao ? "Ø" + yf.dn : null) : zb.dnDe(yf.a, yf.b)); }
+function Ed(yf, zf) {
+var Af = { s: [], x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 };
+zf.forEach(function (Bf, Cf) {
+Af.x0 = Math.min(Af.x0, Bf[0]); Af.x1 = Math.max(Af.x1, Bf[0]); Af.y0 = Math.min(Af.y0, Bf[1]); Af.y1 = Math.max(Af.y1, Bf[1]); if (!Cf) return;
+var Df = zf[Cf - 1], Ef = Bf[0] - Df[0], Ff = Bf[1] - Df[1], Gf = Math.sqrt(Ef * Ef + Ff * Ff); if (Gf > 1e-6) Af.s.push({ a: Df, b: Bf, ux: Ef / Gf, uy: Ff / Gf, L: Gf, mx: Df[0] + Ef / 2, my: Df[1] + Ff / 2 });
+});
+dd[yf] = Af;
+}
+function Fd(yf) {
+var zf = tc[yf.a], Af = tc[yf.b], Bf = dc(zf.c, Af.c); if (Bf < 1e-6) return null;
+var Cf = (Af.c[0] - zf.c[0]) / Bf, Df = (Af.c[1] - zf.c[1]) / Bf, Ef = pc(zf.f, zf.c, [Cf, Df]), Ff = pc(Af.f, Af.c, [-Cf, -Df]);
+var Gf = !!(zf.sm && Af.sm && zf.sm.caixa && Af.sm.caixa && zf.sm.edge >= 0 && zf.sm.edge === Af.sm.edge && zf.sm.p.amb === Af.sm.p.amb);
+return { p1: zf.fim && !Gf ? zf.fim : [zf.c[0] + Cf * Ef, zf.c[1] + Df * Ef], p2: Af.fim && !Gf ? Af.fim : [Af.c[0] - Cf * Ff, Af.c[1] - Df * Ff], mesmaP: Gf, Lq: Bf };
+}
+var Gd = Object.keys(Dc).sort();
+function Hd(yf, zf) { return !!(yf.sm && zf.sm && yf.sm.caixa && zf.sm.caixa && yf.sm.edge >= 0 && yf.sm.edge === zf.sm.edge && yf.fim && zf.fim); }
+function Id(yf, zf) { return qd(pd(yf.sm), zf.sm.p.caixaP) || qd(pd(zf.sm), yf.sm.p.caixaP); }
+var Jd = {};
+(function () {
+var yf = [];
+function zf(Af, Bf, Cf, Df) { var Ef = dc(Cf, Df); if (Ef > 0.5) yf.push({ k: Af, a: Cf, u: [(Df[0] - Cf[0]) / Ef, (Df[1] - Cf[1]) / Ef], L: Ef, nrm: Bf.nrm }); }
+Gd.forEach(function (Af) {
+var Bf = tc[Dc[Af].a], Cf = tc[Dc[Af].b]; if (!Bf || !Cf) return;
+if (Hd(Bf, Cf)) { if (Id(Bf, Cf)) zf(Af, Bf.sm, sd(Bf.sm, Bf.fim), sd(Cf.sm, Cf.fim)); return; }
+[Bf, Cf].forEach(function (Df) { var Ef = vd(Df); if (Ef) zf(Af, Df.sm, Ef[1], Ef[2]); });
+});
+yf.forEach(function (Af, Bf) { yf.slice(Bf + 1).forEach(function (Cf) {
+if (Af.k === Cf.k || Af.nrm[0] * Cf.nrm[0] + Af.nrm[1] * Cf.nrm[1] > -0.9) return;
+var Df = Cf.a[0] - Af.a[0], Ef = Cf.a[1] - Af.a[1], Ff = Df * Af.u[0] + Ef * Af.u[1], Gf = Ff + Cf.L * (Cf.u[0] * Af.u[0] + Cf.u[1] * Af.u[1]);
+if (Math.abs(Df * Af.u[1] - Ef * Af.u[0]) < rd && Math.min(Af.L, Math.max(Ff, Gf)) - Math.max(0, Math.min(Ff, Gf)) > 1) Jd[Af.k] = Jd[Cf.k] = true;
+}); });
+})();
+for (var Kd = 0; Kd < 4; Kd++) Gd.forEach(function (yf) {
+var zf = Dc[yf], Af = Fd(zf); if (!Af || dc(Af.p1, Af.p2) < 3) return; var Bf = Af.mesmaP ? tc[zf.a].sm.nrm : null;
+Ed(yf, gd(zf, Af.p1, Af.p2, 0.7, Bf) || gd(zf, Af.p1, Af.p2, 0.15, Bf) || Zc(zf, Af.p1, Af.p2) || Yc(zf, Af.p1, Af.p2));
+});
+Nb("eletrodutos");
+Gd.forEach(function (yf) {
+var zf = Dc[yf], Af = tc[zf.a], Bf = tc[zf.b], Cf = Fd(zf); if (!Cf) return;
+var Df = [Af.id, Bf.id].sort().join("|") + "#" + (zf.par || 1); if (Cd[Df]) return; Cd[Df] = 1;
+var Ef = Cf.p1, Ff = Cf.p2, Gf = Cf.mesmaP, Hf = Cf.Lq;
+var If = false;
+if ((dc(Ef, Ff) < 3 || Hf < 8) && Af.fim && Bf.fim && zf.a !== "QD" && zf.b !== "QD") { Ef = Af.fim; Ff = Bf.fim; If = true; if (dc(Ef, Ff) < 1.5) { $c.semIdent.push({ k: yf, motivo: "coincidente", desenhado: false }); return; } }
+if (dc(Ef, Ff) < 3) { $c.semIdent.push({ k: yf, motivo: "coincidente", desenhado: false }); return; }
+var Jf = Hf < 1.2 * Hb, Kf = "arco", Lf = null;
+var Mf = Hf < 9 && (zf.a === "QD" || zf.b === "QD") && /^SB:/.test(zf.a === "QD" ? zf.b : zf.a);
+var Nf = If || Mf ? [Ef, Ff] : (gd(zf, Ef, Ff, 0.7, Gf ? Af.sm.nrm : null) || gd(zf, Ef, Ff, 0.15, Gf ? Af.sm.nrm : null) ||
+((Lf = Yc(zf, Ef, Ff)).livre ? (Kf = "livre", Lf) : null) ||
+((Lf = Zc(zf, Ef, Ff)) ? (Kf = "S", Lf) : null) ||
+(!Jf && (Lf = Tc(zf, Ef, Ff)) && Uc(Lf, Ef, Ff) ? (Kf = "rota", Lf) : null) || (Kf = "livre", Yc(zf, Ef, Ff))), Of = [0], Pf = 0; bc++;
+if (If || Mf) Kf = "reta";
+if (zf.a === "QD" || zf.b === "QD") cc++;
+var Qf = 0, Rf = 0, Sf = Hd(Af, Bf), Tf = !!Jd[yf];
+if (Sf && (If || Id(Af, Bf))) {
+Nf = [Af.fim, sd(Af.sm, Af.fim, Tf), sd(Bf.sm, Bf.fim, Tf), Bf.fim]; Qf = Nf.length; Kf = "parede";
+} else if (If) { Qf = Nf.length; }
+else if (!Sf) {
+var Uf = vd(Af, Tf), Vf = !!Uf; if (!Uf) Uf = vd(Bf, Tf);
+if (Uf) { var Wf = Uf[Uf.length - 1], Xf = Uf[1], Yf = Vf ? Ff : Ef, Zf = dc(Xf, Wf) || 1; if (((Yf[0] - Wf[0]) * (Wf[0] - Xf[0]) + (Yf[1] - Wf[1]) * (Wf[1] - Xf[1])) / Zf < -1) Uf = null; }
+if (Uf) {
+var _f = Uf[Uf.length - 1], $f = Vf ? Ff : Ef, ag = dc(_f, $f) > 3 ? (gd(zf, Vf ? _f : $f, Vf ? $f : _f, 0.7, null) || gd(zf, Vf ? _f : $f, Vf ? $f : _f, 0.15, null)) : null;
+if (ag) { td[Vf ? Af.id : Bf.id] = 1; if (Vf) Nf = Uf.concat(ag.slice(1)); else Nf = ag.concat(Uf.slice(0, -1).reverse()); Qf = Uf.length; Rf = Vf ? 0 : ag.length - 1; Kf = "parede+arco"; }
+}
+}
+var bg = Qf === Nf.length ? "par" : (zf.onde || md(Af.c, Bf.c)); zf.local = bg;
+if (bg !== "par") xd[bg]++;
+if (Qf) xd.par++;
+for (var cg = 0; cg + 1 < Nf.length; cg++) { var dg = Qf && cg >= Rf && cg < Rf + Qf - 1; A(wb, Nf[cg][0], Nf[cg][1], Nf[cg + 1][0], Nf[cg + 1][1], wd[dg ? "par" : bg]); bd.push({ k: yf, a: Nf[cg], b: Nf[cg + 1] }); wb.sg[wb.sg.length - 1].dono = yf; Pf += dc(Nf[cg], Nf[cg + 1]); Of.push(Pf); }
+Ed(yf, Nf);
+$c.legs.push({ pts: Nf.slice(), a: zf.a, b: zf.b, k: yf, par: zf.par || 1, trechos: zf.trechos || null, dn: zf.dn || null, via: Kf, parede: Qf ? [Rf, Rf + Qf - 1] : null });
+if (Pf < 12) {
+var eg = Dd(zf), fg = Nf[Math.floor(Nf.length / 2)];
+$c.semIdent.push({ k: yf, motivo: "curto", desenhado: true, dn: eg || null });
+if (eg) xc.push({ sm: { cen: [(Nf[0][0] + Nf[Nf.length - 1][0]) / 2, (Nf[0][1] + Nf[Nf.length - 1][1]) / 2], q: fg, nrm: [1, 0], caixa: false }, l1: eg, l2: "", lum: true, dn: true, k: yf });
+return;
+}
+var gg = Object.keys(zf.circ).sort(function (ig, jg) { return Number(ig.replace(/\D/g, "")) - Number(jg.replace(/\D/g, "")); }).map(function (ig) {
+var jg = zf.circ[ig].papel === "real" ? zf.circ[ig].c : lc(_b[ig]), kg = []; if (!jg) return null;
+["F", "N", "PE", "R"].forEach(function (ng) { var og = zf.circ[ig].c[ng]; if (!og) return; for (var pg = 0; pg < Math.min(jg[ng] || 0, og); pg++) kg.push(ng); });
+kg = kg.slice(0, 6);
+var lg = Number(_b[ig] && _b[ig].dim && _b[ig].dim.secao) || 0, mg = lg && Math.abs(lg - ud) > 1e-6 ? " #" + n(lg, lg % 1 ? 1 : 0) : "";
+return kg.length ? { cid: ig, lab: ig.replace(/^C/, "") + mg, tipos: kg, papel: zf.circ[ig].papel } : null;
+}).filter(Boolean);
+var hg = Dd(zf);
+if (hg) gg.push({ cid: "~dn", lab: hg, tipos: [], papel: "dn" });
+$c.nTrechos++;
+ad.push({ k: yf, pts: Nf, cum: Of, L: Pf, sx: zf.dir === "b" ? 1 : -1, cs: gg, a: zf.a, b: zf.b, parede: !!Qf });
+});
+Nb("simbolos");
+sc.forEach(function (yf) {
+Pb(yf.p.id, (yf.junto || []).map(function (Yf) { return Yf.p.id; }).concat(rc.filter(function (Yf) { return Yf[0] === yf.p.id; }).map(function (Yf) { return Yf[1]; })));
+var zf = yf.p, Af = yf.o, Bf = yf.ang, Cf = yf.cid.replace(/^C/, ""), Df = k(zf.va) ? n(Yb[zf.id] != null ? Yb[zf.id] : zf.va, 0) : "?", Ef = !yf.caixa, Ff = yf.caixa;
+if (zf.kind === "luz") {
+Zb[yf.parede ? "luzp" : "luz"] = 1;
+if (yf.fitas) {
+Zb.fita = 1;
+yf.fitas.forEach(function (Yf) {
+var Zf = Ga.pontasFita(Yf), _f = Qb(Zf[0][0], Zf[0][1]), $f = Qb(Zf[1][0], Zf[1][1]), ag = Math.hypot($f[0] - _f[0], $f[1] - _f[1]) || 1, bg = [($f[0] - _f[0]) / ag, ($f[1] - _f[1]) / ag], cg = [[0, ag]];
+sc.forEach(function (dg) {
+if (dg.p.kind !== "luz" || dg.parede) return;
+var eg = dg.cen[0] - _f[0], fg = dg.cen[1] - _f[1], gg = eg * bg[0] + fg * bg[1], hg = Math.abs(eg * bg[1] - fg * bg[0]), ig = 3.7; if (hg >= ig) return;
+var jg = Math.sqrt(ig * ig - hg * hg), kg = []; cg.forEach(function (lg) { if (gg + jg <= lg[0] || gg - jg >= lg[1]) { kg.push(lg); return; } if (gg - jg > lg[0]) kg.push([lg[0], gg - jg]); if (gg + jg < lg[1]) kg.push([gg + jg, lg[1]]); }); cg = kg;
+});
+Pb(j(Yf.id), []);
+cg.forEach(function (dg) { if (dg[1] - dg[0] > 0.8) Oa(wb, [_f[0] + bg[0] * dg[0], _f[1] + bg[1] * dg[0]], [_f[0] + bg[0] * dg[1], _f[1] + bg[1] * dg[1]]); });
+});
+Pb(zf.id, []);
+}
+if (yf.parede) { Na(wb, Af[0], Af[1], Df, Cf, Xb[zf.id] || "?", true, Bf, true, Ef, Ff); xc.push({ sm: yf, l1: Df, l2: Cf + " " + (Xb[zf.id] || "?") }); }
+else Na(wb, yf.cen[0], yf.cen[1], yf.fitas ? n(yf.vaFita, 0) : Df, Cf, Xb[zf.id] || "?", false, 0);
+var Gf = yf.fitas ? "fita LED " + n(yf.fitas.reduce(function (Yf, Zf) { var _f = Ga.pontasFita(Zf); return Yf + Math.hypot(_f[1][0] - _f[0][0], _f[1][1] - _f[0][1]); }, 0), 2) + " m" : Ba(zf); if (Gf) xc.push({ sm: yf, l1: Gf, l2: "", lum: true });
+} else if (zf.kind === "interruptor") {
+var Hf = Ja(zf), If = tc[yf.alvo || uc[zf.amb]], Jf = If ? (If.c[0] - Af[0]) * (-Math.sin(Bf)) + (If.c[1] - Af[1]) * Math.cos(Bf) : 0;
+var Kf = Wb.modulos[zf.id] || ["?"], Lf = Cf;
+if (yf.junto) {
+Kf = Kf.map(function (Yf) { return Cf + Yf; });
+yf.junto.forEach(function (Yf) { (Wb.modulos[Yf.p.id] || ["?"]).forEach(function (Zf) { Kf.push(Yf.cid.replace(/^C/, "") + Zf); }); });
+Lf = "";
+}
+var Mf = Jf < 0, Nf = null, Of = Kf.length;
+if (Of === 1 && Hf.tipo !== "p") {
+Mf = !!yf.latFlip;
+Nf = { lat: true };
+} else if (Of === 1) {
+var Pf = function (Yf, Zf) { var _f = Yf ? -1 : 1, $f = Hf.tipo === "p" ? 3.5 : 2.3, ag = Af[0] + Math.cos(Bf) * Zf - Math.sin(Bf) * (-$f * _f), bg = Af[1] + Math.sin(Bf) * Zf + Math.cos(Bf) * (-$f * _f), cg = [ag - 2.2, bg - 1.6, ag + 2.2, bg + 1.6]; return !bd.some(function (dg) { return Wd(dg.a, dg.b, cg); }) && !sc.some(function (dg) { return dg !== yf && uf(cg, dg.forma, 0.3); }); };
+var Qf = [[Mf, 4.9], [!Mf, 4.9], [Mf, 7.6], [!Mf, 7.6], [Mf, 10.4], [!Mf, 10.4]], Rf = false;
+Qf.forEach(function (Yf) { if (!Rf && Pf(Yf[0], Yf[1])) { Rf = true; Mf = Yf[0]; Nf = { x: Yf[1] }; } });
+if (!Rf) Nf = { x: 4.9 };
+} else if (Of === 2 && Hf.tipo !== "p") {
+var Sf = Mf ? -1 : 1, Tf = function (Yf) { return Yf.every(function (Zf) { var _f = Af[0] + Math.cos(Bf) * Zf[0] - Math.sin(Bf) * Zf[1], $f = Af[1] + Math.sin(Bf) * Zf[0] + Math.cos(Bf) * Zf[1], ag = [_f - 1.4, $f - 0.9, _f + 1.4, $f + 0.9]; return !bd.some(function (bg) { return Wd(bg.a, bg.b, ag); }); }); };
+var Uf = [[[4.9, -2.1 * Sf], [4.9, 2.4 * Sf]], [[4.9, -2.85 * Sf], [4.9, 3.25 * Sf]], [[4.9, 2.4], [7.2, 2.4]], [[4.9, -2.4], [7.2, -2.4]], [[6.4, -2.1 * Sf], [6.4, 2.4 * Sf]]];
+for (var Vf = 0; Vf < Uf.length && !Nf; Vf++) if (Tf(Uf[Vf])) Nf = { pos2: Uf[Vf] };
+}
+Zb["int:" + (Hf.tipo === "p" ? "p:1" : Hf.tipo === "i" ? "i:1" : "s:" + Math.min(Of, 3))] = 1;
+var Wf = Pa(wb, Af[0], Af[1], Kf, Hf.tipo, Bf, Mf, Ef, Lf, Ff, Nf);
+if (Wf) $c.ints.push({ id: zf.id, c: Wf.c, r: Wf.r, texto: Wf.texto, tam: Wf.tam });
+} else if (zf.kind === "tue" && zf.direta) { Zb.ld = 1; Ma(wb, Af[0], Af[1], true, Bf, Ef, Ff); xc.push({ sm: yf, l1: Cf, l2: Df }); }
+else if (zf.kind === "tue") { Zb.tue = 1; Ma(wb, Af[0], Af[1], false, Bf, Ef, Ff); xc.push({ sm: yf, l1: Cf, l2: Df }); }
+else { var Xf = Ha(k(zf.h) ? zf.h : 0.3, Db); Zb["tug:" + (yf.piso ? "baixa" : Xf.classe) + ":" + (Ia(zf) === 20 ? 20 : 10) + ":" + (yf.piso ? 1 : 0)] = 1; La(wb, Af[0], Af[1], Xf.classe, Ia(zf), yf.piso, Bf, Ef, Ff); xc.push({ sm: yf, l1: Cf, l2: Df }); }
+$c.simbolos.push({ id: zf.id, kind: zf.kind, parede: yf.parede, caixa: yf.caixa, caixaC: yf.caixa ? [yf.q[0] - yf.nrm[0] * 0.55, yf.q[1] - yf.nrm[1] * 0.55] : null, forma: yf.forma, q: yf.q, nrm: yf.nrm, real: yf.real, amb: yf.am ? yf.am.id : zf.amb, fora: !!yf.fora });
+});
+Pb(null);
+$c.alturas = [];
+sc.forEach(function (yf) {
+var zf = yf.p, Af = k(zf.h) ? zf.h : null, Bf = false;
+if (Af == null || Af <= 0) return;
+if (zf.kind === "luz") Bf = !!yf.parede; else if (zf.kind === "tue") Bf = true; else if (zf.kind === "tomada" || zf.kind === "tug" || (zf.kind !== "interruptor" && zf.kind !== "luz")) Bf = !yf.piso && (Ha(Af, Db).classe !== "baixa" || (Db.alturaBaixa && k(Db.alturaBaixa.valor) && Math.abs(Af - Db.alturaBaixa.valor) > 0.005));
+if (!Bf) return;
+var Cf = "h=" + n(Af, 2) + " m"; $c.alturas.push({ id: zf.id, h: Af, texto: Cf });
+xc.push({ sm: yf, l1: Cf, l2: "", lum: true, alt: true });
+});
+if (Bc) { var Ld = Ac ? Math.atan2(Ac.nz, Ac.nx) : 0; Pb(xb.quadro.id); Qa(wb, Bc[0], Bc[1], Ld, 0.15 * Hb, 0.28 * Hb); Pb(null); ac.qd++; Zb.qd = 1; yc = [Bc[0] + (Ac ? Ac.nx : 0) * 8, Bc[1] + (Ac ? Ac.nz : 0) * 8]; $c.simbolos.push({ id: "QD", kind: "qd", caixa: true, forma: tc.QD.f, q: Bc, nrm: Ac ? [Ac.nx, Ac.nz] : [1, 0], real: Bc, amb: xb.quadro.amb }); }
+var Md = [];
+function Nd(yf) { var zf = 0, Af = -1e18; i(Bb.pavimentos).forEach(function (Bf, Cf) { var Df = Number(Bf && Bf.cota); if (k(Df) && yf >= Df + 0.3 - 1e-6 && Df > Af) { Af = Df; zf = Cf; } }); return zf; }
+i(Sb.nos).forEach(function (yf) {
+if (!yf || yf.tipo !== "caixa" || !/^elecp-/.test(j(yf.ref)) || !yf.p) return;
+var zf = Number(yf.p[1]); if (!k(zf) || Nd(zf) !== yb.k) return;
+var Af = Qb(yf.p[0], yf.p[2]); Pb(yf.ref); B(wb, Af[0] - 1.1, Af[1] - 1.1, 2.2, 2.2, "ELE-PONTO"); Pb(null); ac.cp++; Zb.cp = 1;
+Md.push({ t: "c", c: Af, r: 1.6 });
+});
+Mc.forEach(function (yf) {
+wb.circ(yf.c[0], yf.c[1], 0.9, "ELE-ELETRODUTO", U("ELE-ELETRODUTO")); ac.sb++; Zb.sb = 1; Md.push({ t: "c", c: yf.c, r: 1.2 });
+if (!yf.junto) xc.push({ sm: { cen: yf.c, q: yf.c, nrm: [1, 0], caixa: false }, l1: yf.sobe ? "sobe" : "desce", l2: "", lum: true });
+});
+function Od(yf, zf) { for (var Af = 0; Af < Md.length; Af++) if (uf(yf, Md[Af], zf)) return true; return false; }
+var Pd = [], Rd = 2.4, Sd = [];
+var Td = 1.4, Ud = 1.4;
+function Vd(yf, zf, Af, Bf) {
+var Cf = zf[0] - yf[0], Df = zf[1] - yf[1]; if (!((Cf * (Af[1] - yf[1]) - Df * (Af[0] - yf[0])) * (Cf * (Bf[1] - yf[1]) - Df * (Bf[0] - yf[0])) < 0)) return false;
+var Ef = Bf[0] - Af[0], Ff = Bf[1] - Af[1]; return (Ef * (yf[1] - Af[1]) - Ff * (yf[0] - Af[0])) * (Ef * (zf[1] - Af[1]) - Ff * (zf[0] - Af[0])) < 0;
+}
+function Wd(yf, zf, Af) {
+var Bf = 0, Cf = 1, Df = zf[0] - yf[0], Ef = zf[1] - yf[1], Ff = [-Df, Df, -Ef, Ef], Gf = [yf[0] - Af[0], Af[2] - yf[0], yf[1] - Af[1], Af[3] - yf[1]];
+for (var Hf = 0; Hf < 4; Hf++) {
+if (Math.abs(Ff[Hf]) < 1e-12) { if (Gf[Hf] < 0) return false; continue; }
+var If = Gf[Hf] / Ff[Hf]; if (Ff[Hf] < 0) { if (If > Cf) return false; if (If > Bf) Bf = If; } else { if (If < Bf) return false; if (If < Cf) Cf = If; }
+}
+return Cf - Bf > 1e-9;
+}
+var Xd = 8, Yd = {}, Zd = 0;
+function _d() {
+for (; Zd < wb.sg.length; Zd++) {
+var yf = wb.sg[Zd], zf = Math.floor(Math.min(yf[0], yf[2]) / Xd), Af = Math.floor(Math.max(yf[0], yf[2]) / Xd), Bf = Math.floor(Math.min(yf[1], yf[3]) / Xd), Cf = Math.floor(Math.max(yf[1], yf[3]) / Xd);
+for (var Df = zf; Df <= Af; Df++) for (var Ef = Bf; Ef <= Cf; Ef++) { var Ff = Df + "," + Ef; (Yd[Ff] || (Yd[Ff] = [])).push(Zd); }
+}
+}
+var $d = [], ae = 0;
+function be(yf, zf, Af, Bf, Cf) {
+var Df = [], Ef = ++ae, Ff = Math.floor(Math.min(yf, Af) / Xd), Gf = Math.floor(Math.max(yf, Af) / Xd), Hf = Math.floor(Math.min(zf, Bf) / Xd), If = Math.floor(Math.max(zf, Bf) / Xd);
+for (var Jf = Ff; Jf <= Gf; Jf++) for (var Kf = Hf; Kf <= If; Kf++) { var Lf = Yd[Jf + "," + Kf]; if (!Lf) continue; for (var Mf = 0; Mf < Lf.length; Mf++) if ($d[Lf[Mf]] !== Ef && (Cf || Lf[Mf] >= Bd)) { $d[Lf[Mf]] = Ef; Df.push(wb.sg[Lf[Mf]]); } }
+return Df;
+}
+var ce = {}, de = 0;
+function ee() {
+var yf = wb.tb || [];
+for (; de < yf.length; de++) { var zf = yf[de], Af = Math.floor(zf[0] / Xd), Bf = Math.floor(zf[2] / Xd), Cf = Math.floor(zf[1] / Xd), Df = Math.floor(zf[3] / Xd); for (var Ef = Af; Ef <= Bf; Ef++) for (var Ff = Cf; Ff <= Df; Ff++) { var Gf = Ef + "," + Ff; (ce[Gf] || (ce[Gf] = [])).push(de); } }
+}
+function fe(yf, zf, Af, Bf) {
+ee();
+var Cf = Math.floor(yf / Xd), Df = Math.floor(Af / Xd), Ef = Math.floor(zf / Xd), Ff = Math.floor(Bf / Xd), Gf = wb.tb || [];
+for (var Hf = Cf; Hf <= Df; Hf++) for (var If = Ef; If <= Ff; If++) { var Jf = ce[Hf + "," + If]; if (!Jf) continue; for (var Kf = 0; Kf < Jf.length; Kf++) { var Lf = Gf[Jf[Kf]]; if (Lf[0] < Af && Lf[2] > yf && Lf[1] < Bf && Lf[3] > zf) return true; } }
+return false;
+}
+function ge(yf, zf, Af) {
+var Bf = [yf[0] - zf, yf[1] - zf, yf[2] + zf, yf[3] + zf], Cf;
+if (fe(Bf[0], Bf[1], Bf[2], Bf[3])) return false;
+var Df = be(Bf[0], Bf[1], Bf[2], Bf[3], Af);
+for (Cf = 0; Cf < Df.length; Cf++) if (Wd([Df[Cf][0], Df[Cf][1]], [Df[Cf][2], Df[Cf][3]], Bf)) return false;
+return true;
+}
+var he = Gb.map(function (yf) { return { id: yf.id, pts: i(yf.pts).map(function (zf) { return Qb(zf[0], zf[1]); }) }; }).filter(function (yf) { return yf.pts.length >= 3; });
+he.forEach(function (yf) { var zf = yf.pts.map(function (Bf) { return Bf[0]; }), Af = yf.pts.map(function (Bf) { return Bf[1]; }); yf.bb = [Math.min.apply(null, zf), Math.min.apply(null, Af), Math.max.apply(null, zf), Math.max.apply(null, Af)]; });
+function ie(yf) { for (var zf = 0; zf < he.length; zf++) { var Af = he[zf].bb; if (yf[0] < Af[0] || yf[0] > Af[2] || yf[1] < Af[1] || yf[1] > Af[3]) continue; if (fc(yf, he[zf].pts) && hc(yf, he[zf].pts) >= 0.8) return he[zf]; } return null; }
+function je(yf, zf) {
+if (zf.bb && (yf[0] < zf.bb[0] || yf[1] < zf.bb[1] || yf[2] > zf.bb[2] || yf[3] > zf.bb[3])) return false;
+var Af = [yf[0], (yf[0] + yf[2]) / 2, yf[2]], Bf = [yf[1], (yf[1] + yf[3]) / 2, yf[3]];
+for (var Cf = 0; Cf < 3; Cf++) for (var Df = 0; Df < 3; Df++) { var Ef = [Af[Cf], Bf[Df]]; if (!fc(Ef, zf.pts) || gc(Ef, zf.pts, 0.25)) return false; }
+return true;
+}
+var ke = [], le = {};
+function me(yf) {
+if (yf._segs) return yf._segs;
+var zf = [-yf.du[1] * 0.55, yf.du[0] * 0.55];
+return (yf._segs = [[yf.A, yf.Ls], [yf.Ls, yf.T], [[yf.Ab[0] - zf[0], yf.Ab[1] - zf[1]], [yf.Ab[0] + zf[0], yf.Ab[1] + zf[1]]]].concat(yf.linhas.map(function (Af) { return [[Af.x0, Af.y], [Af.x1, Af.y]]; })));
+}
+function ne(yf, zf, Af) { return yf[0] < zf[2] + Af && yf[2] > zf[0] - Af && yf[1] < zf[3] + Af && yf[3] > zf[1] - Af; }
+var oe = {}, pe = null;
+function qe(yf) {
+if (!pe) { pe = {}; bd.forEach(function (Jf, Kf) { var Lf = Math.floor(Math.min(Jf.a[0], Jf.b[0]) / Xd), Mf = Math.floor(Math.max(Jf.a[0], Jf.b[0]) / Xd), Nf = Math.floor(Math.min(Jf.a[1], Jf.b[1]) / Xd), Of = Math.floor(Math.max(Jf.a[1], Jf.b[1]) / Xd); for (var Pf = Lf; Pf <= Mf; Pf++) for (var Qf = Nf; Qf <= Of; Qf++) (pe[Pf + "," + Qf] || (pe[Pf + "," + Qf] = [])).push(Kf); }); }
+var zf = [], Af = {}, Bf = Math.floor((yf[0] - 2.1) / Xd), Cf = Math.floor((yf[0] + 2.1) / Xd), Df = Math.floor((yf[1] - 2.1) / Xd), Ef = Math.floor((yf[1] + 2.1) / Xd);
+for (var Ff = Bf; Ff <= Cf; Ff++) for (var Gf = Df; Gf <= Ef; Gf++) { var Hf = pe[Ff + "," + Gf]; if (Hf) for (var If = 0; If < Hf.length; If++) if (!Af[Hf[If]]) { Af[Hf[If]] = 1; zf.push(bd[Hf[If]]); } }
+return zf;
+}
+function re(yf) { return [Math.min(yf.box[0], yf.A[0], yf.Ls[0], yf.T[0]), Math.min(yf.box[1], yf.A[1], yf.Ls[1], yf.T[1]), Math.max(yf.box[2], yf.A[0], yf.Ls[0], yf.T[0]), Math.max(yf.box[3], yf.A[1], yf.Ls[1], yf.T[1])]; }
+function se(yf, zf) {
+var Af = zf.k + "@" + yf[0].toFixed(3) + "," + yf[1].toFixed(3);
+if (oe[Af] === undefined) { var Bf = qe(yf), Cf = true; for (var Df = 0; Df < Bf.length && Cf; Df++) if (Bf[Df].k !== zf.k && ec(yf, Bf[Df].a, Bf[Df].b) < 2.0) Cf = false; oe[Af] = Cf; }
+return oe[Af];
+}
+function te(yf, zf, Af, Bf, Cf, Df) {
+var Ef, Ff, Gf = we();
+if (!Cf && (!fc(yf, Bf.pts) || !fc([(yf[0] + zf[0]) / 2, (yf[1] + zf[1]) / 2], Bf.pts))) return 2;
+var Hf = Math.min(yf[0], Af[0]), If = Math.max(yf[0], Af[0]), Jf = Math.min(yf[1], Af[1]), Kf = Math.max(yf[1], Af[1]);
+for (Ef = 0; Ef < Gf.length; Ef++) {
+var Lf = Gf[Ef], Mf = Lf.r + 0.6; if (Lf.x + Mf < Hf || Lf.x - Mf > If || Lf.y + Mf < Jf || Lf.y - Mf > Kf) continue;
+for (Ff = 0; Ff <= 12; Ff++) if (oc([yf[0] + (Af[0] - yf[0]) * Ff / 12, yf[1] + (Af[1] - yf[1]) * Ff / 12], Lf.f, 0.5)) return 2;
+}
+var Nf = be(Hf - 0.4, Jf - 0.4, If + 0.4, Kf + 0.4), Of = Af[0] - yf[0], Pf = Af[1] - yf[1], Qf = Of * Of + Pf * Pf || 1e-9;
+function Rf(Uf, Vf) { var Wf = Math.max(0, Math.min(1, ((Uf - yf[0]) * Of + (Vf - yf[1]) * Pf) / Qf)), Xf = Uf - (yf[0] + Wf * Of), Yf = Vf - (yf[1] + Wf * Pf); return Xf * Xf + Yf * Yf < 0.13 && Math.hypot(Xf, Yf) < 0.35; }
+for (Ef = 0; Ef < Nf.length; Ef++) {
+var Sf = Nf[Ef]; if (Vd(yf, Af, [Sf[0], Sf[1]], [Sf[2], Sf[3]])) return 3;
+if (ue(Sf) !== Df.k && (Rf(Sf[0], Sf[1]) || Rf(Sf[2], Sf[3]))) return 3;
+}
+if (fe(Hf - 0.4, Jf - 0.4, If + 0.4, Kf + 0.4)) { var Tf = wb.tb || []; for (Ef = 0; Ef < Tf.length; Ef++) if (Wd(yf, Af, [Tf[Ef][0] - 0.4, Tf[Ef][1] - 0.4, Tf[Ef][2] + 0.4, Tf[Ef][3] + 0.4])) return 3; }
+return 1;
+}
+function ue(yf) { if (yf.dono !== undefined) return yf.dono; if (yf._dn === undefined) { var zf = ze[yf[0].toFixed(3) + "," + yf[1].toFixed(3) + "," + yf[2].toFixed(3) + "," + yf[3].toFixed(3)]; yf._dn = zf === undefined ? null : zf; } return yf._dn; }
+var ve = null;
+function we() { if (!ve || ve.length !== sc.length) ve = sc.map(function (yf) { var zf = yf.forma; return { f: zf, x: zf.c[0], y: zf.c[1], r: nc(zf), rc: zf.t === "c" ? zf.r : zf.hu + zf.hv }; }); return ve; }
+function xe(yf, zf, Af) {
+if (yf[0] < Mb[0] || yf[2] > Mb[2] || yf[1] < Mb[1] || yf[3] > Mb[3]) return false;
+if (!je(yf, zf)) return false;
+if (!ge(yf, 0.25) && !(Af && Ce(yf))) return false;
+for (var Bf = 0, Cf = we(); Bf < Cf.length; Bf++) { var Df = Cf[Bf], Ef = Df.rc + 0.6; if (Df.x + Ef < yf[0] || Df.x - Ef > yf[2] || Df.y + Ef < yf[1] || Df.y - Ef > yf[3]) continue; if (uf(yf, Df.f, 0.6)) return false; }
+return !Od(yf, 0.6);
+}
+function ye(yf, zf) {
+var Af, Bf, Cf = yf.T, Df = yf.A, Ef = yf.Ls, Ff = yf.box, Gf = yf._env || (yf._env = re(yf));
+void zf;
+var Hf = me(yf);
+for (Af = 0; Af < Sd.length; Af++) {
+var If = Sd[Af]; if (If.vivo === false) continue; if (ne(Ff, If.box, 0.5)) return false;
+var Jf = [If.box[0] - 0.4, If.box[1] - 0.4, If.box[2] + 0.4, If.box[3] + 0.4]; for (Bf = 0; Bf < Hf.length; Bf++) if (Wd(Hf[Bf][0], Hf[Bf][1], Jf)) return false;
+}
+for (Af = 0; Af < ke.length; Af++) {
+var Kf = ke[Af]; if (Kf.vivo === false) continue;
+if (!ne(Gf, Kf._env || (Kf._env = re(Kf)), 1.05)) continue;
+if (ne(Ff, Kf.box, 0.5)) return false;
+var Lf = me(Kf), Mf = me(yf), Nf = yf.masc ? [Ff[0] - 0.4, Ff[1] - 0.4, Ff[2] + 0.4, Ff[3] + 0.4] : Ff, Of = Kf.masc ? [Kf.box[0] - 0.4, Kf.box[1] - 0.4, Kf.box[2] + 0.4, Kf.box[3] + 0.4] : Kf.box;
+for (Bf = 0; Bf < Lf.length; Bf++) { if (Vd(Df, Ef, Lf[Bf][0], Lf[Bf][1]) || Wd(Lf[Bf][0], Lf[Bf][1], Nf)) return false; }
+for (Bf = 0; Bf < Mf.length; Bf++) if (Wd(Mf[Bf][0], Mf[Bf][1], Of)) return false;
+if (Vd(Df, Ef, Kf.A, Kf.Ls)) return false;
+if (ec(Cf, Kf.A, Kf.Ls) < 1.0) return false;
+}
+return true;
+}
+var ze = {};
+var Ae = {}, Be = {};
+function Ce(yf) {
+var zf = [yf[0] - 0.25, yf[1] - 0.25, yf[2] + 0.25, yf[3] + 0.25];
+if (fe(zf[0], zf[1], zf[2], zf[3]) || cf(yf)) return false;
+var Af = be(zf[0], zf[1], zf[2], zf[3]), Bf = 0, Cf = 0;
+for (var Df = 0; Df < Af.length; Df++) {
+var Ef = De([Af[Df][0], Af[Df][1]], [Af[Df][2], Af[Df][3]], zf); if (Ef <= 0) continue;
+Cf += Ef; if (Math.hypot(Af[Df][2] - Af[Df][0], Af[Df][3] - Af[Df][1]) - Ef < 0.05 && Ef < 3) continue;
+Bf++;
+}
+return Bf <= 2 && Cf <= 12;
+}
+function De(yf, zf, Af) {
+var Bf = 0, Cf = 1, Df = zf[0] - yf[0], Ef = zf[1] - yf[1], Ff = [[-Df, yf[0] - Af[0]], [Df, Af[2] - yf[0]], [-Ef, yf[1] - Af[1]], [Ef, Af[3] - yf[1]]];
+for (var Gf = 0; Gf < 4; Gf++) { var Hf = Ff[Gf][0], If = Ff[Gf][1]; if (Math.abs(Hf) < 1e-12) { if (If < 0) return 0; continue; } var Jf = If / Hf; if (Hf < 0) { if (Jf > Cf) return 0; if (Jf > Bf) Bf = Jf; } else { if (Jf < Bf) return 0; if (Jf < Cf) Cf = Jf; } }
+return Math.max(0, Cf - Bf) * Math.hypot(Df, Ef);
+}
+function Ee(yf, zf, Af) {
+var Bf = yf.k + "|" + (zf ? "f" : "") + (Af ? "e" : ""); if (Be[Bf]) return Be[Bf];
+var Cf = [], Df, Ef = zf ? 0.02 : 0.04;
+for (Df = 0; Df <= (zf ? 48 : 24); Df++) { Cf.push(0.5 + (Df % 2 ? 1 : -1) * Math.ceil(Df / 2) * Ef); } Cf.unshift(0.5);
+var Ff = [Math.PI / 2, -Math.PI / 2, 1.05, -1.05, 2.1, -2.1, 0.7, -0.7, 2.45, -2.45, 1.4, -1.4, 1.75, -1.75], Gf = [8, 10, 6.5, 12, 14.5];
+if (zf) { Ff = []; for (var Hf = 20; Hf <= 340; Hf += 10) Ff.push(Hf * Math.PI / 180); Gf = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]; }
+if (Af) Gf = Gf.concat([16, 17, 18, 19, 20, 21, 22]);
+var If = Ff.length, Jf = Gf.length, Kf = [], Lf = [], Mf = [], Nf = Math.sin(18 * Math.PI / 180);
+Cf.forEach(function (Pf, Qf) {
+if (Pf < 0.04 || Pf > 0.96) return;
+var Rf = id(yf, yf.L * Pf), Sf = Rf.p, Tf = Rf.u, Uf = ie(Sf); if ((!Uf && !Af) || !se(Sf, yf)) return;
+Kf[Qf] = { p: Sf, u: Tf, am: Uf };
+for (var Vf = 0; Vf < Jf; Vf++) for (var Wf = 0; Wf < If; Wf++) {
+var Xf = Gf[Vf], Yf = Ff[Wf], Zf = Tf[0] * Math.sin(Yf) + Tf[1] * Math.cos(Yf), _f = Sf[0] + (Tf[0] * Math.cos(Yf) - Tf[1] * Math.sin(Yf)) * Xf, $f = Sf[1] + Zf * Xf;
+if (Math.abs((Sf[0] - _f) / Xf * Tf[1] - (Sf[1] - $f) / Xf * Tf[0]) < Nf) continue;
+Lf.push((Qf * Jf + Vf) * If + Wf); Mf.push(Math.abs(Pf - 0.5) * 12 + Math.abs(Xf - 9) * 0.35 + Math.abs(Math.abs(Yf) - Math.PI / 2) * 1.5 + ($f > Sf[1] ? 0.3 : 0));
+}
+});
+var Of = Lf.map(function (Pf, Qf) { return Qf; }); Of.sort(function (Pf, Qf) { return Mf[Pf] - Mf[Qf] || Pf - Qf; });
+return (Be[Bf] = { pts: Kf, angs: Ff, ds: Gf, nA: If, nD: Jf, cod: Of.map(function (Pf) { return Lf[Pf]; }), lin: new Int8Array(Cf.length * Jf * If), bloq: {} });
+}
+var Fe = 2.6;
+function Ge(yf, zf, Af, Bf, Cf, Df, Ef) {
+var Ff = yf.k + "|" + zf.map(function (Nf) { return Nf.cid; }).join(",") + "|" + Af + (Bf ? "f" : "") + (Cf ? "e" : "") + (Df ? "m" : "") + (Ef ? "j" : "");
+if (Ae[Ff]) return Ae[Ff];
+var Gf = zf.map(function (Nf) { var Of = Ef ? Nf.lab.indexOf(" #") : -1, Pf = Of > 0 ? Nf.lab.slice(0, Of) : Nf.lab, Qf = Of > 0 ? Nf.lab.slice(Of + 1) : "", Rf = Math.max(Ab.largTexto(Pf, Rd), Qf ? Ab.largTexto(Qf, Rd) : 0), Sf = Nf.tipos.length * Td + 1.0; return { c: Nf, l1: Pf, l2: Qf, wl: Rf, wm: Sf, w: Math.max(Sf, Rf) + 1.2 }; }), Hf = Math.ceil(Gf.length / Af), If = [], Jf, Kf = 0;
+for (Jf = 0; Jf < Gf.length; Jf += Hf) If.push(Gf.slice(Jf, Jf + Hf));
+If.forEach(function (Nf) { var Of = 2.4; Nf.forEach(function (Pf) { Of += Pf.w; }); Kf = Math.max(Kf, Of); });
+var Lf = Ee(yf, Bf, Cf), Mf = Lf.cod.length * 2;
+return (Ae[Ff] = { it: yf, M: Lf, W: Kf, linhasG: If, ext: !!Cf, masc: !!Df, alt: Ef ? Fe : 0, n: Mf, est: new Int8Array(Mf), posto: {} });
+}
+function He(yf, zf) {
+if (yf.est[zf] === 2) return null; if (yf.posto[zf]) return yf.posto[zf];
+var Af = yf.M, Bf = Af.cod[zf >> 1], Cf = Bf % Af.nA, Df = (Bf - Cf) / Af.nA, Ef = Df % Af.nD, Ff = Af.pts[(Df - Ef) / Af.nD], Gf = Ff.p, Hf = Ff.u, If = Af.ds[Ef], Jf = Af.angs[Cf], Kf = zf % 2 ? -1 : 1, Lf = yf.W;
+var Mf = (Df - Ef) / Af.nD * Af.nA + Cf;
+if (Af.lin[Bf] === 2 || (!Af.lin[Bf] && Af.bloq[Mf] <= If)) { yf.est[zf] = 2; return null; }
+var Nf = [Hf[0] * Math.cos(Jf) - Hf[1] * Math.sin(Jf), Hf[0] * Math.sin(Jf) + Hf[1] * Math.cos(Jf)], Of = [Gf[0] + Nf[0] * If, Gf[1] + Nf[1] * If], Pf = [Gf[0] - Of[0], Gf[1] - Of[1]], Qf = [Pf[0] / If, Pf[1] / If], Rf = [Gf[0] - Qf[0] * 0.8, Gf[1] - Qf[1] * 0.8];
+var Sf = yf.ext ? ie(Of) : Ff.am;
+if (!Af.lin[Bf]) {
+var Tf = Sf ? te(Of, Gf, Rf, Sf, yf.ext, yf.it) : 2; Af.lin[Bf] = Tf === 1 ? 1 : 2; if (Tf === 3 && !(Af.bloq[Mf] <= If)) Af.bloq[Mf] = If;
+if (Tf !== 1) { yf.est[zf] = 2; return null; }
+}
+var Uf = Math.min(Of[0], Of[0] + Kf * Lf), Vf = Math.max(Of[0], Of[0] + Kf * Lf), Wf = [Uf, Of[1] - 4.1 - yf.alt, Vf, Of[1] + 1.4 + (yf.linhasG.length - 1) * (6.4 + yf.alt)];
+if (!yf.est[zf]) {
+yf.est[zf] = xe(Wf, Sf, yf.masc) && !Wd([Of[0] + Qf[0] * 0.6, Of[1] + Qf[1] * 0.6], Rf, Wf) ? 1 : 2;
+if (yf.est[zf] === 2) return null;
+}
+var Xf = { T: Gf, u: Hf, A: Of, du: Qf, h: Kf, W: Lf, box: Wf, am: Sf, ext: yf.ext, masc: yf.masc, Ls: Rf, Ab: [Gf[0] - Qf[0] * 2.6, Gf[1] - Qf[1] * 2.6], linhas: [] };
+yf.linhasG.forEach(function (Yf, Zf) { var _f = Of[1] + Zf * (6.4 + yf.alt), $f = Of[0] + Kf * 1.2, ag = []; Yf.forEach(function (bg) { ag.push({ cx: $f + Kf * bg.w / 2, g: bg }); $f += Kf * bg.w; }); Xf.linhas.push({ y: _f, x0: Uf, x1: Vf, gs: ag }); });
+return Xf;
+}
+function Ie(yf, zf, Af, Bf, Cf, Df, Ef) {
+var Ff = [];
+for (var Gf = 1; Gf <= 4 && Ff.length < Df; Gf++) {
+if (Gf > 1 && zf.length < Gf + 1) break;
+var Hf = Ge(yf, zf, Gf, Af, Bf, Cf, Ef);
+for (var If = 0; If < Hf.n && Ff.length < Df; If++) {
+var Jf = He(Hf, If); if (!Jf || !ye(Jf, yf)) continue;
+Hf.posto[If] = Jf; Jf.it = yf; Jf.vivo = true; Jf.cs = zf; Ff.push(Jf);
+}
+}
+return Ff;
+}
+function Je(yf, zf, Af, Bf, Cf) { return Ie(yf, zf, Af, Bf, false, Cf); }
+function Ke(yf, zf, Af, Bf, Cf, Df) { return Ie(yf, zf, Af, Bf, Cf, 1, Df)[0] || null; }
+function Le(yf) {
+var zf = yf.it, Af = yf.A, Bf = yf.T, Cf = yf.du, Df = yf.Ab;
+if (yf.masc) { wb.fundo(yf.box[0] - 0.25, yf.box[1] - 0.25, yf.box[2] - yf.box[0] + 0.5, yf.box[3] - yf.box[1] + 0.5, "#ffffff"); $c.chamadaMascara = ($c.chamadaMascara || 0) + 1; }
+yf.linhas.forEach(function (Ff) { A(wb, Ff.x0, Ff.y, Ff.x1, Ff.y, "ELE-CHAMADA"); });
+A(wb, Af[0], Af[1], Bf[0], Bf[1], "ELE-CHAMADA");
+var Ef = [];
+yf.linhas.forEach(function (Ff) { Ff.gs.forEach(function (Gf) {
+var Hf = Gf.g, If = Gf.cx;
+Hf.c.tipos.forEach(function (Kf, Lf) { na(wb, If + (Lf - (Hf.c.tipos.length - 1) / 2) * Td, Ff.y, 1, 0, Kf, Ud); });
+var Jf = Ff.y - Ud - 1.5 - (Hf.l2 ? Fe : 0);
+wb.texto(If, Jf, Hf.l1, Rd, { al: "C", meio: true, attr: U("ELE-TEXTO") });
+if (Hf.l2) wb.texto(If, Ff.y - Ud - 1.5, Hf.l2, Rd, { al: "C", meio: true, attr: U("ELE-TEXTO") });
+$c.numeros.push({ s: Hf.c.lab, x: If, y: Jf, tipo: "lig", ref: [If, Ff.y], w: Hf.wl });
+$c.marcas.push({ k: zf.k, a: zf.a, b: zf.b, p: [If, Ff.y], u: [1, 0], cid: Hf.c.cid, cids: [Hf.c.cid], tipos: Hf.c.tipos.slice(), papel: Hf.c.papel });
+Ef.push(Hf.c.cid); ac.cond++;
+}); });
+$c.chamadas.push({ k: zf.k, a: zf.a, b: zf.b, ext: !!yf.ext, masc: !!yf.masc, amb: yf.am.id, base: [yf.linhas[0].x0, yf.linhas[0].y, yf.linhas[0].x1, yf.linhas[0].y], linhas: yf.linhas.map(function (Ff) { return [Ff.x0, Ff.y, Ff.x1, Ff.y]; }), lider: [Af, Bf], ponta: [Bf, Df], box: yf.box, cids: Ef });
+}
+function Me(yf, zf) {
+return Ne(yf, [[zf[0], zf[1]], [zf[2], zf[1]], [zf[2], zf[3]], [zf[0], zf[3]]]);
+}
+function Ne(yf, zf) {
+var Af = [[zf[1][0] - zf[0][0], zf[1][1] - zf[0][1]], [zf[3][0] - zf[0][0], zf[3][1] - zf[0][1]], [yf[1][0] - yf[0][0], yf[1][1] - yf[0][1]], [yf[3][0] - yf[0][0], yf[3][1] - yf[0][1]]];
+for (var Bf = 0; Bf < 4; Bf++) {
+var Cf = Af[Bf], Df = 1e18, Ef = -1e18, Ff = 1e18, Gf = -1e18;
+for (var Hf = 0; Hf < 4; Hf++) { var If = yf[Hf][0] * Cf[0] + yf[Hf][1] * Cf[1], Jf = zf[Hf][0] * Cf[0] + zf[Hf][1] * Cf[1]; if (If < Df) Df = If; if (If > Ef) Ef = If; if (Jf < Ff) Ff = Jf; if (Jf > Gf) Gf = Jf; }
+if (Ef < Ff || Gf < Df) return false;
+}
+return true;
+}
+function Oe(yf, zf) { var Af = id(yf, zf), Bf = Af.u; if (Math.abs(Bf[0]) < 0.26 ? Bf[1] > 0 : Bf[0] < 0) Bf = [-Bf[0], -Bf[1]]; return { p: Af.p, u: Bf }; }
+var Pe = i(Bb.paredesPlanta && Bb.paredesPlanta.length ? Bb.paredesPlanta : Fb).filter(function (yf) { return (yf.pav || 0) === yb.k && i(yf.pts).length >= 3; }).map(function (yf) { return i(yf.pts).map(function (zf) { return Qb(zf[0], zf[1]); }); });
+function Qe(yf, zf, Af, Bf, Cf) {
+var Df = zf.w / 2 + (zf.pm < Td ? 0.15 : 0.3); if (Af - Df < 0.8 || Af + Df > yf.L - 0.8) return null;
+var Ef = id(yf, Af - zf.w / 2).u, Ff = id(yf, Af + zf.w / 2).u; if (Ef[0] * Ff[0] + Ef[1] * Ff[1] < 0.88) return null;
+var Gf = Oe(yf, Af), Hf = Gf.p, If = Gf.u, Jf = [If[1], -If[0]], Kf = zf.sm + 0.5 + 0.76 * zf.ht + 0.3, Lf = zf.lab2 ? Kf : (zf.c.tipos.length ? zf.sm + 0.3 : 0.2);
+function Mf(gg, hg) { return [Hf[0] + If[0] * gg + Cf * Jf[0] * hg, Hf[1] + If[1] * gg + Cf * Jf[1] * hg]; }
+var Nf = [Mf(-Df, Kf), Mf(Df, Kf), Mf(Df, -Lf), Mf(-Df, -Lf)];
+var Of = Nf.map(function (gg) { return gg[0]; }), Pf = Nf.map(function (gg) { return gg[1]; }), Qf = [Math.min.apply(null, Of), Math.min.apply(null, Pf), Math.max.apply(null, Of), Math.max.apply(null, Pf)];
+if (Qf[0] < Mb[0] || Qf[2] > Mb[2] || Qf[1] < Mb[1] || Qf[3] > Mb[3]) return null;
+var Rf, Sf;
+for (Rf = 0; Rf < Bf.length; Rf++) if (Me(Nf, Bf[Rf])) return null;
+for (Rf = 0; Rf < $c.naLinha.length; Rf++) if (Ne(Nf, $c.naLinha[Rf].q)) return null;
+var Tf = we(), Uf = Tf.filter(function (gg) { var hg = gg.rc + 0.6; return !(gg.x + hg < Qf[0] || gg.x - hg > Qf[2] || gg.y + hg < Qf[1] || gg.y - hg > Qf[3]); });
+for (var Vf = -Df; Uf.length && Vf <= Df + 0.2; Vf += 0.4) for (var Wf = -Lf; Wf <= Kf + 0.2; Wf += 0.4) { var Xf = Mf(Math.min(Vf, Df), Math.min(Wf, Kf)); for (Rf = 0; Rf < Uf.length; Rf++) if (oc(Xf, Uf[Rf].f, 0.2)) return null; }
+for (Rf = 0; Rf < Sd.length; Rf++) if (Sd[Rf].vivo !== false && Me(Nf, [Sd[Rf].box[0] - 0.4, Sd[Rf].box[1] - 0.4, Sd[Rf].box[2] + 0.4, Sd[Rf].box[3] + 0.4])) return null;
+ee();
+var Yf = wb.tb || [];
+for (var Zf = Math.floor((Qf[0] - 0.4) / Xd); Zf <= Math.floor((Qf[2] + 0.4) / Xd); Zf++) for (var _f = Math.floor((Qf[1] - 0.4) / Xd); _f <= Math.floor((Qf[3] + 0.4) / Xd); _f++) {
+var $f = ce[Zf + "," + _f]; if ($f) for (Rf = 0; Rf < $f.length; Rf++) if (Me(Nf, [Yf[$f[Rf]][0] - 0.3, Yf[$f[Rf]][1] - 0.3, Yf[$f[Rf]][2] + 0.3, Yf[$f[Rf]][3] + 0.3])) return null;
+}
+var ag = yf.parede || Pe.some(function (gg) { return fc(Hf, gg); });
+var bg = be(Qf[0] - 0.4, Qf[1] - 0.4, Qf[2] + 0.4, Qf[3] + 0.4, false), cg = function (gg, hg) { return [(gg - Hf[0]) * If[0] + (hg - Hf[1]) * If[1], Cf * ((gg - Hf[0]) * Jf[0] + (hg - Hf[1]) * Jf[1])]; }, dg = [-Df - 0.3, -Lf - 0.3, Df + 0.3, Kf + 0.3];
+for (Sf = 0; Sf < bg.length; Sf++) { if (ue(bg[Sf]) === yf.k) continue; if (Wd(cg(bg[Sf][0], bg[Sf][1]), cg(bg[Sf][2], bg[Sf][3]), dg)) return null; }
+if (!ag && !zf.solto) {
+var eg = be(Qf[0] - 0.4, Qf[1] - 0.4, Qf[2] + 0.4, Qf[3] + 0.4, true), fg = [-Df - 0.2, zf.sm + 0.2, Df + 0.2, Kf];
+for (Sf = 0; Sf < eg.length; Sf++) if (bg.indexOf(eg[Sf]) < 0 && Wd(cg(eg[Sf][0], eg[Sf][1]), cg(eg[Sf][2], eg[Sf][3]), fg)) return null;
+}
+return { s: Af, p: Hf, u: If, n: Jf, g: zf, q: Nf, bb: Qf, lado: Cf };
+}
+function Re(yf, zf, Af, Bf) {
+_d();
+function Cf(Xf, Yf) {
+var Zf = Xf.lab.indexOf(" #"), _f = Yf && Zf > 0 ? Xf.lab.slice(0, Zf) : Xf.lab, $f = Yf && Zf > 0 ? Xf.lab.slice(Zf + 1) : "";
+var ag = Bf === 2, bg = ag ? 0.9 : (Bf || Af ? 1.0 : Td), cg = Bf || Af ? Rd * 0.85 : Rd, dg = ag ? 1.0 : Ud;
+var eg = Xf.tipos.length ? (Xf.tipos.length - 1) * bg + 1.2 : 0, fg = Math.max(Ab.largTexto(_f, cg), $f ? Ab.largTexto($f, cg) : 0);
+return { c: Xf, l1: _f, lab2: $f, wl: Ab.largTexto(_f, cg), w: Math.max(eg, fg), solto: !!Af, pm: bg, ht: cg, sm: dg };
+}
+var Df = yf.cs.some(function (Xf) { return Xf.lab.indexOf(" #") > 0; });
+var Ef = yf.cs.map(function (Xf) { return Cf(Xf, false); });
+var Ff = Bf || Af ? 0.7 : 1.3, Gf = Ef.reduce(function (Xf, Yf) { return Xf + Yf.w; }, 0) + Ff * (Ef.length - 1), Hf = null, If = yf.L / 2, Jf;
+for (var Kf = 1; Kf >= -1 && !Hf; Kf -= 2) for (var Lf = 0; Lf <= yf.L / 2 && !Hf; Lf += 1.5) for (var Mf = 0; Mf < (Lf ? 2 : 1) && !Hf; Mf++) {
+var Nf = If - Gf / 2 + (Mf ? -Lf : Lf), Of = [], Pf = Nf;
+for (Jf = 0; Jf < Ef.length; Jf++) { var Qf = Qe(yf, Ef[Jf], Pf + Ef[Jf].w / 2, [], Kf); if (!Qf || Of.some(function (Xf) { return Ne(Qf.q, Xf.q); })) break; Of.push(Qf); Pf += Ef[Jf].w + Ff; }
+if (Jf === Ef.length) Hf = Of;
+}
+var Rf = [];
+if (!Hf && (Ef.length > 1 || Df)) {
+var Sf = Ef.map(function (Xf, Yf) {
+var Zf = yf.L * (Yf + 0.5) / Ef.length, _f = [], $f = Df && Xf.c.lab.indexOf(" #") > 0 ? [Xf, Cf(Xf.c, true)] : [Xf];
+$f.forEach(function (ag, bg) {
+for (var cg = 1; cg >= (ag.lab2 ? 1 : -1); cg -= 2) for (var dg = 0; dg <= yf.L && _f.length < 40 * (bg + 1); dg += 0.75) for (var eg = 0; eg < (dg ? 2 : 1); eg++) { var fg = Qe(yf, ag, Zf + (eg ? -dg : dg), [], cg); if (fg) _f.push(fg); }
+});
+return _f;
+});
+var Tf = [], Uf = [], Vf = [], Wf = 0;
+(function Xf(Yf, Zf) {
+if (++Wf > 4000) return;
+if (Yf === Ef.length) { if (Zf.length > Vf.length) Vf = Zf.slice(); return; }
+if (Zf.length + Ef.length - Yf <= Vf.length) return;
+for (var _f = 0; _f < Sf[Yf].length && Vf.length < Ef.length; _f++) {
+var $f = Sf[Yf][_f], ag = [$f.bb[0] - 0.4, $f.bb[1] - 0.4, $f.bb[2] + 0.4, $f.bb[3] + 0.4];
+if (Uf.some(function (bg) { return Me($f.q, bg); }) || Zf.some(function (bg) { return Ne($f.q, bg.q); })) continue;
+Uf.push(ag); Zf.push($f); Xf(Yf + 1, Zf); Zf.pop(); Uf.pop();
+}
+if (Vf.length < Ef.length) Xf(Yf + 1, Zf);
+})(0, []);
+if (Vf.length < Ef.length && !zf) return false;
+Tf = Vf;
+Ef.forEach(function (Xf) { if (!Tf.some(function (Yf) { return Yf.g.c === Xf.c; })) Rf.push(Xf.c); });
+if (Tf.length) Hf = Tf;
+}
+if (!Hf) return false;
+Hf.forEach(function (Xf) { Se(yf, Xf); });
+if (Rf.length) { yf.cs = Rf; return false; }
+return true;
+}
+function Se(yf, zf) {
+var Af = zf.g.c, Bf = zf.p, Cf = zf.u, Df = zf.n, Ef = zf.q;
+Md.push({ t: "o", c: [(Ef[0][0] + Ef[2][0]) / 2, (Ef[0][1] + Ef[2][1]) / 2], u: Cf, v: Df, hu: Math.sqrt(Math.pow(Ef[1][0] - Ef[0][0], 2) + Math.pow(Ef[1][1] - Ef[0][1], 2)) / 2 - 0.15, hv: Math.sqrt(Math.pow(Ef[3][0] - Ef[0][0], 2) + Math.pow(Ef[3][1] - Ef[0][1], 2)) / 2 - 0.15 });
+var Ff = zf.g.ht, Gf = zf.g.sm;
+Af.tipos.forEach(function (Of, Pf) { var Qf = (Pf - (Af.tipos.length - 1) / 2) * zf.g.pm; na(wb, Bf[0] + Cf[0] * Qf, Bf[1] + Cf[1] * Qf, Cf[0], Cf[1], Of, Gf); });
+var Hf = zf.lado > 0 ? Gf + 0.5 : -(Gf + 0.5 + 0.76 * Ff), If = Bf[0] + Df[0] * Hf, Jf = Bf[1] + Df[1] * Hf, Kf = Math.atan2(Cf[1], Cf[0]) * 180 / Math.PI;
+var Lf = Math.abs(Kf) < 0.5 ? 0 : Math.round(Kf * 10) / 10;
+wb.texto(If, Jf, zf.g.l1, Ff, { al: "C", rot: Lf, attr: U("ELE-TEXTO") });
+if (zf.g.lab2) { var Mf = -(Gf + 0.5 + 0.76 * Ff); wb.texto(Bf[0] + Df[0] * Mf, Bf[1] + Df[1] * Mf, zf.g.lab2, Ff, { al: "C", rot: Lf, attr: U("ELE-TEXTO") }); }
+var Nf = [If + Df[0] * 0.38 * Ff, Jf + Df[1] * 0.38 * Ff];
+if (!Af.tipos.length) { $c.numeros.push({ s: Af.lab, x: Nf[0], y: Nf[1], tipo: "dn", ref: Bf, w: zf.g.wl }); $c.naLinha.push({ k: yf.k, s: zf.s, p: Bf, u: Cf, lab: Af.lab, cid: Af.cid, tipos: [], q: zf.q }); return; }
+$c.numeros.push({ s: Af.lab, x: Nf[0], y: Nf[1], tipo: "lig", ref: Bf, w: zf.g.wl });
+$c.marcas.push({ k: yf.k, a: yf.a, b: yf.b, p: Bf, u: Cf, cid: Af.cid, cids: [Af.cid], tipos: Af.tipos.slice(), papel: Af.papel });
+$c.naLinha.push({ k: yf.k, s: zf.s, p: Bf, u: Cf, lab: Af.lab, cid: Af.cid, tipos: Af.tipos.slice(), q: zf.q });
+ac.cond++;
+}
+function Te(yf) {
+var zf = yf.cs.filter(function (Df) { return Df.cid === "~dn"; })[0]; if (!zf || !yf.pts || yf.pts.length < 2) return;
+var Af = yf.pts[0], Bf = yf.pts[yf.pts.length - 1], Cf = yf.pts[Math.floor(yf.pts.length / 2)];
+xc.push({ sm: { cen: [(Af[0] + Bf[0]) / 2, (Af[1] + Bf[1]) / 2], q: Cf, nrm: [1, 0], caixa: false }, l1: zf.lab, l2: "", lum: true, dn: true, k: yf.k });
+}
+function Ue(yf, zf) {
+_d();
+bd.forEach(function (If) { ze[If.a[0].toFixed(3) + "," + If.a[1].toFixed(3) + "," + If.b[0].toFixed(3) + "," + If.b[1].toFixed(3)] = If.k; });
+var Af = yf.slice().sort(function (If, Jf) { return (Jf.cs.length - If.cs.length) || (If.L - Jf.L); }), Bf = [];
+function Cf(If) { if (If.cs.length && Re(If)) If.naLinha = true; }
+function Df(If) {
+if (If.naLinha) return;
+if (!If.cs.length) { $c.semMarca++; $c.semIdent.push({ k: If.k, motivo: "sem-condutor", desenhado: true }); return; }
+var Jf = Ke(If, If.cs);
+if (Jf) { ke.push(Jf); return; }
+Bf.push(If);
+}
+function Ef(If) {
+var Jf = hd(If, If.L / 2), Kf = ke.filter(function (qg) { return qg.vivo && Math.hypot(qg.T[0] - Jf[0], qg.T[1] - Jf[1]) < 55; }).sort(function (qg, rg) { return Math.hypot(qg.T[0] - Jf[0], qg.T[1] - Jf[1]) - Math.hypot(rg.T[0] - Jf[0], rg.T[1] - Jf[1]); }).slice(0, 7), Lf = false, Mf, Nf;
+Kf = Kf.slice(0, 5);
+var Of = []; for (Mf = 0; Mf < Kf.length; Mf++) Of.push([Kf[Mf]]); for (Mf = 0; Mf < Math.min(Kf.length, 4); Mf++) for (Nf = Mf + 1; Nf < Math.min(Kf.length, 4); Nf++) Of.push([Kf[Mf], Kf[Nf]]);
+for (Mf = 0; Mf < Of.length && !Lf; Mf++) {
+var Pf = Of[Mf], Qf = [];
+Pf.forEach(function (qg) { qg.vivo = false; });
+var Rf = Ke(If, If.cs), Sf = !!Rf;
+if (Rf) { ke.push(Rf); Qf.push(Rf); }
+for (Nf = 0; Nf < Pf.length && Sf; Nf++) { var Tf = Ke(Pf[Nf].it, Pf[Nf].cs); if (Tf) { ke.push(Tf); Qf.push(Tf); } else Sf = false; }
+if (Sf) Lf = true; else { Qf.forEach(function (qg) { qg.vivo = false; }); Pf.forEach(function (qg) { qg.vivo = true; }); }
+}
+if (!Lf && Ob) { If.semChamada = true; $c.semMarca++; $c.semChamada.push(If.k); $c.semIdent.push({ k: If.k, motivo: "sem-lugar", desenhado: true }); Te(If); return; }
+if (!Lf) {
+var Uf = Sd.filter(function (qg) { return qg.vivo !== false && Math.hypot(qg.cc[0] - Jf[0], qg.cc[1] - Jf[1]) < 70; }).sort(function (qg, rg) { return Math.hypot(qg.cc[0] - Jf[0], qg.cc[1] - Jf[1]) - Math.hypot(rg.cc[0] - Jf[0], rg.cc[1] - Jf[1]); });
+for (Mf = 0; Mf < Uf.length && !Lf; Mf++) {
+var Vf = Uf[Mf]; Vf.vivo = false;
+var Wf = Je(If, If.cs, false, false, 12).concat(Je(If, If.cs, true, false, 12), Je(If, If.cs, true, true, 8));
+for (Nf = 0; Nf < Wf.length && !Lf; Nf++) {
+ke.push(Wf[Nf]);
+var Xf = df(Vf.pref, Vf.wB, Vf.hB, Vf.poly, Vf);
+if (!Xf) {
+var Yf = Vf.hh0 || Vf.hh, Zf = Yf * 0.85 >= Q;
+var _f = Math.max.apply(null, Vf.linhas.map(function (qg) { return Ab.largTexto(qg, Yf * 0.85); })), $f = Vf.linhas.length * Yf * 0.85 * 1.4;
+Xf = Zf ? df(Vf.pref, _f, $f, Vf.poly, Vf) : null;
+if (Xf) { Vf.hh0 = Yf; Vf.hh = Yf * 0.85; Vf.wB = _f; Vf.hB = $f; }
+}
+if (Xf) { Vf.cc = Xf; Vf.box = [Xf[0] - Vf.wB / 2, Xf[1] - Vf.hB / 2, Xf[0] + Vf.wB / 2, Xf[1] + Vf.hB / 2]; Vf.vivo = true; Lf = true; } else { Wf[Nf].vivo = false; }
+}
+if (!Lf) Vf.vivo = true;
+}
+}
+if (!Lf) { var ag = Ke(If, If.cs, true); if (ag) { ke.push(ag); Lf = true; } }
+if (!Lf) {
+if (Re(If, true, true, 2)) { If.naLinha = true; Lf = true; }
+_d(); Ae = {}; Be = {};
+}
+if (!Lf && If.cs.length > 1) {
+var bg = Math.ceil(If.cs.length / 2), cg = Ke(If, If.cs.slice(0, bg));
+if (cg) { ke.push(cg); var dg = Ke(If, If.cs.slice(bg)); if (dg) { ke.push(dg); Lf = true; } else cg.vivo = false; }
+}
+if (!Lf) { var eg = Ke(If, If.cs, true, true); if (eg) { ke.push(eg); Lf = true; } else if (If.cs.length > 1) { var fg = Math.ceil(If.cs.length / 2), gg = Ke(If, If.cs.slice(0, fg), true, true); if (gg) { ke.push(gg); var hg = Ke(If, If.cs.slice(fg), true, true); if (hg) { ke.push(hg); Lf = true; } else gg.vivo = false; } } }
+if (!Lf && If.cs.length > 1) {
+var ig = [], jg = true;
+for (Mf = 0; Mf < If.cs.length && jg; Mf++) { var kg = Ke(If, [If.cs[Mf]], true, true); if (kg) { ke.push(kg); ig.push(kg); } else jg = false; }
+if (jg) Lf = true; else ig.forEach(function (qg) { qg.vivo = false; });
+}
+if (!Lf) { var lg = Ke(If, If.cs, true, true, true); if (lg) { ke.push(lg); Lf = true; } }
+if (!Lf && If.cs.length > 1) {
+var mg = [], ng = true;
+for (Mf = 0; Mf < If.cs.length && ng; Mf++) { var og = Ke(If, [If.cs[Mf]], true, true, true); if (og) { ke.push(og); mg.push(og); } else ng = false; }
+if (ng) Lf = true; else mg.forEach(function (qg) { qg.vivo = false; });
+}
+if (!Lf && If.cs.some(function (qg) { return qg.lab.indexOf(" #") > 0; })) { var pg = Ke(If, If.cs, true, true, false, true) || Ke(If, If.cs, true, true, true, true); if (pg) { ke.push(pg); Lf = true; } }
+if (!Lf) { If.semChamada = true; $c.semMarca++; $c.semChamada.push(If.k); $c.semIdent.push({ k: If.k, motivo: "sem-lugar", desenhado: true }); Te(If); }
+}
+function Ff() {
+var If = {};
+ke.filter(function (Jf) { if (!Jf.vivo) return false; var Kf = Jf.T[0].toFixed(1) + "," + Jf.T[1].toFixed(1) + ":" + Jf.linhas.map(function (Lf) { return Lf.gs.map(function (Mf) { return Mf.g.c.lab; }).join("+"); }).join("/"); if (If[Kf]) return false; If[Kf] = 1; return true; }).forEach(Le);
+zf();
+}
+function Gf(If) { if (!If.naLinha && If.cs.length && (Re(If, false, false, 1) || Re(If, false, true, 2) || (If.cs.length > 1 && Re(If, true)))) If.naLinha = true; }
+var Hf = Af.slice().sort(function (If, Jf) { return ((Jf.a === "QD" || Jf.b === "QD") - (If.a === "QD" || If.b === "QD")) || (If.L - Jf.L); });
+hf(Hf, Cf, function () { hf(Hf, Gf, function () { _d(); hf(Af, Df, function () { hf(Bf.slice(), Ef, Ff); }); }); });
+}
+function Ve(yf, zf) { return [Math.max(Mb[0], yf[0] - zf), Math.max(Mb[1], yf[1] - zf), Math.min(Mb[2], yf[0] + zf), Math.min(Mb[3], yf[1] + zf)]; }
+var We = 0;
+function Xe(yf, zf, Af, Bf) {
+var Cf = null, Df = 1e18, Ef = wb.tb || [];
+for (var Ff = yf[1] - Bf; Ff <= yf[1] + Bf; Ff += 0.5) for (var Gf = yf[0] - Bf; Gf <= yf[0] + Bf; Gf += 0.5) {
+var Hf = (Gf - yf[0]) * (Gf - yf[0]) + (Ff - yf[1]) * (Ff - yf[1]); if (Hf >= Df) continue;
+if (Gf - zf / 2 < Mb[0] || Gf + zf / 2 > Mb[2] || Ff - Af / 2 < Mb[1] || Ff + Af / 2 > Mb[3]) continue;
+var If = true; for (var Jf = 0; Jf < Ef.length && If; Jf++) { var Kf = Ef[Jf]; if (Kf[0] < Gf + zf / 2 + 0.4 && Kf[2] > Gf - zf / 2 - 0.4 && Kf[1] < Ff + Af / 2 + 0.4 && Kf[3] > Ff - Af / 2 - 0.4) If = false; }
+if (If) { Df = Hf; Cf = [Gf, Ff]; }
+}
+return Cf;
+}
+function Ye(yf, zf, Af, Bf, Cf) {
+var Df = Math.max.apply(null, zf.map(function (Hf) { return Ab.largTexto(Hf, Af); })), Ef = zf.length * Af * 1.25;
+for (var Ff = 0; Ff < Bf.length; Ff++) {
+var Gf = wb.procura([yf[0], yf[1]], Df, Ef, Ve(yf, Bf[Ff]), { passo: 0.5, folga: Cf || 0.4 });
+if (Gf) { zf.forEach(function (Hf, If) { wb.texto(Gf[0], Gf[1] - Ef / 2 + Af * 0.95 + If * Af * 1.25, Hf, Af, { al: "C", attr: U("ELE-TEXTO") }); }); return true; }
+}
+We++; return false;
+}
+function Ze(yf, zf) {
+var Af, Bf;
+for (Af = 0; Af < Sd.length; Af++) if (Sd[Af] !== zf && Sd[Af].vivo !== false && ne(yf, Sd[Af].box, 0.5)) return false;
+for (Af = 0; Af < ke.length; Af++) { var Cf = ke[Af]; if (Cf.vivo === false) continue; if (ne(yf, Cf.box, 0.5)) return false; var Df = me(Cf); for (Bf = 0; Bf < Df.length; Bf++) if (Wd(Df[Bf][0], Df[Bf][1], [yf[0] - 0.4, yf[1] - 0.4, yf[2] + 0.4, yf[3] + 0.4])) return false; }
+return true;
+}
+function _e(yf, zf, Af, Bf, Cf, Df, Ef) {
+var Ff = null, Gf = 1e18;
+for (var Hf = Bf[1] + Af / 2; Hf <= Bf[3] - Af / 2 + 1e-9; Hf += Df) for (var If = Bf[0] + zf / 2; If <= Bf[2] - zf / 2 + 1e-9; If += Df) {
+var Jf = (If - yf[0]) * (If - yf[0]) + (Hf - yf[1]) * (Hf - yf[1]); if (Jf >= Gf) continue;
+var Kf = [If - zf / 2, Hf - Af / 2, If + zf / 2, Hf + Af / 2], Lf = true;
+for (var Mf = 0; Mf < Sd.length && Lf; Mf++) if (Sd[Mf] !== Cf && Sd[Mf].box && ne(Kf, Sd[Mf].box, 0.5)) Lf = false;
+if (Lf && Ef(Kf)) { Gf = Jf; Ff = [If, Hf]; }
+}
+return Ff;
+}
+function $e(yf, zf, Af, Bf, Cf, Df) {
+var Ef = null, Ff = 1e18, Gf = Bf.length >= 3 ? Bf.map(function (cg) { return cg[0]; }) : [yf[0]], Hf = Bf.length >= 3 ? Bf.map(function (cg) { return cg[1]; }) : [yf[1]], If = Df ? 0 : 25;
+var Jf = [Math.max(Mb[0], Math.min.apply(null, Gf) - If), Math.max(Mb[1], Math.min.apply(null, Hf) - If), Math.min(Mb[2], Math.max.apply(null, Gf) + If), Math.min(Mb[3], Math.max.apply(null, Hf) + If)];
+for (var Kf = Jf[1] + Af / 2; Kf <= Jf[3] - Af / 2 + 1e-9; Kf += 1.0) for (var Lf = Jf[0] + zf / 2; Lf <= Jf[2] - zf / 2 + 1e-9; Lf += 1.0) {
+var Mf = (Lf - yf[0]) * (Lf - yf[0]) + (Kf - yf[1]) * (Kf - yf[1]);
+if (Mf >= Ff) continue;
+var Nf = [Lf - zf / 2, Kf - Af / 2, Lf + zf / 2, Kf + Af / 2], Of = [Nf[0] - 0.3, Nf[1] - 0.3, Nf[2] + 0.3, Nf[3] + 0.3], Pf = true, Qf = 0, Rf;
+if (Df) { for (Rf = 0; Rf < 9 && Pf; Rf++) { var Sf = [Nf[0] + zf * (Rf % 3) / 2, Nf[1] + Af * Math.floor(Rf / 3) / 2]; if (!fc(Sf, Bf) || hc(Sf, Bf) < 0.4) Pf = false; } if (!Pf) continue; }
+for (Rf = 0; Rf < Sd.length && Pf; Rf++) if (Sd[Rf] !== Cf && Sd[Rf].box && ne(Nf, Sd[Rf].box, 0.5)) Pf = false;
+if (!Pf || fe(Of[0], Of[1], Of[2], Of[3])) continue;
+for (Rf = 0; Rf < sc.length && Pf; Rf++) if (uf(Nf, sc[Rf].forma, 0.5)) Pf = false;
+if (Pf && Od(Nf, 0.5)) Pf = false;
+if (!Pf) continue;
+var Tf = ++ae, Uf = Math.floor(Of[0] / Xd), Vf = Math.floor(Of[2] / Xd), Wf = Math.floor(Of[1] / Xd), Xf = Math.floor(Of[3] / Xd);
+for (var Yf = Uf; Yf <= Vf && Pf; Yf++) for (var Zf = Wf; Zf <= Xf && Pf; Zf++) {
+var _f = Yd[Yf + "," + Zf]; if (!_f) continue;
+for (Rf = 0; Rf < _f.length && Pf; Rf++) { var $f = _f[Rf]; if ($d[$f] === Tf) continue; $d[$f] = Tf; var ag = wb.sg[$f]; if (!Wd([ag[0], ag[1]], [ag[2], ag[3]], Of)) continue; if ($f < Bd) Pf = false; else Qf++; }
+}
+if (!Pf) continue;
+var bg = Qf * 1e6 + Mf; if (bg < Ff) { Ff = bg; Ef = [Lf, Kf]; }
+}
+return Ef;
+}
+function af(yf, zf) {
+var Af = yf.map(function (Tf) { return Tf[0]; }), Bf = yf.map(function (Tf) { return Tf[1]; }), Cf = Math.min.apply(null, Af), Df = Math.max.apply(null, Af), Ef = Math.min.apply(null, Bf), Ff = Math.max.apply(null, Bf);
+var Gf = null, Hf = -1, If = (Df - Cf) / 24, Jf = (Ff - Ef) / 24, Kf = Cf, Lf = Ef, Mf = 24, Nf = 24;
+for (var Of = 0; Of < 3; Of++) {
+for (var Pf = 0; Pf <= Mf; Pf++) for (var Qf = 0; Qf <= Nf; Qf++) {
+var Rf = [Kf + Pf * If, Lf + Qf * Jf]; if (!fc(Rf, yf)) continue;
+var Sf = hc(Rf, yf) - (zf ? 0.02 * Math.hypot(Rf[0] - zf[0], Rf[1] - zf[1]) : 0); if (Sf > Hf) { Hf = Sf; Gf = Rf; }
+}
+if (!Gf) break;
+Kf = Gf[0] - If; Lf = Gf[1] - Jf; If /= 6; Jf /= 6; Mf = 12; Nf = 12;
+}
+return Gf || zf || [(Cf + Df) / 2, (Ef + Ff) / 2];
+}
+function bf(yf) {
+var zf = [yf[0] - 0.3, yf[1] - 0.3, yf[2] + 0.3, yf[3] + 0.3], Af, Bf;
+if (typeof gf === "number") {
+var Cf = ++ae, Df = Math.floor(zf[0] / Xd), Ef = Math.floor(zf[2] / Xd), Ff = Math.floor(zf[1] / Xd), Gf = Math.floor(zf[3] / Xd);
+for (var Hf = Df; Hf <= Ef; Hf++) for (var If = Ff; If <= Gf; If++) {
+var Jf = Yd[Hf + "," + If]; if (!Jf) continue;
+for (Af = 0; Af < Jf.length; Af++) { var Kf = Jf[Af]; if (Kf < gf || $d[Kf] === Cf) continue; $d[Kf] = Cf; var Lf = wb.sg[Kf]; if (Wd([Lf[0], Lf[1]], [Lf[2], Lf[3]], zf)) return true; }
+}
+}
+for (Af = 0; Af < ke.length; Af++) { var Mf = ke[Af]; if (Mf.vivo === false) continue; if (ne(yf, Mf.box, 0.3)) return true; var Nf = me(Mf); for (Bf = 0; Bf < Nf.length; Bf++) if (Wd(Nf[Bf][0], Nf[Bf][1], zf)) return true; }
+return false;
+}
+function cf(yf) {
+var zf = [yf[0] - 0.2, yf[1] - 0.2, yf[2] + 0.2, yf[3] + 0.2], Af = ++ae, Bf = Math.floor(zf[0] / Xd), Cf = Math.floor(zf[2] / Xd), Df = Math.floor(zf[1] / Xd), Ef = Math.floor(zf[3] / Xd);
+for (var Ff = Bf; Ff <= Cf; Ff++) for (var Gf = Df; Gf <= Ef; Gf++) {
+var Hf = Yd[Ff + "," + Gf]; if (!Hf) continue;
+for (var If = 0; If < Hf.length; If++) { var Jf = Hf[If]; if (Jf >= Bd || $d[Jf] === Af) continue; $d[Jf] = Af; var Kf = wb.sg[Jf]; if (Wd([Kf[0], Kf[1]], [Kf[2], Kf[3]], zf)) return true; }
+}
+return false;
+}
+function df(yf, zf, Af, Bf, Cf) {
+var Df = null, Ef = 1e18, Ff, Gf, Hf = Bf.map(function (Qf) { return Qf[0]; }), If = Bf.map(function (Qf) { return Qf[1]; });
+var Jf = [Math.min.apply(null, Hf), Math.min.apply(null, If), Math.max.apply(null, Hf), Math.max.apply(null, If)];
+for (var Kf = yf[1] - 40; Kf <= yf[1] + 40; Kf += 1.0) for (var Lf = yf[0] - 60; Lf <= yf[0] + 60; Lf += 1.0) {
+var Mf = (Lf - yf[0]) * (Lf - yf[0]) + (Kf - yf[1]) * (Kf - yf[1]); if (Mf >= Ef) continue;
+if (Lf - zf / 2 < Jf[0] || Lf + zf / 2 > Jf[2] || Kf - Af / 2 < Jf[1] || Kf + Af / 2 > Jf[3]) continue;
+var Nf = true, Of = [Lf - zf / 2, Kf - Af / 2, Lf + zf / 2, Kf + Af / 2];
+if (!fc([Of[0], Of[1]], Bf) || !fc([Of[2], Of[1]], Bf) || !fc([Of[0], Of[3]], Bf) || !fc([Of[2], Of[3]], Bf)) continue;
+if (!ge(Of, 0.3, true) || (zd && Ad(Of))) continue;
+for (Ff = 0; Ff < 3 && Nf; Ff++) for (Gf = 0; Gf < 3 && Nf; Gf++) { var Pf = [Lf - zf / 2 + zf * Ff / 2, Kf - Af / 2 + Af * Gf / 2]; if (!fc(Pf, Bf) || hc(Pf, Bf) < 0.4) Nf = false; }
+if (Nf && Ze(Of, Cf)) { Ef = Mf; Df = [Lf, Kf]; }
+}
+return Df;
+}
+var ef = zb.etapas || null, ff = null, gf;
+function hf(yf, zf, Af) { if (ef) ef.laco(yf, zf, Af); else { yf.forEach(function (Bf) { zf(Bf); }); Af(); } }
+function jf(yf) { if (ef) ef.fim(yf); else ff = yf; }
+_d();
+var kf = {}, lf = [];
+function mf(yf, zf, Af, Bf, Cf) {
+var Df = yf.split(/\s+/); if (Df.length < 2) return null;
+var Ef = [zf, R(2.4), R(2.0)].filter(function (Pf, Qf, Rf) { return Rf.indexOf(Pf) === Qf && Pf <= zf; });
+for (var Ff = 0; Ff < Ef.length; Ff++) {
+var Gf = Ef[Ff], Hf = Math.max.apply(null, Df.map(function (Pf) { return Ab.largTexto(Pf, Gf); })), If = {};
+var Jf = [Ab.largTexto(yf, Gf) * 0.62, Hf].map(function (Pf) { return Ab.quebrar(yf, Gf, Math.max(Pf, Hf) + 1e-6); }).filter(function (Pf) { var Qf = Pf.join("|"); if (If[Qf] || Pf.length < 2) return false; If[Qf] = 1; return true; });
+for (var Kf = 0; Kf < 2; Kf++) for (var Lf = 0; Lf < Jf.length; Lf++) {
+var Mf = Math.max.apply(null, Jf[Lf].map(function (Pf) { return Ab.largTexto(Pf, Gf); })), Nf = Jf[Lf].length * Gf * 1.4;
+var Of = Kf ? $e(Af, Mf, Nf, Bf, Cf, true) : df(Af, Mf, Nf, Bf, Cf);
+if (Of) return { cc: Of, linhas: Jf[Lf], w: Mf, h: Nf, hh: Gf, mascara: !!Kf };
+}
+}
+return null;
+}
+function nf(yf) {
+var zf = j(yf.nome).toUpperCase() + "|" + (k(yf.area) ? yf.area.toFixed(1) : "") + "|" + (k(yf.cx) ? yf.cx.toFixed(1) : "") + "|" + (k(yf.cz) ? yf.cz.toFixed(1) : ""); if (kf[zf]) return; kf[zf] = 1;
+var Af = yf.cls && yf.cls.grupo || "demais", Bf = zb.blocoCurto ? [j(yf.nome), n(yf.area, 2) + " m²"] : [j(yf.nome).toUpperCase(), "Área=" + n(yf.area, 2) + " m²", "Perímetro=" + n(yf.perimetro, 2) + " m",
+"Quant. mín. de TUGs=" + (Eb && k(yf.area) && k(yf.perimetro) ? Eb.nTug(Af, yf.area, yf.perimetro, Db) : "-"), "Pot. de iluminação=" + (Eb && k(yf.area) ? n(Eb.vaIluminacao(yf.area, Db), 0) + " VA" : "-")];
+var Cf = R(zb.blocoCurto ? 3.0 : 1.45), Df = zb.blocoCurto ? [Cf, R(2.2)] : null, Ef = Math.max.apply(null, Bf.map(function (Qf, Rf) { return Ab.largTexto(Qf, Df ? Df[Rf] : Cf); })), Ff = Df ? (Df[0] + Df[1]) * 1.4 : Bf.length * Cf * 1.4, Gf = Qb(yf.cx, yf.cz), Hf = null, If = [10, 20, 35, 60, 90, 130];
+var Jf = i(yf.pts).map(function (Qf) { return Qb(Qf[0], Qf[1]); });
+if (Jf.length >= 3) Gf = af(Jf, fc(Gf, Jf) ? Gf : null);
+var Kf = { linhas: Bf, hh: Cf, hs: Df, wB: Ef, hB: Ff, pref: Gf, poly: Jf, vivo: true, amb: yf.id };
+if (Jf.length >= 3) {
+if (yd.length) { zd = true; Hf = df(Gf, Ef, Ff, Jf, Kf); zd = false; }
+if (!Hf) Hf = df(Gf, Ef, Ff, Jf, Kf);
+if (!Hf) { Hf = $e(Gf, Ef, Ff, Jf, Kf, true); if (Hf) Kf.mascara = true; }
+if (!Hf) {
+var Lf = [Bf[0]], Mf = Ab.largTexto(Bf[0], Cf), Nf = Cf * 1.4;
+Hf = df(Gf, Mf, Nf, Jf, Kf) || null;
+if (!Hf) { Hf = $e(Gf, Mf, Nf, Jf, Kf, true); if (Hf) Kf.mascara = true; }
+if (!Hf && zb.blocoCurto) {
+var Of = mf(Bf[0], Cf, Gf, Jf, Kf);
+if (Of) { Hf = Of.cc; Lf = Of.linhas; Mf = Of.w; Nf = Of.h; Kf.hh = Of.hh; Kf.hs = null; Kf.cinza = true; Kf.nomeTodo = Bf[0]; if (Of.mascara) Kf.mascara = true; }
+}
+if (!Hf) { lf.push({ x: yf, nome: Bf[0], w: Mf, h: Nf, hh: Cf, poly: Jf, pref: Gf }); return; }
+Kf.linhas = Lf; Kf.wB = Ef = Mf; Kf.hB = Ff = Nf; Kf.soNome = true;
+}
+Kf.cc = Hf; Kf.box = [Hf[0] - Ef / 2, Hf[1] - Ff / 2, Hf[0] + Ef / 2, Hf[1] + Ff / 2]; Sd.push(Kf);
+return;
+}
+for (var Pf = 0; Pf < If.length && !Hf; Pf++) Hf = _e(Gf, Ef, Ff, Ve(Gf, If[Pf]), Kf, 0.5, function (Qf) { return ge(Qf, 0.3, true); });
+if (!Hf) { Hf = $e(Gf, Ef, Ff, Jf, Kf); if (Hf) Kf.mascara = true; }
+Hf = Hf || _e(Gf, Ef, Ff, Ve(Gf, 50), Kf, 0.5, vf) || Gf;
+Kf.cc = Hf; Kf.box = [Hf[0] - Ef / 2, Hf[1] - Ff / 2, Hf[0] + Ef / 2, Hf[1] + Ff / 2]; Sd.push(Kf);
+}
+function pf(yf, zf) {
+var Af = dc(yf, zf), Bf = Math.max(2, Math.ceil(Af / 0.6)), Cf, Df, Ef = 0, Ff = we();
+for (Cf = 0; Cf < Sd.length; Cf++) if (ne([Math.min(yf[0], zf[0]), Math.min(yf[1], zf[1]), Math.max(yf[0], zf[0]), Math.max(yf[1], zf[1])], Sd[Cf].box, 0.4) && Wd(yf, zf, [Sd[Cf].box[0] - 0.4, Sd[Cf].box[1] - 0.4, Sd[Cf].box[2] + 0.4, Sd[Cf].box[3] + 0.4])) return -1;
+for (Cf = 0; Cf <= Bf; Cf++) {
+var Gf = yf[0] + (zf[0] - yf[0]) * Cf / Bf, Hf = yf[1] + (zf[1] - yf[1]) * Cf / Bf;
+if (fe(Gf - 0.35, Hf - 0.35, Gf + 0.35, Hf + 0.35)) return -1;
+for (Df = 0; Df < Ff.length; Df++) if (Math.abs(Ff[Df].x - Gf) < Ff[Df].rc + 0.5 && Math.abs(Ff[Df].y - Hf) < Ff[Df].rc + 0.5 && oc([Gf, Hf], Ff[Df].f, 0.4)) return -1;
+}
+var If = be(yf[0], yf[1], zf[0], zf[1]);
+for (Cf = 0; Cf < If.length; Cf++) if (Vd(yf, zf, [If[Cf][0], If[Cf][1]], [If[Cf][2], If[Cf][3]])) Ef++;
+return Ef;
+}
+function qf(yf) {
+var zf = yf.poly, Af = zf.map(function (Vf) { return Vf[0]; }), Bf = zf.map(function (Vf) { return Vf[1]; }), Cf = [], Df = [], Ef = null, Ff = 1e18, Gf, Hf, If, Jf, Kf = we();
+for (var Lf = 0; Lf < (zb.blocoCurto ? 2 : 1) && !Cf.length; Lf++) for (Hf = Math.min.apply(null, Bf) + 0.6; Hf < Math.max.apply(null, Bf); Hf += 0.8) for (Gf = Math.min.apply(null, Af) + 0.6; Gf < Math.max.apply(null, Af); Gf += 0.8) {
+var Mf = [Gf, Hf]; if (!fc(Mf, zf) || hc(Mf, zf) < (Lf ? 0.5 : 0.9) || (Lf ? fe(Gf - 0.5, Hf - 0.5, Gf + 0.5, Hf + 0.5) : !ge([Gf - 0.5, Hf - 0.5, Gf + 0.5, Hf + 0.5], 0.2, true))) continue;
+for (If = 0; If < Kf.length; If++) if (oc(Mf, Kf[If].f, 0.9)) break;
+if (If === Kf.length) Cf.push(Mf);
+}
+if (!Cf.length) return false;
+var Nf = Ve(yf.pref, 55);
+for (Hf = Nf[1] + yf.h / 2; Hf <= Nf[3] - yf.h / 2; Hf += 1.5) for (Gf = Nf[0] + yf.w / 2; Gf <= Nf[2] - yf.w / 2; Gf += 1.5) Df.push([Gf, Hf, Math.hypot(Gf - yf.pref[0], Hf - yf.pref[1])]);
+Df.sort(function (Vf, Wf) { return Vf[2] - Wf[2]; });
+var Of = Math.max.apply(null, Cf.map(function (Vf) { return dc(Vf, yf.pref); }));
+for (If = 0; If < Df.length; If++) {
+var Pf = Df[If][0], Qf = Df[If][1], Rf = [Pf - yf.w / 2, Qf - yf.h / 2, Pf + yf.w / 2, Qf + yf.h / 2];
+if (Df[If][2] - Of - yf.w / 2 - 1 > Ff) break;
+if (!ge(Rf, 0.6, true) || Od(Rf, 0.6)) continue;
+var Sf = true; for (Jf = 0; Jf < Sd.length && Sf; Jf++) if (ne(Rf, Sd[Jf].box, 0.8)) Sf = false;
+for (Jf = 0; Jf < Kf.length && Sf; Jf++) if (uf(Rf, Kf[Jf].f, 0.6)) Sf = false;
+if (!Sf) continue;
+var Tf = he.some(function (Vf) { return fc([Pf, Qf], Vf.pts) || fc([Rf[0], Qf], Vf.pts) || fc([Rf[2], Qf], Vf.pts); }) ? 30 : 0;
+[[Rf[0] - 0.7, Qf], [Rf[2] + 0.7, Qf], [Pf, Rf[1] - 0.5], [Pf, Rf[3] + 0.5]].forEach(function (Vf, Wf) {
+for (var Xf = 0; Xf < Cf.length; Xf++) {
+var Yf = dc(Vf, Cf[Xf]) + Tf + (Wf > 1 ? 1.5 : 0); if (Yf >= Ff) continue;
+var Zf = pf(Vf, Cf[Xf]); if (Zf < 0) continue;
+Yf += 6 * Zf; if (Yf < Ff) { Ff = Yf; Ef = { c: [Pf, Qf], box: Rf, de: Vf, ate: Cf[Xf] }; }
+}
+});
+}
+if (!Ef) return false;
+A(wb, Ef.de[0], Ef.de[1], Ef.ate[0], Ef.ate[1], "ELE-TEXTO");
+var Uf = []; for (If = 0; If < 8; If++) Uf.push([Ef.ate[0] + 0.45 * Math.cos(If * Math.PI / 4), Ef.ate[1] + 0.45 * Math.sin(If * Math.PI / 4)]);
+wb.cheio(Uf, "#000", U("ELE-TEXTO"));
+(yf.linhas || [yf.nome]).forEach(function (Vf, Wf) { wb.texto(Ef.c[0], Ef.c[1] - yf.h / 2 + yf.hh * 0.95 + Wf * yf.hh * 1.4, Vf, yf.hh, { al: "C", cor: zb.blocoCurto ? "#1f2328" : (yf.linhas ? "#5c5c5c" : undefined), peso: zb.blocoCurto ? 0.2 : undefined, attr: U("ELE-TEXTO") }); });
+_d();
+yf.feito = { amb: yf.x.id, c: Ef.c.slice(), box: Ef.box.slice(), mascara: false, soNome: true, nome: yf.nome, guia: [Ef.de.slice(), Ef.ate.slice()] };
+return true;
+}
+function rf() {
+gf = wb.sg.length;
+if (lf.length) {
+Nb("ambientes");
+lf.forEach(function (yf) {
+if (qf(yf)) return;
+if (zb.blocoCurto && /\s/.test(yf.nome)) {
+var zf = { hh: yf.hh, w: yf.w, h: yf.h }, Af = [R(2.4), R(2.0)].some(function (Bf) {
+var Cf = Math.max.apply(null, yf.nome.split(/\s+/).map(function (Df) { return Ab.largTexto(Df, Bf); }));
+return [0.62, 0].some(function (Df) {
+yf.linhas = Ab.quebrar(yf.nome, Bf, Math.max(Ab.largTexto(yf.nome, Bf) * Df, Cf) + 1e-6); yf.hh = Bf; yf.h = yf.linhas.length * Bf * 1.4;
+yf.w = Math.max.apply(null, yf.linhas.map(function (Ef) { return Ab.largTexto(Ef, Bf); }));
+return qf(yf);
+});
+});
+if (Af) return;
+yf.linhas = null; yf.hh = zf.hh; yf.w = zf.w; yf.h = zf.h;
+}
+Sd.push({ linhas: [yf.nome], hh: yf.hh, wB: yf.w, hB: yf.h, pref: yf.pref, poly: yf.poly, vivo: true, amb: yf.x.id, mascara: true, soNome: true, cc: yf.pref, box: [yf.pref[0] - yf.w / 2, yf.pref[1] - yf.h / 2, yf.pref[0] + yf.w / 2, yf.pref[1] + yf.h / 2] });
+});
+}
+Nb("fiacao");
+Ue(ad, tf);
+}
+function sf() {
+var yf = Ab.largTexto(e, 2.8), zf = 3.5, Af = null, Bf = 1e18, Cf = Ac ? Math.atan2(Ac.nz, Ac.nx) : 0;
+var Df = mc(Bc, Cf, -0.15 * Hb - 2, 2, -0.14 * Hb, 0.14 * Hb);
+_d();
+for (var Ef = 0; Ef < 3 && !Af; Ef++) for (var Ff = Ef === 1 ? 32 : 16, Gf = -Ff; Gf <= Ff; Gf += 0.7) for (var Hf = -Ff; Hf <= Ff; Hf += 0.7) {
+var If = Hf * Hf + Gf * Gf; if (If >= Bf) continue;
+var Jf = yc[0] + Hf, Kf = yc[1] + Gf, Lf = [Jf - yf / 2, Kf - zf / 2, Jf + yf / 2, Kf + zf / 2], Mf = true;
+if (Lf[0] < Mb[0] || Lf[2] > Mb[2] || Lf[1] < Mb[1] || Lf[3] > Mb[3] || fe(Lf[0] - 0.4, Lf[1] - 0.4, Lf[2] + 0.4, Lf[3] + 0.4) || cf(Lf) || bf(Lf) || Od(Lf, 0.5)) continue;
+if (uf(Lf, Df, 0.6) || Pe.some(function (Rf) { return fc([Jf, Kf], Rf); })) continue;
+for (var Nf = 0; Nf < sc.length && Mf; Nf++) if (uf(Lf, sc[Nf].forma, 0.5)) Mf = false;
+for (var Of = 0; Of < Sd.length && Mf; Of++) if (ne(Lf, Sd[Of].box, 1)) Mf = false;
+for (var Pf = 0; Pf < $c.naLinha.length && Mf; Pf++) if (Ne([[Lf[0], Lf[1]], [Lf[2], Lf[1]], [Lf[2], Lf[3]], [Lf[0], Lf[3]]], $c.naLinha[Pf].q)) Mf = false;
+if (Ef < 2) for (var Qf = 0; Qf < bd.length && Mf; Qf++) if (Wd(bd[Qf].a, bd[Qf].b, [Lf[0] - 0.5, Lf[1] - 0.5, Lf[2] + 0.5, Lf[3] + 0.5])) Mf = false;
+if (Mf) { Bf = If; Af = [Jf, Kf]; }
+}
+if (Af) wb.texto(Af[0], Af[1] - zf / 2 + 2.8 * 0.95, e, 2.8, { al: "C", attr: U("ELE-TEXTO") }); else Ye(yc, [e], 2.8, [4, 8, 16]);
+}
+function tf() {
+if (yc) { Pb(xb.quadro && xb.quadro.id); sf(); Pb(null); }
+Nb("ambientes");
+$c.blocos = Sd.map(function (yf) { return { amb: yf.amb, c: yf.cc.slice(), box: yf.box.slice(), mascara: !!yf.mascara, soNome: !!yf.soNome, nome: yf.nomeTodo || yf.linhas[0] }; }).concat(lf.map(function (yf) { return yf.feito; }).filter(Boolean));
+Sd.forEach(function (yf) { if (yf.mascara) wb.fundo(yf.box[0] - 0.35, yf.box[1] - 0.35, yf.box[2] - yf.box[0] + 0.7, yf.box[3] - yf.box[1] + 0.7, "#ffffff"); yf.linhas.forEach(function (zf, Af) { var Bf = yf.hs ? yf.hs[Af] : yf.hh, Cf = yf.hs ? yf.cc[1] - yf.hB / 2 + (Af ? yf.hs[0] * 1.4 : 0) + Bf * 0.95 : yf.cc[1] - yf.hB / 2 + yf.hh * 0.95 + Af * yf.hh * 1.4; var Df = zb.blocoCurto && (yf.soNome || !Af); wb.texto(yf.cc[0], Cf, zf, Bf, { al: "C", cor: Df ? "#1f2328" : (yf.hs || yf.cinza ? "#5c5c5c" : undefined), peso: Df ? 0.2 : undefined, attr: U("ELE-TEXTO") }); }); });
+xf();
+}
+function uf(yf, zf, Af) {
+var Bf, Cf, Df = (zf.t === "c" ? zf.r : zf.hu + zf.hv) + Af;
+if (zf.c[0] + Df < yf[0] || zf.c[0] - Df > yf[2] || zf.c[1] + Df < yf[1] || zf.c[1] - Df > yf[3]) return false;
+for (Bf = 0; Bf <= 4; Bf++) for (Cf = 0; Cf <= 4; Cf++) if (oc([yf[0] + (yf[2] - yf[0]) * Bf / 4, yf[1] + (yf[3] - yf[1]) * Cf / 4], zf, Af)) return true;
+if (zf.t === "c") return false;
+var Ef = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]];
+for (Bf = 0; Bf < Ef.length; Bf++) { var Ff = zf.c[0] + zf.u[0] * zf.hu * Ef[Bf][0] + zf.v[0] * zf.hv * Ef[Bf][1], Gf = zf.c[1] + zf.u[1] * zf.hu * Ef[Bf][0] + zf.v[1] * zf.hv * Ef[Bf][1]; if (Ff > yf[0] - Af && Ff < yf[2] + Af && Gf > yf[1] - Af && Gf < yf[3] + Af) return true; }
+return false;
+}
+function vf(yf) { var zf = wb.tb || []; for (var Af = 0; Af < zf.length; Af++) { var Bf = zf[Af]; if (Bf[0] < yf[2] + 0.3 && Bf[2] > yf[0] - 0.3 && Bf[1] < yf[3] + 0.3 && Bf[3] > yf[1] - 0.3) return false; } return true; }
+function wf(yf) {
+Pb(yf.sm && yf.sm.p ? yf.sm.p.id : null);
+var zf = yf.sm, Af = [yf.l1, yf.l2].filter(function (Ef) { return Ef !== "" && Ef != null; }), Bf = null;
+function Cf(Ef) {
+if (Bf && Bf.d2 <= 121) return;
+var Ff = Math.max.apply(null, Af.map(function (Vf) { return Ab.largTexto(Vf, Ef); })), Gf = Af.length * Ef * 1.25, Hf = null, If = Bf ? Bf.d2 : 1e18;
+for (var Jf = -16; Jf <= 16; Jf += 0.7) for (var Kf = -16; Kf <= 16; Kf += 0.7) {
+var Lf = Kf * Kf + Jf * Jf; if (Lf >= If) continue;
+var Mf = zf.cen[0] + Kf, Nf = zf.cen[1] + Jf, Of = [Mf - Ff / 2, Nf - Gf / 2, Mf + Ff / 2, Nf + Gf / 2], Pf = true;
+if (Of[0] < Mb[0] || Of[2] > Mb[2] || Of[1] < Mb[1] || Of[3] > Mb[3]) continue;
+if (zf.caixa) for (var Qf = 0; Qf < 4 && Pf; Qf++) { var Rf = Qf % 2 ? Of[2] : Of[0], Sf = Qf < 2 ? Of[1] : Of[3]; if ((Rf - zf.q[0]) * zf.nrm[0] + (Sf - zf.q[1]) * zf.nrm[1] < 0.3) Pf = false; }
+for (var Tf = 0; Tf < sc.length && Pf; Tf++) if (uf(Of, sc[Tf].forma, 0.5)) Pf = false;
+if (Pf && Od(Of, 0.5)) Pf = false;
+if (Pf && zb.blocoCurto) for (var Uf = 0; Uf < Sd.length && Pf; Uf++) if (ne(Of, Sd[Uf].box, 1.5)) Pf = false;
+if (Pf && zd && Ad(Of)) Pf = false;
+if (Pf && ge(Of, 0.2, true)) { If = Lf; Hf = [Mf, Nf]; }
+}
+if (Hf) Bf = { d2: If, c: Hf, hh: Ef, w: Ff, h2: Gf };
+}
+var Df = zb.blocoCurto ? [yf.lum ? 2.0 : 2.4] : [2.8, 2.2];
+if (zb.blocoCurto && yd.length) { zd = true; Df.forEach(Cf); zd = false; }
+if (!Bf) Df.forEach(Cf);
+if (!yf.lum) (zb.blocoCurto ? [2.4, 2.0] : [2.2, 2.0]).forEach(function (Ef) {
+if (Bf && Bf.d2 <= 121) return;
+var Ff = Math.max.apply(null, Af.map(function (Sf) { return Ab.largTexto(Sf, Ef); })), Gf = Af.length * Ef * 1.25, Hf = null, If = 1e18;
+for (var Jf = -20; Jf <= 20; Jf += 0.7) for (var Kf = -20; Kf <= 20; Kf += 0.7) {
+var Lf = Kf * Kf + Jf * Jf; if (Lf >= If) continue;
+var Mf = zf.cen[0] + Kf, Nf = zf.cen[1] + Jf, Of = [Mf - Ff / 2, Nf - Gf / 2, Mf + Ff / 2, Nf + Gf / 2], Pf = true;
+if (Of[0] < Mb[0] || Of[2] > Mb[2] || Of[1] < Mb[1] || Of[3] > Mb[3]) continue;
+if (fe(Of[0] - 0.3, Of[1] - 0.3, Of[2] + 0.3, Of[3] + 0.3) || cf(Of) || bf(Of)) continue;
+for (var Qf = 0; Qf < sc.length && Pf; Qf++) if (uf(Of, sc[Qf].forma, 0.5)) Pf = false;
+if (Pf && Od(Of, 0.5)) Pf = false;
+if (Pf) { var Rf = {}; bd.forEach(function (Sf) { if (!Rf[Sf.k] && Wd(Sf.a, Sf.b, Of)) Rf[Sf.k] = 1; }); Lf += 45 * Object.keys(Rf).length + (zf.caixa && (Mf - zf.q[0]) * zf.nrm[0] + (Nf - zf.q[1]) * zf.nrm[1] < 0.3 ? 200 : 0); if (Lf < If) { If = Lf; Hf = [Mf, Nf]; } }
+}
+if (Hf && (!Bf || If < Bf.d2 + 0)) { Bf = { d2: If, c: Hf, hh: Ef, w: Ff, h2: Gf }; wb.fundo(Hf[0] - Ff / 2 - 0.3, Hf[1] - Gf / 2 - 0.3, Ff + 0.6, Gf + 0.6, "#ffffff"); $c.rotMascara = ($c.rotMascara || 0) + 1; }
+});
+if (!Bf && yf.lum) { if (yf.dn) { $c.dnSemLugar = ($c.dnSemLugar || 0) + 1; } else if (yf.alt) $c.altSemLugar = ($c.altSemLugar || 0) + 1; else $c.lumSemLugar = ($c.lumSemLugar || 0) + 1; return; }
+if (!Bf) { We++; return; }
+Af.forEach(function (Ef, Ff) { wb.texto(Bf.c[0], Bf.c[1] - Bf.h2 / 2 + Bf.hh * 0.95 + Ff * Bf.hh * 1.25, Ef, Bf.hh, { al: "C", attr: U("ELE-TEXTO") }); });
+$c.numeros.push({ s: Af.join(" "), x: Bf.c[0], y: Bf.c[1], tipo: "pt", ref: zf.cen, w: Bf.w });
+if (yf.dn) ($c.dnSoltos = $c.dnSoltos || []).push(yf.k);
+}
+function xf() {
+Nb("textos");
+_d();
+hf(xc, wf, function () {
+Pb(null);
+if (xd.teto) Zb.el = 1; if (xd.par) Zb.elw = 1; if (xd.piso) Zb.elp = 1;
+if (ad.some(function (yf) { return yf.cs && yf.cs.some(function (zf) { return zf.tipos && zf.tipos.length; }); })) Zb.cond = 1;
+jf({ nLig: bc, nTronco: cc, omitidos: We, nSimb: sc.length, legUso: Zb, diag: $c, uso: ac, lc: Wb });
+});
+}
+hf(Gb, nf, rf);
+return ff;
+}
+function cb(wb, xb, yb, zb, Ab, Bb) {
+var Cb = Bb.circuitos, Db = 0, Eb = Z(Bb), Fb = {}, Gb = 9.6, Hb = 2.0;
+Eb.linhas.forEach(function (ac) { Fb[ac.ci.id] = ac.ok ? ac.ci.fases : null; });
+Cb.forEach(function (ac) { if (k(ac.dim.va)) Db += ac.dim.va; });
+var Ib = Cb.length, Jb = yb + 0.24 * Ab, Kb = yb + 0.37 * Ab, Lb = yb + 0.275 * Ab, Mb = yb + 0.325 * Ab, Nb = yb + 0.52 * Ab, Ob = yb + 0.60 * Ab, Pb = yb + 0.725 * Ab, Qb = yb + Ab - Pb - 1;
+var Rb = zb + 26, Sb = Rb + Ib * Gb + 4, Tb = 0.48 * Ab;
+B(wb, yb, zb, Tb, Sb - zb + 4, "ELE-QD");
+C(wb, yb + 0.12 * Ab * 0.0 + 12, zb + 7, "Painel  QD1" + (Bb.quadro && Bb.quadro.ambNome ? " (" + j(Bb.quadro.ambNome) + ")" : ""), 3.4);
+C(wb, yb + 12, zb + 13.5, "Pot. Instalada", 3.2); C(wb, yb + 52, zb + 13.5, n(Db, 0) + " VA", 3.2);
+C(wb, yb + 12, zb + 20, "Pot. Demanda", 3.2); C(wb, yb + 52, zb + 20, k(Bb.demanda.demanda_kVA) ? n(Bb.demanda.demanda_kVA * 1000, 0) + " VA" : "não verificado", 3.2, { cor: k(Bb.demanda.demanda_kVA) ? undefined : s.vermelho });
+A(wb, Jb, Rb - 3, Jb, Sb, "ELE-BARRA");
+var Ub = {}; i(Bb.drs).forEach(function (ac) { Ub[ac.id] = ac; });
+var Vb = Cb.filter(function (ac) { return !ac.drId; });
+i(Bb.drs).forEach(function (ac) { Cb.filter(function (bc) { return bc.drId === ac.id; }).forEach(function (bc) { Vb.push(bc); }); });
+var Wb = Rb + Gb / 2, Xb = {}, Yb = {};
+Vb.forEach(function (ac) {
+var bc = ac.dim, cc = Fb[ac.id], dc = ac.drId ? Ub[ac.drId] : null;
+wb.ponto(Jb, Wb, 1.0);
+if (dc) {
+if (!Xb[dc.id]) {
+Xb[dc.id] = 1; Yb[dc.id] = [Wb];
+A(wb, Jb, Wb, Lb - 4.5, Wb, "ELE-CIRC"); qa(wb, Lb, Wb + 0.5, 6); A(wb, Lb + 4.5, Wb, Mb, Wb, "ELE-CIRC"); wb.ponto(Mb, Wb, 1.0);
+C(wb, Lb, Wb - 4.4, "In:" + (dc.In || "?") + "A-30mA", 1.8, { al: "C", cor: dc.In ? undefined : s.vermelho });
+} else { Yb[dc.id].push(Wb); }
+A(wb, Mb, Wb, Kb - 4.6, Wb, "ELE-CIRC");
+} else A(wb, Jb, Wb, Kb - 4.6, Wb, "ELE-CIRC");
+pa(wb, Kb, Wb, ac.polos || 1); A(wb, Kb + 4.6, Wb, Pb, Wb, "ELE-CIRC");
+C(wb, Kb, Wb - 6.4, (ac.polos || "?") + "P/" + (bc.In || "?") + "A", 1.9, { al: "C", cor: bc.In ? undefined : s.vermelho });
+na(wb, Nb - 1.6, Wb, 0, 1, "N", 2.0); na(wb, Nb, Wb, 0, 1, "F", 2.0); na(wb, Nb + 1.6, Wb, 0, 1, "F", 2.0); na(wb, Nb + 3.4, Wb, 0, 1, "PE", 2.0);
+C(wb, Nb + 1.2, Wb - 3.6, ac.id.replace(/^C/, ""), 1.9, { al: "C" }); C(wb, Nb + 1.2, Wb + 3.6, "# " + o(bc.secao) + "mm²", 1.9, { al: "C", cor: k(bc.secao) ? undefined : s.vermelho });
+C(wb, Ob, Wb - 1.0, "POT.: (" + n(bc.va, 0) + " VA)", 1.9, { cor: k(bc.va) ? undefined : s.vermelho });
+C(wb, Ob + 1.6, Wb + 3.6, cc ? "FASE " + cc.split("").join("+") : "SEM FASE", 1.9, { cor: cc ? undefined : s.vermelho });
+wb.fundo(Pb, Wb - 3.2, Qb, 6.4, "#fff"); B(wb, Pb, Wb - 3.2, Qb, 6.4, "ELE-SIMBOLO");
+var ec = xb.quebrar(ac.id.replace(/^C/, "") + "-" + ac.nome, 1.9, Qb - 3);
+if (ec.length > 2) ec = [ec[0], ec[1]];
+ec.forEach(function (fc, gc) { C(wb, Pb + Qb / 2, Wb + (gc - (ec.length - 1) / 2) * 2.5, fc, 1.9, { al: "C", meio: true, cor: bc.ok ? undefined : s.vermelho }); });
+Wb += Gb;
+});
+Object.keys(Yb).forEach(function (ac) { var bc = Yb[ac]; if (bc.length > 1) A(wb, Mb, bc[0], Mb, bc[bc.length - 1], "ELE-CIRC"); });
+var Zb = Rb + Ib * Gb * 0.55, _b = yb + 0.12 * Ab;
+A(wb, yb - 4, Zb, Jb, Zb, "ELE-CIRC"); pa(wb, yb + 0.055 * Ab, Zb, Bb.geral.polos || 1); wb.ponto(_b, Zb, 1.0);
+C(wb, yb + 0.055 * Ab, Zb - 5.0, "In " + (Bb.geral.In ? Bb.geral.In : "?") + " A", 1.9, { al: "C", cor: Bb.geral.In ? undefined : s.vermelho });
+if (Bb.dps && Bb.dps.exigido) {
+A(wb, _b, Zb, _b, Zb + 14, "ELE-CIRC"); for (var $b = 0; $b < (Bb.fases.fases.length); $b++) na(wb, _b, Zb + 3 + $b * 2.0, 1, 0, "F", 2.2); na(wb, _b, Zb + 3 + Bb.fases.fases.length * 2.0, 1, 0, "N", 2.2);
+sa(wb, _b, Zb + 14);
+C(wb, _b - 6, Zb + 20, Bb.dps.uc_V + " V", 1.9, { al: "D" }); C(wb, _b - 6, Zb + 24, (Bb.dps.classe === "I" ? n(Bb.dps.iimp_kA, 1) : Bb.dps.in_kA) + " kA", 1.9, { al: "D" });
+}
+return Math.max(Sb, Zb + 36) + 6;
+}
+function db(wb) {
+var xb = wb.D, yb = wb.geo, zb = yb.area, Ab = yb.coluna, Bb = d(), Cb = wb.A, Db = wb.op || {}, Eb = [], Fb = wb.pav, Gb = fa(Db);
+var Hb = zb.x + 4, Ib = 164, Jb = Hb + Ib + 6, Kb = 170, Lb = Jb + Kb + 6, Mb = zb.x + zb.w - 3 - Lb, Nb = zb.y + 3;
+var Ob = ia(xb, Bb, Hb, Nb, Ib, Cb, Gb, Eb);
+var Pb = la(xb, Bb, Jb, $(xb, Bb, Jb, Nb, Kb, Cb, Eb) + 8, Kb, Gb, Eb);
+var Qb = ea(xb, Bb, Lb, Nb, Mb, Cb, Eb) + 6, Rb = W(xb, Lb, va(xb, Bb, Lb, Qb, 92, Cb) + 3, "Quadro Distribuição", 4.4);
+var Sb = xa(xb, Bb, Lb + 100, Qb, Math.min(Mb - 100, 130), Cb), Tb = wa(xb, Bb, Hb, Ob + 8, Ib, Cb);
+var Ub = Math.max(Tb, Pb, Rb, Sb);
+if (Ub - zb.y > zb.h * 0.56) return { ok: false, motivo: "as tabelas do topo passam de " + Math.round(Ub - zb.y) + " mm" };
+var Vb = Hb + S.legW + 6, Wb = { x: Vb, y: Ub + 4, w: zb.x + zb.w - 3 - Vb, h: zb.y + zb.h - 2 - (Ub + 4) }, Xb = null;
+if (!wb.semPlanta) {
+var Yb = Wa(Cb, Fb, Wb.w - 16, Wb.h - 24);
+if (!Yb || Yb > 100) return { ok: false, dividir: true, motivo: "a planta não cabe até 1:100 ao lado das tabelas (" + (Yb ? "1:" + Yb : "nem 1:250") + ")" };
+if (Yb > 50 && !wb.aceitaReduzida) return { ok: false, dividir: true, motivo: "a planta só cabe a 1:" + Yb + " ao lado das tabelas: vai sozinha numa folha" };
+wb.leg = { x: Hb, y: Ub + 4, w: S.legW, baixo: zb.y + zb.h - 3 }; wb.tituloPlanta = wb.tituloPlanta || "Planta Baixa";
+Xb = Xa(wb, Fb, Wb);
+if (!wb.leg.fim || wb.leg.yReal < Ub + 2) return { ok: false, motivo: "a legenda da planta não cabe" };
+}
+var Zb = cb(xb, Bb, Ab.x + 3, Ab.y + 3, Ab.w - 6, Cb), _b = Zb + 2;
+var $b = F(Cb), ac = Ab.w - 8;
+C(xb, Ab.x + 4, _b + 3, "DEMANDA E PADRÃO DE ENTRADA", 3.0, { peso: 0.2 }); _b += 5.5;
+$b.esq.concat($b.dir).forEach(function (bc) { Bb.quebrar(bc, S.h, ac).forEach(function (cc) { C(xb, Ab.x + 4, _b + S.h, cc, S.h, { cor: /não verificado|PROVISÓRIO/.test(cc) ? s.vermelho : undefined }); _b += S.h * 1.4; }); _b += 0.8; });
+if (_b > yb.carimbo.y - 40) return { ok: false, motivo: "o unifilar e o resumo não deixam lugar para as notas" };
+return { ok: true, escala: Xb ? "1:" + Xb.esc : "SEM ESCALA", colY: _b + 2, pend: Eb, esc: Xb ? Xb.esc : null, diag: Xb ? Xb.diag : null };
+}
+function eb(wb, xb, yb, zb) {
+var Ab = d(), Bb = xb.coluna, Cb = xb.carimbo, Db = Bb.x + 4, Eb = Bb.w - 7, Fb = zb != null ? zb : Bb.y + 5, Gb = Cb.y - 3, Hb = s.hPeq;
+A(wb, Bb.x, Bb.y, Bb.x, Cb.y, "ELE-MOLDURA");
+var Ib = false;
+yb.forEach(function (Jb) {
+if (Fb + 6 > Gb) { Ib = true; return; }
+C(wb, Db, Fb + 3, Jb.titulo, 3, { peso: 0.26, cor: Jb.cor }); Fb += 5.5;
+Jb.itens.forEach(function (Kb, Lb) {
+var Mb = (Lb + 1) + "- ", Nb = Ab.largTexto(Mb, Hb);
+Ab.quebrar(Kb, Hb, Eb - Nb).forEach(function (Ob, Pb) { if (Fb + Hb > Gb) { Ib = true; return; } if (!Pb) C(wb, Db, Fb + Hb, Mb, Hb, { cor: Jb.cor }); C(wb, Db + Nb, Fb + Hb, Ob, Hb, { cor: Jb.cor }); Fb += Hb * s.notaLinha; });
+Fb += s.notaEntre;
+});
+Fb += s.blocoEntre;
+});
+return !Ib;
+}
+function fb(wb, xb) {
+var yb = f();
+var zb = [
+"Divisão: iluminação separada de tomadas (" + yb.n5410("4.2.5.5") + "); aparelho acima de 10 A em circuito independente (9.5.3.1); tomadas de cozinha, copa e área de serviço em circuitos só delas (9.5.3.2).",
+"Condutores de cobre, isolação PVC 70 °C, 450/750 V" + (Object.keys(wb.cabo1kv || {}).length ? " (nos trechos marcados com cabo 0,6/1 kV, o cabo é o 0,6/1 kV)" : "") + ". Capacidade pela Tabela 36 (2 condutores carregados — Tabela 46), fatores das Tabelas 40 e 42; coordenação IB ≤ In ≤ Iz (5.3.4.1); seção mínima pela Tabela 47; PE pela Tabela 58.",
+"Queda de tensão: até 4 % no circuito terminal e 5 % do ponto de entrega (6.2.7), cobre a 70 °C (" + yb.RESISTENCIA.fonte + ").",
+"DR 30 mA onde a 5.1.3.2.2 exige; DPS no quadro (5.4.2.1.1; Uc pela Tabela 49).",
+"Cores (6.1.5.3): neutro azul-claro, PE verde; fase vermelho (A, B e C identificadas por anilha) e retorno preto: padrão RA (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
+"Demanda e padrão de entrada: " + yb.CEMIG.fonte + ".",
+"Eletrodutos: corrugado reforçado na laje, corrugado na parede e no forro; DN pelo número de condutores (" + yb.OCUPACAO.fonte + "); caixa de passagem a cada 15 m menos 3 m por curva (6.2.11.1.6 b)."];
+var Ab = i(wb.pendencias).map(function (Cb) { return Cb.texto; }).concat(i(wb.avisos).filter(function (Cb) { return /PROVISÓRIO|ESTIMADO/.test(Cb); })).concat(i(xb));
+var Bb = [{ titulo: "NOTAS", itens: zb }];
+if (Ab.length) Bb.push({ titulo: "PENDÊNCIAS", itens: Ab, cor: s.vermelho });
+return Bb;
+}
+function gb(wb, xb) {
+xb = xb || {};
+var yb = [], zb = c(), Ab = d();
+if (!zb || !zb.carimboRA || !Ab) return { ok: false, folhas: [], avisos: ["Motores de prancha (prancha.js, acopranchas.js) não carregados."] };
+if (!wb || !wb.ok || !i(wb.circuitos).length) return { ok: false, folhas: [], avisos: ["Sem circuitos calculados: rode \"Circuitos e quadro\" antes das pranchas."] };
+var Bb = z(), Cb = zb.FORMATOS && zb.FORMATOS[xb.formato] ? xb.formato : "A1", Db = zb.geometria(Cb, "paisagem", "RA");
+var Eb = j(xb.codigo).trim() || "ELE", Fb = (j(xb.revisao).trim() || "R00").toUpperCase(), Gb = j(xb.data).trim() || q();
+var Hb = (wb.quadro && wb.quadro.id ? "QD1" : "QD1"), Ib = wb.quadro && wb.quadro.ambNome ? j(wb.quadro.ambNome).toUpperCase() : "";
+var Jb = [];
+function Kb($b, ac, bc) {
+var cc = bc || new Ab.Desenho(Bb, []), dc = { D: cc, geo: Db, A: wb, qdNome: Hb, qdAmb: Ib }, ec = {}, fc = Jb.length;
+try { ec = ac(dc) || {}; }
+catch (gc) { yb.push("Folha " + p(fc + 1) + " (" + $b.titulo + "): " + (gc && gc.message ? gc.message : String(gc))); C(cc, Db.area.x + 10, Db.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", 4.2, { cor: s.vermelho }); }
+Jb.push({ def: $b, D: cc, escala: (ec && ec.escala) || "SEM ESCALA", rotulo: p(fc + 1), res: ec });
+return ec;
+}
+var Lb = !xb.semPlanta && wb.leitura ? L(wb) : [], Mb = null, Nb = "", Ob = null, Pb = false;
+if (xb.folhaUnica !== false && Lb.length) {
+Ob = { D: new Ab.Desenho(Bb, []), geo: Db, A: wb, qdNome: Hb, qdAmb: Ib, op: xb, pav: Lb[0], tituloPlanta: "Planta Baixa" };
+try { Mb = db(Ob); } catch ($b) { Mb = { ok: false, motivo: $b && $b.message ? $b.message : String($b) }; }
+if (Mb.ok && !eb(new Ab.Desenho(Bb, null), Db, fb(wb, Mb.pend), Mb.colY)) Mb = { ok: false, motivo: "as notas e pendências não cabem na coluna" };
+if (!Mb.ok && Mb.dividir && xb.dividir !== false) {
+var Qb = { D: new Ab.Desenho(Bb, []), geo: Db, A: wb, qdNome: Hb, qdAmb: Ib, op: xb, pav: Lb[0], semPlanta: true };
+var Rb; try { Rb = db(Qb); } catch ($b) { Rb = { ok: false, motivo: $b && $b.message ? $b.message : String($b) }; }
+if (Rb.ok && !eb(new Ab.Desenho(Bb, null), Db, fb(wb, Rb.pend), Rb.colY)) Rb = { ok: false, motivo: "as notas e pendências não cabem na coluna" };
+if (Rb.ok) { Mb = Rb; Ob = Qb; Pb = true; }
+}
+if (!Mb.ok) { Nb = Mb.motivo; Mb = null; }
+}
+var Sb = false;
+if (Mb) {
+if (Pb) Lb.forEach(function ($b) { Tb($b); });
+Kb({ id: "projeto-eletrico", titulo: Pb ? "QUADRO, DIAGRAMAS E TABELAS" : "PROJETO ELÉTRICO", tipo: "unica" }, function () { return Mb; }, Ob.D);
+} else {
+if (xb.folhaUnica !== false && Lb.length) yb.push("Folha única não coube (" + Nb + "): saiu no modo de várias folhas.");
+Kb({ id: "quadro-cargas", titulo: "QUADRO DE CARGAS E DIAGRAMA UNIFILAR", tipo: "quadro" }, function ($b) {
+var ac = G($b), bc = (ac.yFim || Db.area.y) + 12;
+if (Db.area.y + Db.area.h - bc >= H(wb)) { I($b, bc); Sb = true; }
+return ac;
+});
+if (!Sb) { Jb[0].def.titulo = "QUADRO DE CARGAS"; Kb({ id: "unifilar", titulo: "DIAGRAMA UNIFILAR", tipo: "unifilar" }, function ($b) { return I($b); }); }
+}
+function Tb($b) {
+Kb({ id: "planta-" + $b.k, titulo: "PLANTA DE PONTOS E ELETRODUTOS - " + j($b.nome).toUpperCase(), tipo: "planta" }, function (ac) {
+var bc = ac.geo.area, cc = bc.x + 4 + S.legW + 6;
+ac.op = xb; ac.tituloPlanta = "Planta Baixa - " + j($b.nome); ac.leg = { x: bc.x + 4, y: bc.y + 4, w: S.legW, baixo: bc.y + bc.h - 3 };
+return Xa(ac, $b, { x: cc, y: bc.y + 2, w: bc.x + bc.w - 3 - cc, h: bc.h - 4 });
+});
+}
+Lb.forEach(function ($b, ac) {
+if (Pb || (Mb && ac === 0)) return;
+Kb({ id: "planta-" + $b.k, titulo: "PLANTA DE PONTOS E ELETRODUTOS - " + j($b.nome).toUpperCase(), tipo: "planta" }, function (bc) {
+if (!Mb) return M(bc, $b);
+var cc = bc.geo.area, dc = cc.x + 4 + S.legW + 6;
+bc.op = xb; bc.tituloPlanta = "Planta Baixa - " + j($b.nome); bc.leg = { x: cc.x + 4, y: cc.y + 4, w: S.legW, baixo: cc.y + cc.h - 3 };
+return Xa(bc, $b, { x: dc, y: cc.y + 2, w: cc.x + cc.w - 3 - dc, h: cc.h - 4 });
+});
+});
+var Ub = xb.empresa, Vb = Ub && typeof Ub === "object" ? Ub : null, Wb = Fb.replace(/^R/i, "") || "00";
+var Xb = zb.normalizar({ id: "elepranchas", nome: "Projeto elétrico", formato: Cb, orientacao: "paisagem", origem: "ele",
+carimbo: { modelo: "RA", empresa: Vb ? "" : j(Ub), responsavel: j(xb.responsavel), registro: j(xb.registro), titulo: j(xb.tituloProfissional),
+obra: j(xb.obra), proprietario: j(xb.proprietario), contratante: j(xb.contratante), local: j(xb.local),
+codigo: Eb, data: Gb, revisoes: [[Wb, j(xb.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", Gb]] },
+folhas: Jb.map(function ($b, ac) { return { id: $b.def.id, n: ac + 1, conteudo: $b.def.titulo, escala: $b.escala, numero: Eb + " " + Fb }; }) });
+var Yb = { folhas: [], sobreposicoes: 0 }, Zb = Jb.length;
+var _b = Jb.map(function ($b, ac) {
+var bc = $b.D, cc = Xb.folhas[ac], dc = Db.papel.w, ec = Db.papel.h, fc = Db.moldura, gc = new Ab.Desenho(Bb, null);
+B(gc, fc.x, fc.y, fc.w, fc.h, "ELE-MOLDURA");
+if (!eb(gc, Db, fb(wb, $b.res && $b.res.pend), $b.res && $b.res.colY) && ac === 0) yb.push("Notas e pendências não couberam inteiras na coluna: veja o memorial.");
+Ab.carimbo(gc, Xb, cc, Db, Vb, xb.logo || null, $b.rotulo + "/" + p(Zb));
+var hc = Eb + "-" + $b.rotulo;
+var ic = '<svg xmlns="http://www.w3.org/2000/svg" width="' + l(dc) + 'mm" height="' + l(ec) + 'mm" viewBox="0 0 ' + l(dc) + " " + l(ec) + '" font-family="' + r + '" data-folha="' + m($b.def.id) + '" data-numero="' + m(hc) + '">' +
+"<title>" + m(hc + " - " + $b.def.titulo + " - " + Fb) + "</title>" + '<rect x="0" y="0" width="' + l(dc) + '" height="' + l(ec) + '" fill="#fff"/>' +
+'<g data-corpo="1">' + bc.svg() + '</g><g data-folha-moldura="1">' + gc.svg() + "</g></svg>";
+var jc = bc.caixas || [], kc = Ab.sobreposicoes(jc);
+Yb.folhas.push({ numero: hc, textos: jc.length, sobreposicoes: kc.length, pares: kc.slice(0, s.parEx) });
+Yb.sobreposicoes += kc.length;
+if (kc.length) yb.push("Folha " + hc + ": " + kc.length + " par(es) de textos sobrepostos (ex.: " + kc.slice(0, s.parAviso).map(function (lc) { return lc[0] + " x " + lc[1]; }).join("; ") + ").");
+return { diagPlanta: $b.res && $b.res.diag, id: $b.def.id, rotulo: $b.rotulo, numero: hc, titulo: $b.def.titulo, formato: Cb, escala: $b.escala, svg: ic, caixasTexto: jc };
+});
+_b.forEach(function ($b) { if (/NaN|undefined/.test($b.svg)) yb.push("Folha " + $b.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+return { ok: true, folhas: _b, avisos: yb, verificacao: Yb };
+}
+function hb(wb) { var xb = {}, yb = /([\w:-]+)="([^"]*)"/g, zb; while ((zb = yb.exec(wb))) xb[zb[1]] = zb[2]; return xb; }
+function ib(wb) { return j(wb).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
+function jb(wb) { var xb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(j(wb)); return xb ? [parseInt(xb[1], 16), parseInt(xb[2], 16), parseInt(xb[3], 16)] : null; }
+function kb(wb) {
+var xb = jb(wb); if (!xb) return 7; var yb = xb[0], zb = xb[1], Ab = xb[2];
+if (yb === zb && zb === Ab) return yb < 40 ? 7 : (yb > 215 ? 7 : 8);
+if (Math.max(yb, zb, Ab) - Math.min(yb, zb, Ab) < 14) return Math.max(yb, zb, Ab) < 120 ? 7 : 8;
+var Bb = Math.max(yb, zb, Ab), Cb = [[255, 0, 0, 1], [255, 255, 0, 2], [0, 255, 0, 3], [0, 255, 255, 4], [0, 0, 255, 5], [255, 0, 255, 6]], Db = 7, Eb = 1e9;
+Cb.forEach(function (Fb) { var Gb = Math.pow(yb / Bb * 255 - Fb[0], 2) + Math.pow(zb / Bb * 255 - Fb[1], 2) + Math.pow(Ab / Bb * 255 - Fb[2], 2); if (Gb < Eb) { Eb = Gb; Db = Fb[3]; } });
+return Db;
+}
+function lb(wb) { var xb = 0; for (var yb = 0; yb < wb.length; yb++) { var zb = wb[(yb + 1) % wb.length]; xb += wb[yb][0] * zb[1] - zb[0] * wb[yb][1]; } return xb / 2; }
+function mb(wb, xb, yb) {
+var zb = false; for (var Ab = 0, Bb = wb.length - 1; Ab < wb.length; Bb = Ab++) if ((wb[Ab][1] > yb) !== (wb[Bb][1] > yb) && xb < (wb[Bb][0] - wb[Ab][0]) * (yb - wb[Ab][1]) / (wb[Bb][1] - wb[Ab][1]) + wb[Ab][0]) zb = !zb;
+return zb;
+}
+function nb(wb, xb) {
+wb = wb.slice();
+function yb(zb) { var Ab = 0; for (var Bb = 1; Bb < zb.length; Bb++) if (zb[Bb][0] > zb[Ab][0]) Ab = Bb; return Ab; }
+xb.map(function (zb) { return { F: zb, k: yb(zb) }; }).sort(function (zb, Ab) { return Ab.F[Ab.k][0] - zb.F[zb.k][0]; }).forEach(function (zb) {
+var Ab = zb.F[zb.k], Bb = Infinity, Cb = -1;
+for (var Db = 0; Db < wb.length; Db++) {
+var Eb = wb[Db], Fb = wb[(Db + 1) % wb.length], Gb;
+if ((Eb[1] < Ab[1] && Fb[1] < Ab[1]) || (Eb[1] > Ab[1] && Fb[1] > Ab[1])) continue;
+if (Eb[1] === Fb[1]) { var Hb = Math.min(Eb[0], Fb[0]), Ib = Math.max(Eb[0], Fb[0]); Gb = Hb >= Ab[0] ? Hb : (Ib >= Ab[0] ? Ab[0] : -Infinity); }
+else Gb = Eb[0] + (Ab[1] - Eb[1]) * (Fb[0] - Eb[0]) / (Fb[1] - Eb[1]);
+if (Gb >= Ab[0] - 1e-6 && Gb < Bb) { Bb = Gb; Cb = Db; }
+}
+if (Cb < 0) return;
+var Jb = [Bb, Ab[1]]; wb = wb.slice(0, Cb + 1).concat([Jb], zb.F.slice(zb.k), zb.F.slice(0, zb.k), [Ab, Jb], wb.slice(Cb + 1));
+});
+return wb;
+}
+function ob(wb) {
+wb = wb.filter(function (yb) { return yb.length > 2; }); if (wb.length < 2) return wb;
+var xb = wb.map(function (yb) { var zb = [Infinity, Infinity, -Infinity, -Infinity]; yb.forEach(function (Ab) { zb[0] = Math.min(zb[0], Ab[0]); zb[1] = Math.min(zb[1], Ab[1]); zb[2] = Math.max(zb[2], Ab[0]); zb[3] = Math.max(zb[3], Ab[1]); }); return { P: yb, b: zb, a: Math.abs(lb(yb)), furos: [] }; })
+.sort(function (yb, zb) { return zb.a - yb.a; });
+xb.forEach(function (yb, zb) {
+var Ab = (yb.P[0][0] + yb.P[1][0]) / 2, Bb = (yb.P[0][1] + yb.P[1][1]) / 2, Cb = null, Db = 0;
+for (var Eb = 0; Eb < zb; Eb++) { var Fb = xb[Eb]; if (Ab >= Fb.b[0] && Ab <= Fb.b[2] && Bb >= Fb.b[1] && Bb <= Fb.b[3] && mb(Fb.P, Ab, Bb)) { Db++; Cb = Fb; } }
+yb.furo = Db % 2 === 1; if (yb.furo && Cb) Cb.furos.push(yb.P);
+});
+return xb.filter(function (yb) { return !yb.furo; }).map(function (yb) { return yb.furos.length ? nb(yb.P, yb.furos) : yb.P; });
+}
+function pb(wb) {
+var xb = [], yb = null, zb = true;
+(j(wb).match(/[A-DF-Za-df-z][^A-DF-Za-df-z]*/g) || []).forEach(function (Ab) {
+var Bb = Ab.charAt(0), Cb = (Ab.slice(1).match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) || []).map(Number), Db;
+if (Bb === "M") { yb = []; xb.push(yb); for (Db = 0; Db + 1 < Cb.length; Db += 2) yb.push([Cb[Db], Cb[Db + 1]]); return; }
+if (!yb || !yb.length) { zb = false; return; }
+var Eb = yb[yb.length - 1];
+if (Bb === "L") for (Db = 0; Db + 1 < Cb.length; Db += 2) yb.push([Cb[Db], Cb[Db + 1]]);
+else if (Bb === "H") Cb.forEach(function (Mb) { yb.push([Mb, Eb[1]]); });
+else if (Bb === "V") Cb.forEach(function (Mb) { yb.push([Eb[0], Mb]); });
+else if (Bb === "C") for (Db = 0; Db + 5 < Cb.length; Db += 6) {
+Eb = yb[yb.length - 1];
+for (var Fb = 1; Fb <= 6; Fb++) { var Gb = Fb / 6, Hb = 1 - Gb, Ib = Hb * Hb * Hb, Jb = 3 * Hb * Hb * Gb, Kb = 3 * Hb * Gb * Gb, Lb = Gb * Gb * Gb; yb.push([Ib * Eb[0] + Jb * Cb[Db] + Kb * Cb[Db + 2] + Lb * Cb[Db + 4], Ib * Eb[1] + Jb * Cb[Db + 1] + Kb * Cb[Db + 3] + Lb * Cb[Db + 5]]); }
+}
+else if (Bb === "Z" || Bb === "z") yb.fechado = true;
+else zb = false;
+});
+return zb && xb.length ? xb : null;
+}
+function qb(wb) {
+var xb = {}; [S.fillA, S.fillB, S.fillC, S.fillF].forEach(function (Fb) { xb[Fb.toLowerCase()] = 1; });
+var yb = h(); if (!yb || !wb || !wb.ok || !wb.folhas.length) return null;
+var zb = yb.novoDoc({ unidade: "mm" }), Ab = z(), Bb = d(), Cb = 0; zb.escala = 1;
+function Db(Fb, Gb, Hb) {
+var Ib = Gb ? (/MOLDURA/.test(Fb || "") ? "FOLHA-MOLDURA" : "FOLHA-CARIMBO") : (/^ELE-/.test(Fb || "") ? Fb : "ELE-SIMBOLO"), Jb = Ab.camadas[Ib] || {};
+zb.especificar(Ib, Jb.mm || +Hb["stroke-width"] || 0.18, (Hb["stroke-dasharray"] || Jb.dash) ? "TRACEJADO" : null, Ib === "ELE-PEND" ? 1 : (Ib === "ELE-PE" ? 3 : (!Gb && Jb.cor ? kb(Jb.cor) : 7)));
+return zb.camada(Ib);
+}
+function Eb(Fb, Gb, Hb) { var Ib = jb(Gb); if (Fb && !Hb && Ib && Math.max(Ib[0], Ib[1], Ib[2]) >= 60 && !(Ib[0] === Ib[1] && Ib[1] === Ib[2])) Fb.cor = Gb; return Fb; }
+wb.folhas.forEach(function (Fb) {
+var Gb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(Fb.svg) || [], Hb = +Gb[1] || 0, Ib = +Gb[2] || 0, Jb = Fb.svg.indexOf('<g data-folha-moldura="1">');
+var Kb = [], Lb = 0, Mb = 0;
+function Nb(uc, vc) { return [Cb + (+uc) + Lb, Ib - (+vc) - Mb]; }
+function Ob(uc) { return j(uc).trim().split(/\s+/).map(function (vc) { var wc = vc.split(","); return Nb(wc[0], wc[1]); }); }
+function Pb(uc, vc, wc) {
+var xc = j(uc.fill).toLowerCase(), yc = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(xc); if (yc) xc = "#" + yc[1] + yc[1] + yc[2] + yc[2] + yc[3] + yc[3];
+var zc = jb(xc); if (!zc || +uc["fill-opacity"] === 0) return;
+var Ac = zb.camada(wc ? "FOLHA-PREENCH" : (zc[0] + zc[1] + zc[2] > 750 ? "ELE-FUNDO" : "ELE-PREENCH"), 0.05, null, 7);
+ob(vc).forEach(function (Bc) { zb.hachura(Ac, [Bc], null, true, { cor: xc }); });
+}
+var Qb = /<(line|polygon|polyline|rect|circle|text|path|g|\/g)\b([^>]*?)(\/?)>([^<]*)/g, Rb;
+while ((Rb = Qb.exec(Fb.svg))) {
+var Sb = Rb[1], Tb = hb(Rb[2]), Ub = Tb.stroke && Tb.stroke !== "none" ? Tb.stroke : null, Vb = Jb >= 0 && Rb.index >= Jb, Wb = Tb["data-cam"], Xb = Sb !== "text" && Tb.fill && Tb.fill !== "none" && !Tb["data-qr"];
+if (Sb === "g") { if (Rb[3] !== "/") { var Yb = /^\s*translate\(\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?/.exec(Tb.transform || ""), Zb = Yb ? [+Yb[1], +Yb[2] || 0] : [0, 0]; Kb.push(Zb); Lb += Zb[0]; Mb += Zb[1]; } continue; }
+if (Sb === "/g") { var _b = Kb.pop(); if (_b) { Lb -= _b[0]; Mb -= _b[1]; } continue; }
+if (Sb === "path") {
+var $b = pb(Tb.d); if (!$b) continue;
+var ac = $b.map(function (uc) { return uc.map(function (vc) { return Nb(vc[0], vc[1]); }); });
+if (Xb) Pb(Tb, ac, Vb);
+if (Ub) $b.forEach(function (uc, vc) { if (uc.length > 1) Eb(zb.poli(Db(Wb, Vb, Tb), ac[vc], !!uc.fechado), Ub, Vb); });
+continue;
+}
+if (Xb && Sb === "polygon") Pb(Tb, [Ob(Tb.points)], Vb);
+else if (Xb && Sb === "circle") { var bc = []; for (var cc = 0; cc < 24; cc++) bc.push(Nb(+Tb.cx + Tb.r * Math.cos(cc * Math.PI / 12), +Tb.cy + Tb.r * Math.sin(cc * Math.PI / 12))); Pb(Tb, [bc], Vb); }
+else if (Xb && Sb === "rect" && !(+Tb.width >= Hb && +Tb.height >= Ib) && !xb[j(Tb.fill).toLowerCase()]) Pb(Tb, [[Nb(+Tb.x, +Tb.y), Nb(+Tb.x + +Tb.width, +Tb.y), Nb(+Tb.x + +Tb.width, +Tb.y + +Tb.height), Nb(+Tb.x, +Tb.y + +Tb.height)]], Vb);
+if (Sb === "line" && Ub) { var dc = Nb(Tb.x1, Tb.y1), ec = Nb(Tb.x2, Tb.y2); Eb(zb.linha(Db(Wb, Vb, Tb), dc[0], dc[1], ec[0], ec[1]), Ub, Vb); }
+else if ((Sb === "polygon" || Sb === "polyline") && Ub) Eb(zb.poli(Db(Wb, Vb, Tb), j(Tb.points).trim().split(/\s+/).map(function (uc) { var vc = uc.split(","); return Nb(vc[0], vc[1]); }), Sb === "polygon"), Ub, Vb);
+else if (Sb === "rect" && (Ub || xb[String(Tb.fill || "").toLowerCase()])) {
+var fc = +Tb.x, gc = +Tb.y, hc = +Tb.width, ic = +Tb.height, jc = [Nb(fc, gc), Nb(fc + hc, gc), Nb(fc + hc, gc + ic), Nb(fc, gc + ic)];
+var kc = String(Tb.fill || "").toLowerCase(); if (xb[kc]) zb.hachura(zb.camada("ELE-FASE-COR", 0.13, null, 8), [jc], null, true, { cor: kc });
+if (Ub) zb.poli(Db(Wb, Vb, Tb), jc, true);
+}
+else if (Sb === "polygon" && Tb["data-qr"]) zb.hachura(zb.camada("ELE-QR", 0.13, null, 7), [j(Tb.points).trim().split(/\s+/).map(function (uc) { var vc = uc.split(","); return Nb(vc[0], vc[1]); })], null, true);
+else if (Sb === "circle" && Ub) { var lc = Nb(Tb.cx, Tb.cy); Eb(zb.circulo(Db(Wb, Vb, Tb), lc[0], lc[1], +Tb.r), Ub, Vb); }
+else if (Sb === "text" && Rb[3] !== "/") {
+var mc = ib(Rb[4]); if (!mc.trim()) continue;
+var nc = Nb(Tb.x, Tb.y), oc = Tb["text-anchor"], pc = +Tb["font-size"], qc = Tb.fill && Tb.fill !== "none" ? jb(Tb.fill) : null, rc = !!qc && qc[0] - qc[1] > 60;
+var sc = zb.camada(Vb ? (rc ? "FOLHA-TEXTO-PEND" : "FOLHA-TEXTO") : (rc ? "ELE-TEXTO-PEND" : "ELE-TEXTO"), 0.18, null, rc ? 1 : 7);
+if (oc === "end") nc = [nc[0] - Bb.largTexto(mc, pc), nc[1]];
+var tc = /rotate\((-?[\d.]+)/.exec(Tb.transform || ""); zb.texto(sc, nc[0], nc[1], pc * s.letraDxf, mc, tc ? -Number(tc[1]) : 0, oc === "middle");
+}
+}
+Cb += Hb + 40;
+});
+return yb.escrever(zb);
+}
+function rb(wb, xb) {
+if (!wb || !wb.ok) return null;
+if (xb === "svg") return wb.folhas.map(function (zb) { return { nome: zb.numero + " " + zb.titulo + ".svg", svg: zb.svg }; });
+if (xb === "pdf") { var yb = g(); return yb ? yb.pdf(wb.folhas.map(function (zb) { return zb.svg; }), { titulo: "Projeto elétrico" }) : null; }
+if (xb === "dxf") return qb(wb);
+return null;
+}
+function sb(wb, xb) {
+var yb = b("EleMemorial", "./elememorial.js");
+if (yb && yb.gerar && wb && wb.ok) { var zb = yb.gerar(wb, xb); if (zb && zb.ok) return zb; }
+return tb(wb, xb);
+}
+function tb(wb, xb) {
+xb = xb || {};
+var yb = f(), zb = [];
+if (!wb || !wb.ok) return { titulo: "Memorial descritivo e de cálculo — instalações elétricas", secoes: [], html: "", texto: "" };
+var Ab = wb.demanda, Bb = Ab.entrada, Cb = wb.criterios;
+zb.push({ titulo: "1. Normas e ressalva", itens: [
+"ABNT NBR 5410 — Instalações elétricas de baixa tensão. " + yb.NORMA.ressalva,
+yb.CEMIG.fonte + " — tipo de fornecimento, padrão de entrada e cálculo da demanda (PDF público da CEMIG).",
+"SINAPI MG 06/2026 (não desonerado) — orçamento. Fabricantes: " + yb.FONTES.SIL + "; " + yb.FONTES.PLASTUBOS + "; " + yb.FONTES.LAPP + ".",
+"NR-10 (projeto sob responsabilidade de profissional legalmente habilitado; circuitos identificados; desligamento com impedimento de reenergização)."] });
+zb.push({ titulo: "2. Fornecimento e demanda", itens: [
+"Tensão " + Cb.tensaoFN.valor + "/" + Cb.tensaoFF.valor + " V (rede secundária da CEMIG). Esquema de aterramento adotado: TN-S a partir do quadro (critério RA — conferir com o padrão da CEMIG).",
+"Potência instalada: " + n(Ab.cargaInstalada_kW, 2) + " kW, dos quais iluminação e tomadas " + n(Ab.luzTomadas_kW, 2) + " kW (carga mínima de iluminação da NBR 5410 9.5.2.1.2 e das tomadas 9.5.2.2.2, ou a dos aparelhos — a maior).",
+"Demanda provável (ND-5.1 " + yb.CEMIG.demanda.item + ", " + yb.CEMIG.demanda.formula + "): a = " + n(Ab.a, 2) + " kVA (fator " + n(Ab.fdLuzTomadas, 2) + " da " + yb.CEMIG.tabela10.item + ", kVA = kW/0,92); b1 (chuveiros) = " + n(Ab.b1, 2) + "; b3 (fornos e fogões, " + yb.CEMIG.tabela12.item + ") = " + n(Ab.b3, 2) + "; b4 (lavar/secar) = " + n(Ab.b4, 2) + "; b5 (demais) = " + n(Ab.b5, 2) + "; c (ar-condicionado) = " + n(Ab.c, 2) + "; d (motores) = " + n(Ab.d, 2) + " — fatores da " + yb.CEMIG.tabela13.item + ". D = " + n(Ab.demanda_kVA, 2) + " kVA.",
+Ab.tipo ? "Fornecimento tipo " + Ab.tipo + ": " + Ab.motivoTipo + "." : "Fornecimento: " + Ab.motivoTipo + ".",
+Bb ? "Padrão de entrada (" + Bb.tabela + ", valores mínimos): faixa " + Bb.faixa + ", disjuntor termomagnético IEC " + Bb.disjuntor_A + " A curva C ou D pós-medidor, " + Bb.fios + " fios, cobre " + Bb.condutor_mm2 + " mm² (cabo), eletroduto PVC " + Bb.eletrodutoPVC_mm + " mm ou aço " + Bb.eletrodutoAco_mm + " mm, " + Bb.hastes + " haste(s), aterramento cobre nu " + Bb.aterramento_mm2 + " mm², condutor de proteção " + Bb.pe_mm2 + " mm². Poste, caixa de medição e afastamentos: capítulo 7 e desenhos 66-67 da ND-5.1 (não transcritos — conferir)." : "Padrão de entrada: não verificado."] });
+zb.push({ titulo: "3. Quadro de distribuição", itens: [
+(wb.quadro && wb.quadro.regra ? "Posição: " + wb.quadro.regra + "." : "Posição: a do modelo.") + " Local de fácil acesso, identificado (" + yb.n5410("6.5.4.8 e 6.5.4.9") + ").",
+"Disjuntor geral " + (wb.geral.In ? wb.geral.In + " A, " + wb.geral.polos + " polos" : "não verificado") + "; " + wb.geral.regra + ".",
+"Alimentador: " + (wb.alimentador.secao ? o(wb.alimentador.secao) + " mm² (fases e neutro) + PE " + o(wb.alimentador.pe) + " mm², " + n(wb.alimentador.comprimento, 1) + " m" + (wb.alimentador.provisorio ? " (PROVISÓRIO: o padrão de entrada não está no modelo — " + Cb.alimentadorComprimento.fonte + ")" : "") + ", queda " + n(wb.alimentador.dv, 2) + " % (Tabela 36 B1, " + wb.alimentador.nCarr + " condutores carregados)." : "não verificado."),
+"Espaços: " + wb.modulos + " módulos (disjuntores, DR, DPS, geral e reserva de " + wb.reserva + " pela " + yb.T59.item + ")" + (wb.quadroModelo ? " — quadro de " + wb.quadroModelo.espacos + " espaços (SINAPI " + wb.quadroModelo.codigo + ")." : "."),
+wb.dps.exigido ? "DPS: " + wb.dps.regra + "." : "DPS: não adotado (" + Cb.dpsAQ2.fonte + ").",
+"DR 30 mA por grupo de até " + Cb.drCircuitosMax.valor + " circuitos, ligados ao barramento depois do disjuntor geral: o DR não se protege contra sobrecarga, então a corrente nominal dele cobre a soma dos disjuntores a jusante, limitada à do geral (" + yb.n5410("6.3.6.2.2 a)") + "; critério RA conservador). Não há DR em série: a seletividade entre DR (6.3.6.3) não se aplica — havendo DR geral a montante, ele precisa de IΔn de pelo menos 3 × 30 mA e de não atuar antes do de 30 mA — o tipo S é a forma usual (6.3.6.3.2 e a NOTA).",
+"Temperatura de referência dos condutores " + Cb.tempAmbiente.valor + " °C (Tabela 40): no entreforro sob telhado sem ventilação a temperatura pode passar disso — confira e, se passar, ajuste em Critérios dos circuitos (o fator da Tabela 40 cai a 0,87 a 40 °C)."] });
+var Db = wb.circuitos.map(function (Ib) {
+var Jb = Ib.dim;
+return Ib.id + " — " + Ib.nome + ": " + n(Jb.va, 0) + " VA em " + Ib.tensao + " V (" + (Ib.fases || "fase não verificada") + "), IB = " + n(Jb.ib, 2) + " A; método " + Jb.metodo.ref + " (Tabela 33 nº " + Jb.metodo.metodo + ", " + Jb.metodo.apl + "), " + Jb.nAgrup + " circuito(s) no eletroduto mais cheio (FA " + n(Jb.fa, 2) + ", Tabela 42" + (Jb.desprezado ? "; desprezado no agrupamento dos outros pela 6.2.5.5.2" : "") + "), FT " + n(Jb.ft, 2) + " (Tabela 40, " + Cb.tempAmbiente.valor + " °C); " +
+"seção " + o(Jb.secao) + " mm² (mínimo " + o(Jb.secMin) + " — Tabela 47), Iz corrigida " + n(Jb.izc, 1) + " A; disjuntor " + Jb.In + " A " + Ib.polos + "P (IB ≤ In ≤ Iz — 5.3.4.1); queda " + n(Jb.dv, 2) + " % em " + n(Jb.L, 1) + " m" + (Jb.estimado ? " (comprimento ESTIMADO)" : "") + " (limite " + n(Jb.limiteQueda, 2) + " % — 6.2.7); PE " + o(Jb.pe) + " mm² (Tabela 58)" +
+(Ib.drId ? "; DR " + Ib.drId + " 30 mA (5.1.3.2.2 " + Ib.dr.map(function (Kb) { return Kb + ")"; }).join(", ") + ")" : "") + (Jb.ok ? "." : ". NÃO ATENDE: " + Jb.motivos.join("; ") + ".");
+});
+zb.push({ titulo: "4. Circuitos (divisão: " + yb.n5410("4.2.5.5, 9.5.3.1 e 9.5.3.2") + "; o motor não usa a exceção da 9.5.3.3)", itens: Db });
+zb.push({ titulo: "5. Eletrodutos e caixas", itens: [
+"Eletroduto de PVC corrugado: reforçado embutido na laje (a SINAPI 06/2026 só orça esse em laje), comum na parede e no forro (" + yb.T33.parede.desc + " = método B1; forro = " + yb.T33.forro.desc + ").",
+"Do quadro sai um ramal por grupo de no máximo " + Cb.circuitosPorEletroduto.valor + " circuito(s) (" + Cb.circuitosPorEletroduto.fonte + "); o aparelho de mais de " + Cb.pesadoIb.valor + " A vai em eletroduto só dele.",
+"DN pelo número de condutores da mesma seção (" + yb.OCUPACAO.fonte + ") — taxa de ocupação da " + yb.n5410("6.2.11.1.6 a)") + ": 53 % (1 condutor), 31 % (2), 40 % (3 ou mais). Seções diferentes no mesmo eletroduto contadas como a maior (critério RA).",
+"Caixa de passagem a cada trecho contínuo de 15 m menos 3 m por curva de 90°, no máximo 3 curvas entre caixas (6.2.11.1.6 b e 6.2.11.1.7); emendas só dentro de caixa (6.2.11.1.11)."] });
+zb.push({ titulo: "6. Condutores, cores e identificação", itens: [
+"Cobre flexível, isolação PVC 70 °C, 450/750 V, não propagante de chama (SINAPI 91924–91934)." + (Object.keys(wb.cabo1kv || {}).length ? " Nos trechos de eletroduto marcados, cabo 0,6/1 kV." : ""),
+"Padrão RA de cores: fase vermelho (A, B e C identificadas por anilha), neutro azul-claro (6.1.5.3.1), terra verde (6.1.5.3.2 admite verde ou verde-amarelo), retorno preto (a 6.1.5.3.4 admite qualquer cor, nunca só amarelo).",
+"Tomadas de 220 V marcadas com a tensão no espelho (" + yb.n5410("6.5.3.2") + "). Quadro com a advertência da 6.5.4.10 e os circuitos identificados (6.5.4.9; NR-10 10.4.3.1)."] });
+var Eb = i(wb.pendencias).map(function (Ib) { return Ib.texto; }).concat(i(wb.avisos));
+if (Eb.length) zb.push({ titulo: "7. Pendências e avisos", itens: Eb });
+var Fb = "Memorial descritivo e de cálculo — instalações elétricas" + (xb.obra ? " — " + xb.obra : "");
+var Gb = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + m(Fb) + "</title><style>body{font:13px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#16202a}h1{font-size:18px}h2{font-size:15px;margin-top:18px}li{margin:3px 0}.r{background:#fff3cd;padding:8px;border-radius:6px}</style></head><body>" +
+"<h1>" + m(Fb) + "</h1><p class=\"r\">" + m(yb.NORMA.ressalva) + "</p>" + zb.map(function (Ib) { return "<h2>" + m(Ib.titulo) + "</h2><ul>" + Ib.itens.map(function (Jb) { return "<li>" + m(Jb) + "</li>"; }).join("") + "</ul>"; }).join("") + "</body></html>";
+var Hb = Fb + "\n\n" + zb.map(function (Ib) { return Ib.titulo + "\n" + Ib.itens.map(function (Jb) { return "- " + Jb; }).join("\n"); }).join("\n\n");
+return { titulo: Fb, secoes: zb, html: Gb, texto: Hb };
+}
+var ub = { folhas: ka, luminarias: ja, pecas: ia, eletrodutos: la, resumo: $, cabos: ea, quadro: va, entrada: wa,
 tituloSub: W, resumoTextos: F, qtoDe: fa, FUNC: T, KU: S, vermelho: s.vermelho };
-var qb = {
-_interno: { marcaCond: na }, _secaoMaisUsada: $a, VERSAO: 2, PENAS: t, iluminacaoResumo: Da, vaInteiro: Ca, rotuloLum: Ba, _blocos: pb, _letrasComando: Aa, _plantaRef: ab, _itensLegendaUsados: Ta, _itensLegendaCompleta: Sa, _caixaPlanta: Ya, _caixaLayout: Za, _legendaPlanta: Ua, colunasCabos: aa, K2: s, gerar: gb, exportar: mb, memorial: nb, estilo: z, paraDxf: lb,
+var vb = {
+_interno: { marcaCond: na }, _secaoMaisUsada: $a, VERSAO: 2, PENAS: t, iluminacaoResumo: Da, vaInteiro: Ca, rotuloLum: Ba, _blocos: ub, _letrasComando: Aa, _plantaRef: ab, _itensLegendaUsados: Ta, _itensLegendaCompleta: Sa, _caixaPlanta: Ya, _caixaLayout: Za, _legendaPlanta: Ua, colunasCabos: aa, K2: s, gerar: gb, exportar: rb, memorial: sb, estilo: z, paraDxf: qb,
 CORES_FASE: { A: S.fillA, B: S.fillB, C: S.fillC }, CORES_FASE_ARGB: { A: "FF" + S.fillA.slice(1).toUpperCase(), B: "FF" + S.fillB.slice(1).toUpperCase(), C: "FF" + S.fillC.slice(1).toUpperCase() } };
-a.ElePranchas = qb;
-if (typeof module !== "undefined" && module.exports) module.exports = qb;
+a.ElePranchas = vb;
+if (typeof module !== "undefined" && module.exports) module.exports = vb;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/elememorial.js ==== */
@@ -354945,249 +355042,271 @@ try {
 "use strict";
 var b = typeof document !== "undefined" ? document : null;
 var c = null;
-function d(B) { return String(B == null ? "" : B).replace(/[&<>"']/g, function (C) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[C]; }); }
-function e(B, C) { var D = Number(B); return isFinite(D) ? D.toFixed(C || 0).replace(".", ",") : "—"; }
-function f(B) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(B); } catch (C) {} }
+function d(E) { return String(E == null ? "" : E).replace(/[&<>"']/g, function (F) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[F]; }); }
+function e(E, F) { var G = Number(E); return isFinite(G) ? G.toFixed(F || 0).replace(".", ",") : "—"; }
+function f(E) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(E); } catch (F) {} }
 function g() {
 if (typeof DecompressionStream === "undefined") return null;
-return function (B) { var C = new DecompressionStream("deflate-raw"); return new Response(new Blob([B]).stream().pipeThrough(C)).arrayBuffer().then(function (D) { return new Uint8Array(D); }); };
+return function (E) { var F = new DecompressionStream("deflate-raw"); return new Response(new Blob([E]).stream().pipeThrough(F)).arrayBuffer().then(function (G) { return new Uint8Array(G); }); };
 }
-function h(B, C) {
+function h(E, F) {
 if (!b) return null;
-var D = a.JanelasFlut;
-if (D && D.abrir) { var E = D.abrir({ tipo: "qib-import", id: "qib-import-modal", titulo: B, html: C, attrCorpo: "", attrFechar: "data-qib-fechar", largura: 760 }); if (E) { i(E); return E; } }
-var F = b.getElementById("qib-import-modal"); if (F && F.parentNode) F.parentNode.removeChild(F);
-var G = b.createElement("div"); G.id = "qib-import-modal";
-G.setAttribute("style", "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px");
-G.innerHTML = '<div role="dialog" aria-label="' + d(B) + '" style="background:var(--surface,#fff);color:var(--text,#16202a);max-width:980px;width:100%;max-height:88vh;overflow:auto;border-radius:10px;padding:16px 18px">' +
-'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px"><strong style="font-size:15px">' + d(B) + '</strong><button type="button" data-qib-fechar class="btn sm">Fechar</button></div>' + C + "</div>";
-G.addEventListener("click", function (H) { if (H.target === G || (H.target.hasAttribute && H.target.hasAttribute("data-qib-fechar"))) { if (G.parentNode) G.parentNode.removeChild(G); } });
-b.body.appendChild(G); i(G);
-return G;
+var G = a.JanelasFlut;
+if (G && G.abrir) { var H = G.abrir({ tipo: "qib-import", id: "qib-import-modal", titulo: E, html: F, attrCorpo: "", attrFechar: "data-qib-fechar", largura: 760 }); if (H) { i(H); return H; } }
+var I = b.getElementById("qib-import-modal"); if (I && I.parentNode) I.parentNode.removeChild(I);
+var J = b.createElement("div"); J.id = "qib-import-modal";
+J.setAttribute("style", "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px");
+J.innerHTML = '<div role="dialog" aria-label="' + d(E) + '" style="background:var(--surface,#fff);color:var(--text,#16202a);max-width:980px;width:100%;max-height:88vh;overflow:auto;border-radius:10px;padding:16px 18px">' +
+'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px"><strong style="font-size:15px">' + d(E) + '</strong><button type="button" data-qib-fechar class="btn sm">Fechar</button></div>' + F + "</div>";
+J.addEventListener("click", function (K) { if (K.target === J || (K.target.hasAttribute && K.target.hasAttribute("data-qib-fechar"))) { if (J.parentNode) J.parentNode.removeChild(J); } });
+b.body.appendChild(J); i(J);
+return J;
 }
-function i(B) {
-var C = B && (B.el || B.corpo || B);
-if (!C || !C.addEventListener) return;
-C.addEventListener("click", function (D) {
-var E = D.target; if (!E || !E.getAttribute) return;
-if (E.hasAttribute("data-qib-aplicar")) { q(E); }
-else if (E.hasAttribute("data-qib-memorial")) { t(); }
-else if (E.hasAttribute("data-qib-prancha")) { u(E); }
-else if (E.hasAttribute("data-qib-pacote")) { v(E); }
-else if (E.hasAttribute("data-qib-carimbo-usar")) { z(E, true); }
-else if (E.hasAttribute("data-qib-carimbo-tirar")) { z(E, false); }
+function i(E) {
+var F = E && (E.el || E.corpo || E);
+if (!F || !F.addEventListener) return;
+F.addEventListener("click", function (G) {
+var H = G.target; if (!H || !H.getAttribute) return;
+if (H.hasAttribute("data-qib-aplicar")) { q(H); }
+else if (H.hasAttribute("data-qib-memorial")) { t(); }
+else if (H.hasAttribute("data-qib-prancha")) { u(H); }
+else if (H.hasAttribute("data-qib-pacote")) { v(H); }
+else if (H.hasAttribute("data-qib-carimbo-usar")) { C(H, true); }
+else if (H.hasAttribute("data-qib-carimbo-tirar")) { C(H, false); }
 });
 }
-function j(B, C, D) {
-var E = new Blob([C], { type: D || "text/html;charset=utf-8" }), F = URL.createObjectURL(E), G = b.createElement("a");
-G.href = F; G.download = B; b.body.appendChild(G); G.click();
-setTimeout(function () { URL.revokeObjectURL(F); if (G.parentNode) G.parentNode.removeChild(G); }, 1500);
+function j(E, F, G) {
+var H = new Blob([F], { type: G || "text/html;charset=utf-8" }), I = URL.createObjectURL(H), J = b.createElement("a");
+J.href = I; J.download = E; b.body.appendChild(J); J.click();
+setTimeout(function () { URL.revokeObjectURL(I); if (J.parentNode) J.parentNode.removeChild(J); }, 1500);
 }
 function k() {
 if (!b) return false;
-var B = b.createElement("input"); B.type = "file"; B.accept = ".qibzip,.cad,.qib,.QIB";
-B.addEventListener("change", function () { var C = B.files && B.files[0]; if (C) l(C); });
-B.click();
+var E = b.createElement("input"); E.type = "file"; E.accept = ".qibzip,.cad,.qib,.QIB";
+E.addEventListener("change", function () { var F = E.files && E.files[0]; if (F) l(F); });
+E.click();
 return true;
 }
-function l(B) {
-f("Lendo " + B.name + "…");
-return B.arrayBuffer().then(function (C) {
-var D = new Uint8Array(C);
-if (D[0] === 0x50 && D[1] === 0x4B) return n(D, B.name);
-return m(D, B.name);
-}).catch(function (C) {
-var D = "Não consegui ler " + B.name + ": " + (C && C.message ? C.message : C);
-h("Importar QiBuilder", "<p>" + d(D) + "</p><p>Envie a <b>cópia de segurança</b> do projeto (.qibzip, menu Arquivo do QiBuilder) ou a folha com o carimbo (.cad).</p>");
-f(D);
+function l(E) {
+f("Lendo " + E.name + "…");
+return E.arrayBuffer().then(function (F) {
+var G = new Uint8Array(F);
+if (G[0] === 0x50 && G[1] === 0x4B) return n(G, E.name);
+return m(G, E.name);
+}).catch(function (F) {
+var G = "Não consegui ler " + E.name + ": " + (F && F.message ? F.message : F);
+h("Importar QiBuilder", "<p>" + d(G) + "</p><p>Envie a <b>cópia de segurança</b> do projeto (.qibzip, menu Arquivo do QiBuilder) ou a folha com o carimbo (.cad).</p>");
+f(G);
 });
 }
-function m(B, C) {
-var D = a.QibLeitor, E = D.ler(B, { so: ["TConexaoEletrica"] });
-if (E.contagem.TConexaoEletrica) return Promise.resolve(o(B, null, C));
-if ((E.contagem.TCadText || 0) + (E.contagem.TCadField || 0) > 0) return Promise.resolve(y(D.ler(B), C));
+function m(E, F) {
+var G = a.QibLeitor, H = G.ler(E, { so: ["TConexaoEletrica"] });
+if (H.contagem.TConexaoEletrica) return Promise.resolve(o(E, null, F));
+if ((H.contagem.TCadText || 0) + (H.contagem.TCadField || 0) > 0) return Promise.resolve(y(G.ler(E), F));
 throw new Error("o arquivo não tem projeto elétrico nem carimbo que eu saiba ler");
 }
-function n(B, C) {
-var D = a.QibLeitor, E = g();
-if (!E) return Promise.reject(new Error("este navegador não descomprime ZIP (falta DecompressionStream); atualize o OrçaPRO ou use o Chrome/Edge"));
-var F = D.zipIndice(B), G = D.zipAchar(F, D.ARQUIVOS.eletrica);
-if (!G) {
-var H = F.filter(function (N) { return /\.qib$/i.test(N.nome) && !/fia[cç][aã]o|arquitet|config|nomenclature|propriedades/i.test(N.nome); }).map(function (N) { return N.nome; });
-return Promise.reject(new Error("a cópia de segurança não tem o projeto de fiação (Fiação.QIB)." + (H.length ? " Há " + H.join(", ") + ": o hidrossanitário do QiBuilder ainda não é lido — mande o arquivo para a RA." : "")));
+function n(E, F) {
+var G = a.QibLeitor, H = g();
+if (!H) return Promise.reject(new Error("este navegador não descomprime ZIP (falta DecompressionStream); atualize o OrçaPRO ou use o Chrome/Edge"));
+var I = G.zipIndice(E), J = G.zipAchar(I, G.ARQUIVOS.eletrica);
+if (!J) {
+var K = I.filter(function (Q) { return /\.qib$/i.test(Q.nome) && !/fia[cç][aã]o|arquitet|config|nomenclature|propriedades/i.test(Q.nome); }).map(function (Q) { return Q.nome; });
+return Promise.reject(new Error("a cópia de segurança não tem o projeto de fiação (Fiação.QIB)." + (K.length ? " Há " + K.join(", ") + ": o hidrossanitário do QiBuilder ainda não é lido — mande o arquivo para a RA." : "")));
 }
-var I = F.filter(function (N) { return /demanda.*\.html?$/i.test(N.nome); });
-var J = {};
-var K = Promise.resolve();
-I.forEach(function (N) {
-K = K.then(function () { return D.zipExtrair(B, N, E).then(function (O) { J[N.nome.split("/").pop()] = D.cp1252(O, 0, O.length); }); });
+var L = I.filter(function (Q) { return /demanda.*\.html?$/i.test(Q.nome); });
+var M = {};
+var N = Promise.resolve();
+L.forEach(function (Q) {
+N = N.then(function () { return G.zipExtrair(E, Q, H).then(function (R) { M[Q.nome.split("/").pop()] = G.cp1252(R, 0, R.length); }); });
 });
-var L = D.zipAchar(F, D.ARQUIVOS.arquitetura), M = null;
-if (L) K = K.then(function () { return D.zipExtrair(B, L, E).then(function (N) { try { M = a.QibEletrica.lerArquitetura(D.ler(N)); } catch (O) { M = null; } }); });
-return K.then(function () { return D.zipExtrair(B, G, E); }).then(function (N) { var O = o(N, J, C); if (O) O.arq = M; return O; });
+var O = G.zipAchar(I, G.ARQUIVOS.arquitetura), P = null;
+if (O) N = N.then(function () { return G.zipExtrair(E, O, H).then(function (Q) { try { P = a.QibEletrica.lerArquitetura(G.ler(Q)); } catch (R) { P = null; } }); });
+return N.then(function () { return G.zipExtrair(E, J, H); }).then(function (Q) { var R = o(Q, M, F); if (R) R.arq = P; return R; });
 }
-function o(B, C, D) {
-var E = a.QibLeitor, F = a.QibEletrica;
-var G = E.ler(B, { so: F.CLASSES }), H = F.extrair(G), I = {}, J = {};
-Object.keys(C || {}).forEach(function (P) { var Q = F.lerDemandaHtml(C[P], P); if (Q && Q.quadro) { I[Q.quadro] = Q; J[Q.quadro] = Q.totalKVA; } });
-var K = F.quadroDeCargas(H, J), L = F.resumo(H);
-c = { M: H, qc: K, demR: I, nome: D, resumo: L };
-var M = 0, N = 0;
-K.forEach(function (P) { P.linhas.forEach(function (Q) { Q.problemas.forEach(function (R) { if (R.nivel === "erro") M++; else N++; }); }); });
-var O = '<div data-qib="eletrico"><p>Lido de <b>' + d(D) + "</b>: " + L.pavimentos + " pavimento(s), quadros <b>" + d(L.quadros.join(", ")) + "</b>, <b>" + L.circuitos +
-"</b> circuitos terminais, <b>" + (L.pontos.luz || 0) + "</b> pontos de luz, <b>" + (L.pontos.tomada || 0) + "</b> tomadas/força, <b>" + (L.pontos.comando || 0) + "</b> comandos, " +
-e(L.eletrodutos_m, 1) + " m de eletroduto e " + e(L.eletrocalhas_m, 1) + " m de eletrocalha.</p>";
-O += '<table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>Quadro</th><th>Alimentado por</th><th>Circuitos</th><th>Instalada (VA)</th><th>Demanda (kVA)</th><th>R / S / T (W)</th></tr></thead><tbody>' +
-K.map(function (P) {
-return "<tr><td>" + d(P.quadro) + "</td><td>" + d(P.alimentadoPor || "—") + "</td><td>" + P.linhas.length + "</td><td>" + e(P.total.va) + "</td><td>" + (P.demanda ? e(P.demanda.demandaKVA, 2) : "—") +
-"</td><td>" + e(P.total.R) + " / " + e(P.total.S) + " / " + e(P.total.T) + "</td></tr>";
+function o(E, F, G) {
+var H = a.QibLeitor, I = a.QibEletrica;
+var J = H.ler(E, { so: I.CLASSES }), K = I.extrair(J), L = {}, M = {};
+Object.keys(F || {}).forEach(function (S) { var T = I.lerDemandaHtml(F[S], S); if (T && T.quadro) { L[T.quadro] = T; M[T.quadro] = T.totalKVA; } });
+var N = I.quadroDeCargas(K, M), O = I.resumo(K);
+c = { M: K, qc: N, demR: L, nome: G, resumo: O };
+var P = 0, Q = 0;
+N.forEach(function (S) { S.linhas.forEach(function (T) { T.problemas.forEach(function (U) { if (U.nivel === "erro") P++; else Q++; }); }); });
+var R = '<div data-qib="eletrico"><p>Lido de <b>' + d(G) + "</b>: " + O.pavimentos + " pavimento(s), quadros <b>" + d(O.quadros.join(", ")) + "</b>, <b>" + O.circuitos +
+"</b> circuitos terminais, <b>" + (O.pontos.luz || 0) + "</b> pontos de luz, <b>" + (O.pontos.tomada || 0) + "</b> tomadas/força, <b>" + (O.pontos.comando || 0) + "</b> comandos, " +
+e(O.eletrodutos_m, 1) + " m de eletroduto e " + e(O.eletrocalhas_m, 1) + " m de eletrocalha.</p>";
+R += '<table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>Quadro</th><th>Alimentado por</th><th>Circuitos</th><th>Instalada (VA)</th><th>Demanda (kVA)</th><th>R / S / T (W)</th></tr></thead><tbody>' +
+N.map(function (S) {
+return "<tr><td>" + d(S.quadro) + "</td><td>" + d(S.alimentadoPor || "—") + "</td><td>" + S.linhas.length + "</td><td>" + e(S.total.va) + "</td><td>" + (S.demanda ? e(S.demanda.demandaKVA, 2) : "—") +
+"</td><td>" + e(S.total.R) + " / " + e(S.total.S) + " / " + e(S.total.T) + "</td></tr>";
 }).join("") + "</tbody></table>";
-O += "<p><b>Conferência do OrçaPRO:</b> " + M + " não conformidade(s), " + N + " aviso(s) — detalhe no memorial.</p>";
-if (H.avisos.length) O += '<ul style="margin:0 0 0 18px">' + H.avisos.slice(0, 8).map(function (P) { return "<li>" + d(P) + "</li>"; }).join("") + "</ul>";
-if (!Object.keys(J).length) O += "<p><b>Sem os relatórios de demanda</b> do QiBuilder: os alimentadores não serão conferidos pela demanda.</p>";
-O += '<p style="margin:10px 0 0"><label>I<sub>cc</sub> presumida no ponto de entrega (kA): <input type="number" step="0.1" min="0" data-qib-icc placeholder="da concessionária" style="width:120px"></label>' +
+R += "<p><b>Conferência do OrçaPRO:</b> " + P + " não conformidade(s), " + Q + " aviso(s) — detalhe no memorial.</p>";
+if (K.avisos.length) R += '<ul style="margin:0 0 0 18px">' + K.avisos.slice(0, 8).map(function (S) { return "<li>" + d(S) + "</li>"; }).join("") + "</ul>";
+if (!Object.keys(M).length) R += "<p><b>Sem os relatórios de demanda</b> do QiBuilder: os alimentadores não serão conferidos pela demanda.</p>";
+R += '<p style="margin:10px 0 0"><label>I<sub>cc</sub> presumida no ponto de entrega (kA): <input type="number" step="0.1" min="0" data-qib-icc placeholder="da concessionária" style="width:120px"></label>' +
 ' <span style="font-size:11.5px">vazio = capacidade de interrupção dos disjuntores não conferida</span></p>';
-O += '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-aplicar>Colocar no modelo</button>' +
+R += '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-aplicar>Colocar no modelo</button>' +
 '<button type="button" class="btn sm" data-qib-memorial>Baixar memorial de cálculo</button>' +
 '<button type="button" class="btn sm" data-qib-prancha>Gerar prancha elétrica (PDF)</button>' +
 '<button type="button" class="btn sm" data-qib-pacote>Gerar documentos (pacote .zip)</button></div>' +
 '<p style="font-size:11.5px;margin-top:8px">O dimensionamento é o do QiBuilder; o OrçaPRO refaz as somas, confere I<sub>B</sub> ≤ I<sub>n</sub> e a seção mínima, e lê a queda de tensão do QiBuilder e confere o limite de 4 % nos circuitos terminais. Memorial, quadro de cargas e prancha saem destes dados (não dependem dos ambientes); a prancha leva por baixo a arquitetura que vem no próprio .qibzip.</p></div>';
-h("Importar QiBuilder — projeto elétrico", O);
-f("QiBuilder: " + L.circuitos + " circuitos e " + ((L.pontos.luz || 0) + (L.pontos.tomada || 0)) + " pontos lidos.");
+h("Importar QiBuilder — projeto elétrico", R);
+f("QiBuilder: " + O.circuitos + " circuitos e " + ((O.pontos.luz || 0) + (O.pontos.tomada || 0)) + " pontos lidos.");
 return c;
 }
-function p(B, C, D) {
-var E = a.BimEdit, F = E && E.achatar ? E.achatar(B) : B, G = {}, H = {};
-(B || []).forEach(function (I) {
-if (!I || I.op !== "lote" || I.origem !== "qibuilder" || !D || String(I.pedido || "").indexOf("(" + D + ")") < 0) return;
-(E && E.achatar ? E.achatar([I]) : (I.ops || [])).forEach(function (J) { if (J && typeof J.id === "string" && J.id.indexOf("qib-") === 0 && J.id.indexOf("qib-arq") !== 0) H[J.id] = 1; });
+function p(E, F, G) {
+var H = a.BimEdit, I = H && H.achatar ? H.achatar(E) : E, J = {}, K = {};
+(E || []).forEach(function (L) {
+if (!L || L.op !== "lote" || L.origem !== "qibuilder" || !G || String(L.pedido || "").indexOf("(" + G + ")") < 0) return;
+(H && H.achatar ? H.achatar([L]) : (L.ops || [])).forEach(function (M) { if (M && typeof M.id === "string" && M.id.indexOf("qib-") === 0 && M.id.indexOf("qib-arq") !== 0) K[M.id] = 1; });
 });
-F.forEach(function (I) {
-if (!I || typeof I.id !== "string" || I.id.indexOf("qib-") !== 0) return;
-if (I.op === "apagar") delete G[I.id]; else G[I.id] = 1;
+I.forEach(function (L) {
+if (!L || typeof L.id !== "string" || L.id.indexOf("qib-") !== 0) return;
+if (L.op === "apagar") delete J[L.id]; else J[L.id] = 1;
 });
-return Object.keys(G).filter(function (I) { return C == null || I.indexOf(C) === 0 || H[I]; });
+return Object.keys(J).filter(function (L) { return F == null || L.indexOf(F) === 0 || K[L]; });
 }
-function q(B) {
-var C = a.BIM, D = a.QibEletrica;
+function q(E) {
+var F = a.BIM, G = a.QibEletrica;
 if (!c) return;
-if (!C || !C.editarLote || !C.editarOps) { f("Abra o modelo (BIM) para colocar o projeto importado."); return; }
-var E = D.prefixoArquivo(c.nome), F = D.paraOps(c.M, { prefixo: E }), G = p(C.editarOps() || [], E, c.nome).map(function (I) { return { op: "apagar", id: I }; });
-var H = !!C.editarLote({ op: "lote", id: "lote-qibuilder-" + Date.now(), origem: "qibuilder", pedido: "Importar projeto elétrico do QiBuilder (" + c.nome + ")", ops: G.concat(F.ops) });
-c.pendencias = F.pendencias;
-if (B) B.textContent = H ? "No modelo ✓" : "Não aplicou";
-f(H ? "Projeto do QiBuilder no modelo: " + F.ops.length + " elemento(s)" + (G.length ? " (substituiu " + G.length + " da importação anterior)" : "") + ". Ctrl+Z desfaz." :
+if (!F || !F.editarLote || !F.editarOps) { f("Abra o modelo (BIM) para colocar o projeto importado."); return; }
+var H = G.prefixoArquivo(c.nome), I = G.paraOps(c.M, { prefixo: H }), J = p(F.editarOps() || [], H, c.nome).map(function (L) { return { op: "apagar", id: L }; });
+var K = !!F.editarLote({ op: "lote", id: "lote-qibuilder-" + Date.now(), origem: "qibuilder", pedido: "Importar projeto elétrico do QiBuilder (" + c.nome + ")", ops: J.concat(I.ops) });
+c.pendencias = I.pendencias;
+if (E) E.textContent = K ? "No modelo ✓" : "Não aplicou";
+f(K ? "Projeto do QiBuilder no modelo: " + I.ops.length + " elemento(s)" + (J.length ? " (substituiu " + J.length + " da importação anterior)" : "") + ". Ctrl+Z desfaz." :
 "O editor recusou o lote do QiBuilder.");
 }
 function r() {
-var B = { data: new Date().toLocaleDateString("pt-BR"), arquivo: c ? c.nome : "" };
-try { var C = a.Empresa, D = C && C.dados ? C.dados() : {}; B.responsavel = D.responsavel || ""; B.registro = D.crea ? "CREA " + D.crea : ""; B.empresa = D.nome || ""; } catch (E) {}
-return B;
+var E = { data: new Date().toLocaleDateString("pt-BR"), arquivo: c ? c.nome : "" };
+try { var F = a.Empresa, G = F && F.dados ? F.dados() : {}; E.responsavel = G.responsavel || ""; E.registro = G.crea ? "CREA " + G.crea : ""; E.empresa = G.nome || ""; } catch (H) {}
+return E;
 }
 function s() {
-var B = typeof document !== "undefined" ? document.querySelector("[data-qib-icc]") : null, C = B ? String(B.value || "").replace(",", ".") : "";
-if (c) c.iccEntregaKA = C !== "" && isFinite(+C) && +C > 0 ? +C : null;
+var E = typeof document !== "undefined" ? document.querySelector("[data-qib-icc]") : null, F = E ? String(E.value || "").replace(",", ".") : "";
+if (c) c.iccEntregaKA = F !== "" && isFinite(+F) && +F > 0 ? +F : null;
 return c ? c.iccEntregaKA : null;
 }
 function t() {
 if (!c) return;
-var B = a.QibDocs, C = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
-var D = B.memorial(c.M, c.qc, c.demR, r(), C, { iccEntregaKA: s(), arq: c.arq || null });
-if (!D) { f("Memorial não gerado: o motor do memorial (js/elememorial.js) não carregou."); return; }
-j("Memorial de cálculo elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".html", D);
+var E = a.QibDocs, F = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
+var G = E.memorial(c.M, c.qc, c.demR, r(), F, { iccEntregaKA: s(), arq: c.arq || null });
+if (!G) { f("Memorial não gerado: o motor do memorial (js/elememorial.js) não carregou."); return; }
+j("Memorial de cálculo elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".html", G);
 f("Memorial baixado (abra no navegador e use Imprimir → Salvar como PDF).");
 }
-function u(B) {
-var C = a.ElePranchaRef, D = a.ElePranchas;
-if (!c || !C || !D) { f("Motor de prancha não carregado."); return null; }
-var E = r(), F = C.deQiBuilder(c.M, c.qc, { arq: c.arq || null });
-var G = C.gerar(F, { obra: E.obra || "", responsavel: E.responsavel, registro: E.registro, empresa: E.empresa, data: E.data });
-if (!G.ok) { f("Prancha não gerada: " + G.avisos.join(" ")); return G; }
-var H = D.exportar(G, "pdf");
-if (!H) { f("Não consegui montar o PDF da prancha."); return G; }
-j("Projeto elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".pdf", H, "application/pdf");
-if (B) B.textContent = "Prancha baixada ✓ (" + G.folhas.length + " folha" + (G.folhas.length > 1 ? "s" : "") + ")";
-var I = G.verificacao ? G.verificacao.sobreposicoes : 0;
-f("Prancha elétrica: " + G.folhas.length + " folha(s), " + I + " texto(s) sobreposto(s)" + (G.avisos.length ? " · " + G.avisos.slice(0, 2).join(" · ") : "") + (c.arq ? "" : " · sem a arquitetura do QiBuilder no arquivo"));
-c.prancha = G;
-return G;
+function u(E) {
+var F = a.ElePranchaRef, G = a.ElePranchas;
+if (!c || !F || !G) { f("Motor de prancha não carregado."); return null; }
+var H = r(), I = F.deQiBuilder(c.M, c.qc, { arq: c.arq || null });
+var J = F.gerar(I, { obra: H.obra || "", responsavel: H.responsavel, registro: H.registro, empresa: H.empresa, data: H.data });
+if (!J.ok) { f("Prancha não gerada: " + J.avisos.join(" ")); return J; }
+var K = G.exportar(J, "pdf");
+if (!K) { f("Não consegui montar o PDF da prancha."); return J; }
+j("Projeto elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".pdf", K, "application/pdf");
+if (E) E.textContent = "Prancha baixada ✓ (" + J.folhas.length + " folha" + (J.folhas.length > 1 ? "s" : "") + ")";
+var L = J.verificacao ? J.verificacao.sobreposicoes : 0;
+f("Prancha elétrica: " + J.folhas.length + " folha(s), " + L + " texto(s) sobreposto(s)" + (J.avisos.length ? " · " + J.avisos.slice(0, 2).join(" · ") : "") + (c.arq ? "" : " · sem a arquitetura do QiBuilder no arquivo"));
+c.prancha = J;
+return J;
 }
-function v(B) {
-var C = a.QibDocs, D = a.Docx;
-if (!c || !C || !C.pacote || !D || !D.zip) { f("Motores do pacote não carregados."); return null; }
-var E = r(), F = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
-if (B) { B.disabled = true; B.textContent = "Gerando…"; }
+function v(E) {
+var F = a.QibDocs, G = a.Docx;
+if (!c || !F || !F.pacote || !G || !G.zip) { f("Motores do pacote não carregados."); return null; }
+var H = r(), I = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
+if (E) { E.disabled = true; E.textContent = "Gerando…"; }
 f("Gerando o pacote do projeto elétrico…");
-var G = new Promise(function (H) {
-var I = a.ExcelOrc;
-if (a.ExcelJS || !I || !I.ensureExcelJS) { H(); return; }
-var J = setTimeout(H, 20000);
-I.ensureExcelJS(function () { clearTimeout(J); H(); });
+var J = new Promise(function (K) {
+var L = a.ExcelOrc;
+if (a.ExcelJS || !L || !L.ensureExcelJS) { K(); return; }
+var M = setTimeout(K, 20000);
+L.ensureExcelJS(function () { clearTimeout(M); K(); });
 });
-return G.then(function () { return C.pacote(c.M, c.qc, c.demR, E, F, { arq: c.arq || null, iccEntregaKA: s(), ExcelJS: a.ExcelJS }); }).then(function (H) {
-var I = D.zip(H.arquivos.map(function (J) { return { nome: J.nome, dados: J.dados }; }));
-j(H.base + ".zip", I, "application/zip");
-if (B) { B.disabled = false; B.textContent = "Pacote baixado ✓ (" + H.arquivos.length + " arquivos)"; }
-f("Pacote: " + H.arquivos.map(function (J) { return J.nome; }).join(", ") + (H.avisos.length ? " · " + H.avisos.join(" · ") : ""));
-c.pacote = { arquivos: H.arquivos.map(function (J) { return J.nome; }), avisos: H.avisos, folhas: H.prancha ? H.prancha.folhas.length : 0 };
-return H;
-}, function (H) { if (B) { B.disabled = false; B.textContent = "Gerar documentos (pacote .zip)"; } f("Pacote não gerado: " + (H && H.message ? H.message : H)); return null; });
+return J.then(function () { return F.pacote(c.M, c.qc, c.demR, H, I, { arq: c.arq || null, iccEntregaKA: s(), ExcelJS: a.ExcelJS }); }).then(function (K) {
+var L = G.zip(K.arquivos.map(function (M) { return { nome: M.nome, dados: M.dados }; }));
+j(K.base + ".zip", L, "application/zip");
+if (E) { E.disabled = false; E.textContent = "Pacote baixado ✓ (" + K.arquivos.length + " arquivos)"; }
+f("Pacote: " + K.arquivos.map(function (M) { return M.nome; }).join(", ") + (K.avisos.length ? " · " + K.avisos.join(" · ") : ""));
+c.pacote = { arquivos: K.arquivos.map(function (M) { return M.nome; }), avisos: K.avisos, folhas: K.prancha ? K.prancha.folhas.length : 0 };
+return K;
+}, function (K) { if (E) { E.disabled = false; E.textContent = "Gerar documentos (pacote .zip)"; } f("Pacote não gerado: " + (K && K.message ? K.message : K)); return null; });
 }
 var w = null;
-function x(B) {
-var C = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ' + (B.w + 4) + " " + (B.h + 4) + '" style="width:100%;max-height:60vh;background:#fff;border:1px solid #ccc" font-family="Arial">'];
-B.faixas.forEach(function (D) { C.push('<rect x="' + D.x + '" y="' + D.y + '" width="' + D.w + '" height="' + D.h + '" fill="#e8e8e8" stroke="#111" stroke-width=".2"/>'); });
-B.linhas.forEach(function (D) { C.push('<line x1="' + D.x1 + '" y1="' + D.y1 + '" x2="' + D.x2 + '" y2="' + D.y2 + '" stroke="#111" stroke-width="' + D.pena + '"/>'); });
-if (B.logo && B.logoImagem) C.push('<image href="' + B.logoImagem + '" x="' + B.logo.x + '" y="' + B.logo.y + '" width="' + B.logo.w + '" height="' + B.logo.h + '" preserveAspectRatio="xMidYMid meet"/>');
-B.textos.forEach(function (D) {
-var E = a.QibCarimbo.quebrar(D.campo ? "[" + D.campo + "]" : D.s, D.h, D.largura || 0), F = D.va === 2 ? D.y + D.h : D.y;
-E.forEach(function (G, H) { C.push('<text x="' + D.x + '" y="' + (F + H * D.h * 1.6) + '" font-size="' + (D.h / 0.716) + '" fill="' + (D.campo ? "#0a5bd8" : "#111") + '"' + (D.al === "C" ? ' text-anchor="middle"' : "") + ">" + d(G) + "</text>"); });
+function x(E) {
+var F = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ' + (E.w + 4) + " " + (E.h + 4) + '" style="width:100%;max-height:60vh;background:#fff;border:1px solid #ccc" font-family="Arial">'];
+E.faixas.forEach(function (G) { F.push('<rect x="' + G.x + '" y="' + G.y + '" width="' + G.w + '" height="' + G.h + '" fill="#e8e8e8" stroke="#111" stroke-width=".2"/>'); });
+E.linhas.forEach(function (G) { F.push('<line x1="' + G.x1 + '" y1="' + G.y1 + '" x2="' + G.x2 + '" y2="' + G.y2 + '" stroke="#111" stroke-width="' + G.pena + '"/>'); });
+if (E.logo && E.logoImagem) F.push('<image href="' + E.logoImagem + '" x="' + E.logo.x + '" y="' + E.logo.y + '" width="' + E.logo.w + '" height="' + E.logo.h + '" preserveAspectRatio="xMidYMid meet"/>');
+E.textos.forEach(function (G) {
+var H = a.QibCarimbo.quebrar(G.campo ? "[" + G.campo + "]" : G.s, G.h, G.largura || 0), I = G.va === 2 ? G.y + G.h : G.y;
+H.forEach(function (J, K) { F.push('<text x="' + G.x + '" y="' + (I + K * G.h * 1.6) + '" font-size="' + (G.h / 0.716) + '" fill="' + (G.campo ? "#0a5bd8" : "#111") + '"' + (G.al === "C" ? ' text-anchor="middle"' : "") + ">" + d(J) + "</text>"); });
 });
-C.push("</svg>");
-return C.join("");
+F.push("</svg>");
+return F.join("");
 }
-function y(B, C) {
-var D = a.QibCarimbo.extrair(B, { nome: "Carimbo de " + String(C).replace(/\.[^.]+$/, "") });
-w = D;
-var E = D.textos.filter(function (H) { return H.campo; }).map(function (H) { return H.campo; });
-var F = a.Empresa && a.Empresa.carimboConta ? a.Empresa.carimboConta() : null;
-var G = '<div data-qib="carimbo"><p>Carimbo lido de <b>' + d(C) + "</b>: coluna de " + e(D.w, 0) + " × " + e(D.h, 0) + " mm (folha " + e(D.papel.w, 0) + " × " + e(D.papel.h, 0) + " mm), " +
-D.linhas.length + " linhas, " + D.textos.length + " textos. Em <span style=\"color:#0a5bd8\">azul</span>, os campos que o OrçaPRO preenche em cada prancha: " + d(E.join(", ")) + ".</p>" +
-x(D) +
+function y(E, F) {
+return B(a.QibCarimbo.extrair(E, { nome: "Carimbo de " + String(F).replace(/\.[^.]+$/, "") }), F, "Importar QiBuilder — carimbo");
+}
+function z() {
+if (!b) return false;
+var E = b.createElement("input"); E.type = "file"; E.accept = ".json,.cad";
+E.addEventListener("change", function () { var F = E.files && E.files[0]; if (F) A(F); });
+E.click();
+return true;
+}
+function A(E) {
+if (!/\.json$/i.test(E.name)) return l(E);
+f("Lendo " + E.name + "…");
+return E.text().then(function (F) { return B(a.QibCarimbo.deArquivo(F), E.name, "Carregar carimbo"); }).then(null, function (F) {
+w = null;
+var G = F && F.message ? F.message : String(F); f("Carimbo não carregado: " + G);
+h("Carregar carimbo", "<p>" + d(G) + "</p><p>O carimbo que está em uso não mudou.</p>");
+return null;
+});
+}
+function B(E, F, G) {
+w = E;
+var H = E.textos.filter(function (K) { return K.campo; }).map(function (K) { return K.campo; });
+var I = a.Empresa && a.Empresa.carimboConta ? a.Empresa.carimboConta() : null;
+var J = '<div data-qib="carimbo"><p>Carimbo lido de <b>' + d(F) + "</b>: coluna de " + e(E.w, 0) + " × " + e(E.h, 0) + " mm (folha " + e(E.papel.w, 0) + " × " + e(E.papel.h, 0) + " mm), " +
+E.linhas.length + " linhas, " + E.textos.length + " textos. Em <span style=\"color:#0a5bd8\">azul</span>, os campos que o OrçaPRO preenche em cada prancha: " + d(H.join(", ")) + ".</p>" +
+x(E) +
 '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-carimbo-usar>Usar este carimbo nas pranchas</button>' +
-(F ? '<button type="button" class="btn sm" data-qib-carimbo-tirar>Voltar ao carimbo padrão</button>' : "") + "</div>" +
+(I ? '<button type="button" class="btn sm" data-qib-carimbo-tirar>Voltar ao carimbo padrão</button>' : "") + "</div>" +
 '<p style="font-size:11.5px;margin-top:8px">Vale para todas as pranchas desta conta em folha deitada (paisagem); em pé continua o carimbo padrão. O carimbo fica no cadastro da empresa (⚙ Empresa).' +
-(D.logoImagem ? " O logo vai junto com o carimbo." : "") + "</p></div>";
-h("Importar QiBuilder — carimbo", G);
-return D;
+(E.logoImagem ? " O logo vai junto com o carimbo." : "") + "</p></div>";
+h(G, J);
+return E;
 }
-function z(B, C) {
-var D = a.Empresa;
-if (!D || !D.salvarCarimboConta) { f("Cadastro da empresa indisponível."); return; }
-if (C && w) {
-D.salvarCarimboConta(w);
-if (B) B.textContent = "Carimbo em uso ✓";
+function C(E, F) {
+var G = a.Empresa;
+if (!G || !G.salvarCarimboConta) { f("Cadastro da empresa indisponível."); return; }
+if (F && w) {
+G.salvarCarimboConta(w);
+if (E) E.textContent = "Carimbo em uso ✓";
 f("Carimbo do escritório gravado: as próximas pranchas saem com ele.");
-} else if (!C) {
-D.salvarCarimboConta(null);
-if (B) B.textContent = "Carimbo padrão ✓";
+} else if (!F) {
+G.salvarCarimboConta(null);
+if (E) E.textContent = "Carimbo padrão ✓";
 f("Pranchas de volta ao carimbo padrão.");
 }
 }
-var A = {
-registrar: function (B) {
-var C = a.BimRibbon; if (!C || !B || !a.QibLeitor) return false;
-C.acrescentar("instalacoes", "Instalações", "Projeto elétrico", [
+var D = {
+registrar: function (E) {
+var F = a.BimRibbon; if (!F || !E || !a.QibLeitor) return false;
+F.acrescentar("instalacoes", "Instalações", "Projeto elétrico", [
 { id: "qib-importar", rotulo: "Importar\nQiBuilder", icone: "mais", grande: true,
-dica: "Lê a cópia de segurança do QiBuilder (.qibzip): pontos, caixas, eletrodutos, eletrocalhas, circuitos e quadros entram no modelo, com quadro de cargas e memorial. A folha .cad traz o carimbo do escritório." }
+dica: "Lê a cópia de segurança do QiBuilder (.qibzip): pontos, caixas, eletrodutos, eletrocalhas, circuitos e quadros entram no modelo, com quadro de cargas e memorial. A folha .cad traz o carimbo do escritório." },
+{ id: "carimbo-carregar", rotulo: "Carregar\ncarimbo", icone: "mais", grande: true,
+dica: "Põe nas pranchas o carimbo do escritório ou do arquiteto: escolha o arquivo do carimbo (.json) ou a folha do QiBuilder (.cad), confira a prévia e clique Usar este carimbo. Vale para as pranchas desta conta, no PDF e no DXF." }
 ]);
-B["qib-importar"] = function () { return k(); };
+E["qib-importar"] = function () { return k(); };
+E["carimbo-carregar"] = function () { return z(); };
 return true;
 },
-abrir: k, processar: l, montarEletrico: o, montarCarimbo: y, ultimo: function () { return c; }, idsImportados: p, aplicar: q, baixarPrancha: u, baixarPacote: v
+abrir: k, processar: l, montarEletrico: o, montarCarimbo: y, processarCarimbo: A, ultimo: function () { return c; }, idsImportados: p, aplicar: q, baixarPrancha: u, baixarPacote: v
 };
-a.QibImportUI = A;
-if (typeof module !== "undefined" && module.exports) module.exports = A;
+a.QibImportUI = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimifcinst.js ==== */

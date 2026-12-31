@@ -1,4 +1,4 @@
-/*RA:45542b1e1fbbfba4672077e67076bc80:1ef714a402a72edc698afc566e80a1e3*/
+/*RA:33a95d38ebad2dc91650c15de5f8459a:f85b67d3aa72ef6e0ce6c0e8fefcd81a*/
 (function (a) {
 "use strict";
 function b(ua) { return Object.prototype.toString.call(ua) === "[object Array]" ? ua : []; }
@@ -322,7 +322,7 @@ var Y = [
 ];
 var Z = [
 { nome: "Vínculo", ids: ["modelos", "remover-modelos"] },
-{ nome: "Importar", ids: ["ifc-instalacoes", "qib-importar"] },
+{ nome: "Importar", ids: ["ifc-instalacoes", "qib-importar", "carimbo-carregar"] },
 { nome: "Carregar da biblioteca", ids: ["acervo", "familias-param", "familias", "templates", "materiais-proj"] },
 { nome: "Criar família", ids: ["editor-familia", "familia-ia"] }
 ];

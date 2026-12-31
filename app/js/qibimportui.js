@@ -1,249 +1,271 @@
-/*RA:4e0ffd48b85bf6d2133a4ece6d1115c6:3f1691598f0744bd2ed10cc5ea5bc07b*/
+/*RA:19ae3bd9656af1960ad667a876fc4efb:e9f4287b19eae2896532c714d09f55af*/
 (function (a) {
 "use strict";
 var b = typeof document !== "undefined" ? document : null;
 var c = null;
-function d(B) { return String(B == null ? "" : B).replace(/[&<>"']/g, function (C) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[C]; }); }
-function e(B, C) { var D = Number(B); return isFinite(D) ? D.toFixed(C || 0).replace(".", ",") : "—"; }
-function f(B) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(B); } catch (C) {} }
+function d(E) { return String(E == null ? "" : E).replace(/[&<>"']/g, function (F) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[F]; }); }
+function e(E, F) { var G = Number(E); return isFinite(G) ? G.toFixed(F || 0).replace(".", ",") : "—"; }
+function f(E) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(E); } catch (F) {} }
 function g() {
 if (typeof DecompressionStream === "undefined") return null;
-return function (B) { var C = new DecompressionStream("deflate-raw"); return new Response(new Blob([B]).stream().pipeThrough(C)).arrayBuffer().then(function (D) { return new Uint8Array(D); }); };
+return function (E) { var F = new DecompressionStream("deflate-raw"); return new Response(new Blob([E]).stream().pipeThrough(F)).arrayBuffer().then(function (G) { return new Uint8Array(G); }); };
 }
-function h(B, C) {
+function h(E, F) {
 if (!b) return null;
-var D = a.JanelasFlut;
-if (D && D.abrir) { var E = D.abrir({ tipo: "qib-import", id: "qib-import-modal", titulo: B, html: C, attrCorpo: "", attrFechar: "data-qib-fechar", largura: 760 }); if (E) { i(E); return E; } }
-var F = b.getElementById("qib-import-modal"); if (F && F.parentNode) F.parentNode.removeChild(F);
-var G = b.createElement("div"); G.id = "qib-import-modal";
-G.setAttribute("style", "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px");
-G.innerHTML = '<div role="dialog" aria-label="' + d(B) + '" style="background:var(--surface,#fff);color:var(--text,#16202a);max-width:980px;width:100%;max-height:88vh;overflow:auto;border-radius:10px;padding:16px 18px">' +
-'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px"><strong style="font-size:15px">' + d(B) + '</strong><button type="button" data-qib-fechar class="btn sm">Fechar</button></div>' + C + "</div>";
-G.addEventListener("click", function (H) { if (H.target === G || (H.target.hasAttribute && H.target.hasAttribute("data-qib-fechar"))) { if (G.parentNode) G.parentNode.removeChild(G); } });
-b.body.appendChild(G); i(G);
-return G;
+var G = a.JanelasFlut;
+if (G && G.abrir) { var H = G.abrir({ tipo: "qib-import", id: "qib-import-modal", titulo: E, html: F, attrCorpo: "", attrFechar: "data-qib-fechar", largura: 760 }); if (H) { i(H); return H; } }
+var I = b.getElementById("qib-import-modal"); if (I && I.parentNode) I.parentNode.removeChild(I);
+var J = b.createElement("div"); J.id = "qib-import-modal";
+J.setAttribute("style", "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px");
+J.innerHTML = '<div role="dialog" aria-label="' + d(E) + '" style="background:var(--surface,#fff);color:var(--text,#16202a);max-width:980px;width:100%;max-height:88vh;overflow:auto;border-radius:10px;padding:16px 18px">' +
+'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px"><strong style="font-size:15px">' + d(E) + '</strong><button type="button" data-qib-fechar class="btn sm">Fechar</button></div>' + F + "</div>";
+J.addEventListener("click", function (K) { if (K.target === J || (K.target.hasAttribute && K.target.hasAttribute("data-qib-fechar"))) { if (J.parentNode) J.parentNode.removeChild(J); } });
+b.body.appendChild(J); i(J);
+return J;
 }
-function i(B) {
-var C = B && (B.el || B.corpo || B);
-if (!C || !C.addEventListener) return;
-C.addEventListener("click", function (D) {
-var E = D.target; if (!E || !E.getAttribute) return;
-if (E.hasAttribute("data-qib-aplicar")) { q(E); }
-else if (E.hasAttribute("data-qib-memorial")) { t(); }
-else if (E.hasAttribute("data-qib-prancha")) { u(E); }
-else if (E.hasAttribute("data-qib-pacote")) { v(E); }
-else if (E.hasAttribute("data-qib-carimbo-usar")) { z(E, true); }
-else if (E.hasAttribute("data-qib-carimbo-tirar")) { z(E, false); }
+function i(E) {
+var F = E && (E.el || E.corpo || E);
+if (!F || !F.addEventListener) return;
+F.addEventListener("click", function (G) {
+var H = G.target; if (!H || !H.getAttribute) return;
+if (H.hasAttribute("data-qib-aplicar")) { q(H); }
+else if (H.hasAttribute("data-qib-memorial")) { t(); }
+else if (H.hasAttribute("data-qib-prancha")) { u(H); }
+else if (H.hasAttribute("data-qib-pacote")) { v(H); }
+else if (H.hasAttribute("data-qib-carimbo-usar")) { C(H, true); }
+else if (H.hasAttribute("data-qib-carimbo-tirar")) { C(H, false); }
 });
 }
-function j(B, C, D) {
-var E = new Blob([C], { type: D || "text/html;charset=utf-8" }), F = URL.createObjectURL(E), G = b.createElement("a");
-G.href = F; G.download = B; b.body.appendChild(G); G.click();
-setTimeout(function () { URL.revokeObjectURL(F); if (G.parentNode) G.parentNode.removeChild(G); }, 1500);
+function j(E, F, G) {
+var H = new Blob([F], { type: G || "text/html;charset=utf-8" }), I = URL.createObjectURL(H), J = b.createElement("a");
+J.href = I; J.download = E; b.body.appendChild(J); J.click();
+setTimeout(function () { URL.revokeObjectURL(I); if (J.parentNode) J.parentNode.removeChild(J); }, 1500);
 }
 function k() {
 if (!b) return false;
-var B = b.createElement("input"); B.type = "file"; B.accept = ".qibzip,.cad,.qib,.QIB";
-B.addEventListener("change", function () { var C = B.files && B.files[0]; if (C) l(C); });
-B.click();
+var E = b.createElement("input"); E.type = "file"; E.accept = ".qibzip,.cad,.qib,.QIB";
+E.addEventListener("change", function () { var F = E.files && E.files[0]; if (F) l(F); });
+E.click();
 return true;
 }
-function l(B) {
-f("Lendo " + B.name + "…");
-return B.arrayBuffer().then(function (C) {
-var D = new Uint8Array(C);
-if (D[0] === 0x50 && D[1] === 0x4B) return n(D, B.name);
-return m(D, B.name);
-}).catch(function (C) {
-var D = "Não consegui ler " + B.name + ": " + (C && C.message ? C.message : C);
-h("Importar QiBuilder", "<p>" + d(D) + "</p><p>Envie a <b>cópia de segurança</b> do projeto (.qibzip, menu Arquivo do QiBuilder) ou a folha com o carimbo (.cad).</p>");
-f(D);
+function l(E) {
+f("Lendo " + E.name + "…");
+return E.arrayBuffer().then(function (F) {
+var G = new Uint8Array(F);
+if (G[0] === 0x50 && G[1] === 0x4B) return n(G, E.name);
+return m(G, E.name);
+}).catch(function (F) {
+var G = "Não consegui ler " + E.name + ": " + (F && F.message ? F.message : F);
+h("Importar QiBuilder", "<p>" + d(G) + "</p><p>Envie a <b>cópia de segurança</b> do projeto (.qibzip, menu Arquivo do QiBuilder) ou a folha com o carimbo (.cad).</p>");
+f(G);
 });
 }
-function m(B, C) {
-var D = a.QibLeitor, E = D.ler(B, { so: ["TConexaoEletrica"] });
-if (E.contagem.TConexaoEletrica) return Promise.resolve(o(B, null, C));
-if ((E.contagem.TCadText || 0) + (E.contagem.TCadField || 0) > 0) return Promise.resolve(y(D.ler(B), C));
+function m(E, F) {
+var G = a.QibLeitor, H = G.ler(E, { so: ["TConexaoEletrica"] });
+if (H.contagem.TConexaoEletrica) return Promise.resolve(o(E, null, F));
+if ((H.contagem.TCadText || 0) + (H.contagem.TCadField || 0) > 0) return Promise.resolve(y(G.ler(E), F));
 throw new Error("o arquivo não tem projeto elétrico nem carimbo que eu saiba ler");
 }
-function n(B, C) {
-var D = a.QibLeitor, E = g();
-if (!E) return Promise.reject(new Error("este navegador não descomprime ZIP (falta DecompressionStream); atualize o OrçaPRO ou use o Chrome/Edge"));
-var F = D.zipIndice(B), G = D.zipAchar(F, D.ARQUIVOS.eletrica);
-if (!G) {
-var H = F.filter(function (N) { return /\.qib$/i.test(N.nome) && !/fia[cç][aã]o|arquitet|config|nomenclature|propriedades/i.test(N.nome); }).map(function (N) { return N.nome; });
-return Promise.reject(new Error("a cópia de segurança não tem o projeto de fiação (Fiação.QIB)." + (H.length ? " Há " + H.join(", ") + ": o hidrossanitário do QiBuilder ainda não é lido — mande o arquivo para a RA." : "")));
+function n(E, F) {
+var G = a.QibLeitor, H = g();
+if (!H) return Promise.reject(new Error("este navegador não descomprime ZIP (falta DecompressionStream); atualize o OrçaPRO ou use o Chrome/Edge"));
+var I = G.zipIndice(E), J = G.zipAchar(I, G.ARQUIVOS.eletrica);
+if (!J) {
+var K = I.filter(function (Q) { return /\.qib$/i.test(Q.nome) && !/fia[cç][aã]o|arquitet|config|nomenclature|propriedades/i.test(Q.nome); }).map(function (Q) { return Q.nome; });
+return Promise.reject(new Error("a cópia de segurança não tem o projeto de fiação (Fiação.QIB)." + (K.length ? " Há " + K.join(", ") + ": o hidrossanitário do QiBuilder ainda não é lido — mande o arquivo para a RA." : "")));
 }
-var I = F.filter(function (N) { return /demanda.*\.html?$/i.test(N.nome); });
-var J = {};
-var K = Promise.resolve();
-I.forEach(function (N) {
-K = K.then(function () { return D.zipExtrair(B, N, E).then(function (O) { J[N.nome.split("/").pop()] = D.cp1252(O, 0, O.length); }); });
+var L = I.filter(function (Q) { return /demanda.*\.html?$/i.test(Q.nome); });
+var M = {};
+var N = Promise.resolve();
+L.forEach(function (Q) {
+N = N.then(function () { return G.zipExtrair(E, Q, H).then(function (R) { M[Q.nome.split("/").pop()] = G.cp1252(R, 0, R.length); }); });
 });
-var L = D.zipAchar(F, D.ARQUIVOS.arquitetura), M = null;
-if (L) K = K.then(function () { return D.zipExtrair(B, L, E).then(function (N) { try { M = a.QibEletrica.lerArquitetura(D.ler(N)); } catch (O) { M = null; } }); });
-return K.then(function () { return D.zipExtrair(B, G, E); }).then(function (N) { var O = o(N, J, C); if (O) O.arq = M; return O; });
+var O = G.zipAchar(I, G.ARQUIVOS.arquitetura), P = null;
+if (O) N = N.then(function () { return G.zipExtrair(E, O, H).then(function (Q) { try { P = a.QibEletrica.lerArquitetura(G.ler(Q)); } catch (R) { P = null; } }); });
+return N.then(function () { return G.zipExtrair(E, J, H); }).then(function (Q) { var R = o(Q, M, F); if (R) R.arq = P; return R; });
 }
-function o(B, C, D) {
-var E = a.QibLeitor, F = a.QibEletrica;
-var G = E.ler(B, { so: F.CLASSES }), H = F.extrair(G), I = {}, J = {};
-Object.keys(C || {}).forEach(function (P) { var Q = F.lerDemandaHtml(C[P], P); if (Q && Q.quadro) { I[Q.quadro] = Q; J[Q.quadro] = Q.totalKVA; } });
-var K = F.quadroDeCargas(H, J), L = F.resumo(H);
-c = { M: H, qc: K, demR: I, nome: D, resumo: L };
-var M = 0, N = 0;
-K.forEach(function (P) { P.linhas.forEach(function (Q) { Q.problemas.forEach(function (R) { if (R.nivel === "erro") M++; else N++; }); }); });
-var O = '<div data-qib="eletrico"><p>Lido de <b>' + d(D) + "</b>: " + L.pavimentos + " pavimento(s), quadros <b>" + d(L.quadros.join(", ")) + "</b>, <b>" + L.circuitos +
-"</b> circuitos terminais, <b>" + (L.pontos.luz || 0) + "</b> pontos de luz, <b>" + (L.pontos.tomada || 0) + "</b> tomadas/força, <b>" + (L.pontos.comando || 0) + "</b> comandos, " +
-e(L.eletrodutos_m, 1) + " m de eletroduto e " + e(L.eletrocalhas_m, 1) + " m de eletrocalha.</p>";
-O += '<table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>Quadro</th><th>Alimentado por</th><th>Circuitos</th><th>Instalada (VA)</th><th>Demanda (kVA)</th><th>R / S / T (W)</th></tr></thead><tbody>' +
-K.map(function (P) {
-return "<tr><td>" + d(P.quadro) + "</td><td>" + d(P.alimentadoPor || "—") + "</td><td>" + P.linhas.length + "</td><td>" + e(P.total.va) + "</td><td>" + (P.demanda ? e(P.demanda.demandaKVA, 2) : "—") +
-"</td><td>" + e(P.total.R) + " / " + e(P.total.S) + " / " + e(P.total.T) + "</td></tr>";
+function o(E, F, G) {
+var H = a.QibLeitor, I = a.QibEletrica;
+var J = H.ler(E, { so: I.CLASSES }), K = I.extrair(J), L = {}, M = {};
+Object.keys(F || {}).forEach(function (S) { var T = I.lerDemandaHtml(F[S], S); if (T && T.quadro) { L[T.quadro] = T; M[T.quadro] = T.totalKVA; } });
+var N = I.quadroDeCargas(K, M), O = I.resumo(K);
+c = { M: K, qc: N, demR: L, nome: G, resumo: O };
+var P = 0, Q = 0;
+N.forEach(function (S) { S.linhas.forEach(function (T) { T.problemas.forEach(function (U) { if (U.nivel === "erro") P++; else Q++; }); }); });
+var R = '<div data-qib="eletrico"><p>Lido de <b>' + d(G) + "</b>: " + O.pavimentos + " pavimento(s), quadros <b>" + d(O.quadros.join(", ")) + "</b>, <b>" + O.circuitos +
+"</b> circuitos terminais, <b>" + (O.pontos.luz || 0) + "</b> pontos de luz, <b>" + (O.pontos.tomada || 0) + "</b> tomadas/força, <b>" + (O.pontos.comando || 0) + "</b> comandos, " +
+e(O.eletrodutos_m, 1) + " m de eletroduto e " + e(O.eletrocalhas_m, 1) + " m de eletrocalha.</p>";
+R += '<table class="tbl" style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>Quadro</th><th>Alimentado por</th><th>Circuitos</th><th>Instalada (VA)</th><th>Demanda (kVA)</th><th>R / S / T (W)</th></tr></thead><tbody>' +
+N.map(function (S) {
+return "<tr><td>" + d(S.quadro) + "</td><td>" + d(S.alimentadoPor || "—") + "</td><td>" + S.linhas.length + "</td><td>" + e(S.total.va) + "</td><td>" + (S.demanda ? e(S.demanda.demandaKVA, 2) : "—") +
+"</td><td>" + e(S.total.R) + " / " + e(S.total.S) + " / " + e(S.total.T) + "</td></tr>";
 }).join("") + "</tbody></table>";
-O += "<p><b>Conferência do OrçaPRO:</b> " + M + " não conformidade(s), " + N + " aviso(s) — detalhe no memorial.</p>";
-if (H.avisos.length) O += '<ul style="margin:0 0 0 18px">' + H.avisos.slice(0, 8).map(function (P) { return "<li>" + d(P) + "</li>"; }).join("") + "</ul>";
-if (!Object.keys(J).length) O += "<p><b>Sem os relatórios de demanda</b> do QiBuilder: os alimentadores não serão conferidos pela demanda.</p>";
-O += '<p style="margin:10px 0 0"><label>I<sub>cc</sub> presumida no ponto de entrega (kA): <input type="number" step="0.1" min="0" data-qib-icc placeholder="da concessionária" style="width:120px"></label>' +
+R += "<p><b>Conferência do OrçaPRO:</b> " + P + " não conformidade(s), " + Q + " aviso(s) — detalhe no memorial.</p>";
+if (K.avisos.length) R += '<ul style="margin:0 0 0 18px">' + K.avisos.slice(0, 8).map(function (S) { return "<li>" + d(S) + "</li>"; }).join("") + "</ul>";
+if (!Object.keys(M).length) R += "<p><b>Sem os relatórios de demanda</b> do QiBuilder: os alimentadores não serão conferidos pela demanda.</p>";
+R += '<p style="margin:10px 0 0"><label>I<sub>cc</sub> presumida no ponto de entrega (kA): <input type="number" step="0.1" min="0" data-qib-icc placeholder="da concessionária" style="width:120px"></label>' +
 ' <span style="font-size:11.5px">vazio = capacidade de interrupção dos disjuntores não conferida</span></p>';
-O += '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-aplicar>Colocar no modelo</button>' +
+R += '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-aplicar>Colocar no modelo</button>' +
 '<button type="button" class="btn sm" data-qib-memorial>Baixar memorial de cálculo</button>' +
 '<button type="button" class="btn sm" data-qib-prancha>Gerar prancha elétrica (PDF)</button>' +
 '<button type="button" class="btn sm" data-qib-pacote>Gerar documentos (pacote .zip)</button></div>' +
 '<p style="font-size:11.5px;margin-top:8px">O dimensionamento é o do QiBuilder; o OrçaPRO refaz as somas, confere I<sub>B</sub> ≤ I<sub>n</sub> e a seção mínima, e lê a queda de tensão do QiBuilder e confere o limite de 4 % nos circuitos terminais. Memorial, quadro de cargas e prancha saem destes dados (não dependem dos ambientes); a prancha leva por baixo a arquitetura que vem no próprio .qibzip.</p></div>';
-h("Importar QiBuilder — projeto elétrico", O);
-f("QiBuilder: " + L.circuitos + " circuitos e " + ((L.pontos.luz || 0) + (L.pontos.tomada || 0)) + " pontos lidos.");
+h("Importar QiBuilder — projeto elétrico", R);
+f("QiBuilder: " + O.circuitos + " circuitos e " + ((O.pontos.luz || 0) + (O.pontos.tomada || 0)) + " pontos lidos.");
 return c;
 }
-function p(B, C, D) {
-var E = a.BimEdit, F = E && E.achatar ? E.achatar(B) : B, G = {}, H = {};
-(B || []).forEach(function (I) {
-if (!I || I.op !== "lote" || I.origem !== "qibuilder" || !D || String(I.pedido || "").indexOf("(" + D + ")") < 0) return;
-(E && E.achatar ? E.achatar([I]) : (I.ops || [])).forEach(function (J) { if (J && typeof J.id === "string" && J.id.indexOf("qib-") === 0 && J.id.indexOf("qib-arq") !== 0) H[J.id] = 1; });
+function p(E, F, G) {
+var H = a.BimEdit, I = H && H.achatar ? H.achatar(E) : E, J = {}, K = {};
+(E || []).forEach(function (L) {
+if (!L || L.op !== "lote" || L.origem !== "qibuilder" || !G || String(L.pedido || "").indexOf("(" + G + ")") < 0) return;
+(H && H.achatar ? H.achatar([L]) : (L.ops || [])).forEach(function (M) { if (M && typeof M.id === "string" && M.id.indexOf("qib-") === 0 && M.id.indexOf("qib-arq") !== 0) K[M.id] = 1; });
 });
-F.forEach(function (I) {
-if (!I || typeof I.id !== "string" || I.id.indexOf("qib-") !== 0) return;
-if (I.op === "apagar") delete G[I.id]; else G[I.id] = 1;
+I.forEach(function (L) {
+if (!L || typeof L.id !== "string" || L.id.indexOf("qib-") !== 0) return;
+if (L.op === "apagar") delete J[L.id]; else J[L.id] = 1;
 });
-return Object.keys(G).filter(function (I) { return C == null || I.indexOf(C) === 0 || H[I]; });
+return Object.keys(J).filter(function (L) { return F == null || L.indexOf(F) === 0 || K[L]; });
 }
-function q(B) {
-var C = a.BIM, D = a.QibEletrica;
+function q(E) {
+var F = a.BIM, G = a.QibEletrica;
 if (!c) return;
-if (!C || !C.editarLote || !C.editarOps) { f("Abra o modelo (BIM) para colocar o projeto importado."); return; }
-var E = D.prefixoArquivo(c.nome), F = D.paraOps(c.M, { prefixo: E }), G = p(C.editarOps() || [], E, c.nome).map(function (I) { return { op: "apagar", id: I }; });
-var H = !!C.editarLote({ op: "lote", id: "lote-qibuilder-" + Date.now(), origem: "qibuilder", pedido: "Importar projeto elétrico do QiBuilder (" + c.nome + ")", ops: G.concat(F.ops) });
-c.pendencias = F.pendencias;
-if (B) B.textContent = H ? "No modelo ✓" : "Não aplicou";
-f(H ? "Projeto do QiBuilder no modelo: " + F.ops.length + " elemento(s)" + (G.length ? " (substituiu " + G.length + " da importação anterior)" : "") + ". Ctrl+Z desfaz." :
+if (!F || !F.editarLote || !F.editarOps) { f("Abra o modelo (BIM) para colocar o projeto importado."); return; }
+var H = G.prefixoArquivo(c.nome), I = G.paraOps(c.M, { prefixo: H }), J = p(F.editarOps() || [], H, c.nome).map(function (L) { return { op: "apagar", id: L }; });
+var K = !!F.editarLote({ op: "lote", id: "lote-qibuilder-" + Date.now(), origem: "qibuilder", pedido: "Importar projeto elétrico do QiBuilder (" + c.nome + ")", ops: J.concat(I.ops) });
+c.pendencias = I.pendencias;
+if (E) E.textContent = K ? "No modelo ✓" : "Não aplicou";
+f(K ? "Projeto do QiBuilder no modelo: " + I.ops.length + " elemento(s)" + (J.length ? " (substituiu " + J.length + " da importação anterior)" : "") + ". Ctrl+Z desfaz." :
 "O editor recusou o lote do QiBuilder.");
 }
 function r() {
-var B = { data: new Date().toLocaleDateString("pt-BR"), arquivo: c ? c.nome : "" };
-try { var C = a.Empresa, D = C && C.dados ? C.dados() : {}; B.responsavel = D.responsavel || ""; B.registro = D.crea ? "CREA " + D.crea : ""; B.empresa = D.nome || ""; } catch (E) {}
-return B;
+var E = { data: new Date().toLocaleDateString("pt-BR"), arquivo: c ? c.nome : "" };
+try { var F = a.Empresa, G = F && F.dados ? F.dados() : {}; E.responsavel = G.responsavel || ""; E.registro = G.crea ? "CREA " + G.crea : ""; E.empresa = G.nome || ""; } catch (H) {}
+return E;
 }
 function s() {
-var B = typeof document !== "undefined" ? document.querySelector("[data-qib-icc]") : null, C = B ? String(B.value || "").replace(",", ".") : "";
-if (c) c.iccEntregaKA = C !== "" && isFinite(+C) && +C > 0 ? +C : null;
+var E = typeof document !== "undefined" ? document.querySelector("[data-qib-icc]") : null, F = E ? String(E.value || "").replace(",", ".") : "";
+if (c) c.iccEntregaKA = F !== "" && isFinite(+F) && +F > 0 ? +F : null;
 return c ? c.iccEntregaKA : null;
 }
 function t() {
 if (!c) return;
-var B = a.QibDocs, C = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
-var D = B.memorial(c.M, c.qc, c.demR, r(), C, { iccEntregaKA: s(), arq: c.arq || null });
-if (!D) { f("Memorial não gerado: o motor do memorial (js/elememorial.js) não carregou."); return; }
-j("Memorial de cálculo elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".html", D);
+var E = a.QibDocs, F = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
+var G = E.memorial(c.M, c.qc, c.demR, r(), F, { iccEntregaKA: s(), arq: c.arq || null });
+if (!G) { f("Memorial não gerado: o motor do memorial (js/elememorial.js) não carregou."); return; }
+j("Memorial de cálculo elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".html", G);
 f("Memorial baixado (abra no navegador e use Imprimir → Salvar como PDF).");
 }
-function u(B) {
-var C = a.ElePranchaRef, D = a.ElePranchas;
-if (!c || !C || !D) { f("Motor de prancha não carregado."); return null; }
-var E = r(), F = C.deQiBuilder(c.M, c.qc, { arq: c.arq || null });
-var G = C.gerar(F, { obra: E.obra || "", responsavel: E.responsavel, registro: E.registro, empresa: E.empresa, data: E.data });
-if (!G.ok) { f("Prancha não gerada: " + G.avisos.join(" ")); return G; }
-var H = D.exportar(G, "pdf");
-if (!H) { f("Não consegui montar o PDF da prancha."); return G; }
-j("Projeto elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".pdf", H, "application/pdf");
-if (B) B.textContent = "Prancha baixada ✓ (" + G.folhas.length + " folha" + (G.folhas.length > 1 ? "s" : "") + ")";
-var I = G.verificacao ? G.verificacao.sobreposicoes : 0;
-f("Prancha elétrica: " + G.folhas.length + " folha(s), " + I + " texto(s) sobreposto(s)" + (G.avisos.length ? " · " + G.avisos.slice(0, 2).join(" · ") : "") + (c.arq ? "" : " · sem a arquitetura do QiBuilder no arquivo"));
-c.prancha = G;
-return G;
+function u(E) {
+var F = a.ElePranchaRef, G = a.ElePranchas;
+if (!c || !F || !G) { f("Motor de prancha não carregado."); return null; }
+var H = r(), I = F.deQiBuilder(c.M, c.qc, { arq: c.arq || null });
+var J = F.gerar(I, { obra: H.obra || "", responsavel: H.responsavel, registro: H.registro, empresa: H.empresa, data: H.data });
+if (!J.ok) { f("Prancha não gerada: " + J.avisos.join(" ")); return J; }
+var K = G.exportar(J, "pdf");
+if (!K) { f("Não consegui montar o PDF da prancha."); return J; }
+j("Projeto elétrico - " + String(c.nome || "QiBuilder").replace(/\.[^.]+$/, "") + ".pdf", K, "application/pdf");
+if (E) E.textContent = "Prancha baixada ✓ (" + J.folhas.length + " folha" + (J.folhas.length > 1 ? "s" : "") + ")";
+var L = J.verificacao ? J.verificacao.sobreposicoes : 0;
+f("Prancha elétrica: " + J.folhas.length + " folha(s), " + L + " texto(s) sobreposto(s)" + (J.avisos.length ? " · " + J.avisos.slice(0, 2).join(" · ") : "") + (c.arq ? "" : " · sem a arquitetura do QiBuilder no arquivo"));
+c.prancha = J;
+return J;
 }
-function v(B) {
-var C = a.QibDocs, D = a.Docx;
-if (!c || !C || !C.pacote || !D || !D.zip) { f("Motores do pacote não carregados."); return null; }
-var E = r(), F = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
-if (B) { B.disabled = true; B.textContent = "Gerando…"; }
+function v(E) {
+var F = a.QibDocs, G = a.Docx;
+if (!c || !F || !F.pacote || !G || !G.zip) { f("Motores do pacote não carregados."); return null; }
+var H = r(), I = c.pendencias || a.QibEletrica.paraOps(c.M).pendencias;
+if (E) { E.disabled = true; E.textContent = "Gerando…"; }
 f("Gerando o pacote do projeto elétrico…");
-var G = new Promise(function (H) {
-var I = a.ExcelOrc;
-if (a.ExcelJS || !I || !I.ensureExcelJS) { H(); return; }
-var J = setTimeout(H, 20000);
-I.ensureExcelJS(function () { clearTimeout(J); H(); });
+var J = new Promise(function (K) {
+var L = a.ExcelOrc;
+if (a.ExcelJS || !L || !L.ensureExcelJS) { K(); return; }
+var M = setTimeout(K, 20000);
+L.ensureExcelJS(function () { clearTimeout(M); K(); });
 });
-return G.then(function () { return C.pacote(c.M, c.qc, c.demR, E, F, { arq: c.arq || null, iccEntregaKA: s(), ExcelJS: a.ExcelJS }); }).then(function (H) {
-var I = D.zip(H.arquivos.map(function (J) { return { nome: J.nome, dados: J.dados }; }));
-j(H.base + ".zip", I, "application/zip");
-if (B) { B.disabled = false; B.textContent = "Pacote baixado ✓ (" + H.arquivos.length + " arquivos)"; }
-f("Pacote: " + H.arquivos.map(function (J) { return J.nome; }).join(", ") + (H.avisos.length ? " · " + H.avisos.join(" · ") : ""));
-c.pacote = { arquivos: H.arquivos.map(function (J) { return J.nome; }), avisos: H.avisos, folhas: H.prancha ? H.prancha.folhas.length : 0 };
-return H;
-}, function (H) { if (B) { B.disabled = false; B.textContent = "Gerar documentos (pacote .zip)"; } f("Pacote não gerado: " + (H && H.message ? H.message : H)); return null; });
+return J.then(function () { return F.pacote(c.M, c.qc, c.demR, H, I, { arq: c.arq || null, iccEntregaKA: s(), ExcelJS: a.ExcelJS }); }).then(function (K) {
+var L = G.zip(K.arquivos.map(function (M) { return { nome: M.nome, dados: M.dados }; }));
+j(K.base + ".zip", L, "application/zip");
+if (E) { E.disabled = false; E.textContent = "Pacote baixado ✓ (" + K.arquivos.length + " arquivos)"; }
+f("Pacote: " + K.arquivos.map(function (M) { return M.nome; }).join(", ") + (K.avisos.length ? " · " + K.avisos.join(" · ") : ""));
+c.pacote = { arquivos: K.arquivos.map(function (M) { return M.nome; }), avisos: K.avisos, folhas: K.prancha ? K.prancha.folhas.length : 0 };
+return K;
+}, function (K) { if (E) { E.disabled = false; E.textContent = "Gerar documentos (pacote .zip)"; } f("Pacote não gerado: " + (K && K.message ? K.message : K)); return null; });
 }
 var w = null;
-function x(B) {
-var C = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ' + (B.w + 4) + " " + (B.h + 4) + '" style="width:100%;max-height:60vh;background:#fff;border:1px solid #ccc" font-family="Arial">'];
-B.faixas.forEach(function (D) { C.push('<rect x="' + D.x + '" y="' + D.y + '" width="' + D.w + '" height="' + D.h + '" fill="#e8e8e8" stroke="#111" stroke-width=".2"/>'); });
-B.linhas.forEach(function (D) { C.push('<line x1="' + D.x1 + '" y1="' + D.y1 + '" x2="' + D.x2 + '" y2="' + D.y2 + '" stroke="#111" stroke-width="' + D.pena + '"/>'); });
-if (B.logo && B.logoImagem) C.push('<image href="' + B.logoImagem + '" x="' + B.logo.x + '" y="' + B.logo.y + '" width="' + B.logo.w + '" height="' + B.logo.h + '" preserveAspectRatio="xMidYMid meet"/>');
-B.textos.forEach(function (D) {
-var E = a.QibCarimbo.quebrar(D.campo ? "[" + D.campo + "]" : D.s, D.h, D.largura || 0), F = D.va === 2 ? D.y + D.h : D.y;
-E.forEach(function (G, H) { C.push('<text x="' + D.x + '" y="' + (F + H * D.h * 1.6) + '" font-size="' + (D.h / 0.716) + '" fill="' + (D.campo ? "#0a5bd8" : "#111") + '"' + (D.al === "C" ? ' text-anchor="middle"' : "") + ">" + d(G) + "</text>"); });
+function x(E) {
+var F = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ' + (E.w + 4) + " " + (E.h + 4) + '" style="width:100%;max-height:60vh;background:#fff;border:1px solid #ccc" font-family="Arial">'];
+E.faixas.forEach(function (G) { F.push('<rect x="' + G.x + '" y="' + G.y + '" width="' + G.w + '" height="' + G.h + '" fill="#e8e8e8" stroke="#111" stroke-width=".2"/>'); });
+E.linhas.forEach(function (G) { F.push('<line x1="' + G.x1 + '" y1="' + G.y1 + '" x2="' + G.x2 + '" y2="' + G.y2 + '" stroke="#111" stroke-width="' + G.pena + '"/>'); });
+if (E.logo && E.logoImagem) F.push('<image href="' + E.logoImagem + '" x="' + E.logo.x + '" y="' + E.logo.y + '" width="' + E.logo.w + '" height="' + E.logo.h + '" preserveAspectRatio="xMidYMid meet"/>');
+E.textos.forEach(function (G) {
+var H = a.QibCarimbo.quebrar(G.campo ? "[" + G.campo + "]" : G.s, G.h, G.largura || 0), I = G.va === 2 ? G.y + G.h : G.y;
+H.forEach(function (J, K) { F.push('<text x="' + G.x + '" y="' + (I + K * G.h * 1.6) + '" font-size="' + (G.h / 0.716) + '" fill="' + (G.campo ? "#0a5bd8" : "#111") + '"' + (G.al === "C" ? ' text-anchor="middle"' : "") + ">" + d(J) + "</text>"); });
 });
-C.push("</svg>");
-return C.join("");
+F.push("</svg>");
+return F.join("");
 }
-function y(B, C) {
-var D = a.QibCarimbo.extrair(B, { nome: "Carimbo de " + String(C).replace(/\.[^.]+$/, "") });
-w = D;
-var E = D.textos.filter(function (H) { return H.campo; }).map(function (H) { return H.campo; });
-var F = a.Empresa && a.Empresa.carimboConta ? a.Empresa.carimboConta() : null;
-var G = '<div data-qib="carimbo"><p>Carimbo lido de <b>' + d(C) + "</b>: coluna de " + e(D.w, 0) + " × " + e(D.h, 0) + " mm (folha " + e(D.papel.w, 0) + " × " + e(D.papel.h, 0) + " mm), " +
-D.linhas.length + " linhas, " + D.textos.length + " textos. Em <span style=\"color:#0a5bd8\">azul</span>, os campos que o OrçaPRO preenche em cada prancha: " + d(E.join(", ")) + ".</p>" +
-x(D) +
+function y(E, F) {
+return B(a.QibCarimbo.extrair(E, { nome: "Carimbo de " + String(F).replace(/\.[^.]+$/, "") }), F, "Importar QiBuilder — carimbo");
+}
+function z() {
+if (!b) return false;
+var E = b.createElement("input"); E.type = "file"; E.accept = ".json,.cad";
+E.addEventListener("change", function () { var F = E.files && E.files[0]; if (F) A(F); });
+E.click();
+return true;
+}
+function A(E) {
+if (!/\.json$/i.test(E.name)) return l(E);
+f("Lendo " + E.name + "…");
+return E.text().then(function (F) { return B(a.QibCarimbo.deArquivo(F), E.name, "Carregar carimbo"); }).then(null, function (F) {
+w = null;
+var G = F && F.message ? F.message : String(F); f("Carimbo não carregado: " + G);
+h("Carregar carimbo", "<p>" + d(G) + "</p><p>O carimbo que está em uso não mudou.</p>");
+return null;
+});
+}
+function B(E, F, G) {
+w = E;
+var H = E.textos.filter(function (K) { return K.campo; }).map(function (K) { return K.campo; });
+var I = a.Empresa && a.Empresa.carimboConta ? a.Empresa.carimboConta() : null;
+var J = '<div data-qib="carimbo"><p>Carimbo lido de <b>' + d(F) + "</b>: coluna de " + e(E.w, 0) + " × " + e(E.h, 0) + " mm (folha " + e(E.papel.w, 0) + " × " + e(E.papel.h, 0) + " mm), " +
+E.linhas.length + " linhas, " + E.textos.length + " textos. Em <span style=\"color:#0a5bd8\">azul</span>, os campos que o OrçaPRO preenche em cada prancha: " + d(H.join(", ")) + ".</p>" +
+x(E) +
 '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn primary sm" data-qib-carimbo-usar>Usar este carimbo nas pranchas</button>' +
-(F ? '<button type="button" class="btn sm" data-qib-carimbo-tirar>Voltar ao carimbo padrão</button>' : "") + "</div>" +
+(I ? '<button type="button" class="btn sm" data-qib-carimbo-tirar>Voltar ao carimbo padrão</button>' : "") + "</div>" +
 '<p style="font-size:11.5px;margin-top:8px">Vale para todas as pranchas desta conta em folha deitada (paisagem); em pé continua o carimbo padrão. O carimbo fica no cadastro da empresa (⚙ Empresa).' +
-(D.logoImagem ? " O logo vai junto com o carimbo." : "") + "</p></div>";
-h("Importar QiBuilder — carimbo", G);
-return D;
+(E.logoImagem ? " O logo vai junto com o carimbo." : "") + "</p></div>";
+h(G, J);
+return E;
 }
-function z(B, C) {
-var D = a.Empresa;
-if (!D || !D.salvarCarimboConta) { f("Cadastro da empresa indisponível."); return; }
-if (C && w) {
-D.salvarCarimboConta(w);
-if (B) B.textContent = "Carimbo em uso ✓";
+function C(E, F) {
+var G = a.Empresa;
+if (!G || !G.salvarCarimboConta) { f("Cadastro da empresa indisponível."); return; }
+if (F && w) {
+G.salvarCarimboConta(w);
+if (E) E.textContent = "Carimbo em uso ✓";
 f("Carimbo do escritório gravado: as próximas pranchas saem com ele.");
-} else if (!C) {
-D.salvarCarimboConta(null);
-if (B) B.textContent = "Carimbo padrão ✓";
+} else if (!F) {
+G.salvarCarimboConta(null);
+if (E) E.textContent = "Carimbo padrão ✓";
 f("Pranchas de volta ao carimbo padrão.");
 }
 }
-var A = {
-registrar: function (B) {
-var C = a.BimRibbon; if (!C || !B || !a.QibLeitor) return false;
-C.acrescentar("instalacoes", "Instalações", "Projeto elétrico", [
+var D = {
+registrar: function (E) {
+var F = a.BimRibbon; if (!F || !E || !a.QibLeitor) return false;
+F.acrescentar("instalacoes", "Instalações", "Projeto elétrico", [
 { id: "qib-importar", rotulo: "Importar\nQiBuilder", icone: "mais", grande: true,
-dica: "Lê a cópia de segurança do QiBuilder (.qibzip): pontos, caixas, eletrodutos, eletrocalhas, circuitos e quadros entram no modelo, com quadro de cargas e memorial. A folha .cad traz o carimbo do escritório." }
+dica: "Lê a cópia de segurança do QiBuilder (.qibzip): pontos, caixas, eletrodutos, eletrocalhas, circuitos e quadros entram no modelo, com quadro de cargas e memorial. A folha .cad traz o carimbo do escritório." },
+{ id: "carimbo-carregar", rotulo: "Carregar\ncarimbo", icone: "mais", grande: true,
+dica: "Põe nas pranchas o carimbo do escritório ou do arquiteto: escolha o arquivo do carimbo (.json) ou a folha do QiBuilder (.cad), confira a prévia e clique Usar este carimbo. Vale para as pranchas desta conta, no PDF e no DXF." }
 ]);
-B["qib-importar"] = function () { return k(); };
+E["qib-importar"] = function () { return k(); };
+E["carimbo-carregar"] = function () { return z(); };
 return true;
 },
-abrir: k, processar: l, montarEletrico: o, montarCarimbo: y, ultimo: function () { return c; }, idsImportados: p, aplicar: q, baixarPrancha: u, baixarPacote: v
+abrir: k, processar: l, montarEletrico: o, montarCarimbo: y, processarCarimbo: A, ultimo: function () { return c; }, idsImportados: p, aplicar: q, baixarPrancha: u, baixarPacote: v
 };
-a.QibImportUI = A;
-if (typeof module !== "undefined" && module.exports) module.exports = A;
+a.QibImportUI = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
 })(typeof window !== "undefined" ? window : this);
