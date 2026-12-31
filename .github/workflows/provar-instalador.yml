@@ -1,0 +1,68 @@
+# Prova o instalador PUBLICO de uma versao numa maquina limpa: passa pelas telas, tira fotos, abre o NativBIM no fim (30/12/2026).
+# So usa o que ja esta no release publico: nada do codigo fechado passa por aqui.
+name: provar-instalador
+on:
+  workflow_dispatch:
+    inputs:
+      versao: { description: "ex. 1.2.673", required: true }
+permissions: { contents: read }
+jobs:
+  instalar:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env: { V: "${{ inputs.versao }}" }
+    steps:
+      - shell: powershell
+        run: |
+          if ($env:V -notmatch '^\d+\.\d+\.\d+$') { throw "versao invalida" }
+          New-Item -ItemType Directory -Force fotos | Out-Null
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest "https://github.com/RA-Engenharia/orcapro/releases/download/v$env:V/OrcaPRO-IA-Instalador-v$env:V.exe" -OutFile inst.exe
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @"
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public class J {
+            delegate bool F(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, F f, IntPtr l);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+            [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            public class W { public IntPtr h; public string t; public string c; public bool on; }
+            static W le(IntPtr h) { var a = new StringBuilder(300); var b = new StringBuilder(200); GetWindowText(h, a, 300); GetClassName(h, b, 200); return new W { h = h, t = a.ToString().Replace("&", ""), c = b.ToString(), on = IsWindowEnabled(h) }; }
+            public static List<W> Janelas() { var r = new List<W>(); EnumWindows((h, l) => { if (IsWindowVisible(h)) r.Add(le(h)); return true; }, IntPtr.Zero); return r; }
+            public static List<W> Filhos(IntPtr p) { var r = new List<W>(); EnumChildWindows(p, (h, l) => { if (IsWindowVisible(h)) r.Add(le(h)); return true; }, IntPtr.Zero); return r; }
+          }
+          "@
+          function Foto($n) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\fotos\$n.png"); $g.Dispose(); $i.Dispose() }
+          function Clica($w) { [void][J]::PostMessage($w.h, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+          $p = Start-Process .\inst.exe -PassThru; $t0 = Get-Date; $n = 0; $fim = $false; $q = 0
+          while (-not $fim -and ((Get-Date) - $t0).TotalMinutes -lt 10) {
+            Start-Sleep 2
+            $j = [J]::Janelas() | Where-Object { $_.c -eq 'TWizardForm' } | Select-Object -First 1
+            if (-not $j) { if ($n -gt 0 -and $p.HasExited) { break }; continue }
+            $f = [J]::Filhos($j.h)
+            $ok = $f | Where-Object { $_.c -like '*RadioButton*' -and $_.t -match '^Eu aceito|^Aceito' } | Select-Object -First 1
+            if ($ok) { Clica $ok; Start-Sleep 1; $f = [J]::Filhos($j.h) }
+            $b = $f | Where-Object { $_.c -like '*Button*' -and $_.on -and $_.t -match 'Avan|Instalar|Concluir|Finalizar' } | Select-Object -First 1
+            if ($b) { $n++; Foto ("tela-{0:00}" -f $n); Write-Host ("{0,4:n0} s  {1}  [{2}]" -f ((Get-Date) - $t0).TotalSeconds, $j.t, $b.t); Clica $b; if ($b.t -match 'Concluir|Finalizar') { $fim = $true } }
+            else { $q++; if ($q % 4 -eq 1 -and $q -lt 60) { Foto ("instalando-{0:00}" -f $q) } }
+          }
+          Write-Host ("instalacao: {0:n0} s, chegou ao fim: {1}" -f ((Get-Date) - $t0).TotalSeconds, $fim)
+          $app = "$env:LOCALAPPDATA\Programs\OrcaPRO"; $r = 0
+          function Prova($t, $c) { if ($c) { Write-Host "  ok $t" } else { Write-Host "  FALHA $t"; $script:r = 1 } }
+          Prova "o instalador chegou ao fim" $fim
+          Prova "o programa esta na pasta" (Test-Path "$app\index.html")
+          Prova "atalho do NativBIM na Area de Trabalho" (Test-Path "$([Environment]::GetFolderPath('Desktop'))\NativBIM.lnk")
+          $porta = if (Test-Path "$app\porta.txt") { (Get-Content "$app\porta.txt" -First 1).Trim() } else { '8754' }; $cfg = ''
+          for ($i = 0; $i -lt 40 -and -not $cfg; $i++) { try { $cfg = (Invoke-WebRequest "http://localhost:$porta/js/config.js" -UseBasicParsing -TimeoutSec 3).Content } catch { Start-Sleep 2 } }
+          Prova "o programa abriu sozinho no fim, na versao $env:V (porta $porta)" ($cfg -match [regex]::Escape($env:V))
+          Start-Sleep 45; Foto 'aberto'
+          $jan = [J]::Janelas() | Where-Object { $_.t -match 'NativBIM|Or.aPRO' } | ForEach-Object { $_.t }; Write-Host "janelas: $($jan -join ' | ')"
+          Prova "a janela se chama NativBIM 2027" (($jan -join '|') -match 'NativBIM 2027')
+          exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: fotos, path: fotos/*.png, retention-days: 3 }
