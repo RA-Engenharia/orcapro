@@ -1,4 +1,4 @@
-/*RA:5c8201cdc4d79f768a9c86accdd63319:cd2760ab230da364f371db949fd6ddd4*/
+/*RA:171b392e1e1f746c657bd0aedf49d429:bce65ef3d2b210bf5edeb397ce6538be*/
 (function (a) {
 "use strict";
 function b() { return a.BimPrecisao; }
@@ -946,7 +946,7 @@ if (Ub === "face") {
 var tc = _b != null ? jb(Tb, _b) : null, uc = ib(), vc = o();
 if (!tc || !uc || !vc) { F("Clique na face de uma parede ou laje criada no OrçaPRO."); return true; }
 var wc = vc.faceDoPonto(tc, uc);
-if (!wc || !(vc.FACES[tc.tipo] || []).length) { F("Pintar vale para a face da parede (externa/interna) e da laje (superior/inferior)."); return true; }
+if (!wc || !(vc.FACES[tc.tipo] || []).length) { F("Pintar vale para as faces, o topo e as laterais da parede e para a laje (superior/inferior)."); return true; }
 if (Sb === "dividir-face") {
 if (tc.tipo !== "parede") { F("Dividir face (barrado) vale para a face da parede."); return true; }
 var xc = ((tc.divFaces || {})[wc.face] || []).slice();
@@ -1004,7 +1004,7 @@ var Xb = Rb.desenhoRegiao(Vb, Wb.face, Wb.regiao, Ub[Vb.id] ? Ub[Vb.id].aceitos 
 var Yb = Db(Wb.material, Wb.cor, true);
 var Zb = null;
 if (Xb.laje) {
-var _b = Vb.contorno ? Vb.contorno.map(function (pc) { return [pc.x, pc.z]; }) : (function () { var pc = a.BimArq.frameDe(Vb); return [[-pc.L / 2, -pc.t / 2], [pc.L / 2, -pc.t / 2], [pc.L / 2, pc.t / 2], [-pc.L / 2, pc.t / 2]].map(function (qc) { return a.BimArq.aMundo(pc, qc[0], qc[1]); }); })();
+var _b = Xb.contorno ? Xb.contorno : Vb.contorno ? Vb.contorno.map(function (pc) { return [pc.x, pc.z]; }) : (function () { var pc = a.BimArq.frameDe(Vb); return [[-pc.L / 2, -pc.t / 2], [pc.L / 2, -pc.t / 2], [pc.L / 2, pc.t / 2], [-pc.L / 2, pc.t / 2]].map(function (qc) { return a.BimArq.aMundo(pc, qc[0], qc[1]); }); })();
 var $b = new r.Shape(_b.map(function (pc) { return new r.Vector2(pc[0], pc[1]); }));
 (Vb.furos || []).forEach(function (pc) { $b.holes.push(new r.Path(pc.pts.map(function (qc) { return new r.Vector2(qc.x, qc.z); }))); });
 Zb = new r.ShapeGeometry($b);

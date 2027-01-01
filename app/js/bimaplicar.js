@@ -1,4 +1,4 @@
-/*RA:4fd2c8837d3e31ffe05a27735cb59cbf:93eab7591da052bca4d2c0145a270232*/
+/*RA:3736e17f6868a370ad738787331022bc:83bfffbd664c30bb21c201f35d62fe47*/
 (function (a) {
 "use strict";
 function b(P, Q) {
@@ -47,7 +47,7 @@ return { id: T.id, p: Y, dist: Q.dist, vao: S.id };
 function q(P, Q, R, S) {
 if (Q && Q.id != null && !l(P, Q.id)) Q = p(P, Q, R) || Q;
 var T = c(), U = Q && Q.id != null ? l(P, Q.id) : null, V = U ? T.tipoDe(U) : null, W = (V && T.FACES[V]) || [];
-var X = U && W.length ? T.faceDoPonto(U, Q.p) : null, Y = !!X && T.alturaDaFace(U, X.face) == null;
+var X = U && W.length ? T.faceDoPonto(U, Q.p) : null, Y = !!X && V !== "parede" && T.alturaDaFace(U, X.face) == null;
 if (!X || Y) { var Z = o(P, R, Q); if (Z && (!X || (S && S.comodo))) return Z; }
 if (!U) return { erro: "Aponte para uma parede, muro, piso, laje, pilar ou viga criada no OrçaPRO." };
 if (!X) return { erro: (V === "pilar" || V === "viga") && U.material === "aco" ? "Pilar e viga de aço têm acabamento próprio: use Metálica, Acabamento." : "Esta peça não recebe revestimento. Aponte para parede, muro, piso, laje, pilar ou viga." };

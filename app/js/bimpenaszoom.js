@@ -1,4 +1,4 @@
-/*RA:8d452b967e3001f828ce15701e0a26bd:357db71884ccf7b207de64d335aa8981*/
+/*RA:2f4199b74c5d62e2209bae3753cfbd93:b422018372e32dcb632a711230ad67b3*/
 (function (a) {
 "use strict";
 var b = 96 / 25.4;
@@ -79,7 +79,7 @@ var R = s(O, Q);
 if (M._pzUlt && Math.abs(M._pzUlt - O) / O < 0.004 && !N.forcar) return false;
 M._pzUlt = O;
 var S = M.querySelectorAll('[vector-effect="non-scaling-stroke"]'), T, U, V, W, X;
-var Y, Z, _ = M.ownerDocument && M.ownerDocument.defaultView, $ = (_ && _.devicePixelRatio) || 1;
+var Y, Z, _ = M.ownerDocument && M.ownerDocument.defaultView, $ = (_ && _.devicePixelRatio) || 1, aa = !!(a.BimAparencia && a.BimAparencia.ligada());
 for (T = 0; T < S.length; T++) {
 U = S[T]; Y = U._pz;
 if (Y === undefined) {
@@ -92,42 +92,42 @@ if (V !== null) { X = parseFloat(V); W = parseFloat(U.getAttribute("data-mm")); 
 U._pz = Y;
 }
 if (!Y) continue;
-Z = u(t(Y.b, Y.mm, R), $) + "px";
+Z = (aa ? a.BimAparencia.larguraPx(Y.b, Y.mm, R, $) : u(t(Y.b, Y.mm, R), $)) + "px";
 if (U._pzW !== Z) { U._pzW = Z; U.style.strokeWidth = Z; }
 }
-var aa = M.querySelectorAll("pattern"), ba, ca, da, ea, fa, ga;
-for (T = 0; T < aa.length; T++) {
-ba = aa[T]; ca = parseFloat(ba.getAttribute("width")); if (!(ca > 0)) continue;
-da = x(ca * O);
-ga = ba.querySelector("rect[data-pz-tom]");
-if (!ga) {
-ga = M.ownerDocument.createElementNS(H, "rect");
-ga.setAttribute("data-pz-tom", "1"); ga.setAttribute("width", ba.getAttribute("width")); ga.setAttribute("height", ba.getAttribute("height") || ba.getAttribute("width"));
-ga.style.fill = "var(--d2-tinta,#000000)"; ga.setAttribute("fill-opacity", "0"); ga.setAttribute("stroke", "none");
-ba.insertBefore(ga, ba.firstChild);
+var ba = M.querySelectorAll("pattern"), ca, da, ea, fa, ga, ha;
+for (T = 0; T < ba.length; T++) {
+ca = ba[T]; da = parseFloat(ca.getAttribute("width")); if (!(da > 0)) continue;
+ea = x(da * O);
+ha = ca.querySelector("rect[data-pz-tom]");
+if (!ha) {
+ha = M.ownerDocument.createElementNS(H, "rect");
+ha.setAttribute("data-pz-tom", "1"); ha.setAttribute("width", ca.getAttribute("width")); ha.setAttribute("height", ca.getAttribute("height") || ca.getAttribute("width"));
+ha.style.fill = "var(--d2-tinta,#000000)"; ha.setAttribute("fill-opacity", "0"); ha.setAttribute("stroke", "none");
+ca.insertBefore(ha, ca.firstChild);
 }
-if (ba._pzT === da.tom && ba._pzL === da.linha) continue;
-ba._pzT = da.tom; ba._pzL = da.linha;
-ga.setAttribute("fill-opacity", String(da.tom));
-ea = ba.querySelectorAll("line, path");
-for (fa = 0; fa < ea.length; fa++) ea[fa].style.strokeOpacity = da.linha;
+if (ca._pzT === ea.tom && ca._pzL === ea.linha) continue;
+ca._pzT = ea.tom; ca._pzL = ea.linha;
+ha.setAttribute("fill-opacity", String(ea.tom));
+fa = ca.querySelectorAll("line, path");
+for (ga = 0; ga < fa.length; ga++) fa[ga].style.strokeOpacity = ea.linha;
 }
-var ha = M.querySelectorAll("text"), ia, ja, ka, la, ma;
-for (T = 0; T < ha.length; T++) {
-ia = ha[T];
-ja = ia.getAttribute("data-pz-h");
-if (ja === null) {
-la = ia.getAttribute("transform") || ""; ma = /scale\(\s*([0-9.eE+-]+)/.exec(la);
-ja = ma ? 100 * parseFloat(ma[1]) : parseFloat(ia.getAttribute("font-size")) || 0;
-ia.setAttribute("data-pz-h", String(ja));
+var ia = M.querySelectorAll("text"), ja, ka, la, ma, na;
+for (T = 0; T < ia.length; T++) {
+ja = ia[T];
+ka = ja.getAttribute("data-pz-h");
+if (ka === null) {
+ma = ja.getAttribute("transform") || ""; na = /scale\(\s*([0-9.eE+-]+)/.exec(ma);
+ka = na ? 100 * parseFloat(na[1]) : parseFloat(ja.getAttribute("font-size")) || 0;
+ja.setAttribute("data-pz-h", String(ka));
 }
-ja = parseFloat(ja); if (!(ja > 0)) continue;
-ka = F(ja * O, ia.getAttribute("class"), N.modelo ? ja * 1000 / Q : 0);
-var na = ka.visivel ? "" : "none", oa = ka.visivel && ka.opacidade < 1 ? String(ka.opacidade) : "";
-if (ia._pzD !== na) { ia._pzD = na; ia.style.display = na; }
-if (ia._pzO !== oa) { ia._pzO = oa; ia.style.opacity = oa; }
+ka = parseFloat(ka); if (!(ka > 0)) continue;
+la = F(ka * O, ja.getAttribute("class"), N.modelo ? ka * 1000 / Q : 0);
+var oa = la.visivel ? "" : "none", pa = la.visivel && la.opacidade < 1 ? String(la.opacidade) : "";
+if (ja._pzD !== oa) { ja._pzD = oa; ja.style.display = oa; }
+if (ja._pzO !== pa) { ja._pzO = pa; ja.style.opacity = pa; }
 }
-var pa = 2.4 * R < A ? "1" : ""; if ((M.getAttribute("data-pz-longe") || "") !== pa) { if (pa) M.setAttribute("data-pz-longe", "1"); else M.removeAttribute("data-pz-longe"); }
+var qa = 2.4 * R < A ? "1" : ""; if ((M.getAttribute("data-pz-longe") || "") !== qa) { if (qa) M.setAttribute("data-pz-longe", "1"); else M.removeAttribute("data-pz-longe"); }
 return true;
 }
 var L = { motor: G, aplicar: K };

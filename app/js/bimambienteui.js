@@ -1,4 +1,4 @@
-/*RA:8bc1a6b3b5b5f8a4ef2b0d0e70dada54:165d7e3b9fe6ffcaddd026eee082a345*/
+/*RA:6a4f88c933b8b3b3fd0af8efd083c86c:1af42d6f0cd2dc49b420529c658ca861*/
 (function (a) {
 "use strict";
 function b(y) { return Array.isArray(y) ? y : []; }
@@ -212,7 +212,7 @@ B.acrescentar("arquitetura", "Arquitetura", "Ambiente e área", [
 { id: "esquema-cores", rotulo: "Esquema\nde cores", icone: "paleta", grande: true, dica: "Pinta a planta por ambiente — por Nome ou por Departamento — com a legenda ao lado." }
 ]);
 B.acrescentar("vista", "Vista", "Exibir", [
-{ id: "ambientes-3d", rotulo: "Ambientes\nno 3D", icone: "camadas", dica: "Mostra o volume de todos os ambientes no 3D, translúcido (o volume interno). Sem isto, só o ambiente selecionado aparece." }
+{ id: "ambientes-3d", rotulo: "Ambientes\nno 3D", icone: "camadas", tipo: "alterna", dica: "Liga e desliga o volume azul de todos os ambientes no 3D. Desligado, só o ambiente selecionado aparece. No estilo Realista o volume não é pintado." }
 ]);
 ["ambiente", "separador-ambiente"].forEach(function (D) { if (B._EXCLUSIVOS && B._EXCLUSIVOS.indexOf(D) < 0) B._EXCLUSIVOS.push(D); });
 function C(D) {
@@ -236,10 +236,13 @@ k(D ? "Identificadores de ambiente ligados nas plantas." : "Identificadores de a
 return true;
 };
 y["esquema-cores"] = function () { A.escolherEsquema(); return true; };
+this._acende3d();
+if (typeof a.addEventListener === "function" && !this._ouveEstilo) { this._ouveEstilo = true; a.addEventListener("bim:estilo", function () { try { if (A._m3d) A._m3d.desenhar(); } catch (D) {} }); }
 y["ambientes-3d"] = function () {
 A._ver3d = !A.ver3d();
 try { a.localStorage.setItem("orcapro:bim:ambientes3d", A._ver3d ? "1" : "0"); } catch (D) {}
 if (A._m3d) A._m3d.desenhar();
+A._acende3d();
 k(A._ver3d ? "Ambientes no 3D: todos os volumes, translúcidos." : "Ambientes no 3D: só o ambiente selecionado.");
 return true;
 };
@@ -422,6 +425,7 @@ if (z && z.enquadrar) this.enquadrar(A.id);
 k("Selecionado: " + this.textoIdentificador(A).texto + ". As propriedades estão em Propriedades.");
 return true;
 },
+_acende3d: function () { try { var y = a.BimRibbon; if (y && y.comando("ambientes-3d")) y.setAtivo("ambientes-3d", this.ver3d()); } catch (z) {} },
 selecionado: function () { return this._sel; },
 aoSelecionar: function (y) {
 var z = y && y.uid ? String(y.uid) : "", A = /^edit:/.test(z) ? z.slice(5) : null;
@@ -651,27 +655,29 @@ return "";
 desenhar: function (M) {
 G(C);
 M = M || B.estado;
-var N = z.ver3d();
-b(M && M.ambientes).forEach(function (S) {
-var T = S.calc || {}, U = z._sel != null && String(S.id) === String(z._sel);
-if (T.estado !== "delimitado" || !(N || U)) return;
-var V = b(T.contorno).map(function ($) { return [$.x, $.z]; }), W = b(T.furos).map(function ($) { return $.map(function (aa) { return [aa.x, aa.z]; }); });
-if (V.length < 3) return;
-var X = d(T.base) ? T.base : 0, Y = d(T.topo) && T.topo > X ? T.topo : X + 0.1;
-if (d(T.alturaVolume) && T.alturaVolume > 0.01) Y = Math.min(Y, X + T.alturaVolume);
-var Z = H(new A.Mesh(I(V, W, X + 0.002, Y), F(U ? "volSel" : "vol"))); Z.renderOrder = 990; Z.userData.ambienteId = String(S.id);
-C.add(Z);
-if (U) { var _ = H(new A.LineSegments(J(V, W, X + 0.002, Y), F("aresta"))); _.renderOrder = 991; C.add(_); }
+var N = z.ver3d(), O = false;
+try { var P = a.BIM && a.BIM.estiloVisualModo ? a.BIM.estiloVisualModo() : null; O = !!(P && P.modo === "realista"); } catch (U) {}
+if (O) return;
+b(M && M.ambientes).forEach(function (U) {
+var V = U.calc || {}, W = z._sel != null && String(U.id) === String(z._sel);
+if (V.estado !== "delimitado" || !(N || W)) return;
+var X = b(V.contorno).map(function (ba) { return [ba.x, ba.z]; }), Y = b(V.furos).map(function (ba) { return ba.map(function (ca) { return [ca.x, ca.z]; }); });
+if (X.length < 3) return;
+var Z = d(V.base) ? V.base : 0, _ = d(V.topo) && V.topo > Z ? V.topo : Z + 0.1;
+if (d(V.alturaVolume) && V.alturaVolume > 0.01) _ = Math.min(_, Z + V.alturaVolume);
+var $ = H(new A.Mesh(I(X, Y, Z + 0.002, _), F(W ? "volSel" : "vol"))); $.renderOrder = 990; $.userData.ambienteId = String(U.id);
+C.add($);
+if (W) { var aa = H(new A.LineSegments(J(X, Y, Z + 0.002, _), F("aresta"))); aa.renderOrder = 991; C.add(aa); }
 });
-var O = {}; z.niveisObra().forEach(function (S) { O[String(S.id)] = S.elevacao; });
-var P = [];
-b(M && M.separadores).forEach(function (S) {
-var T = (S.nivelId != null && d(O[String(S.nivelId)]) ? O[String(S.nivelId)] : (B.base || 0)) + 0.012;
-P.push(S.x0, T, S.z0, S.x1, T, S.z1);
+var Q = {}; z.niveisObra().forEach(function (U) { Q[String(U.id)] = U.elevacao; });
+var R = [];
+b(M && M.separadores).forEach(function (U) {
+var V = (U.nivelId != null && d(Q[String(U.nivelId)]) ? Q[String(U.nivelId)] : (B.base || 0)) + 0.012;
+R.push(U.x0, V, U.z0, U.x1, V, U.z1);
 });
-if (P.length) {
-var Q = new A.BufferGeometry(); Q.setAttribute("position", new A.Float32BufferAttribute(P, 3));
-var R = H(new A.LineSegments(Q, F("separador"))); R.renderOrder = 992; R.name = "p2d-separadores"; C.add(R);
+if (R.length) {
+var S = new A.BufferGeometry(); S.setAttribute("position", new A.Float32BufferAttribute(R, 3));
+var T = H(new A.LineSegments(S, F("separador"))); T.renderOrder = 992; T.name = "p2d-separadores"; C.add(T);
 }
 },
 limparPrevia: function () { G(D); K = null; },

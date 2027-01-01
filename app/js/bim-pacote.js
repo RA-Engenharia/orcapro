@@ -6102,7 +6102,7 @@ nj(vz, xz);
 if (!wz.map) fj(xz.slug, aj.nivel !== 'textura').then(function () { if (aj.on && e && e.alive) mj(wz); });
 }
 function _j(vz) {
-var wz = Object.keys(vz.pinturas || {}).sort(function (zz, Az) { return zz === 'fora|0' ? -1 : (Az === 'fora|0' ? 1 : (zz < Az ? -1 : 1)); });
+var wz = Object.keys(vz.pinturas || {}).filter(function (zz) { return /^(fora|dentro)\|/.test(zz); }).sort(function (zz, Az) { return zz === 'fora|0' ? -1 : (Az === 'fora|0' ? 1 : (zz < Az ? -1 : 1)); });
 for (var xz = 0; xz < wz.length; xz++) { var yz = Wj(vz.pinturas[wz[xz]] && vz.pinturas[wz[xz]].material); if (yz && yz.grupo !== 'agua') return Yj(yz, false); }
 return null;
 }
@@ -6733,6 +6733,7 @@ function dl(vz) { try { return !!(window.BimInstUI && BimInstUI.ehInst && BimIns
 function el() {
 while (al.children.length) al.remove(al.children[0]);
 var vz = ot.modelo; if (!$k.length || !vz) return;
+if (bl && window.BimAparencia) { bl.color.setHex(window.BimAparencia.corSelecao3d(0x3d86f0)); cl.color.setHex(window.BimAparencia.corSelecao3d(0x1f5fc8)); }
 if (!bl) { bl = new THREE.MeshBasicMaterial({ color: 0x3d86f0, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); cl = new THREE.LineBasicMaterial({ color: 0x1f5fc8, depthTest: false, transparent: true, opacity: 0.95 }); }
 var wz = {}; $k.forEach(function (xz) { wz[xz.slice(5)] = 1; });
 vz.grupo.children.forEach(function (xz) {

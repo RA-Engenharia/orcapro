@@ -1,18 +1,18 @@
-/*RA:e5ea77cdef8247cb0013e41d03eb57e1:de6ec3cb727b1b57c529ef707958b1a4*/
+/*RA:0aea575a9956b1429fe3e19401edeb86:eb59cab78747b26e1c98834adee39224*/
 (function (a) {
 "use strict";
-function b(ia, ja) { if (ia == null || ia === "") return ja; var ka = Number(ia); return isFinite(ka) ? ka : ja; }
-function c(ia) { return typeof ia === "number" && isFinite(ia); }
-function d(ia) { return Array.isArray(ia) ? ia : []; }
-function e(ia) { return ia == null ? "" : String(ia); }
-function f(ia) { return Math.round(ia * 10000) / 10000; }
-function g(ia) { return Math.round(ia * 1e6) / 1e6; }
-function h() { return a.BimAcabVis || (typeof require === "function" ? (function () { try { return require("./bimacabvis.js"); } catch (ia) { return null; } })() : null); }
-function i() { return a.BimPintarCat || (typeof require === "function" ? (function () { try { return require("./bimpintarcat.js"); } catch (ia) { return null; } })() : null); }
-function j(ia, ja) { return a[ia] || (typeof require === "function" ? (function () { try { return require(ja); } catch (ka) { return null; } })() : null); }
+function b(pa, qa) { if (pa == null || pa === "") return qa; var ra = Number(pa); return isFinite(ra) ? ra : qa; }
+function c(pa) { return typeof pa === "number" && isFinite(pa); }
+function d(pa) { return Array.isArray(pa) ? pa : []; }
+function e(pa) { return pa == null ? "" : String(pa); }
+function f(pa) { return Math.round(pa * 10000) / 10000; }
+function g(pa) { return Math.round(pa * 1e6) / 1e6; }
+function h() { return a.BimAcabVis || (typeof require === "function" ? (function () { try { return require("./bimacabvis.js"); } catch (pa) { return null; } })() : null); }
+function i() { return a.BimPintarCat || (typeof require === "function" ? (function () { try { return require("./bimpintarcat.js"); } catch (pa) { return null; } })() : null); }
+function j(pa, qa) { return a[pa] || (typeof require === "function" ? (function () { try { return require(qa); } catch (ra) { return null; } })() : null); }
 function k() { return j("BimRevestCena", "./bimrevestcena.js"); }
 function l() { return j("BimDelimita", "./bimdelimita.js"); }
-function m() { return a.BimArq || (typeof require === "function" ? (function () { try { return require("./bimarq.js"); } catch (ia) { return null; } })() : null); }
+function m() { return a.BimArq || (typeof require === "function" ? (function () { try { return require("./bimarq.js"); } catch (pa) { return null; } })() : null); }
 var n = [
 { id: "pintura-acrilica", rotulo: "Pintura acrílica", cor: "#e4ddcc" },
 { id: "textura", rotulo: "Textura acrílica", cor: "#cdb994" },
@@ -24,442 +24,474 @@ var n = [
 { id: "verniz", rotulo: "Verniz / stain", cor: "#a26f3d" }
 ];
 (function () {
-var ia = h(); if (!ia) return;
-ia.CATALOGO.forEach(function (ja) { if (ja.grupo === "fachada" || ja.grupo === "metal") n.push({ id: ja.id, rotulo: ja.rotulo, cor: ja.cor }); });
+var pa = h(); if (!pa) return;
+pa.CATALOGO.forEach(function (qa) { if (qa.grupo === "fachada" || qa.grupo === "metal") n.push({ id: qa.id, rotulo: qa.rotulo, cor: qa.cor }); });
 })();
-var o = { parede: ["fora", "dentro"], laje: ["topo", "fundo"], pilar: ["frente", "fundo-pilar", "direita", "esquerda"], viga: ["fundo-viga", "lateral-a", "lateral-b", "cabeceira-ini", "cabeceira-fim"], platibanda: ["fora", "dentro"] };
-var p = { fora: "Face externa", dentro: "Face interna", topo: "Face superior", fundo: "Face inferior", "fundo-viga": "Fundo da viga", "lateral-a": "Lateral A da viga", "lateral-b": "Lateral B da viga", "cabeceira-ini": "Cabeceira do início", "cabeceira-fim": "Cabeceira do fim", frente: "Face da frente", "fundo-pilar": "Face de trás", direita: "Face da direita", esquerda: "Face da esquerda" };
-function q(ia) { return ia && (ia.tipo || (ia.telhado != null && !ia.contorno && !ia.tipoBorda ? "platibanda" : null)); }
-function r(ia) { return String(ia && ia.faseCriada == null ? "" : ia.faseCriada).trim().toLowerCase() === "existente"; }
-var s = ["pintar", "removerPintura", "dividirFace"];
-var t = 8;
-function u(ia) {
-var ja = e(ia).toLowerCase(), ka = h(), la = ka ? ka.porNome(ia) : null;
-if (la) return la.cor;
-for (var ma = 0; ma < n.length; ma++) if (n[ma].rotulo.toLowerCase() === ja || n[ma].id === ja) return n[ma].cor;
-var na = 0; for (var oa = 0; oa < ja.length; oa++) na = (na * 31 + ja.charCodeAt(oa)) % 360;
-return "hsl(" + na + ", 35%, 70%)";
+var o = { "topo-parede": 1, "ponta-ini": 1, "ponta-fim": 1 };
+var p = { parede: ["fora", "dentro", "topo-parede", "ponta-ini", "ponta-fim"], laje: ["topo", "fundo"], pilar: ["frente", "fundo-pilar", "direita", "esquerda"], viga: ["fundo-viga", "lateral-a", "lateral-b", "cabeceira-ini", "cabeceira-fim"], platibanda: ["fora", "dentro"] };
+var q = { "topo-parede": "Topo da parede", "ponta-ini": "Lateral do início", "ponta-fim": "Lateral do fim", fora: "Face externa", dentro: "Face interna", topo: "Face superior", fundo: "Face inferior", "fundo-viga": "Fundo da viga", "lateral-a": "Lateral A da viga", "lateral-b": "Lateral B da viga", "cabeceira-ini": "Cabeceira do início", "cabeceira-fim": "Cabeceira do fim", frente: "Face da frente", "fundo-pilar": "Face de trás", direita: "Face da direita", esquerda: "Face da esquerda" };
+function r(pa) { return pa && (pa.tipo || (pa.telhado != null && !pa.contorno && !pa.tipoBorda ? "platibanda" : null)); }
+function s(pa) { return String(pa && pa.faseCriada == null ? "" : pa.faseCriada).trim().toLowerCase() === "existente"; }
+var t = ["pintar", "removerPintura", "dividirFace"];
+var u = 8;
+function v(pa) {
+var qa = e(pa).toLowerCase(), ra = h(), sa = ra ? ra.porNome(pa) : null;
+if (sa) return sa.cor;
+for (var ta = 0; ta < n.length; ta++) if (n[ta].rotulo.toLowerCase() === qa || n[ta].id === qa) return n[ta].cor;
+var ua = 0; for (var va = 0; va < qa.length; va++) ua = (ua * 31 + qa.charCodeAt(va)) % 360;
+return "hsl(" + ua + ", 35%, 70%)";
 }
-function v(ia, ja) { var ka = q(ia); return !!ia && !!o[ka] && o[ka].indexOf(ja) >= 0 && !((ka === "pilar" || ka === "viga") && ia.material === "aco"); }
-function w(ia) {
-if (!Array.isArray(ia) || ia.length > t) return false;
-for (var ja = 0; ja < ia.length; ja++) { if (!c(ia[ja]) || ia[ja] <= 0 || ia[ja] > 30) return false; if (ja && !(ia[ja] > ia[ja - 1] + 1e-6)) return false; }
+function w(pa, qa) { var ra = r(pa); return !!pa && !!p[ra] && p[ra].indexOf(qa) >= 0 && !((ra === "pilar" || ra === "viga") && pa.material === "aco") && !(ra === "parede" && o[qa] && !x(pa, qa)); }
+function x(pa, qa) { return !pa.arco && !(qa === "topo-parede" && y(pa) == null); }
+function y(pa) {
+var qa = d(pa.topo), ra = qa.length ? b(qa[0].a, 0) : m().frameDe(pa).y1;
+return qa.every(function (sa) { return Math.abs(b(sa.b, 0)) < 1e-4 && Math.abs(b(sa.a, 0) - ra) < 0.002; }) ? ra : null;
+}
+function z(pa, qa) { var ra = pa.uniao || {}; return qa === "ponta-ini" ? !!(ra.faceIni || ra.ini) : !!(ra.faceFim || ra.fim); }
+function A(pa, qa) {
+var ra = m(), sa = ra.frameDe(pa), ta = pa.uniao || {}, ua = qa || {}, va = sa.t / 2;
+var wa = ta.faceIni || ta.ini || { c0: -sa.L / 2, c1: 0 }, xa = ta.faceFim || ta.fim || { c0: sa.L / 2, c1: 0 };
+function ya(za, Aa, Ba, Ca) { return ra.aMundo(sa, za.c0 + za.c1 * Aa + Ba, Aa + Ca); }
+return [ya(wa, -va, -b(ua.u0, 0), -b(ua.w0, 0)), ya(xa, -va, b(ua.u1, 0), -b(ua.w0, 0)), ya(xa, va, b(ua.u1, 0), b(ua.w1, 0)), ya(wa, va, -b(ua.u0, 0), b(ua.w1, 0))];
+}
+function B(pa) { var qa = 0; pa.forEach(function (ra, sa) { var ta = pa[(sa + 1) % pa.length]; qa += ra[0] * ta[1] - ta[0] * ra[1]; }); return Math.abs(qa) / 2; }
+function C(pa, qa) {
+var ra = m(), sa = ra.frameDe(pa), ta = qa === "ponta-fim", ua = d(pa.topo).length ? Math.max(sa.y0 + 0.01, ra.topoEm(pa, (ta ? 1 : -1) * (sa.L / 2 - 1e-4))) : sa.y1;
+return { id: pa.id, tipo: "parede", cx: pa.cx, cz: pa.cz, cy: (sa.y0 + ua) / 2, altura: ua - sa.y0, rotY: b(pa.rotY, 0) + (ta ? Math.PI / 2 : -Math.PI / 2), comprimento: sa.t, espessura: sa.L };
+}
+function D(pa) {
+if (!Array.isArray(pa) || pa.length > u) return false;
+for (var qa = 0; qa < pa.length; qa++) { if (!c(pa[qa]) || pa[qa] <= 0 || pa[qa] > 30) return false; if (qa && !(pa[qa] > pa[qa - 1] + 1e-6)) return false; }
 return true;
 }
-var x = 8;
-function y(ia) {
-if (!ia || typeof ia !== "object" || Array.isArray(ia)) return false;
-var ja = Object.keys(ia); if (!ja.length || ja.length > 40) return false;
-return ja.every(function (ka) { var la = ia[ka]; return /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(ka) && (c(la) || typeof la === "boolean" || (typeof la === "string" && la.length <= 60)); }) && typeof ia.tipo === "string";
+var E = 8;
+function F(pa) {
+if (!pa || typeof pa !== "object" || Array.isArray(pa)) return false;
+var qa = Object.keys(pa); if (!qa.length || qa.length > 40) return false;
+return qa.every(function (ra) { var sa = pa[ra]; return /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(ra) && (c(sa) || typeof sa === "boolean" || (typeof sa === "string" && sa.length <= 60)); }) && typeof pa.tipo === "string";
 }
-function z(ia) { var ja = {}; Object.keys(ia).sort().forEach(function (ka) { ja[ka] = ia[ka]; }); return ja; }
-function A(ia) {
-return typeof ia.camada === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(ia.camada) && (ia.rev == null || y(ia.rev)) &&
-(ia.de == null || (c(ia.de) && ia.de >= 0 && ia.de <= 100)) && (ia.ate == null || (c(ia.ate) && ia.ate > 0 && ia.ate <= 100)) && !(c(ia.de) && c(ia.ate) && ia.ate - ia.de < 0.009) &&
-(ia.forma == null || (typeof ia.forma === "string" && ia.forma.length <= 6000 && (!l() || l().valida(ia.forma)))) && (ia.ordem == null || c(ia.ordem));
+function G(pa) { var qa = {}; Object.keys(pa).sort().forEach(function (ra) { qa[ra] = pa[ra]; }); return qa; }
+function H(pa) {
+return typeof pa.camada === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(pa.camada) && (pa.rev == null || F(pa.rev)) &&
+(pa.de == null || (c(pa.de) && pa.de >= 0 && pa.de <= 100)) && (pa.ate == null || (c(pa.ate) && pa.ate > 0 && pa.ate <= 100)) && !(c(pa.de) && c(pa.ate) && pa.ate - pa.de < 0.009) &&
+(pa.forma == null || (typeof pa.forma === "string" && pa.forma.length <= 6000 && (!l() || l().valida(pa.forma)))) && (pa.ordem == null || c(pa.ordem));
 }
-function B(ia, ja) { var ka = {}, la; for (la in (ia || {})) if (la !== ja) ka[la] = ia[la]; return ka; }
-function C(ia, ja) { var ka = []; Object.keys((ia && ia.revests) || {}).forEach(function (la) { if (la.split("|")[0] === ja) ka.push(b(ia.revests[la].ordem, 0)); }); return ka; }
-function D(ia, ja) {
-var ka = ia.face + "|" + ia.camada, la = ja.revests;
-if (ia.op === "removerPintura") { if (!la || !la[ka]) return false; delete la[ka]; if (!Object.keys(la).length) delete ja.revests; return true; }
-if (ia.op !== "pintar") return false;
-var ma = { material: ia.material.trim() }, na = C(ja, ia.face);
-if (ia.codigo != null && String(ia.codigo).trim()) ma.codigo = String(ia.codigo).trim();
-if (ia.rev) ma.rev = z(ia.rev);
-if (b(ia.de, 0) > 0) ma.de = f(ia.de);
-if (ia.ate != null) ma.ate = f(ia.ate);
-if (ia.forma) ma.forma = ia.forma;
-ma.ordem = c(ia.ordem) ? ia.ordem : (la && la[ka] ? b(la[ka].ordem, 0) : (na.length ? Math.max.apply(null, na) + 1 : 1));
-(ja.revests = la || {})[ka] = ma;
+function I(pa, qa) { var ra = {}, sa; for (sa in (pa || {})) if (sa !== qa) ra[sa] = pa[sa]; return ra; }
+function J(pa, qa) { var ra = []; Object.keys((pa && pa.revests) || {}).forEach(function (sa) { if (sa.split("|")[0] === qa) ra.push(b(pa.revests[sa].ordem, 0)); }); return ra; }
+function K(pa, qa) {
+var ra = pa.face + "|" + pa.camada, sa = qa.revests;
+if (pa.op === "removerPintura") { if (!sa || !sa[ra]) return false; delete sa[ra]; if (!Object.keys(sa).length) delete qa.revests; return true; }
+if (pa.op !== "pintar") return false;
+var ta = { material: pa.material.trim() }, ua = J(qa, pa.face);
+if (pa.codigo != null && String(pa.codigo).trim()) ta.codigo = String(pa.codigo).trim();
+if (pa.rev) ta.rev = G(pa.rev);
+if (b(pa.de, 0) > 0) ta.de = f(pa.de);
+if (pa.ate != null) ta.ate = f(pa.ate);
+if (pa.forma) ta.forma = pa.forma;
+ta.ordem = c(pa.ordem) ? pa.ordem : (sa && sa[ra] ? b(sa[ra].ordem, 0) : (ua.length ? Math.max.apply(null, ua) + 1 : 1));
+(qa.revests = sa || {})[ra] = ta;
 return true;
 }
-function E(ia) {
-if (!ia || s.indexOf(ia.op) < 0) return undefined;
-var ja = (typeof ia.id === "string" && ia.id.length > 0) || c(ia.id);
-var ka = typeof ia.face === "string" && p.hasOwnProperty(ia.face);
-var la = ia.regiao == null || (c(ia.regiao) && ia.regiao >= 0 && ia.regiao <= t && ia.regiao === Math.floor(ia.regiao));
-if (!ja || !ka || !la) return false;
-if (ia.op === "pintar") return typeof ia.material === "string" && ia.material.trim().length > 0 && ia.material.length <= 80 && (ia.codigo == null || ((typeof ia.codigo === "string" || c(ia.codigo)) && String(ia.codigo).length <= 24)) && (ia.camada == null || A(ia));
-if (ia.op === "dividirFace") return w(ia.alturas);
+function L(pa) {
+if (!pa || t.indexOf(pa.op) < 0) return undefined;
+var qa = (typeof pa.id === "string" && pa.id.length > 0) || c(pa.id);
+var ra = typeof pa.face === "string" && q.hasOwnProperty(pa.face);
+var sa = pa.regiao == null || (c(pa.regiao) && pa.regiao >= 0 && pa.regiao <= u && pa.regiao === Math.floor(pa.regiao));
+if (!qa || !ra || !sa) return false;
+if (pa.op === "pintar") return typeof pa.material === "string" && pa.material.trim().length > 0 && pa.material.length <= 80 && (pa.codigo == null || ((typeof pa.codigo === "string" || c(pa.codigo)) && String(pa.codigo).length <= 24)) && (pa.camada == null || H(pa));
+if (pa.op === "dividirFace") return D(pa.alturas);
 return true;
 }
-function F(ia, ja) {
-if (!ia || s.indexOf(ia.op) < 0 || E(ia) !== true) return false;
-var ka = ja && ja.caixas && ja.caixas[ia.id];
-var la = !ka && ja && ja.cob && ja.cob.plat && ja.cob.plat[ia.id];
-if (la) return G(ia, la);
-if (!v(ka, ia.face)) return false;
-if (ia.camada != null) return D(ia, ka);
-var ma = ia.regiao == null ? 0 : ia.regiao, na = ia.face + "|" + ma;
-if (ia.op === "pintar") {
-var oa = d(ka.divFaces && ka.divFaces[ia.face]).length;
-if (ma > oa) return false;
-var pa = { material: ia.material.trim() };
-if (ia.codigo != null && String(ia.codigo).trim()) pa.codigo = String(ia.codigo).trim();
-(ka.pinturas = ka.pinturas || {})[na] = pa;
+function M(pa, qa) {
+if (!pa || t.indexOf(pa.op) < 0 || L(pa) !== true) return false;
+var ra = qa && qa.caixas && qa.caixas[pa.id];
+var sa = !ra && qa && qa.cob && qa.cob.plat && qa.cob.plat[pa.id];
+if (sa) return N(pa, sa);
+if (!w(ra, pa.face)) return false;
+if (pa.camada != null) return K(pa, ra);
+var ta = pa.regiao == null ? 0 : pa.regiao, ua = pa.face + "|" + ta;
+if (pa.op === "pintar") {
+var va = d(ra.divFaces && ra.divFaces[pa.face]).length;
+if (ta > va) return false;
+var wa = { material: pa.material.trim() };
+if (pa.codigo != null && String(pa.codigo).trim()) wa.codigo = String(pa.codigo).trim();
+(ra.pinturas = ra.pinturas || {})[ua] = wa;
 return true;
 }
-if (ia.op === "removerPintura") {
-var qa = 0;
-if (ia.regiao == null && ka.revests) { Object.keys(ka.revests).forEach(function (ta) { if (ta.split("|")[0] === ia.face) { delete ka.revests[ta]; qa++; } }); if (!Object.keys(ka.revests).length) delete ka.revests; }
-if (!ka.pinturas) return qa > 0;
-var ra = Object.keys(ka.pinturas).length + qa;
-Object.keys(ka.pinturas).forEach(function (ta) { if (ia.regiao == null ? ta.split("|")[0] === ia.face : ta === na) delete ka.pinturas[ta]; });
-if (!Object.keys(ka.pinturas).length) delete ka.pinturas;
-return ra !== (ka.pinturas ? Object.keys(ka.pinturas).length : 0);
+if (pa.op === "removerPintura") {
+var xa = 0;
+if (pa.regiao == null && ra.revests) { Object.keys(ra.revests).forEach(function (Aa) { if (Aa.split("|")[0] === pa.face) { delete ra.revests[Aa]; xa++; } }); if (!Object.keys(ra.revests).length) delete ra.revests; }
+if (!ra.pinturas) return xa > 0;
+var ya = Object.keys(ra.pinturas).length + xa;
+Object.keys(ra.pinturas).forEach(function (Aa) { if (pa.regiao == null ? Aa.split("|")[0] === pa.face : Aa === ua) delete ra.pinturas[Aa]; });
+if (!Object.keys(ra.pinturas).length) delete ra.pinturas;
+return ya !== (ra.pinturas ? Object.keys(ra.pinturas).length : 0);
 }
-if (ka.tipo !== "parede") return false;
-var sa = ka.divFaces || {};
-if (!ia.alturas.length) delete sa[ia.face]; else sa[ia.face] = ia.alturas.slice();
-if (Object.keys(sa).length) ka.divFaces = sa; else delete ka.divFaces;
-if (ka.pinturas) {
-Object.keys(ka.pinturas).forEach(function (ta) { var ua = ta.split("|"); if (ua[0] === ia.face && Number(ua[1]) > ia.alturas.length) delete ka.pinturas[ta]; });
-if (!Object.keys(ka.pinturas).length) delete ka.pinturas;
+if (ra.tipo !== "parede" || o[pa.face]) return false;
+var za = ra.divFaces || {};
+if (!pa.alturas.length) delete za[pa.face]; else za[pa.face] = pa.alturas.slice();
+if (Object.keys(za).length) ra.divFaces = za; else delete ra.divFaces;
+if (ra.pinturas) {
+Object.keys(ra.pinturas).forEach(function (Aa) { var Ba = Aa.split("|"); if (Ba[0] === pa.face && Number(Ba[1]) > pa.alturas.length) delete ra.pinturas[Aa]; });
+if (!Object.keys(ra.pinturas).length) delete ra.pinturas;
 }
 return true;
 }
-function G(ia, ja) {
-if (o.platibanda.indexOf(ia.face) >= 0 && ia.camada != null) return D(ia, ja);
-if (o.platibanda.indexOf(ia.face) < 0 || (ia.regiao != null && ia.regiao !== 0) || ia.op === "dividirFace") return false;
-var ka = ia.face + "|0";
-if (ia.op === "pintar") {
-var la = { material: ia.material.trim() };
-if (ia.codigo != null && String(ia.codigo).trim()) la.codigo = String(ia.codigo).trim();
-(ja.pinturas = ja.pinturas || {})[ka] = la; return true;
+function N(pa, qa) {
+if (p.platibanda.indexOf(pa.face) >= 0 && pa.camada != null) return K(pa, qa);
+if (p.platibanda.indexOf(pa.face) < 0 || (pa.regiao != null && pa.regiao !== 0) || pa.op === "dividirFace") return false;
+var ra = pa.face + "|0";
+if (pa.op === "pintar") {
+var sa = { material: pa.material.trim() };
+if (pa.codigo != null && String(pa.codigo).trim()) sa.codigo = String(pa.codigo).trim();
+(qa.pinturas = qa.pinturas || {})[ra] = sa; return true;
 }
-if (!ja.pinturas || !ja.pinturas[ka]) return false;
-delete ja.pinturas[ka]; if (!Object.keys(ja.pinturas).length) delete ja.pinturas; return true;
+if (!qa.pinturas || !qa.pinturas[ra]) return false;
+delete qa.pinturas[ra]; if (!Object.keys(qa.pinturas).length) delete qa.pinturas; return true;
 }
-function H(ia) {
-if (!ia || typeof ia.estender !== "function") return false;
-ia.estender({ nome: "pintar", aplicar: F, valida: E });
+function O(pa) {
+if (!pa || typeof pa.estender !== "function") return false;
+pa.estender({ nome: "pintar", aplicar: M, valida: L });
 return true;
 }
-function I(ia, ja, ka) {
-var la = b(ia.cy, 0) - b(ia.altura, 0) / 2, ma = d(ia.divFaces && ia.divFaces[ja]);
-return [ka === 0 ? -1e9 : la + ma[ka - 1], ka >= ma.length ? 1e9 : la + ma[ka]];
+function P(pa, qa, ra) {
+var sa = b(pa.cy, 0) - b(pa.altura, 0) / 2, ta = d(pa.divFaces && pa.divFaces[qa]);
+return [ra === 0 ? -1e9 : sa + ta[ra - 1], ra >= ta.length ? 1e9 : sa + ta[ra]];
 }
-function J(ia, ja, ka, la, ma) {
-var na = m(); if (!na) return 0;
-var oa = na.frameDe(ia), pa = oa.t, qa = !!ia.inverterFaces, ra = (ja === "dentro") !== qa ? 1 : -1, sa = ra * pa / 2, ta = ia.uniao || {};
-function ua(Ea, Fa) { return Ea.c0 + Ea.c1 * Fa; }
-var va = ta.faceIni || ta.ini || { c0: -oa.L / 2, c1: 0 }, wa = ta.faceFim || ta.fim || { c0: oa.L / 2, c1: 0 };
-var xa = ua(va, sa), ya = ua(wa, sa);
-var za = d(ta.cruz).map(function (Ea) { return [ua(Ea.a, sa), ua(Ea.b, sa)]; }).sort(function (Ea, Fa) { return Ea[0] - Fa[0]; });
-var Aa = [], Ba = xa;
-za.forEach(function (Ea) { if (Ea[0] > Ba) Aa.push([Ba, Math.min(Ea[0], ya)]); Ba = Math.max(Ba, Ea[1]); });
-if (ya > Ba) Aa.push([Ba, ya]);
-var Ca = Math.max(oa.y0, ka), Da = 0;
-Aa.forEach(function (Ea) { if (Ea[1] - Ea[0] > 1e-9) Da += na._integrarFace(ia, Ea[0], Ea[1], la, Ca); });
-d(ta.abut).forEach(function (Ea) {
-if ((Ea.lado > 0 ? 1 : -1) !== ra) return;
-Da -= na._integrarFace(ia, Ea.u0, Ea.u1, Math.min(b(Ea.topo, 1e9), la), Math.max(oa.y0, b(Ea.base, oa.y0), ka));
+function Q(pa, qa, ra, sa, ta) {
+var ua = m(); if (!ua) return 0;
+var va = ua.frameDe(pa), wa = va.t, xa = !!pa.inverterFaces, ya = (qa === "dentro") !== xa ? 1 : -1, za = ya * wa / 2, Aa = pa.uniao || {};
+function Ba(La, Ma) { return La.c0 + La.c1 * Ma; }
+var Ca = Aa.faceIni || Aa.ini || { c0: -va.L / 2, c1: 0 }, Da = Aa.faceFim || Aa.fim || { c0: va.L / 2, c1: 0 };
+var Ea = Ba(Ca, za), Fa = Ba(Da, za);
+var Ga = d(Aa.cruz).map(function (La) { return [Ba(La.a, za), Ba(La.b, za)]; }).sort(function (La, Ma) { return La[0] - Ma[0]; });
+var Ha = [], Ia = Ea;
+Ga.forEach(function (La) { if (La[0] > Ia) Ha.push([Ia, Math.min(La[0], Fa)]); Ia = Math.max(Ia, La[1]); });
+if (Fa > Ia) Ha.push([Ia, Fa]);
+var Ja = Math.max(va.y0, ra), Ka = 0;
+Ha.forEach(function (La) { if (La[1] - La[0] > 1e-9) Ka += ua._integrarFace(pa, La[0], La[1], sa, Ja); });
+d(Aa.abut).forEach(function (La) {
+if ((La.lado > 0 ? 1 : -1) !== ya) return;
+Ka -= ua._integrarFace(pa, La.u0, La.u1, Math.min(b(La.topo, 1e9), sa), Math.max(va.y0, b(La.base, va.y0), ra));
 });
-d(ia.cortesFace).forEach(function (Ea) {
-d(Ea.trechos).forEach(function (Fa) { if (Fa.face !== ja) return; Da -= na._integrarFace(ia, Fa.u0, Fa.u1, Math.min(Fa.topo, la), Math.max(Fa.base, Ca)); });
+d(pa.cortesFace).forEach(function (La) {
+d(La.trechos).forEach(function (Ma) { if (Ma.face !== qa) return; Ka -= ua._integrarFace(pa, Ma.u0, Ma.u1, Math.min(Ma.topo, sa), Math.max(Ma.base, Ja)); });
 });
-d(ma).forEach(function (Ea) {
-var Fa = oa.y0 + b(Ea.y0, 0), Ga = oa.y0 + b(Ea.y1, 0), Ha = Math.min(Ga, la) - Math.max(Fa, ka);
-if (Ha > 0 && Ea.nicho) {
-if (Ea.nicho.face === ja) {
-var Ia = b(Ea.x1, 0) - b(Ea.x0, 0), Ja = b(Ea.nicho.prof, 0);
-var Ka = b(Ea.y1, 0) < b(ia.altura, 0) - 1e-6 && Ga <= la + 1e-9, La = b(Ea.y0, 0) > 1e-6 && Fa >= ka - 1e-9;
-Da += 2 * Ha * Ja + (Ka ? Ia * Ja : 0) + (La ? Ia * Ja : 0);
+d(ta).forEach(function (La) {
+var Ma = va.y0 + b(La.y0, 0), Na = va.y0 + b(La.y1, 0), Oa = Math.min(Na, sa) - Math.max(Ma, ra);
+if (Oa > 0 && La.nicho) {
+if (La.nicho.face === qa) {
+var Pa = b(La.x1, 0) - b(La.x0, 0), Qa = b(La.nicho.prof, 0);
+var Ra = b(La.y1, 0) < b(pa.altura, 0) - 1e-6 && Na <= sa + 1e-9, Sa = b(La.y0, 0) > 1e-6 && Ma >= ra - 1e-9;
+Ka += 2 * Oa * Qa + (Ra ? Pa * Qa : 0) + (Sa ? Pa * Qa : 0);
 }
-} else if (Ha > 0) Da -= (b(Ea.x1, 0) - b(Ea.x0, 0)) * Ha;
+} else if (Oa > 0) Ka -= (b(La.x1, 0) - b(La.x0, 0)) * Oa;
 });
-return Math.max(0, Da);
+return Math.max(0, Ka);
 }
-function K(ia, ja) {
-var ka = m().frameDe(ia);
-return { frente: [ka.si, ka.co], "fundo-pilar": [-ka.si, -ka.co], direita: [ka.co, -ka.si], esquerda: [-ka.co, ka.si] }[ja];
+function R(pa, qa) {
+var ra = m().frameDe(pa);
+return { frente: [ra.si, ra.co], "fundo-pilar": [-ra.si, -ra.co], direita: [ra.co, -ra.si], esquerda: [-ra.co, ra.si] }[qa];
 }
-function L(ia, ja, ka, la, ma) {
-var na = 0, oa = false;
-d(ma && ma.caixas).forEach(function (pa) {
-if (!pa || pa.tipo !== "parede") return;
-d(pa.cortesFace).forEach(function (qa) {
-if (String(qa.com) !== String(ia.id)) return;
-oa = true;
-var ra = [b(pa.cx, 0) - b(ia.cx, 0), b(pa.cz, 0) - b(ia.cz, 0)], sa = null, ta = -Infinity;
-ka.forEach(function (ua) { var va = la(ia, ua), wa = va[0] * ra[0] + va[1] * ra[1]; if (wa > ta) { ta = wa; sa = ua; } });
-if (sa === ja) na += Math.max(b(qa.fora, 0), b(qa.dentro, 0));
+function S(pa, qa, ra, sa, ta) {
+var ua = 0, va = false;
+d(ta && ta.caixas).forEach(function (wa) {
+if (!wa || wa.tipo !== "parede") return;
+d(wa.cortesFace).forEach(function (xa) {
+if (String(xa.com) !== String(pa.id)) return;
+va = true;
+var ya = [b(wa.cx, 0) - b(pa.cx, 0), b(wa.cz, 0) - b(pa.cz, 0)], za = null, Aa = -Infinity;
+ra.forEach(function (Ba) { var Ca = sa(pa, Ba), Da = Ca[0] * ya[0] + Ca[1] * ya[1]; if (Da > Aa) { Aa = Da; za = Ba; } });
+if (za === qa) ua += Math.max(b(xa.fora, 0), b(xa.dentro, 0));
 });
 });
-return { desc: na, achou: oa };
+return { desc: ua, achou: va };
 }
-var M = ["lateral-a", "lateral-b", "cabeceira-ini", "cabeceira-fim"];
-function N(ia, ja) {
-var ka = m().frameDe(ia);
-return { "lateral-a": [ka.si, ka.co], "lateral-b": [-ka.si, -ka.co], "cabeceira-ini": [-ka.co, ka.si], "cabeceira-fim": [ka.co, -ka.si] }[ja];
+var T = ["lateral-a", "lateral-b", "cabeceira-ini", "cabeceira-fim"];
+function U(pa, qa) {
+var ra = m().frameDe(pa);
+return { "lateral-a": [ra.si, ra.co], "lateral-b": [-ra.si, -ra.co], "cabeceira-ini": [-ra.co, ra.si], "cabeceira-fim": [ra.co, -ra.si] }[qa];
 }
-function O(ia, ja, ka) {
-var la = m().frameDe(ia), ma = ja === "fundo-viga" ? la.L * la.t : ((ja === "lateral-a" || ja === "lateral-b") ? la.L * la.H : la.t * la.H), na = { desc: 0, achou: false };
-if (ja !== "fundo-viga") na = L(ia, ja, M, N, ka);
-return { area: Math.max(0, ma - na.desc), bruta: ma,
-premissa: na.achou ? "área exposta descontando o encosto das paredes unidas (cortes de face da parede); a face de cima (laje apoiada) não se pinta"
+function V(pa, qa, ra) {
+var sa = m().frameDe(pa), ta = qa === "fundo-viga" ? sa.L * sa.t : ((qa === "lateral-a" || qa === "lateral-b") ? sa.L * sa.H : sa.t * sa.H), ua = { desc: 0, achou: false };
+if (qa !== "fundo-viga") ua = S(pa, qa, T, U, ra);
+return { area: Math.max(0, ta - ua.desc), bruta: ta,
+premissa: ua.achou ? "área exposta descontando o encosto das paredes unidas (cortes de face da parede); a face de cima (laje apoiada) não se pinta"
 : "área exposta típica (fundo + 2 laterais): sem dado de encosto em parede, pilar ou laje apoiada (premissa — confira o que encosta)" };
 }
-function P(ia, ja, ka) {
-var la = m().frameDe(ia), ma = (ja === "frente" || ja === "fundo-pilar") ? la.L : la.t, na = ma * la.H, oa = L(ia, ja, ["frente", "fundo-pilar", "direita", "esquerda"], K, ka), pa = oa.desc, qa = oa.achou;
-return { area: Math.max(0, na - pa), bruta: na,
-premissa: qa ? "área da lateral descontando o encosto das paredes unidas (cortes de face da parede)" : "lateral inteira: sem dado de encosto em parede (premissa — confira se há parede encostada)" };
+function W(pa, qa, ra) {
+var sa = m().frameDe(pa), ta = (qa === "frente" || qa === "fundo-pilar") ? sa.L : sa.t, ua = ta * sa.H, va = S(pa, qa, ["frente", "fundo-pilar", "direita", "esquerda"], R, ra), wa = va.desc, xa = va.achou;
+return { area: Math.max(0, ua - wa), bruta: ua,
+premissa: xa ? "área da lateral descontando o encosto das paredes unidas (cortes de face da parede)" : "lateral inteira: sem dado de encosto em parede (premissa — confira se há parede encostada)" };
 }
-function Q(ia, ja, ka) {
-if (!ia || (!ia.pinturas && !ia.revests)) return [];
-var la = [], ma = ia.revests && k() ? k().aplicacoes(ia, ja) : [];
-function na(oa, pa, qa) { var ra = 0; ma.forEach(function (sa) { if (sa.face === oa) ra += k().areaEm(sa, pa, qa); }); return ra; }
-Object.keys(ia.pinturas || {}).sort().forEach(function (oa) {
-var pa = oa.split("|"), qa = pa[0], ra = Number(pa[1]) || 0, sa = ia.pinturas[oa];
-if (!v(ia, qa)) return;
-var ta = 0, ua = null, va = null, wa = "";
-if (q(ia) === "pilar") { var xa = P(ia, qa, ka); ta = xa.area; wa = xa.premissa; }
-else if (q(ia) === "viga") { var ya = O(ia, qa, ka); ta = ya.area; wa = ya.premissa; }
-else if (q(ia) === "platibanda") { ta = b(ia.area, 0); }
-else if (ia.tipo === "parede") { var za = I(ia, qa, ra); ua = za[0]; va = za[1]; ta = J(ia, qa, za[0], za[1], ja); }
+function X(pa, qa, ra) {
+if (!pa || (!pa.pinturas && !pa.revests)) return [];
+var sa = [], ta = pa.revests && k() ? k().aplicacoes(pa, qa) : [];
+function ua(va, wa, xa) { var ya = 0; ta.forEach(function (za) { if (za.face === va) ya += k().areaEm(za, wa, xa); }); return ya; }
+Object.keys(pa.pinturas || {}).sort().forEach(function (va) {
+var wa = va.split("|"), xa = wa[0], ya = Number(wa[1]) || 0, za = pa.pinturas[va];
+if (!w(pa, xa)) return;
+var Aa = 0, Ba = null, Ca = null, Da = "";
+if (r(pa) === "pilar") { var Ea = W(pa, xa, ra); Aa = Ea.area; Da = Ea.premissa; }
+else if (r(pa) === "viga") { var Fa = V(pa, xa, ra); Aa = Fa.area; Da = Fa.premissa; }
+else if (r(pa) === "platibanda") { Aa = b(pa.area, 0); }
+else if (pa.tipo === "parede" && o[xa]) {
+if (xa !== "topo-parede" && z(pa, xa)) return;
+var Ga = xa === "topo-parede" ? null : C(pa, xa); Aa = Ga ? Ga.comprimento * Ga.altura : B(A(pa));
+}
+else if (pa.tipo === "parede") { var Ha = P(pa, xa, ya); Ba = Ha[0]; Ca = Ha[1]; Aa = Q(pa, xa, Ha[0], Ha[1], qa); }
 else {
-var Aa = ia._exato; ta = Aa && c(Aa.area) ? Aa.area : b(ia.area, 0);
+var Ia = pa._exato; Aa = Ia && c(Ia.area) ? Ia.area : b(pa.area, 0);
 }
-if (ma.length) { ta = Math.max(0, ta - na(qa, ua, va)); if (ta < 1e-3) return; }
-var Ba = d(ia.divFaces && ia.divFaces[qa]).length;
-la.push({ face: qa, regiao: ra, rotuloFace: p[qa] + (Ba ? " (faixa " + (ra + 1) + " de " + (Ba + 1) + ")" : ""),
-material: e(sa.material), codigo: sa.codigo ? e(sa.codigo) : "", cor: u(sa.material), area: ta, premissa: wa,
-ya: ua != null && ua > -1e8 ? g(ua) : null, yb: va != null && va < 1e8 ? g(va) : null });
+if (ta.length) { Aa = Math.max(0, Aa - ua(xa, Ba, Ca)); if (Aa < 1e-3) return; }
+var Ja = d(pa.divFaces && pa.divFaces[xa]).length;
+sa.push({ face: xa, regiao: ya, rotuloFace: q[xa] + (Ja ? " (faixa " + (ya + 1) + " de " + (Ja + 1) + ")" : ""),
+material: e(za.material), codigo: za.codigo ? e(za.codigo) : "", cor: v(za.material), area: Aa, premissa: Da,
+ya: Ba != null && Ba > -1e8 ? g(Ba) : null, yb: Ca != null && Ca < 1e8 ? g(Ca) : null });
 });
-ma.forEach(function (oa) {
-var pa = q(ia), qa = pa === "pilar" ? P(ia, oa.face, ka) : (pa === "viga" ? O(ia, oa.face, ka) : null), ra = b(ia.cy, 0) - b(ia.altura, 0) / 2;
-la.push({ face: oa.face, regiao: x, camada: oa.camada, rotuloFace: p[oa.face] + S(oa.p), material: e(oa.p.material), codigo: oa.p.codigo ? e(oa.p.codigo) : "", cor: u(oa.p.material),
-area: oa.area * (qa && qa.bruta > 0 ? qa.area / qa.bruta : 1), premissa: qa ? qa.premissa : "", rev: oa.p.rev || null, aplic: oa.p,
-ya: pa === "parede" && oa.p.de != null ? g(ra + oa.p.de) : null, yb: pa === "parede" && oa.p.ate != null ? g(ra + oa.p.ate) : null });
+ta.forEach(function (va) {
+var wa = r(pa), xa = wa === "pilar" ? W(pa, va.face, ra) : (wa === "viga" ? V(pa, va.face, ra) : null), ya = b(pa.cy, 0) - b(pa.altura, 0) / 2;
+sa.push({ face: va.face, regiao: E, camada: va.camada, rotuloFace: q[va.face] + Z(va.p), material: e(va.p.material), codigo: va.p.codigo ? e(va.p.codigo) : "", cor: v(va.p.material),
+area: va.area * (xa && xa.bruta > 0 ? xa.area / xa.bruta : 1), premissa: xa ? xa.premissa : "", rev: va.p.rev || null, aplic: va.p,
+ya: wa === "parede" && va.p.de != null ? g(ya + va.p.de) : null, yb: wa === "parede" && va.p.ate != null ? g(ya + va.p.ate) : null });
 });
-return la;
+return sa;
 }
-function R(ia) { var ja = String(Math.round(ia * 1000) / 1000).replace(".", ","), ka = ja.indexOf(","); return ka < 0 ? ja + ",00" : (ja.length - ka < 3 ? ja + "0" : ja); }
-function S(ia) { return ia.forma ? " (contorno delimitado)" : (ia.de != null && ia.ate != null ? " (de " + R(ia.de) + " a " + R(ia.ate) + " m)" : (ia.ate != null ? " (até " + R(ia.ate) + " m)" : (ia.de != null ? " (de " + R(ia.de) + " m ao topo)" : ""))); }
-function T(ia, ja) {
-var ka = [];
-var la = i();
-function ma(na) { return na.tipo === "laje" ? "laje" : (na.tipo === "pilar" ? "pilar" : (na.tipo === "viga" ? "viga" : "parede")); }
-d(ia && ia.platibandas).forEach(function (na) {
-if (!na || !na.ok || (!na.pinturas && !na.revests) || r(na)) return;
-Q(na, null, ia).forEach(function (oa) {
-var pa = la && la.servicoDe ? la.servicoDe(oa.material) : null;
-ka.push({ servicoTipo: pa ? pa.servico : "", aOrcar: !!(pa && pa.aOrcar && !oa.codigo), id: na.id + ":pintura:" + oa.face + ":" + (oa.camada || 0), peca: na.id, face: oa.face, regiao: oa.regiao, camada: oa.camada, codigo: oa.codigo, material: oa.material, unidade: "m2",
-quantidade: f(oa.area), exato: oa.area, premissa: "", rotulo: oa.material + " — " + oa.rotuloFace.toLowerCase() + " (platibanda " + na.id + ")" });
-});
-});
-d(ia && ia.caixas).forEach(function (na) {
-if (!na || (!na.pinturas && !na.revests)) return;
-var oa = ja && ja[na.id] ? ja[na.id].aceitos : null;
-Q(na, oa, ia).forEach(function (pa) {
-var qa = la && la.servicoDe ? la.servicoDe(pa.material) : null;
-ka.push({ servicoTipo: qa ? qa.servico : "", aOrcar: !!(qa && qa.aOrcar && !pa.codigo), id: na.id + ":pintura:" + pa.face + ":" + (pa.camada || pa.regiao), peca: na.id, face: pa.face, regiao: pa.regiao, camada: pa.camada, codigo: pa.codigo, material: pa.material, unidade: "m2",
-quantidade: f(pa.area), exato: pa.area, premissa: pa.premissa || "", rotulo: pa.material + " — " + pa.rotuloFace.toLowerCase() + " (" + ma(na) + " " + na.id + ")" });
+function Y(pa) { var qa = String(Math.round(pa * 1000) / 1000).replace(".", ","), ra = qa.indexOf(","); return ra < 0 ? qa + ",00" : (qa.length - ra < 3 ? qa + "0" : qa); }
+function Z(pa) { return pa.forma ? " (contorno delimitado)" : (pa.de != null && pa.ate != null ? " (de " + Y(pa.de) + " a " + Y(pa.ate) + " m)" : (pa.ate != null ? " (até " + Y(pa.ate) + " m)" : (pa.de != null ? " (de " + Y(pa.de) + " m ao topo)" : ""))); }
+function _(pa, qa) {
+var ra = [];
+var sa = i();
+function ta(ua) { return ua.tipo === "laje" ? "laje" : (ua.tipo === "pilar" ? "pilar" : (ua.tipo === "viga" ? "viga" : "parede")); }
+d(pa && pa.platibandas).forEach(function (ua) {
+if (!ua || !ua.ok || (!ua.pinturas && !ua.revests) || s(ua)) return;
+X(ua, null, pa).forEach(function (va) {
+var wa = sa && sa.servicoDe ? sa.servicoDe(va.material) : null;
+ra.push({ servicoTipo: wa ? wa.servico : "", aOrcar: !!(wa && wa.aOrcar && !va.codigo), id: ua.id + ":pintura:" + va.face + ":" + (va.camada || 0), peca: ua.id, face: va.face, regiao: va.regiao, camada: va.camada, codigo: va.codigo, material: va.material, unidade: "m2",
+quantidade: f(va.area), exato: va.area, premissa: "", rotulo: va.material + " — " + va.rotuloFace.toLowerCase() + " (platibanda " + ua.id + ")" });
 });
 });
-return ka;
-}
-function U(ia, ja) {
-var ka = W(ia, ja); if (!ka || (ia && ia.tipo === "parede")) return ka;
-var la = V(ia, ka.face, ja); if (!la) return ka;
-ka.u = la[0]; ka.h = la[1]; var ma = X(ia, ka.face, la[0], la[1]); if (ma) ka.camada = ma; return ka;
-}
-function V(ia, ja, ka) {
-var la = m(), ma = q(ia), na;
-if (ma === "platibanda") return [0, b(ka.y, 0) - b(ia.base, 0)];
-if (ma === "laje" || ja === "fundo-viga") {
-var oa = la.frameDe(ia), pa = ia.contorno && ia.contorno[0] ? [b(ia.contorno[0].x, 0), b(ia.contorno[0].z, 0)] : la.aMundo(oa, -oa.L / 2, -oa.t / 2);
-return [b(ka.x, 0) - pa[0], b(ka.z, 0) - pa[1]];
-}
-na = Y(ia, ja, 0, null); if (!na || !na.frame) return null;
-return [la.aLocal(na.frame, b(ka.x, 0), b(ka.z, 0))[0] + na.frame.L / 2, b(ka.y, 0) - na.frame.y0];
-}
-function W(ia, ja) {
-var ka = m(); if (!ia || !ja || !ka) return null;
-if (q(ia) === "pilar") {
-if (ia.material === "aco") return null;
-var la = ka.frameDe(ia), ma = ka.aLocal(la, b(ja.x, 0), b(ja.z, 0)), na = ma[0] / Math.max(la.L / 2, 1e-6), oa = ma[1] / Math.max(la.t / 2, 1e-6);
-return { face: Math.abs(oa) >= Math.abs(na) ? (oa > 0 ? "frente" : "fundo-pilar") : (na > 0 ? "direita" : "esquerda"), regiao: 0 };
-}
-if (q(ia) === "viga") {
-if (ia.material === "aco") return null;
-var pa = ka.frameDe(ia), qa = ka.aLocal(pa, b(ja.x, 0), b(ja.z, 0)), ra = qa[0] / Math.max(pa.L / 2, 1e-6), sa = qa[1] / Math.max(pa.t / 2, 1e-6);
-if (b(ja.y, 1e9) <= pa.y0 + 0.02) return { face: "fundo-viga", regiao: 0 };
-return { face: Math.abs(ra) >= Math.abs(sa) ? (ra > 0 ? "cabeceira-fim" : "cabeceira-ini") : (sa > 0 ? "lateral-a" : "lateral-b"), regiao: 0 };
-}
-if (q(ia) === "platibanda") {
-var ta = null, ua = Infinity;
-d(ia.segs).forEach(function (Ma) {
-var Na = Ma.quad; if (!Na) return;
-var Oa = Na[0].x - Na[3].x, Pa = Na[0].z - Na[3].z, Qa = Math.sqrt(Oa * Oa + Pa * Pa) || 1, Ra = Oa / Qa * Qa / 2, Sa = Pa / Qa * Qa / 2;
-var Ta = Ma.a.x - Ra, Ua = Ma.a.z - Sa, Va = Ma.b.x - Ra, Wa = Ma.b.z - Sa, Xa = Va - Ta, Ya = Wa - Ua, Za = Xa * Xa + Ya * Ya || 1e-9;
-var _a = Math.max(0, Math.min(1, ((b(ja.x, 0) - Ta) * Xa + (b(ja.z, 0) - Ua) * Ya) / Za)), $a = Ta + _a * Xa - b(ja.x, 0), ab = Ua + _a * Ya - b(ja.z, 0), bb = $a * $a + ab * ab;
-if (bb < ua) { ua = bb; ta = Ma; }
+d(pa && pa.caixas).forEach(function (ua) {
+if (!ua || (!ua.pinturas && !ua.revests)) return;
+var va = qa && qa[ua.id] ? qa[ua.id].aceitos : null;
+X(ua, va, pa).forEach(function (wa) {
+var xa = sa && sa.servicoDe ? sa.servicoDe(wa.material) : null;
+ra.push({ servicoTipo: xa ? xa.servico : "", aOrcar: !!(xa && xa.aOrcar && !wa.codigo), id: ua.id + ":pintura:" + wa.face + ":" + (wa.camada || wa.regiao), peca: ua.id, face: wa.face, regiao: wa.regiao, camada: wa.camada, codigo: wa.codigo, material: wa.material, unidade: "m2",
+quantidade: f(wa.area), exato: wa.area, premissa: wa.premissa || "", rotulo: wa.material + " — " + wa.rotuloFace.toLowerCase() + " (" + ta(ua) + " " + ua.id + ")" });
 });
-if (!ta || !ta.quad) return null;
-var va = ta.quad, wa = va[0].x - va[3].x, xa = va[0].z - va[3].z, ya = Math.sqrt(wa * wa + xa * xa) || 1; wa /= ya; xa /= ya;
-var za = (b(ja.x, 0) - ta.a.x) * wa + (b(ja.z, 0) - ta.a.z) * xa;
-return { face: za > -b(ia.espessuraEf, 0.15) / 2 ? "dentro" : "fora", regiao: 0 };
+});
+return ra;
 }
-if (ia.tipo === "laje") return { face: b(ja.y, 0) >= b(ia.cy, 0) ? "topo" : "fundo", regiao: 0 };
-if (ia.tipo !== "parede") return null;
-var Aa = ka.frameDe(ia), Ba = ka.aLocal(Aa, b(ja.x, 0), b(ja.z, 0)), Ca = ia.arco && k() && k().wDoPonto ? k().wDoPonto(ia, ja) : null, Da = (Ca != null ? Ca : Ba[1]) < 0 ? -1 : 1;
-var Ea = (Da > 0) !== !!ia.inverterFaces ? "dentro" : "fora";
-var Fa = d(ia.divFaces && ia.divFaces[Ea]), Ga = b(ja.y, 0) - Aa.y0, Ha = 0;
-while (Ha < Fa.length && Ga > Fa[Ha]) Ha++;
-var Ia = Ba[0] + Aa.L / 2; if (ia.arco && k() && k().uDoPonto) { var Ja = k().uDoPonto(ia, ja); if (Ja != null) Ia = Ja; }
-var Ka = { face: Ea, regiao: Ha, h: Ga, u: Ia }, La = X(ia, Ea, Ia, Ga); if (La) Ka.camada = La;
-return Ka;
+function $(pa, qa) {
+var ra = ba(pa, qa); if (!ra || (pa && pa.tipo === "parede" && !o[ra.face])) return ra;
+var sa = aa(pa, ra.face, qa); if (!sa) return ra;
+ra.u = sa[0]; ra.h = sa[1]; var ta = ca(pa, ra.face, sa[0], sa[1]); if (ta) ra.camada = ta; return ra;
 }
-function X(ia, ja, ka, la) {
-var ma = l(), na = (ia && ia.revests) || {}, oa = null, pa = -Infinity; if (!ma) return null;
-Object.keys(na).forEach(function (qa) { var ra = qa.split("|"), sa = na[qa]; if (ra[0] !== ja || b(sa.ordem, 0) < pa || !ma.contem(sa, ka, la)) return; pa = b(sa.ordem, 0); oa = ra[1]; });
-return oa;
+function aa(pa, qa, ra) {
+var sa = m(), ta = r(pa), ua;
+if (ta === "platibanda") return [0, b(ra.y, 0) - b(pa.base, 0)];
+if (qa === "topo-parede") { var va = A(pa)[0]; return [b(ra.x, 0) - va[0], b(ra.z, 0) - va[1]]; }
+if (ta === "laje" || qa === "fundo-viga") {
+var wa = sa.frameDe(pa), xa = pa.contorno && pa.contorno[0] ? [b(pa.contorno[0].x, 0), b(pa.contorno[0].z, 0)] : sa.aMundo(wa, -wa.L / 2, -wa.t / 2);
+return [b(ra.x, 0) - xa[0], b(ra.z, 0) - xa[1]];
 }
-function Y(ia, ja, ka, la) {
-var ma = m(); if (!ma || !ia) return null;
-if (q(ia) === "pilar") {
-var na = ma.frameDe(ia), oa = { frente: 0, "fundo-pilar": Math.PI, direita: Math.PI / 2, esquerda: -Math.PI / 2 }[ja], pa = (ja === "frente" || ja === "fundo-pilar");
-var qa = { id: ia.id, tipo: "parede", cx: ia.cx, cz: ia.cz, cy: ia.cy, altura: ia.altura, rotY: b(ia.rotY, 0) + oa, comprimento: pa ? na.L : na.t, espessura: pa ? na.t : na.L };
-return Y(qa, "dentro", 0, null);
+ua = da(pa, qa, 0, null); if (!ua || !ua.frame) return null;
+return [sa.aLocal(ua.frame, b(ra.x, 0), b(ra.z, 0))[0] + ua.frame.L / 2, b(ra.y, 0) - ua.frame.y0];
 }
-if (q(ia) === "viga") {
-var ra = ma.frameDe(ia);
-if (ja === "fundo-viga") return { laje: true, y: ra.y0 - 0.003 };
-var sa = { "lateral-a": 0, "lateral-b": Math.PI, "cabeceira-fim": Math.PI / 2, "cabeceira-ini": -Math.PI / 2 }[ja], ta = (ja === "lateral-a" || ja === "lateral-b");
-return Y({ id: ia.id, tipo: "parede", cx: ia.cx, cz: ia.cz, cy: ia.cy, altura: ia.altura, rotY: b(ia.rotY, 0) + sa, comprimento: ta ? ra.L : ra.t, espessura: ta ? ra.t : ra.L }, "dentro", 0, null);
+function ba(pa, qa) {
+var ra = m(); if (!pa || !qa || !ra) return null;
+if (r(pa) === "pilar") {
+if (pa.material === "aco") return null;
+var sa = ra.frameDe(pa), ta = ra.aLocal(sa, b(qa.x, 0), b(qa.z, 0)), ua = ta[0] / Math.max(sa.L / 2, 1e-6), va = ta[1] / Math.max(sa.t / 2, 1e-6);
+return { face: Math.abs(va) >= Math.abs(ua) ? (va > 0 ? "frente" : "fundo-pilar") : (ua > 0 ? "direita" : "esquerda"), regiao: 0 };
 }
-if (q(ia) === "platibanda") return null;
-var ua = ma.frameDe(ia);
-if (ia.tipo === "laje") return { laje: true, y: ja === "topo" ? ua.y1 + 0.003 : ua.y0 - 0.003 };
-var va = I(ia, ja, ka), wa = !!ia.inverterFaces, xa = (ja === "dentro") !== wa ? 1 : -1, ya = xa * (ua.t / 2 + 0.003), za = ia.uniao || {};
-function Aa(Ka, La) { return Ka.c0 + Ka.c1 * La; }
-var Ba = za.faceIni || za.ini || { c0: -ua.L / 2, c1: 0 }, Ca = za.faceFim || za.fim || { c0: ua.L / 2, c1: 0 };
-var Da = Aa(Ba, xa * ua.t / 2), Ea = Aa(Ca, xa * ua.t / 2), Fa = Math.max(ua.y0, va[0]);
-var Ga = [Da, Ea];
-d(ia.topo).forEach(function (Ka) { [Ka.u0, Ka.u1].forEach(function (La) { if (La > Da && La < Ea) Ga.push(La); }); });
-Ga.sort(function (Ka, La) { return Ka - La; });
-var Ha = Ga.map(function (Ka) { return [Ka, Math.max(Fa, Math.min(ma.topoEm(ia, Ka), va[1]))]; });
-var Ia = [[Da, Fa], [Ea, Fa]].concat(Ha.slice().reverse());
-var Ja = d(la).map(function (Ka) {
-if (Ka.nicho && Ka.nicho.face !== ja) return null;
-var La = Math.max(ua.y0 + b(Ka.y0, 0), Fa), Ma = Math.min(ua.y0 + b(Ka.y1, 0), va[1]);
-return Ma - La > 1e-6 ? [[b(Ka.x0, 0), La], [b(Ka.x1, 0), La], [b(Ka.x1, 0), Ma], [b(Ka.x0, 0), Ma]] : null;
+if (r(pa) === "viga") {
+if (pa.material === "aco") return null;
+var wa = ra.frameDe(pa), xa = ra.aLocal(wa, b(qa.x, 0), b(qa.z, 0)), ya = xa[0] / Math.max(wa.L / 2, 1e-6), za = xa[1] / Math.max(wa.t / 2, 1e-6);
+if (b(qa.y, 1e9) <= wa.y0 + 0.02) return { face: "fundo-viga", regiao: 0 };
+return { face: Math.abs(ya) >= Math.abs(za) ? (ya > 0 ? "cabeceira-fim" : "cabeceira-ini") : (za > 0 ? "lateral-a" : "lateral-b"), regiao: 0 };
+}
+if (r(pa) === "platibanda") {
+var Aa = null, Ba = Infinity;
+d(pa.segs).forEach(function (Ua) {
+var Va = Ua.quad; if (!Va) return;
+var Wa = Va[0].x - Va[3].x, Xa = Va[0].z - Va[3].z, Ya = Math.sqrt(Wa * Wa + Xa * Xa) || 1, Za = Wa / Ya * Ya / 2, _a = Xa / Ya * Ya / 2;
+var $a = Ua.a.x - Za, ab = Ua.a.z - _a, bb = Ua.b.x - Za, cb = Ua.b.z - _a, db = bb - $a, eb = cb - ab, fb = db * db + eb * eb || 1e-9;
+var gb = Math.max(0, Math.min(1, ((b(qa.x, 0) - $a) * db + (b(qa.z, 0) - ab) * eb) / fb)), hb = $a + gb * db - b(qa.x, 0), ib = ab + gb * eb - b(qa.z, 0), jb = hb * hb + ib * ib;
+if (jb < Ba) { Ba = jb; Aa = Ua; }
+});
+if (!Aa || !Aa.quad) return null;
+var Ca = Aa.quad, Da = Ca[0].x - Ca[3].x, Ea = Ca[0].z - Ca[3].z, Fa = Math.sqrt(Da * Da + Ea * Ea) || 1; Da /= Fa; Ea /= Fa;
+var Ga = (b(qa.x, 0) - Aa.a.x) * Da + (b(qa.z, 0) - Aa.a.z) * Ea;
+return { face: Ga > -b(pa.espessuraEf, 0.15) / 2 ? "dentro" : "fora", regiao: 0 };
+}
+if (pa.tipo === "laje") return { face: b(qa.y, 0) >= b(pa.cy, 0) ? "topo" : "fundo", regiao: 0 };
+if (pa.tipo !== "parede") return null;
+var Ha = ra.frameDe(pa), Ia = ra.aLocal(Ha, b(qa.x, 0), b(qa.z, 0)), Ja = pa.arco && k() && k().wDoPonto ? k().wDoPonto(pa, qa) : null, Ka = (Ja != null ? Ja : Ia[1]) < 0 ? -1 : 1;
+if (!pa.arco && Math.abs(Ia[1]) < Ha.t / 2 - 0.004) {
+var La = y(pa); if (La != null && b(qa.y, -1e9) > La - 0.004) return { face: "topo-parede", regiao: 0 };
+if (Ia[0] > Ha.L / 2 - 0.004 && !z(pa, "ponta-fim")) return { face: "ponta-fim", regiao: 0 };
+if (Ia[0] < -Ha.L / 2 + 0.004 && !z(pa, "ponta-ini")) return { face: "ponta-ini", regiao: 0 };
+}
+var Ma = (Ka > 0) !== !!pa.inverterFaces ? "dentro" : "fora";
+var Na = d(pa.divFaces && pa.divFaces[Ma]), Oa = b(qa.y, 0) - Ha.y0, Pa = 0;
+while (Pa < Na.length && Oa > Na[Pa]) Pa++;
+var Qa = Ia[0] + Ha.L / 2; if (pa.arco && k() && k().uDoPonto) { var Ra = k().uDoPonto(pa, qa); if (Ra != null) Qa = Ra; }
+var Sa = { face: Ma, regiao: Pa, h: Oa, u: Qa }, Ta = ca(pa, Ma, Qa, Oa); if (Ta) Sa.camada = Ta;
+return Sa;
+}
+function ca(pa, qa, ra, sa) {
+var ta = l(), ua = (pa && pa.revests) || {}, va = null, wa = -Infinity; if (!ta) return null;
+Object.keys(ua).forEach(function (xa) { var ya = xa.split("|"), za = ua[xa]; if (ya[0] !== qa || b(za.ordem, 0) < wa || !ta.contem(za, ra, sa)) return; wa = b(za.ordem, 0); va = ya[1]; });
+return va;
+}
+function da(pa, qa, ra, sa) {
+var ta = m(); if (!ta || !pa) return null;
+if (r(pa) === "pilar") {
+var ua = ta.frameDe(pa), va = { frente: 0, "fundo-pilar": Math.PI, direita: Math.PI / 2, esquerda: -Math.PI / 2 }[qa], wa = (qa === "frente" || qa === "fundo-pilar");
+var xa = { id: pa.id, tipo: "parede", cx: pa.cx, cz: pa.cz, cy: pa.cy, altura: pa.altura, rotY: b(pa.rotY, 0) + va, comprimento: wa ? ua.L : ua.t, espessura: wa ? ua.t : ua.L };
+return da(xa, "dentro", 0, null);
+}
+if (r(pa) === "viga") {
+var ya = ta.frameDe(pa);
+if (qa === "fundo-viga") return { laje: true, y: ya.y0 - 0.003 };
+var za = { "lateral-a": 0, "lateral-b": Math.PI, "cabeceira-fim": Math.PI / 2, "cabeceira-ini": -Math.PI / 2 }[qa], Aa = (qa === "lateral-a" || qa === "lateral-b");
+return da({ id: pa.id, tipo: "parede", cx: pa.cx, cz: pa.cz, cy: pa.cy, altura: pa.altura, rotY: b(pa.rotY, 0) + za, comprimento: Aa ? ya.L : ya.t, espessura: Aa ? ya.t : ya.L }, "dentro", 0, null);
+}
+if (r(pa) === "platibanda") return null;
+var Ba = ta.frameDe(pa);
+if (pa.tipo === "laje") return { laje: true, y: qa === "topo" ? Ba.y1 + 0.003 : Ba.y0 - 0.003 };
+if (o[qa]) {
+if (!w(pa, qa) || (qa !== "topo-parede" && z(pa, qa))) return null;
+return qa === "topo-parede" ? { laje: true, y: y(pa) + 0.003, contorno: A(pa) } : da(C(pa, qa), "dentro", 0, null);
+}
+var Ca = P(pa, qa, ra), Da = !!pa.inverterFaces, Ea = (qa === "dentro") !== Da ? 1 : -1, Fa = Ea * (Ba.t / 2 + 0.003), Ga = pa.uniao || {};
+function Ha(Ra, Sa) { return Ra.c0 + Ra.c1 * Sa; }
+var Ia = Ga.faceIni || Ga.ini || { c0: -Ba.L / 2, c1: 0 }, Ja = Ga.faceFim || Ga.fim || { c0: Ba.L / 2, c1: 0 };
+var Ka = Ha(Ia, Ea * Ba.t / 2), La = Ha(Ja, Ea * Ba.t / 2), Ma = Math.max(Ba.y0, Ca[0]);
+var Na = [Ka, La];
+d(pa.topo).forEach(function (Ra) { [Ra.u0, Ra.u1].forEach(function (Sa) { if (Sa > Ka && Sa < La) Na.push(Sa); }); });
+Na.sort(function (Ra, Sa) { return Ra - Sa; });
+var Oa = Na.map(function (Ra) { return [Ra, Math.max(Ma, Math.min(ta.topoEm(pa, Ra), Ca[1]))]; });
+var Pa = [[Ka, Ma], [La, Ma]].concat(Oa.slice().reverse());
+var Qa = d(sa).map(function (Ra) {
+if (Ra.nicho && Ra.nicho.face !== qa) return null;
+var Sa = Math.max(Ba.y0 + b(Ra.y0, 0), Ma), Ta = Math.min(Ba.y0 + b(Ra.y1, 0), Ca[1]);
+return Ta - Sa > 1e-6 ? [[b(Ra.x0, 0), Sa], [b(Ra.x1, 0), Sa], [b(Ra.x1, 0), Ta], [b(Ra.x0, 0), Ta]] : null;
 }).filter(Boolean);
-return { w: ya, poli: Ia, furos: Ja, frame: ua };
+return { w: Fa, poli: Pa, furos: Qa, frame: Ba };
 }
-function Z(ia, ja) {
-var ka = [];
-d(ia && ia.segs).forEach(function (la) {
-var ma = la.quad; if (!ma || ma.length < 4) return;
-var na = ma[0].x - ma[3].x, oa = ma[0].z - ma[3].z, pa = Math.sqrt(na * na + oa * oa) || 1; na /= pa; oa /= pa;
-var qa = 0.003, ra = ja === "dentro" ? ma[0] : ma[3], sa = ja === "dentro" ? ma[1] : ma[2], ta = ja === "dentro" ? qa : -qa;
-ka.push([[ra.x + na * ta, ia.base, ra.z + oa * ta], [sa.x + na * ta, ia.base, sa.z + oa * ta], [sa.x + na * ta, ia.topo, sa.z + oa * ta], [ra.x + na * ta, ia.topo, ra.z + oa * ta]]);
+function ea(pa, qa) {
+var ra = [];
+d(pa && pa.segs).forEach(function (sa) {
+var ta = sa.quad; if (!ta || ta.length < 4) return;
+var ua = ta[0].x - ta[3].x, va = ta[0].z - ta[3].z, wa = Math.sqrt(ua * ua + va * va) || 1; ua /= wa; va /= wa;
+var xa = 0.003, ya = qa === "dentro" ? ta[0] : ta[3], za = qa === "dentro" ? ta[1] : ta[2], Aa = qa === "dentro" ? xa : -xa;
+ra.push([[ya.x + ua * Aa, pa.base, ya.z + va * Aa], [za.x + ua * Aa, pa.base, za.z + va * Aa], [za.x + ua * Aa, pa.topo, za.z + va * Aa], [ya.x + ua * Aa, pa.topo, ya.z + va * Aa]]);
 });
-return ka;
+return ra;
 }
-function _(ia, ja, ka) {
-var la = m(), ma = [];
-if (!la || !ia || ia.tipo !== "parede" || ia.arco || !ia.pinturas || !d(ja).length) return ma;
-var na = la.frameDe(ia), oa = na.t, pa = !!ia.inverterFaces, qa = pa ? -1 : 1, ra = 0.003;
-var sa = {}; Q(ia, ja, ka).forEach(function (wa) { if (!wa.camada) sa[wa.face + "|" + wa.regiao] = wa; });
-function ta(wa, xa) { var ya = d(ia.divFaces && ia.divFaces[wa]), za = xa - na.y0, Aa = 0; while (Aa < ya.length && za > ya[Aa]) Aa++; return Aa; }
-function ua(wa, xa, ya) {
-var za = [xa]; d(ia.divFaces && ia.divFaces[wa]).forEach(function (Aa) { var Ba = na.y0 + Aa; if (Ba > xa + 1e-6 && Ba < ya - 1e-6) za.push(Ba); }); za.push(ya);
-return za;
+function fa(pa, qa, ra) {
+var sa = m(), ta = [];
+if (!sa || !pa || pa.tipo !== "parede" || pa.arco || !pa.pinturas || !d(qa).length) return ta;
+var ua = sa.frameDe(pa), va = ua.t, wa = !!pa.inverterFaces, xa = wa ? -1 : 1, ya = 0.003;
+var za = {}; X(pa, qa, ra).forEach(function (Da) { if (!Da.camada) za[Da.face + "|" + Da.regiao] = Da; });
+function Aa(Da, Ea) { var Fa = d(pa.divFaces && pa.divFaces[Da]), Ga = Ea - ua.y0, Ha = 0; while (Ha < Fa.length && Ga > Fa[Ha]) Ha++; return Ha; }
+function Ba(Da, Ea, Fa) {
+var Ga = [Ea]; d(pa.divFaces && pa.divFaces[Da]).forEach(function (Ha) { var Ia = ua.y0 + Ha; if (Ia > Ea + 1e-6 && Ia < Fa - 1e-6) Ga.push(Ia); }); Ga.push(Fa);
+return Ga;
 }
-function va(wa, xa, ya, za, Aa, Ba) {
-function Ca(Da, Ea, Fa) { var Ga = la.aMundo(na, Da, Ea); return [g(Ga[0]), g(Fa), g(Ga[1])]; }
-if (wa === za) return [Ca(wa, xa, ya), Ca(wa, Aa, ya), Ca(wa, Aa, Ba), Ca(wa, xa, Ba)];
-return [Ca(wa, xa, ya), Ca(za, xa, ya), Ca(za, Aa, ya), Ca(wa, Aa, ya)];
+function Ca(Da, Ea, Fa, Ga, Ha, Ia) {
+function Ja(Ka, La, Ma) { var Na = sa.aMundo(ua, Ka, La); return [g(Na[0]), g(Ma), g(Na[1])]; }
+if (Da === Ga) return [Ja(Da, Ea, Fa), Ja(Da, Ha, Fa), Ja(Da, Ha, Ia), Ja(Da, Ea, Ia)];
+return [Ja(Da, Ea, Fa), Ja(Ga, Ea, Fa), Ja(Ga, Ha, Fa), Ja(Da, Ha, Fa)];
 }
-d(ja).forEach(function (wa) {
-var xa = d(ka && ka.familias).filter(function (Da) { return String(Da.id) === String(wa.id); })[0], ya = 0;
-if (xa && c(Number(xa.x)) && c(Number(xa.z))) ya = Math.max(-oa / 2, Math.min(oa / 2, la.aLocal(na, Number(xa.x), Number(xa.z))[1]));
-var za = na.y0 + b(wa.y0, 0), Aa = na.y0 + b(wa.y1, 0), Ba = b(wa.x0, 0), Ca = b(wa.x1, 0);
-if (!(Aa - za > 1e-3) || !(Ca - Ba > 1e-3)) return;
-[["dentro", ya, qa * oa / 2], ["fora", ya, -qa * oa / 2]].forEach(function (Da) {
-if (wa.nicho) { if (Da[0] !== wa.nicho.face) return; Da = [Da[0], Da[2] - (Da[2] < 0 ? -1 : 1) * b(wa.nicho.prof, 0), Da[2]]; }
-var Ea = Da[0], Fa = Math.min(Da[1], Da[2]), Ga = Math.max(Da[1], Da[2]);
-if (Ga - Fa < 0.002 || !v(ia, Ea)) return;
-function Ha(La, Ma, Na) {
-var Oa = ta(Ea, Ma), Pa = sa[Ea + "|" + Oa], Qa = false;
-if (!Pa) {
-var Ra = Ea === "fora" ? "dentro" : "fora";
-if (!Object.keys(sa).some(function (Sa) { return Sa.indexOf(Ra + "|") === 0; }) && !Object.keys(sa).some(function (Sa) { return Sa.indexOf(Ea + "|") === 0; })) return;
-if (Object.keys(sa).some(function (Sa) { return Sa.indexOf(Ea + "|") === 0; })) return;
-Pa = { material: "Reboco aparente", cor: u("Reboco aparente") }; Qa = true; Oa = 0;
+d(qa).forEach(function (Da) {
+var Ea = d(ra && ra.familias).filter(function (Ka) { return String(Ka.id) === String(Da.id); })[0], Fa = 0;
+if (Ea && c(Number(Ea.x)) && c(Number(Ea.z))) Fa = Math.max(-va / 2, Math.min(va / 2, sa.aLocal(ua, Number(Ea.x), Number(Ea.z))[1]));
+var Ga = ua.y0 + b(Da.y0, 0), Ha = ua.y0 + b(Da.y1, 0), Ia = b(Da.x0, 0), Ja = b(Da.x1, 0);
+if (!(Ha - Ga > 1e-3) || !(Ja - Ia > 1e-3)) return;
+[["dentro", Fa, xa * va / 2], ["fora", Fa, -xa * va / 2]].forEach(function (Ka) {
+if (Da.nicho) { if (Ka[0] !== Da.nicho.face) return; Ka = [Ka[0], Ka[2] - (Ka[2] < 0 ? -1 : 1) * b(Da.nicho.prof, 0), Ka[2]]; }
+var La = Ka[0], Ma = Math.min(Ka[1], Ka[2]), Na = Math.max(Ka[1], Ka[2]);
+if (Na - Ma < 0.002 || !w(pa, La)) return;
+function Oa(Sa, Ta, Ua) {
+var Va = Aa(La, Ta), Wa = za[La + "|" + Va], Xa = false;
+if (!Wa) {
+var Ya = La === "fora" ? "dentro" : "fora";
+if (!Object.keys(za).some(function (Za) { return Za.indexOf(Ya + "|") === 0; }) && !Object.keys(za).some(function (Za) { return Za.indexOf(La + "|") === 0; })) return;
+if (Object.keys(za).some(function (Za) { return Za.indexOf(La + "|") === 0; })) return;
+Wa = { material: "Reboco aparente", cor: v("Reboco aparente") }; Xa = true; Va = 0;
 }
-ma.push({ face: Ea, regiao: Oa, material: Pa.material, cor: Pa.cor, neutro: Qa, parte: La, vao: String(wa.id), quad: Na });
+ta.push({ face: La, regiao: Va, material: Wa.material, cor: Wa.cor, neutro: Xa, parte: Sa, vao: String(Da.id), quad: Ua });
 }
-var Ia = ua(Ea, za, Aa);
-for (var Ja = 0; Ja + 1 < Ia.length; Ja++) {
-var Ka = (Ia[Ja] + Ia[Ja + 1]) / 2;
-Ha("ombreira-esq", Ka, va(Ba + ra, Fa, Ia[Ja], Ba + ra, Ga, Ia[Ja + 1]));
-Ha("ombreira-dir", Ka, va(Ca - ra, Fa, Ia[Ja], Ca - ra, Ga, Ia[Ja + 1]));
+var Pa = Ba(La, Ga, Ha);
+for (var Qa = 0; Qa + 1 < Pa.length; Qa++) {
+var Ra = (Pa[Qa] + Pa[Qa + 1]) / 2;
+Oa("ombreira-esq", Ra, Ca(Ia + ya, Ma, Pa[Qa], Ia + ya, Na, Pa[Qa + 1]));
+Oa("ombreira-dir", Ra, Ca(Ja - ya, Ma, Pa[Qa], Ja - ya, Na, Pa[Qa + 1]));
 }
-if (!(wa.nicho && b(wa.y1, 0) >= b(ia.altura, 0) - 1e-6)) Ha("verga", Aa, va(Ba, Fa, Aa - ra, Ca, Ga, Aa - ra));
-if (b(wa.y0, 0) > 1e-6) Ha("peitoril", za, va(Ba, Fa, za + ra, Ca, Ga, za + ra));
+if (!(Da.nicho && b(Da.y1, 0) >= b(pa.altura, 0) - 1e-6)) Oa("verga", Ha, Ca(Ia, Ma, Ha - ya, Ja, Na, Ha - ya));
+if (b(Da.y0, 0) > 1e-6) Oa("peitoril", Ga, Ca(Ia, Ma, Ga + ya, Ja, Na, Ga + ya));
 });
 });
-return ma;
+return ta;
 }
-function $(ia) { var ja = b(ia.altura, 0); d(ia.topo).forEach(function (ka) { [ka.y0, ka.y1].forEach(function (la) { if (c(la)) ja = Math.max(ja, la - (b(ia.cy, 0) - b(ia.altura, 0) / 2)); }); }); return ja; }
-function aa(ia, ja) {
-var ka = q(ia); if (ka === "parede") return $(ia);
-if (ka === "pilar" || (ka === "viga" && ja !== "fundo-viga")) return b(ia.altura, 0);
-return ka === "platibanda" ? Math.max(0, b(ia.topo, 0) - b(ia.base, 0)) : null;
+function ga(pa) { var qa = b(pa.altura, 0); d(pa.topo).forEach(function (ra) { [ra.y0, ra.y1].forEach(function (sa) { if (c(sa)) qa = Math.max(qa, sa - (b(pa.cy, 0) - b(pa.altura, 0) / 2)); }); }); return qa; }
+function ha(pa, qa) {
+var ra = r(pa); if (qa === "topo-parede") return null; if (ra === "parede") return o[qa] ? C(pa, qa).altura : ga(pa);
+if (ra === "pilar" || (ra === "viga" && qa !== "fundo-viga")) return b(pa.altura, 0);
+return ra === "platibanda" ? Math.max(0, b(pa.topo, 0) - b(pa.base, 0)) : null;
 }
-var ba = { parede: "A parede", pilar: "O pilar", viga: "A viga", platibanda: "A platibanda" };
-function ca(ia, ja, ka) { var la = typeof ka === "function" ? e(ka("r")).replace(/[^A-Za-z0-9_-]/g, "") : ""; if (!/^[A-Za-z]/.test(la)) la = "r" + la; la = la.slice(0, 30); var ma = 1, na = (ia && ia.revests) || {}, oa = la === "r" ? "r1" : la; while (na[ja + "|" + oa]) oa = (la === "r" ? "r" : la + "_") + (++ma); return oa; }
-function da(ia, ja, ka, la) {
-var ma = aa(ia, ja); if (ma == null) return {};
-var na = Math.max(0, f(b(ka, 0))), oa = la == null || la === "" ? null : f(b(la, ma)), pa = {};
-if (na >= ma - 0.005) return { erro: ba[q(ia)] + " tem " + R(ma) + " m: a altura inicial (" + R(na) + " m) passa do topo." };
-if (oa != null && oa >= ma - 0.005) oa = null;
-if (oa != null && oa - na < 0.01) return { erro: "A altura final (" + R(oa) + " m) precisa ser maior que a inicial (" + R(na) + " m)." };
-if (na > 0) pa.de = na; if (oa != null) pa.ate = oa; return pa;
+var ia = { parede: "A parede", pilar: "O pilar", viga: "A viga", platibanda: "A platibanda" };
+function ja(pa, qa, ra) { var sa = typeof ra === "function" ? e(ra("r")).replace(/[^A-Za-z0-9_-]/g, "") : ""; if (!/^[A-Za-z]/.test(sa)) sa = "r" + sa; sa = sa.slice(0, 30); var ta = 1, ua = (pa && pa.revests) || {}, va = sa === "r" ? "r1" : sa; while (ua[qa + "|" + va]) va = (sa === "r" ? "r" : sa + "_") + (++ta); return va; }
+function ka(pa, qa, ra, sa) {
+var ta = ha(pa, qa); if (ta == null) return {};
+var ua = Math.max(0, f(b(ra, 0))), va = sa == null || sa === "" ? null : f(b(sa, ta)), wa = {};
+if (ua >= ta - 0.005) return { erro: ia[r(pa)] + " tem " + Y(ta) + " m: a altura inicial (" + Y(ua) + " m) passa do topo." };
+if (va != null && va >= ta - 0.005) va = null;
+if (va != null && va - ua < 0.01) return { erro: "A altura final (" + Y(va) + " m) precisa ser maior que a inicial (" + Y(ua) + " m)." };
+if (ua > 0) wa.de = ua; if (va != null) wa.ate = va; return wa;
 }
-function ea(ia, ja, ka, la, ma) {
-la = la || {}; if (!v(ia, ja)) return { erro: "Esta face não recebe revestimento." };
-var na = la.camada && ia.revests && ia.revests[ja + "|" + la.camada], oa = da(ia, ja, la.de, la.ate); if (oa.erro) return oa;
-var pa = ((la.ate != null && la.ate !== "") || b(la.de, 0) > 0) && aa(ia, ja) != null;
-if (!na && !ka.rev && !pa) { var qa = { op: "pintar", id: ia.id, face: ja, regiao: la.regiao || 0, material: ka.material }; if (ka.codigo) qa.codigo = ka.codigo; return { op: qa }; }
-var ra = C(ia, ja), sa = { op: "pintar", id: ia.id, face: ja, regiao: x, camada: na ? la.camada : ca(ia, ja, ma), material: ka.material };
-if (ka.codigo) sa.codigo = ka.codigo; if (ka.rev) sa.rev = z(ka.rev);
-if (na && !pa) { ["de", "ate", "forma"].forEach(function (ta) { if (na[ta] != null) sa[ta] = na[ta]; }); } else { if (oa.de != null) sa.de = oa.de; if (oa.ate != null) sa.ate = oa.ate; }
-sa.ordem = na ? b(na.ordem, 0) : (ra.length ? Math.min.apply(null, ra) - 1 : 1);
-return { op: sa, camada: sa.camada, trocou: !!na };
+function la(pa, qa, ra, sa, ta) {
+sa = sa || {}; if (!w(pa, qa)) return { erro: "Esta face não recebe revestimento." };
+var ua = sa.camada && pa.revests && pa.revests[qa + "|" + sa.camada], va = ka(pa, qa, sa.de, sa.ate); if (va.erro) return va;
+var wa = ((sa.ate != null && sa.ate !== "") || b(sa.de, 0) > 0) && ha(pa, qa) != null;
+if (!ua && !ra.rev && !wa) { var xa = { op: "pintar", id: pa.id, face: qa, regiao: sa.regiao || 0, material: ra.material }; if (ra.codigo) xa.codigo = ra.codigo; return { op: xa }; }
+var ya = J(pa, qa), za = { op: "pintar", id: pa.id, face: qa, regiao: E, camada: ua ? sa.camada : ja(pa, qa, ta), material: ra.material };
+if (ra.codigo) za.codigo = ra.codigo; if (ra.rev) za.rev = G(ra.rev);
+if (ua && !wa) { ["de", "ate", "forma"].forEach(function (Aa) { if (ua[Aa] != null) za[Aa] = ua[Aa]; }); } else { if (va.de != null) za.de = va.de; if (va.ate != null) za.ate = va.ate; }
+za.ordem = ua ? b(ua.ordem, 0) : (ya.length ? Math.min.apply(null, ya) - 1 : 1);
+return { op: za, camada: za.camada, trocou: !!ua };
 }
-function fa(ia, ja, ka, la) {
-var ma = da(ia, ja, ka.de, ka.ate); if (ma.erro) return ma;
-if (ka.forma && l() && !l().valida(ka.forma)) return { erro: "O contorno não pôde ser lido. Refaça a forma." };
-var na = ka.camada && ia.revests && ia.revests[ja + "|" + ka.camada], oa = C(ia, ja);
-var pa = { op: "pintar", id: ia.id, face: ja, regiao: x, camada: na ? ka.camada : ca(ia, ja, la), material: ka.material };
-if (ka.codigo) pa.codigo = ka.codigo; if (ka.rev) pa.rev = z(ka.rev); if (ma.de != null) pa.de = ma.de; if (ma.ate != null) pa.ate = ma.ate; if (ka.forma) pa.forma = ka.forma;
-pa.ordem = na ? b(na.ordem, 0) : (oa.length ? Math.max.apply(null, oa) + 1 : 1);
-if (ka.topo != null) { oa = C({ revests: B(ia.revests, ja + "|" + (ka.camada || "")) }, ja); if (oa.length) pa.ordem = ka.topo ? Math.max(na ? pa.ordem : -Infinity, Math.max.apply(null, oa) + 1) : Math.min(na ? pa.ordem : Infinity, Math.min.apply(null, oa) - 1); }
-if (na || ka.regiao == null) return { op: pa, camada: pa.camada };
-return { op: { op: "lote", id: typeof la === "function" ? la("l") : "l" + Date.now().toString(36), origem: "modificar", pedido: "Delimitar " + ka.material, ops: [{ op: "removerPintura", id: ia.id, face: ja, regiao: ka.regiao }, pa] }, camada: pa.camada };
+function ma(pa, qa, ra, sa) {
+var ta = ka(pa, qa, ra.de, ra.ate); if (ta.erro) return ta;
+if (ra.forma && l() && !l().valida(ra.forma)) return { erro: "O contorno não pôde ser lido. Refaça a forma." };
+var ua = ra.camada && pa.revests && pa.revests[qa + "|" + ra.camada], va = J(pa, qa);
+var wa = { op: "pintar", id: pa.id, face: qa, regiao: E, camada: ua ? ra.camada : ja(pa, qa, sa), material: ra.material };
+if (ra.codigo) wa.codigo = ra.codigo; if (ra.rev) wa.rev = G(ra.rev); if (ta.de != null) wa.de = ta.de; if (ta.ate != null) wa.ate = ta.ate; if (ra.forma) wa.forma = ra.forma;
+wa.ordem = ua ? b(ua.ordem, 0) : (va.length ? Math.max.apply(null, va) + 1 : 1);
+if (ra.topo != null) { va = J({ revests: I(pa.revests, qa + "|" + (ra.camada || "")) }, qa); if (va.length) wa.ordem = ra.topo ? Math.max(ua ? wa.ordem : -Infinity, Math.max.apply(null, va) + 1) : Math.min(ua ? wa.ordem : Infinity, Math.min.apply(null, va) - 1); }
+if (ua || ra.regiao == null) return { op: wa, camada: wa.camada };
+return { op: { op: "lote", id: typeof sa === "function" ? sa("l") : "l" + Date.now().toString(36), origem: "modificar", pedido: "Delimitar " + ra.material, ops: [{ op: "removerPintura", id: pa.id, face: qa, regiao: ra.regiao }, wa] }, camada: wa.camada };
 }
-function ga(ia, ja) {
-var ka = {}, la, ma; for (la in ia) ka[la] = ia[la];
-ka.revests = {}; for (la in (ia.revests || {})) ka.revests[la] = ia.revests[la];
-if (ja.camada != null) return D(ja, ka) ? { c: ka, camada: ja.camada } : null;
-var na = d(ka.divFaces && ka.divFaces[ja.face]), oa = ja.regiao || 0, pa = { material: e(ja.material) }; ma = C(ia, ja.face); pa.ordem = ma.length ? Math.min.apply(null, ma) - 1 : 0;
-if (oa > 0) pa.de = na[oa - 1]; if (oa < na.length) pa.ate = na[oa];
-ka.revests[ja.face + "|previa"] = pa; return { c: ka, camada: "previa" };
+function na(pa, qa) {
+var ra = {}, sa, ta; for (sa in pa) ra[sa] = pa[sa];
+ra.revests = {}; for (sa in (pa.revests || {})) ra.revests[sa] = pa.revests[sa];
+if (qa.camada != null) return K(qa, ra) ? { c: ra, camada: qa.camada } : null;
+var ua = d(ra.divFaces && ra.divFaces[qa.face]), va = qa.regiao || 0, wa = { material: e(qa.material) }; ta = J(pa, qa.face); wa.ordem = ta.length ? Math.min.apply(null, ta) - 1 : 0;
+if (va > 0) wa.de = ua[va - 1]; if (va < ua.length) wa.ate = ua[va];
+ra.revests[qa.face + "|previa"] = wa; return { c: ra, camada: "previa" };
 }
-var ha = {
-opAplicar: ea, opDelimitar: fa, simular: ga, alturaDaFace: aa, pontoNaFace: V, camadaEm: X, alturaDaParede: $, revOk: y, copiaRev: z, rotuloAplic: S, REG_APLIC: x, faceOk: v,
-requadros: _,
-quadsPlatibanda: Z, areaPilar: P, normalPilar: K, tipoDe: q,
-MATERIAIS: n, FACES: o, ROTULO_FACE: p, OPS: s, MAX_CORTES: t,
-corDe: u, validaOp: E, aplicarOp: F, registrar: H,
-faixa: I, areaFaixaParede: J, regioes: Q, servicosOrc: T, faceDoPonto: U, desenhoRegiao: Y
+var oa = {
+opAplicar: la, opDelimitar: ma, simular: na, alturaDaFace: ha, pontoNaFace: aa, camadaEm: ca, alturaDaParede: ga, revOk: F, copiaRev: G, rotuloAplic: Z, REG_APLIC: E, faceOk: w,
+requadros: fa, FACES_EXTRA: o, topoPlano: y, contornoTopo: A, falsaPonta: C, pontaUnida: z,
+quadsPlatibanda: ea, areaPilar: W, normalPilar: R, tipoDe: r,
+MATERIAIS: n, FACES: p, ROTULO_FACE: q, OPS: t, MAX_CORTES: u,
+corDe: v, validaOp: L, aplicarOp: M, registrar: O,
+faixa: P, areaFaixaParede: Q, regioes: X, servicosOrc: _, faceDoPonto: $, desenhoRegiao: da
 };
-if (a.BimEdit) H(a.BimEdit);
-a.BimPintar = ha;
-if (typeof module !== "undefined" && module.exports) module.exports = ha;
+if (a.BimEdit) O(a.BimEdit);
+a.BimPintar = oa;
+if (typeof module !== "undefined" && module.exports) module.exports = oa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

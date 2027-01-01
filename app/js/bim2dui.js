@@ -1,4 +1,4 @@
-/*RA:90b19a172aeb46da50dffd4aa8f11a11:4ff1b1fd9d5dbb112ea1fa04d74bfc48*/
+/*RA:7123bbde408ec0f6f2a5ae663455c805:0bb5bec2278456fa1c7551e32dae0942*/
 (function (a) {
 "use strict";
 function b() { return a.Desenho2D; }
@@ -209,6 +209,7 @@ var A = c() && c().editarEstado ? c().editarEstado() : null, B = a.BimCotas;
 if (A && A.estado && B && B.vistaTemCotasArq && B.vistaTemCotasArq(A.estado, y && y.raizAnotacao && a.BimVistasDisc && a.BimVistasDisc.ehAuto(i) ? y.raizAnotacao(i) : i)) { var C = {}; Object.keys(z).forEach(function (D) { C[D] = z[D]; }); C.cotas = false; z = C; }
 } catch (D) { }
 if (a.BimGrafico) z = a.BimGrafico.vestirVista(z);
+if (a.BimAparencia) z = a.BimAparencia.vestirVista(z);
 if (y && y.vestirVisual) z = y.vestirVisual(i, z);
 return z;
 },

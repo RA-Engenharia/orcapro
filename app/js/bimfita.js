@@ -1,4 +1,4 @@
-/*RA:b9df6a2002aa615dd52b35cce958d890:c1192f01ba0001c1be1f6139822c2e86*/
+/*RA:ba9e70fc2605483f0a4e1cb3065b0e32:6c818c3e3df2fb437d98af46c8a1d8e5*/
 (function (a) {
 "use strict";
 function b(ua) { return Object.prototype.toString.call(ua) === "[object Array]" ? ua : []; }
@@ -129,7 +129,7 @@ var D = [
 { nome: "Apresentação", ids: ["cena", "twvivo", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
 { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
 { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
-{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "fx-tema-desenho", "fx-interface", "nova-vista", "max-3d", "janela-3d", "navegador-org"] }
+{ nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "fx-tema-desenho", "tela-revit", "fx-interface", "nova-vista", "max-3d", "janela-3d", "navegador-org"] }
 ];
 var E = [
 { nome: "Folhas", ids: ["nova-folha", "duplicar-folha", "excluir-folha", "posicionar-vista", "fx-titulo-folha", "fx-carimbo", "gerar-pranchas", "revisoes-folha", "lista-folhas", "lista-vistas", "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias", "prancha-viva"] },

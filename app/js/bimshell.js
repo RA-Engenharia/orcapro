@@ -1,4 +1,4 @@
-/*RA:c1f125f4b5c025af2e455c9357d8a4b2:9b6f28336fcb3a4de6db650895208496*/
+/*RA:d2a9ae0af644c2a412a19ecc0cd6508d:b9e00a6e3667f2249c51ba96c31f9b93*/
 (function (a) {
 "use strict";
 function b(l, m, n) {
@@ -62,6 +62,7 @@ q.id = "bimpd";
 q.setAttribute("data-rv-tema", m.tema === "escuro" ? "escuro" : "claro");
 q.setAttribute("data-rv-desenho", this.temaDesenho());
 this._raiz = q;
+try { if (a.BimAparencia) a.BimAparencia.marcar(); } catch (I) {}
 q.appendChild(this._titulo(m));
 q.appendChild(this._abas());
 q.appendChild(b("div", "rv-fita"));

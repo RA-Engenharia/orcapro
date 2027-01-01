@@ -1,4 +1,4 @@
-/*RA:34c95d49f9de765dd7f5c5aa2d2db3c9:161e3d891d4e5e0faa1fc200d2ff2b6c*/
+/*RA:062d534cefd497469e0b7251d32c1059:6cf5057eb9cdd9b1da84d9c082fd0c76*/
 .bim-revit {
   --rv-titulo-bg: #2f2f2f;
   --rv-titulo-tx: #f0f0f0;
@@ -1086,3 +1086,9 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .bvz-item:hover { border-color: var(--linha-forte); }
 .bvz-item:focus-visible { outline: 3px solid var(--aco-claro); outline-offset: 2px; }
 .bvz-item[aria-selected="true"] { border-color: var(--aco); box-shadow: 0 0 0 2px var(--aco); }
+.bim-revit[data-rv-tela-revit] .bim-grade > .bim-tela.bim-tela-2d { --d2-t-esq: var(--d2-tinta); --d2-t-cob: var(--d2-tinta); --d2-t-esc: var(--d2-tinta); --d2-t-lou: var(--d2-tinta); --d2-t-piso: var(--d2-tinta); --d2-acima: var(--d2-tinta); }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg [data-cat]:is([style*="#7d838a"], [style*="rgb(125, 131, 138)"], [style*="#8d918e"], [style*="rgb(141, 145, 142)"], [style*="#858b90"], [style*="rgb(133, 139, 144)"], [style*="#9aa0a6"], [style*="rgb(154, 160, 166)"], [style*="#7f8c80"], [style*="rgb(127, 140, 128)"], [style*="#2f3338"], [style*="rgb(47, 51, 56)"], [style*="#3d4248"], [style*="rgb(61, 66, 72)"], [style*="#4a4f55"], [style*="rgb(74, 79, 85)"], [style*="#5f656c"], [style*="rgb(95, 101, 108)"], [style*="#6b7178"], [style*="rgb(107, 113, 120)"]) { stroke: var(--d2-tinta) !important; }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg :is(path, rect, polygon):is([fill^="url(#d2-nm-alv"], [fill="#dcdcdc"], [fill="#efefef"]) { fill: var(--d2-papel); }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg .d2-p6-sobre[fill="url(#d2-nm-alv-s)"] { fill: none; }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg .d2-cota line[data-mm="0.3"] { shape-rendering: crispEdges; }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg :is(.d2-titulo, .d2-norte, .d2-norte-c, .d2-norte-p, .d2-proj-legenda) { display: none; }

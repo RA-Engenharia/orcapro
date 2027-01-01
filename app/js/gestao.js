@@ -1,4 +1,4 @@
-/*RA:971a7922200bf43d32ca6231dc31d143:98b239af8319973f2db480beba54b875*/
+/*RA:027085140020c44135e4f8ed91e92703:7ef1a14ecf7c021e67a7f16d346394e5*/
 (function (a) {
 "use strict";
 var b = a.FinStatus;
@@ -6939,6 +6939,7 @@ try { if (window.AlvModulo) AlvModulo.registrar(V, T); } catch (Y) {}
 try { if (window.BimRender) BimRender.registrar(V, T); } catch (Y) {}
 try { if (window.BimCenaUI) BimCenaUI.registrar(V, T); } catch (Y) {}
 try { if (window.UnrealExportUI) UnrealExportUI.registrar(V); } catch (Y) {}
+try { if (window.BimAparencia) BimAparencia.registrar(V); } catch (Y) {}
 try { if (window.BimTwinmotion && BimTwinmotion.registrar) BimTwinmotion.registrar(V); } catch (Y) {}
 try { if (window.BimMateriaisUI) BimMateriaisUI.registrar(V, T); } catch (Y) {}
 try { if (window.BimMetalUI) BimMetalUI.registrar(V, T); } catch (Y) {}

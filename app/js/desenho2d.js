@@ -1,4 +1,4 @@
-/*RA:e04bc399dcd455cee4447da249be465c:e9e301accd243eeadec7a0c5d2d57bc5*/
+/*RA:b7df54430f828debd25dc192bac5c62c:d1493d2a8d9125f1b06250a81311c082*/
 (function (a) {
 "use strict";
 var b = {
@@ -359,56 +359,57 @@ return '<text x="0" y="0" font-size="100"' + (qd ? ' text-anchor="' + qd + '"' :
 function qa(ld, md, nd, od) {
 var pd = md.escala / 1000, qd = md.textoCota * pd, rd = 3 * pd, sd = 2 * pd, td = 1.5 * pd;
 var ud = md.corCotas ? ' style="stroke:' + md.corCotas + '"' : "", vd = md.corCotas ? ' style="fill:' + md.corCotas + '"' : "";
-var wd = "", xd = ha(Z(ld.valor, md)), yd = (ld.a + ld.b) / 2, zd = ld.linha >= ld.base ? 1 : -1;
-var Ad = String(Z(ld.valor, md)).length * qd * 0.56, Bd = Ad + qd * 0.5 > Math.abs(ld.b - ld.a), Cd = Math.max(ld.a, ld.b), Dd = Math.min(ld.a, ld.b);
-var Ed = null;
-if (Bd && od) {
-var Fd = ld.eixo + "|" + Math.round(ld.linha * 1e4) + "|2", Gd = od[Fd] || (od[Fd] = []), Hd = qd * 0.25;
-if (!Gd.some(function (Vd) { return yd - Ad / 2 - Hd < Vd[1] && yd + Ad / 2 + Hd > Vd[0]; })) {
-Gd.push([yd - Ad / 2, yd + Ad / 2]); Bd = false;
-Ed = zd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716;
+var wd = md.afastaCota > 0 ? +md.afastaCota : 0.8, xd = md.afastaCota > 0 ? ' data-mm="' + md.penaCotaMm + '"' : "", yd = md.afastaCota > 0 ? ' data-mm="' + md.penaTiqueMm + '"' : "";
+var zd = "", Ad = ha(Z(ld.valor, md)), Bd = (ld.a + ld.b) / 2, Cd = ld.linha >= ld.base ? 1 : -1;
+var Dd = String(Z(ld.valor, md)).length * qd * 0.56, Ed = Dd + qd * 0.5 > Math.abs(ld.b - ld.a), Fd = Math.max(ld.a, ld.b), Gd = Math.min(ld.a, ld.b);
+var Hd = null;
+if (Ed && od) {
+var Id = ld.eixo + "|" + Math.round(ld.linha * 1e4) + "|2", Jd = od[Id] || (od[Id] = []), Kd = qd * 0.25;
+if (!Jd.some(function (Yd) { return Bd - Dd / 2 - Kd < Yd[1] && Bd + Dd / 2 + Kd > Yd[0]; })) {
+Jd.push([Bd - Dd / 2, Bd + Dd / 2]); Ed = false;
+Hd = Cd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716;
 }
 }
-if (Bd) yd = Cd + rd + qd * 0.4 + Ad / 2;
-var Id = false, Jd = ld.eixo + "|" + Math.round(ld.linha * 1e4), Kd = qd * 0.3;
-if (od && Ed === null) {
-var Ld = od[Jd] || (od[Jd] = []);
-var Md = function (Vd) { return Ld.some(function (Wd) { return Vd - Ad / 2 - Kd < Wd[1] && Vd + Ad / 2 + Kd > Wd[0]; }); };
-if (Bd && Md(yd)) {
-var Nd = Dd - rd - qd * 0.4 - Ad / 2;
-if (!Md(Nd)) yd = Nd;
-else if (md.letraMin) { yd = (ld.a + ld.b) / 2; Bd = false; Id = true; Ed = zd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716; }
-else { var Od = yd; for (var Pd = 0; Pd < 40 && Md(Od); Pd++) Od += Ad * 0.5 + Kd; yd = Od; }
+if (Ed) Bd = Fd + rd + qd * 0.4 + Dd / 2;
+var Ld = false, Md = ld.eixo + "|" + Math.round(ld.linha * 1e4), Nd = qd * 0.3;
+if (od && Hd === null) {
+var Od = od[Md] || (od[Md] = []);
+var Pd = function (Yd) { return Od.some(function (Zd) { return Yd - Dd / 2 - Nd < Zd[1] && Yd + Dd / 2 + Nd > Zd[0]; }); };
+if (Ed && Pd(Bd)) {
+var Qd = Gd - rd - qd * 0.4 - Dd / 2;
+if (!Pd(Qd)) Bd = Qd;
+else if (md.letraMin) { Bd = (ld.a + ld.b) / 2; Ed = false; Ld = true; Hd = Cd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716; }
+else { var Rd = Bd; for (var Sd = 0; Sd < 40 && Pd(Rd); Sd++) Rd += Dd * 0.5 + Nd; Bd = Rd; }
 }
-if (!Id) Ld.push([yd - Ad / 2, yd + Ad / 2]);
+if (!Ld) Od.push([Bd - Dd / 2, Bd + Dd / 2]);
 }
-var Qd = vd; if (md.letraMin) Qd += ' data-d2-alvo="' + (ld.eixo === "h" ? ia((ld.a + ld.b) / 2) + " " + ia(ld.linha) : ia(ld.linha) + " " + ia((ld.a + ld.b) / 2)) + '"';
-function Rd(Vd, Wd, Xd, Yd, Zd) { return '<line x1="' + ia(Vd) + '" y1="' + ia(Wd) + '" x2="' + ia(Xd) + '" y2="' + ia(Yd) + '" stroke-width="' + Zd + '" ' + ka + ud + "/>"; }
-function Sd(Vd, Wd, Xd) {
-if (md.marcaCota === "ponto") return '<circle cx="' + ia(Vd) + '" cy="' + ia(Wd) + '" r="' + ia(0.7 * pd) + '" class="d2-cota-pt"' + vd + "/>";
+var Td = vd; if (md.letraMin) Td += ' data-d2-alvo="' + (ld.eixo === "h" ? ia((ld.a + ld.b) / 2) + " " + ia(ld.linha) : ia(ld.linha) + " " + ia((ld.a + ld.b) / 2)) + '"';
+function Ud(Yd, Zd, _d, $d, ae, be) { return '<line x1="' + ia(Yd) + '" y1="' + ia(Zd) + '" x2="' + ia(_d) + '" y2="' + ia($d) + '" stroke-width="' + ae + '"' + (be || xd) + " " + ka + ud + "/>"; }
+function Vd(Yd, Zd, _d) {
+if (md.marcaCota === "ponto") return '<circle cx="' + ia(Yd) + '" cy="' + ia(Zd) + '" r="' + ia(0.7 * pd) + '" class="d2-cota-pt"' + vd + "/>";
 if (md.marcaCota === "seta") {
-var Yd = 2.6 * pd, Zd = 0.9 * pd, _d = Math.cos(Xd), $d = Math.sin(Xd);
-var ae = [Vd - _d * Yd - $d * Zd, Wd - $d * Yd + _d * Zd], be = [Vd - _d * Yd + $d * Zd, Wd - $d * Yd - _d * Zd];
-return '<path d="M' + ia(Vd) + " " + ia(Wd) + "L" + ia(ae[0]) + " " + ia(ae[1]) + "L" + ia(be[0]) + " " + ia(be[1]) + 'Z" class="d2-cota-pt"' + vd + "/>";
+var $d = 2.6 * pd, ae = 0.9 * pd, be = Math.cos(_d), ce = Math.sin(_d);
+var de = [Yd - be * $d - ce * ae, Zd - ce * $d + be * ae], ee = [Yd - be * $d + ce * ae, Zd - ce * $d - be * ae];
+return '<path d="M' + ia(Yd) + " " + ia(Zd) + "L" + ia(de[0]) + " " + ia(de[1]) + "L" + ia(ee[0]) + " " + ia(ee[1]) + 'Z" class="d2-cota-pt"' + vd + "/>";
 }
-return Rd(Vd - td * 0.7071, Wd + td * 0.7071, Vd + td * 0.7071, Wd - td * 0.7071, nd.marca);
+return Ud(Yd - td * 0.7071, Zd + td * 0.7071, Yd + td * 0.7071, Zd - td * 0.7071, nd.marca, yd);
 }
 if (ld.eixo === "h") {
-var Td = ld.linha;
-wd += Rd(ld.a, ld.base + zd * sd, ld.a, Td + zd * rd, nd.cota) + Rd(ld.b, ld.base + zd * sd, ld.b, Td + zd * rd, nd.cota);
-wd += Rd(ld.a - (md.marcaCota === "obliquo" ? rd : 0), Td, ld.b + (md.marcaCota === "obliquo" ? rd : 0), Td, nd.cota);
-if (Bd) wd += yd > Cd ? Rd(Cd, Td, yd + Ad / 2, Td, nd.cota) : Rd(yd - Ad / 2, Td, Dd, Td, nd.cota);
-wd += Sd(ld.a, Td, Math.PI) + Sd(ld.b, Td, 0);
-wd += pa(yd, Ed === null ? Td - 0.8 * pd : Td + Ed, qd, xd, "d2-cota-tx", "middle", 0, Qd);
+var Wd = ld.linha;
+zd += Ud(ld.a, ld.base + Cd * sd, ld.a, Wd + Cd * rd, nd.cota) + Ud(ld.b, ld.base + Cd * sd, ld.b, Wd + Cd * rd, nd.cota);
+zd += Ud(ld.a - (md.marcaCota === "obliquo" ? rd : 0), Wd, ld.b + (md.marcaCota === "obliquo" ? rd : 0), Wd, nd.cota);
+if (Ed) zd += Bd > Fd ? Ud(Fd, Wd, Bd + Dd / 2, Wd, nd.cota) : Ud(Bd - Dd / 2, Wd, Gd, Wd, nd.cota);
+zd += Vd(ld.a, Wd, Math.PI) + Vd(ld.b, Wd, 0);
+zd += pa(Bd, Hd === null ? Wd - wd * pd : Wd + Hd, qd, Ad, "d2-cota-tx", "middle", 0, Td);
 } else {
-var Ud = ld.linha;
-wd += Rd(ld.base + zd * sd, ld.a, Ud + zd * rd, ld.a, nd.cota) + Rd(ld.base + zd * sd, ld.b, Ud + zd * rd, ld.b, nd.cota);
-wd += Rd(Ud, ld.a - (md.marcaCota === "obliquo" ? rd : 0), Ud, ld.b + (md.marcaCota === "obliquo" ? rd : 0), nd.cota);
-if (Bd) wd += yd > Cd ? Rd(Ud, Cd, Ud, yd + Ad / 2, nd.cota) : Rd(Ud, yd - Ad / 2, Ud, Dd, nd.cota);
-wd += Sd(Ud, ld.a, -Math.PI / 2) + Sd(Ud, ld.b, Math.PI / 2);
-wd += pa(Ed === null ? Ud - 0.8 * pd : Ud + Ed, yd, qd, xd, "d2-cota-tx", "middle", -90, Qd);
+var Xd = ld.linha;
+zd += Ud(ld.base + Cd * sd, ld.a, Xd + Cd * rd, ld.a, nd.cota) + Ud(ld.base + Cd * sd, ld.b, Xd + Cd * rd, ld.b, nd.cota);
+zd += Ud(Xd, ld.a - (md.marcaCota === "obliquo" ? rd : 0), Xd, ld.b + (md.marcaCota === "obliquo" ? rd : 0), nd.cota);
+if (Ed) zd += Bd > Fd ? Ud(Xd, Fd, Xd, Bd + Dd / 2, nd.cota) : Ud(Xd, Bd - Dd / 2, Xd, Gd, nd.cota);
+zd += Vd(Xd, ld.a, -Math.PI / 2) + Vd(Xd, ld.b, Math.PI / 2);
+zd += pa(Hd === null ? Xd - wd * pd : Xd + Hd, Bd, qd, Ad, "d2-cota-tx", "middle", -90, Td);
 }
-return '<g class="d2-cota' + (ld.parcial ? " d2-parcial" : "") + '">' + wd + "</g>";
+return '<g class="d2-cota' + (ld.parcial ? " d2-parcial" : "") + '">' + zd + "</g>";
 }
 function ra(ld, md, nd) {
 var od = ld.b[0] - ld.a[0], pd = ld.b[1] - ld.a[1], qd = Math.sqrt(od * od + pd * pd); if (!(qd > 1e-6)) return "";
