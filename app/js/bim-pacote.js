@@ -6000,6 +6000,27 @@ xz[Gz.uuid] = new THREE.Matrix4().multiplyMatrices(zz.grupo.matrixWorld, Hz).toA
 });
 return xz;
 };
+e._folhasDePorta = function () {
+var xz = [], yz = Fj(); if (!yz) return xz;
+e.modelos.forEach(function (zz) {
+var Az = Gj(zz); if (!Az) return;
+var Bz = {}; (zz.elementos || []).forEach(function (Ez) { Bz[Ez.id] = String(Ez.tipo || '').toUpperCase(); });
+zz.grupo.updateMatrixWorld(true);
+var Cz = zz.grupo.matrixWorld, Dz = Cz.clone().invert();
+Object.keys(Az.portas).forEach(function (Ez) {
+var Fz = Az.portas[Ez];
+if (!(/porta|port[aã]o/i.test(String(Fz.categoria || '')) || /^IFCDOOR/.test(Bz[Fz.id] || ''))) return;
+Fz.folhas.forEach(function (Gz, Hz) {
+if (Gz.folha.movimento !== 'rotacao' && Gz.folha.movimento !== 'translacao') return;
+var Iz = function (Mz) { return new THREE.Matrix4().fromArray(Gz.folha.poseFn ? Gz.folha.poseFn(Mz) : yz.pose(Gz.folha, Mz)); }, Jz = Iz(0), Kz = Jz.clone().invert();
+var Lz = function (Mz) { return Cz.clone().multiply(Iz(Mz)).multiply(Kz).multiply(Dz).toArray(); };
+xz.push({ id: Fz.id, parte: Fz.parte || String(Hz), nome: Fz.nome || Fz.rotulo || '', meio: Lz(0.5), fim: Lz(1),
+malhas: Gz.malhas.map(function (Mz) { return { uuid: Mz.uuid, fechada: Cz.clone().multiply(Jz).multiply(Mz.userData._matFechada || Mz.matrix).toArray() }; }) });
+});
+});
+});
+return xz;
+};
 e._abrirFechar = Lj;
 e._portas = function () {
 var xz = [];

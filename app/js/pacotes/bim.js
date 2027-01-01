@@ -4954,458 +4954,561 @@ var f = 150;
 var g = 1e-4;
 var h = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCVALVE: 1, IFCWASTETERMINAL: 1 };
 var i = { IFCWALL: 1, IFCSLAB: 1, IFCCOVERING: 1, IFCCOLUMN: 1 };
-var j = { IFCBEAM: 1, IFCCOLUMN: 1 };
-function k() { return String((a && a.OrcaTwURL) || b).replace(/\/+$/, ""); }
-function l(V) {
-var W = String((V || (a && a.location) || {}).hostname || "").toLowerCase();
-return W === "localhost" || W === "127.0.0.1" || W === "[::1]" || W === "::1";
+var j = { porcelanato_acetinado_claro: 0.45 };
+var k = { IFCBEAM: 1, IFCCOLUMN: 1 };
+function l() { return String((a && a.OrcaTwURL) || b).replace(/\/+$/, ""); }
+function m(_) {
+var $ = String((_ || (a && a.location) || {}).hostname || "").toLowerCase();
+return $ === "localhost" || $ === "127.0.0.1" || $ === "[::1]" || $ === "::1";
 }
-function m(V) { for (var W = V; W; W = W.parent) if (W.visible === false && !(W.userData && W.userData._vgOc)) return false; return true; }
-function n(V) { return Array.isArray(V) ? V.map(n) : (V && V._vgBase ? V._vgBase : V); }
-function o(V) {
-if (V.revest) return "rev:" + V.revest.peca + ":" + V.revest.face + ":" + (V.revest.camada || "0");
-if (V.expressID != null) return String(V.expressID);
-if (V.acabPiso) return "piso:" + V.acabPiso;
-if (V.p4Pintura) return "pint:" + V.p4Pintura + ":" + (V.face || "") + ":" + (V.regiao || "") + (V.requadro ? ":requadro" : "");
+function n(_) { for (var $ = _; $; $ = $.parent) if ($.visible === false && !($.userData && $.userData._vgOc)) return false; return true; }
+function o(_) { return Array.isArray(_) ? _.map(o) : (_ && _._vgBase ? _._vgBase : _); }
+function p(_) {
+if (_.revest) return "rev:" + _.revest.peca + ":" + _.revest.face + ":" + (_.revest.camada || "0");
+if (_.expressID != null) return String(_.expressID);
+if (_.acabPiso) return "piso:" + _.acabPiso;
+if (_.p4Pintura) return "pint:" + _.p4Pintura + ":" + (_.face || "") + ":" + (_.regiao || "") + (_.requadro ? ":requadro" : "");
 return null;
 }
-var p = /(^|-)mob-(sofa|mesa|cadeira|poltrona|cama|criado|tapete|aparador|escrivaninha|banqueta|pufe|puff)|(^|-)lazer-(mesa|espreguic|guarda-sol|cadeira)|(^|-)pais-/;
-function q(V) { return V && V.famSolido ? String(V.famSolido).split(":")[0] : ""; }
-function r(V, W, X) {
-if (h[W.tipo]) return null;
-if (p.test(q(W))) return null;
-if (j[W.tipo] && X) return null;
-if (W.linhaDivisa) return null;
-if (W.tipo === "IFCLIGHTFIXTURE") return "luz";
-if (W.tipo === "IFCDOOR" || W.tipo === "IFCWINDOW") return "abertura";
-if (W.acabPiso) return "piso";
-if (W.p4Pintura) return "pintura";
-if (W.revest) return "revestimento";
+var q = /(^|-)mob-(sofa|mesa|cadeira|poltrona|cama|criado|tapete|aparador|escrivaninha|banqueta|pufe|puff)|(^|-)lazer-(mesa|espreguic|guarda-sol|cadeira)|(^|-)pais-/;
+function r(_) { return _ && _.famSolido ? String(_.famSolido).split(":")[0] : ""; }
+function s(_, $, aa) {
+if (h[$.tipo]) return null;
+if (q.test(r($))) return null;
+if (k[$.tipo] && aa) return null;
+if ($.linhaDivisa) return null;
+if ($.tipo === "IFCLIGHTFIXTURE") return "luz";
+if ($.tipo === "IFCDOOR" || $.tipo === "IFCWINDOW") return "abertura";
+if ($.acabPiso) return "piso";
+if ($.p4Pintura) return "pintura";
+if ($.revest) return "revestimento";
 return "fixo";
 }
-function s(V, W) {
-var X = V.color ? V.color.getHexString() : "000000";
-return (W ? W.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (V.name ? V.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + X +
-(V.opacity < 0.99 ? "_t" + Math.round(V.opacity * 100) : "") + (V.transmission > 0 ? "_vidro" : "");
+function t(_, $) {
+var aa = _.color ? _.color.getHexString() : "000000";
+return ($ ? $.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (_.name ? _.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + aa +
+(_.opacity < 0.99 ? "_t" + Math.round(_.opacity * 100) : "") + (_.transmission > 0 ? "_vidro" : "");
 }
-var t = /coz-ilha/;
-function u(V, W, X) {
-var Y = W.index ? W.toNonIndexed() : W.clone(), Z = Y.attributes.position, _ = [];
-for (var $ = 0; $ < Z.count; $ += 3) { var aa = (Z.getZ($) + Z.getZ($ + 1) + Z.getZ($ + 2)) / 3; if (aa <= X) _.push($); }
-if (!_.length) return null;
-var ba = new V.BufferGeometry();
-Object.keys(Y.attributes).forEach(function (ca) {
-var da = Y.attributes[ca], ea = da.itemSize, fa = new da.array.constructor(_.length * 3 * ea), ga = 0;
-_.forEach(function (ha) { for (var ia = 0; ia < 3; ia++) for (var ja = 0; ja < ea; ja++) fa[ga++] = da.array[(ha + ia) * ea + ja]; });
-ba.setAttribute(ca, new V.BufferAttribute(fa, ea, da.normalized));
+var u = /coz-ilha/;
+function v(_, $, aa) {
+var ba = $.index ? $.toNonIndexed() : $.clone(), ca = ba.attributes.position, da = [];
+for (var ea = 0; ea < ca.count; ea += 3) { var fa = (ca.getZ(ea) + ca.getZ(ea + 1) + ca.getZ(ea + 2)) / 3; if (fa <= aa) da.push(ea); }
+if (!da.length) return null;
+var ga = new _.BufferGeometry();
+Object.keys(ba.attributes).forEach(function (ha) {
+var ia = ba.attributes[ha], ja = ia.itemSize, ka = new ia.array.constructor(da.length * 3 * ja), la = 0;
+da.forEach(function (ma) { for (var na = 0; na < 3; na++) for (var oa = 0; oa < ja; oa++) ka[la++] = ia.array[(ma + na) * ja + oa]; });
+ga.setAttribute(ha, new _.BufferAttribute(ka, ja, ia.normalized));
 });
-return ba;
+return ga;
 }
-function v(V) {
-if (!V || typeof V !== "object") return null;
-var W = [];
-(Array.isArray(V.materiais) ? V.materiais : []).forEach(function (Y) {
-if (!Y || !Y.id || !Y.nome) return;
-var Z; try { Z = new RegExp(Y.id); } catch (_) { return; }
-W.push({ re: Z, ifc: Y.ifc || null, nome: String(Y.nome), cor: Y.cor ? parseInt(String(Y.cor).replace("#", ""), 16) : null, metal: Y.metal, rug: Y.rug });
+function w(_) {
+if (!_ || typeof _ !== "object") return null;
+var $ = [];
+(Array.isArray(_.materiais) ? _.materiais : []).forEach(function (ba) {
+if (!ba || !ba.id || !ba.nome) return;
+var ca; try { ca = new RegExp(ba.id); } catch (da) { return; }
+$.push({ re: ca, ifc: ba.ifc || null, nome: String(ba.nome), cor: ba.cor ? parseInt(String(ba.cor).replace("#", ""), 16) : null, metal: ba.metal, rug: ba.rug });
 });
-var X = V.trocas && typeof V.trocas === "object" ? V.trocas : null;
-return (W.length || (X && Object.keys(X).length)) ? { trocas: X, materiais: W } : null;
+var aa = _.trocas && typeof _.trocas === "object" ? _.trocas : null;
+return ($.length || (aa && Object.keys(aa).length)) ? { trocas: aa, materiais: $ } : null;
 }
-function w(V, W, X) {
-if (!V) return null;
-for (var Y = 0; Y < V.materiais.length; Y++) { var Z = V.materiais[Y]; if (Z.re.test(W) && (!Z.ifc || Z.ifc === X)) return Z; }
+function x(_, $, aa) {
+if (!_) return null;
+for (var ba = 0; ba < _.materiais.length; ba++) { var ca = _.materiais[ba]; if (ca.re.test($) && (!ca.ifc || ca.ifc === aa)) return ca; }
 return null;
 }
-function x(V, W, X, Y) {
-W.updateMatrixWorld(true);
-var Z = v(X);
-var _ = new V.Scene(), $ = {}, aa = new Map(), ba = 0, ca = 0;
-function da(la, ma, na) {
-var oa = la.uuid + (ma ? "|" + ma : "") + (na ? "|t" + na.join() : "");
-if (aa.has(oa)) return aa.get(oa);
-var pa = la.clone();
-["normalMap", "roughnessMap", "metalnessMap", "aoMap", "bumpMap", "emissiveMap", "lightMap", "displacementMap", "clearcoatMap", "clearcoatNormalMap", "clearcoatRoughnessMap", "transmissionMap", "thicknessMap"].forEach(function (ra) { if (pa[ra]) pa[ra] = null; });
-if (na) { pa.vertexColors = false; if (pa.color) { pa.color.r *= na[0]; pa.color.g *= na[1]; pa.color.b *= na[2]; } }
-[pa.color, pa.emissive].forEach(function (ra) { if (ra && ra.isColor) { var sa = !isFinite(ra.r) || !isFinite(ra.g) || !isFinite(ra.b), ta = ra === pa.color ? 0.8 : 0; if (sa) ra.setRGB(ta, ta, ta); ra.r = Math.min(1, Math.max(0, ra.r)); ra.g = Math.min(1, Math.max(0, ra.g)); ra.b = Math.min(1, Math.max(0, ra.b)); } });
-if ("attenuationDistance" in pa && !isFinite(pa.attenuationDistance)) pa.attenuationDistance = 1e6;
-if (Z && Z.trocas && pa.color) { var qa = pa.color.getHexString(); if (Z.trocas[qa]) pa.color.set("#" + Z.trocas[qa]); }
-pa.name = s(pa, ma); aa.set(oa, pa); return pa;
+function y(_, $, aa) {
+var ba = new _.Matrix4().fromArray(aa), ca = new _.Vector3(), da = new _.Quaternion(), ea = new _.Vector3(), fa = function (la) { return Math.round(la * 1e5) / 1e5; };
+ba.decompose(ca, da, ea);
+if (Math.abs(ea.x - 1) + Math.abs(ea.y - 1) + Math.abs(ea.z - 1) > 1e-3) return null;
+if (da.w < 0) da.set(-da.x, -da.y, -da.z, -da.w);
+var ga = Math.sqrt(da.x * da.x + da.y * da.y + da.z * da.z), ha = 2 * Math.atan2(ga, da.w);
+if (ha < 1e-3) return ca.length() < 1e-3 ? null : { mov: "corre", vetor: [fa(ca.x), fa(ca.y), fa(ca.z)] };
+var ia = new _.Vector3(da.x / ga, da.y / ga, da.z / ga);
+if (Math.PI - ha < 0.02) { var ja = new _.Quaternion().setFromRotationMatrix(new _.Matrix4().fromArray($)); if (ja.w < 0) ja.set(-ja.x, -ja.y, -ja.z, -ja.w); if (ja.x * ia.x + ja.y * ia.y + ja.z * ia.z < 0) ia.negate(); }
+if (Math.abs(ca.dot(ia)) > 1e-3) return null;
+var ka = ca.clone().multiplyScalar(0.5).add(ia.clone().cross(ca).multiplyScalar(0.5 / Math.tan(ha / 2)));
+return { mov: "giro", pivo: [ka.x, ka.y, ka.z], eixo: [fa(ia.x), fa(ia.y), fa(ia.z)], graus: fa(ha * 180 / Math.PI) };
 }
-var ea = {};
-W.traverse(function (la) {
-if (!la.isMesh || !la.geometry || !m(la)) return;
-var ma = la.userData || {}; if (ma.expressID == null || !t.test(String(ma.famSolido || ""))) return;
-la.geometry.computeBoundingBox(); var na = la.geometry.boundingBox; if (na.min.y < 0.8) return;
-var oa = String(ma.expressID); ea[oa] = Math.max(ea[oa] == null ? -1e9 : ea[oa], na.max.z - 0.2);
+function z(_, $) {
+var aa = {}, ba = 0;
+($ || []).forEach(function (ca) {
+var da = y(_, ca.meio, ca.fim); if (!da || !ca.malhas.length) return;
+var ea = { chave: "PORTA|" + ca.id + "|" + ca.parte, nome: ca.nome || "", id: String(ca.id), mov: da }; ba++;
+ca.malhas.forEach(function (fa) { aa[fa.uuid] = { folha: ea, fechada: fa.fechada }; });
 });
-var fa = [], ga = function (la) { la.geometry.computeBoundingBox(); return la.geometry.boundingBox.clone().applyMatrix4(la.matrixWorld); };
-W.traverse(function (la) { if (la.isMesh && la.geometry && m(la) && la.userData && la.userData.tipo === "IFCWALL" && !la.isInstancedMesh) fa.push(ga(la).expandByScalar(0.02)); });
-function ha(la) {
-if (la.isInstancedMesh) return false;
-var ma = ga(la);
-for (var na = 0; na < fa.length; na++) if (fa[na].containsBox(ma)) return true;
+return { de: aa, total: ba };
+}
+function A(_, $, aa, ba, ca, da) {
+$.updateMatrixWorld(true);
+var ea = w(aa);
+var fa = new _.Scene(), ga = {}, ha = {}, ia = new Map(), ja = 0, ka = 0;
+function la(ta, ua, va) {
+var wa = ta.uuid + (ua ? "|" + ua : "") + (va ? "|t" + va.join() : "");
+if (ia.has(wa)) return ia.get(wa);
+var xa = ta.clone();
+["normalMap", "roughnessMap", "metalnessMap", "aoMap", "bumpMap", "emissiveMap", "lightMap", "displacementMap", "clearcoatMap", "clearcoatNormalMap", "clearcoatRoughnessMap", "transmissionMap", "thicknessMap"].forEach(function (Ba) {
+if (!xa[Ba]) return;
+if (Ba === "normalMap" && ca && ca.normal) return;
+if (Ba === "roughnessMap" && ca && ca.rugosidade) return;
+xa[Ba] = null;
+});
+var ya = ta.userData || {}, za = j[(ya.tex && ya.tex.slug) || ""];
+if (za != null) xa.roughnessMap = null;
+if (ta.roughnessMap && !xa.roughnessMap && xa.roughness === 1) xa.roughness = za != null ? za : (ya._fis && ya._fis.r >= 0 && ya._fis.r < 1 ? ya._fis.r : 0.85);
+if (xa.roughnessMap) xa.metalnessMap = xa.roughnessMap;
+if (va) { xa.vertexColors = false; if (xa.color) { xa.color.r *= va[0]; xa.color.g *= va[1]; xa.color.b *= va[2]; } }
+[xa.color, xa.emissive].forEach(function (Ba) { if (Ba && Ba.isColor) { var Ca = !isFinite(Ba.r) || !isFinite(Ba.g) || !isFinite(Ba.b), Da = Ba === xa.color ? 0.8 : 0; if (Ca) Ba.setRGB(Da, Da, Da); Ba.r = Math.min(1, Math.max(0, Ba.r)); Ba.g = Math.min(1, Math.max(0, Ba.g)); Ba.b = Math.min(1, Math.max(0, Ba.b)); } });
+if ("attenuationDistance" in xa && !isFinite(xa.attenuationDistance)) xa.attenuationDistance = 1e6;
+if (ea && ea.trocas && xa.color) { var Aa = xa.color.getHexString(); if (ea.trocas[Aa]) xa.color.set("#" + ea.trocas[Aa]); }
+xa.name = t(xa, ua); ia.set(wa, xa); return xa;
+}
+var ma = {};
+$.traverse(function (ta) {
+if (!ta.isMesh || !ta.geometry || !n(ta)) return;
+var ua = ta.userData || {}; if (ua.expressID == null || !u.test(String(ua.famSolido || ""))) return;
+ta.geometry.computeBoundingBox(); var va = ta.geometry.boundingBox; if (va.min.y < 0.8) return;
+var wa = String(ua.expressID); ma[wa] = Math.max(ma[wa] == null ? -1e9 : ma[wa], va.max.z - 0.2);
+});
+var na = [], oa = function (ta) { ta.geometry.computeBoundingBox(); return ta.geometry.boundingBox.clone().applyMatrix4(ta.matrixWorld); };
+$.traverse(function (ta) { if (ta.isMesh && ta.geometry && n(ta) && ta.userData && ta.userData.tipo === "IFCWALL" && !ta.isInstancedMesh) na.push(oa(ta).expandByScalar(0.02)); });
+function pa(ta) {
+if (ta.isInstancedMesh) return false;
+var ua = oa(ta);
+for (var va = 0; va < na.length; va++) if (na[va].containsBox(ua)) return true;
 return false;
 }
-var ia = {};
-W.traverse(function (la) { if (la.isMesh && la.userData && la.userData.acabPiso && m(la) && !Array.isArray(la.material)) ia[String(la.userData.acabPiso)] = n(la.userData._p10orig || la.material); });
-W.traverse(function (la) {
-if (!la.isMesh || !la.geometry || !m(la)) return;
-var ma = la.userData || {}, na = o(ma); if (!na) return;
-var oa = r(na, ma, j[ma.tipo] ? ha(la) : false); if (!oa) return;
-var pa = la.geometry;
-if (ea[na] != null && t.test(q(ma))) {
-var qa = ea[na]; pa.computeBoundingBox();
-if (pa.boundingBox.min.z > qa) return;
-if (pa.boundingBox.max.z > qa) { pa = u(V, pa, qa); if (!pa) return; }
+var qa = {};
+$.traverse(function (ta) { if (ta.isMesh && ta.userData && ta.userData.acabPiso && n(ta) && !Array.isArray(ta.material)) qa[String(ta.userData.acabPiso)] = o(ta.userData._p10orig || ta.material); });
+$.traverse(function (ta) {
+if (!ta.isMesh || !ta.geometry || !n(ta)) return;
+var ua = da ? da.de[ta.uuid] : null; if (da && !!ua !== (da.modo === "so")) return;
+var va = ta.userData || {}, wa = p(va); if (!wa) return;
+var xa = s(wa, va, k[va.tipo] ? pa(ta) : false); if (!xa) return;
+var ya = ta.geometry;
+if (ma[wa] != null && u.test(r(va))) {
+var za = ma[wa]; ya.computeBoundingBox();
+if (ya.boundingBox.min.z > za) return;
+if (ya.boundingBox.max.z > za) { ya = v(_, ya, za); if (!ya) return; }
 }
-var ra = $[na];
-if (!ra) {
-ra = new V.Group(); ra.name = na;
-ra.userData = { ra_id: na, ra_cat: oa, ra_tipo: ma.tipo || "" };
-_.add(ra); $[na] = ra; ca++;
+var Aa = ua ? ua.folha.chave : wa, Ba = ha[Aa];
+if (!Ba) {
+Ba = new _.Group(); Ba.name = Aa;
+Ba.userData = { ra_id: wa, ra_cat: xa, ra_tipo: va.tipo || "" };
+if (ua) {
+var Ca = ua.folha.mov; Ba.userData.ra_porta = { id: ua.folha.id, nome: ua.folha.nome, mov: Ca.mov, pivo: Ca.pivo || null, eixo: Ca.eixo || null, graus: Ca.graus || 0, vetor: Ca.vetor || null };
+if (Ca.pivo) Ba.position.fromArray(Ca.pivo);
 }
-var sa = [];
-if (la.isInstancedMesh) {
-var ta = new V.Matrix4();
-for (var ua = 0; ua < la.count; ua++) { la.getMatrixAt(ua, ta); sa.push(new V.Matrix4().multiplyMatrices(la.matrixWorld, ta)); }
-} else sa.push(la.matrixWorld.clone());
-var va = n(ma._p10orig || la.material); if (!va) return;
-if (/(^|-)mob-rack-tv/.test(q(ma)) && [].concat(va).some(function (Ja) { return Ja && Ja.color && Ja.color.getHexString() === "0b0c0e"; })) return;
-var wa = (oa === "piso" || oa === "pintura" || i[ma.tipo]) ? na : null;
-if (oa === "revestimento") wa = "rev:" + (ma.revest.item || ma.revest.material) + (ma.revest.papel === "fundo" ? ":junta" : "");
-if (ma.rodapePiso != null) { wa = "piso:" + ma.rodapePiso; if (ia[String(ma.rodapePiso)]) va = ia[String(ma.rodapePiso)]; }
-var xa = w(Z, na, ma.tipo); if (xa) wa = xa.nome;
-var ya = a.UnrealExport, za = pa.attributes.color;
-if (za && za.itemSize >= 3 && ya && ya.tonsDe && !xa && !Array.isArray(va) && va.vertexColors) {
-var Aa = pa.index ? pa.index.array : null, Ba = new Float32Array(za.count * 3), Ca; if (!Aa) { Aa = new Uint32Array(za.count); for (Ca = 0; Ca < Aa.length; Ca++) Aa[Ca] = Ca; }
-for (Ca = 0; Ca < za.count; Ca++) { Ba[Ca * 3] = za.getX(Ca); Ba[Ca * 3 + 1] = za.getY(Ca); Ba[Ca * 3 + 2] = za.getZ(Ca); }
-var Da = ya.tonsDe(Aa, Ba), Ea = new V.BufferGeometry(), Fa = new Uint32Array(Da.reduce(function (Ja, Ka) { return Ja + Ka.idx.length; }, 0)), Ga = 0;
-Object.keys(pa.attributes).forEach(function (Ja) { if (Ja !== "color") Ea.setAttribute(Ja, pa.attributes[Ja]); });
-Da.forEach(function (Ja, Ka) { Fa.set(Ja.idx, Ga); Ea.addGroup(Ga, Ja.idx.length, Ka); Ga += Ja.idx.length; });
-Ea.setIndex(new V.BufferAttribute(Fa, 1)); pa = Ea;
-va = Da.map(function (Ja) { return { base: va, cor: Ja.cor }; });
-var Ha = va.map(function (Ja) { return da(Ja.base, wa, Ja.cor); });
+fa.add(Ba); ha[Aa] = Ba; ka++;
 }
-var Ia = Ha || (Array.isArray(va) ? va.map(function (Ja, Ka) { return da(Ja, wa ? wa + (Ka ? "_" + Ka : "") : null); }) : da(va, wa)); Ha = null;
-if (xa) [].concat(Ia).forEach(function (Ja) {
-if (xa.cor != null && Ja.color) Ja.color.setHex(xa.cor);
-Ja.name = xa.nome;
-if (xa.metal != null && "metalness" in Ja) Ja.metalness = xa.metal;
-if (xa.rug != null && "roughness" in Ja) Ja.roughness = xa.rug;
-});
-sa.forEach(function (Ja) {
-var Ka = new V.Mesh(pa, Ia);
-Ja.decompose(Ka.position, Ka.quaternion, Ka.scale);
-Ka.name = na + "|" + (ma.parte || "") + "|" + (ma.famSolido ? String(ma.famSolido) : "") + "|" + (ba++);
-Ka.userData = { ra_id: na, ra_parte: ma.parte || "", ra_solido: ma.famSolido ? String(ma.famSolido) : "", ra_parteDe: ma.parteDe || "" };
-ra.add(Ka);
-});
-});
-var ja = 0;
-(Y || []).forEach(function (la) {
-if (!la || !la.posicao || !(la.fluxo > 0)) return;
-var ma = a.UnrealExport, na = new V.Object3D(); na.name = "LUZ|" + la.id; na.position.set(la.posicao[0], la.posicao[1], la.posicao[2]);
-na.userData = { ra_luz: { pos: [la.posicao[0], la.posicao[1], la.posicao[2]], id: String(la.id), nome: la.nome || "", circuito: la.comando || la.circuito || "", tipo: la.tipo === "painel" || la.tipo === "spot" ? la.tipo : "ponto", lm: la.fluxo, k: la.K, dir: ma && ma.direcaoLuz ? ma.direcaoLuz(la) : [0, -1, 0],
-facho: la.angulo, largura: la.largura, profundidade: la.profundidade, circular: !!la.circular, giro: la.rotY || 0 } };
-_.add(na); ja++;
-});
-var ka = 0; aa.forEach(function (la) { if (la.map) ka++; });
-return { cena: _, grupos: ca, malhas: ba, materiais: aa.size, luzes: ja, texturas: ka, ids: Object.keys($) };
+var Da = [];
+if (ta.isInstancedMesh) {
+var Ea = new _.Matrix4();
+for (var Fa = 0; Fa < ta.count; Fa++) { ta.getMatrixAt(Fa, Ea); Da.push(new _.Matrix4().multiplyMatrices(ta.matrixWorld, Ea)); }
+} else Da.push(ua ? new _.Matrix4().makeTranslation(-Ba.position.x, -Ba.position.y, -Ba.position.z).multiply(new _.Matrix4().fromArray(ua.fechada)) : ta.matrixWorld.clone());
+var Ga = o(va._p10orig || ta.material); if (!Ga) return;
+if (/(^|-)mob-rack-tv/.test(r(va)) && [].concat(Ga).some(function (Ua) { return Ua && Ua.color && Ua.color.getHexString() === "0b0c0e"; })) return;
+var Ha = (xa === "piso" || xa === "pintura" || i[va.tipo]) ? wa : null;
+if (xa === "revestimento") Ha = "rev:" + (va.revest.item || va.revest.material) + (va.revest.papel === "fundo" ? ":junta" : "");
+if (va.rodapePiso != null) { Ha = "piso:" + va.rodapePiso; if (qa[String(va.rodapePiso)]) Ga = qa[String(va.rodapePiso)]; }
+var Ia = x(ea, wa, va.tipo); if (Ia) Ha = Ia.nome;
+var Ja = a.UnrealExport, Ka = ya.attributes.color;
+if (Ka && Ka.itemSize >= 3 && Ja && Ja.tonsDe && !Ia && !Array.isArray(Ga) && Ga.vertexColors) {
+var La = ya.index ? ya.index.array : null, Ma = new Float32Array(Ka.count * 3), Na; if (!La) { La = new Uint32Array(Ka.count); for (Na = 0; Na < La.length; Na++) La[Na] = Na; }
+for (Na = 0; Na < Ka.count; Na++) { Ma[Na * 3] = Ka.getX(Na); Ma[Na * 3 + 1] = Ka.getY(Na); Ma[Na * 3 + 2] = Ka.getZ(Na); }
+var Oa = Ja.tonsDe(La, Ma), Pa = new _.BufferGeometry(), Qa = new Uint32Array(Oa.reduce(function (Ua, Va) { return Ua + Va.idx.length; }, 0)), Ra = 0;
+Object.keys(ya.attributes).forEach(function (Ua) { if (Ua !== "color") Pa.setAttribute(Ua, ya.attributes[Ua]); });
+Oa.forEach(function (Ua, Va) { Qa.set(Ua.idx, Ra); Pa.addGroup(Ra, Ua.idx.length, Va); Ra += Ua.idx.length; });
+Pa.setIndex(new _.BufferAttribute(Qa, 1)); ya = Pa;
+Ga = Oa.map(function (Ua) { return { base: Ga, cor: Ua.cor }; });
+var Sa = Ga.map(function (Ua) { return la(Ua.base, Ha, Ua.cor); });
 }
-function y(V, W) {
-if (!V || !V.ids.length || !W.ids.length) return "";
-var X = {}, Y = 0; V.ids.forEach(function (Z) { X[Z] = 1; }); W.ids.forEach(function (Z) { if (X[Z]) Y++; });
-if (Y / W.ids.length < 0.7) return "";
-if (W.ids.length < V.ids.length * 0.6) return "a vista mostra " + W.ids.length + " de " + V.ids.length + " peças";
-if (W.texturas < V.texturas * 0.7) return "a vista está sem as texturas do estilo realista";
+var Ta = Sa || (Array.isArray(Ga) ? Ga.map(function (Ua, Va) { return la(Ua, Ha ? Ha + (Va ? "_" + Va : "") : null); }) : la(Ga, Ha)); Sa = null;
+if (Ia) [].concat(Ta).forEach(function (Ua) {
+if (Ia.cor != null && Ua.color) Ua.color.setHex(Ia.cor);
+Ua.name = Ia.nome;
+if (Ia.metal != null && "metalness" in Ua) Ua.metalness = Ia.metal;
+if (Ia.rug != null && "roughness" in Ua) Ua.roughness = Ia.rug;
+});
+Da.forEach(function (Ua) {
+var Va = new _.Mesh(ya, Ta);
+Ua.decompose(Va.position, Va.quaternion, Va.scale);
+Va.name = wa + "|" + (va.parte || "") + "|" + (va.famSolido ? String(va.famSolido) : "") + "|" + (ga[Aa] = (ga[Aa] || 0) + 1); ja++;
+Va.userData = { ra_id: wa, ra_parte: va.parte || "", ra_solido: va.famSolido ? String(va.famSolido) : "", ra_parteDe: va.parteDe || "" };
+Ba.add(Va);
+});
+});
+var ra = 0;
+(ba || []).forEach(function (ta) {
+if (!ta || !ta.posicao || !(ta.fluxo > 0)) return;
+var ua = a.UnrealExport, va = new _.Object3D(); va.name = "LUZ|" + ta.id; va.position.set(ta.posicao[0], ta.posicao[1], ta.posicao[2]);
+va.userData = { ra_luz: { pos: [ta.posicao[0], ta.posicao[1], ta.posicao[2]], id: String(ta.id), nome: ta.nome || "", circuito: ta.comando || ta.circuito || "", tipo: ta.tipo === "painel" || ta.tipo === "spot" ? ta.tipo : "ponto", lm: ta.fluxo, k: ta.K, dir: ua && ua.direcaoLuz ? ua.direcaoLuz(ta) : [0, -1, 0],
+facho: ta.angulo, largura: ta.largura, profundidade: ta.profundidade, circular: !!ta.circular, giro: ta.rotY || 0 } };
+fa.add(va); ra++;
+});
+var sa = 0; ia.forEach(function (ta) { if (ta.map) sa++; });
+return { cena: fa, grupos: ka, malhas: ja, materiais: ia.size, luzes: ra, texturas: sa, ids: Object.keys(ha) };
+}
+function B(_, $) {
+if (!_ || !_.ids.length || !$.ids.length) return "";
+var aa = {}, ba = 0; _.ids.forEach(function (ca) { aa[ca] = 1; }); $.ids.forEach(function (ca) { if (aa[ca]) ba++; });
+if (ba / $.ids.length < 0.7) return "";
+if ($.ids.length < _.ids.length * 0.6) return "a vista mostra " + $.ids.length + " de " + _.ids.length + " peças";
+if ($.texturas < _.texturas * 0.7) return "a vista está sem as texturas do estilo realista";
 return "";
 }
-var z = typeof WeakMap === "function" ? new WeakMap() : null;
-function A(V) {
-return !!V && ((typeof HTMLImageElement !== "undefined" && V instanceof HTMLImageElement && V.complete && V.naturalWidth > 0) || (typeof ImageBitmap !== "undefined" && V instanceof ImageBitmap && V.width > 0));
+var C = typeof WeakMap === "function" ? new WeakMap() : null;
+function D(_) {
+return !!_ && ((typeof HTMLImageElement !== "undefined" && _ instanceof HTMLImageElement && _.complete && _.naturalWidth > 0) || (typeof ImageBitmap !== "undefined" && _ instanceof ImageBitmap && _.width > 0));
 }
-function B(V) {
-var W = V.processImage;
-V.processImage = function (X, Y, Z, _) {
-var $ = this, aa = _ || "image/png", ba = $.options.maxTextureSize;
-if (!z || $.options.binary !== true || typeof document === "undefined" || !A(X)) return W.call($, X, Y, Z, _);
-if (!$.cache.images.has(X)) $.cache.images.set(X, {});
-var ca = $.cache.images.get(X), da = aa + ":flipY/" + String(Z);
-if (ca[da] !== undefined) return ca[da];
-var ea = z.get(X), fa = da + "|" + ba + "|" + (X.currentSrc || X.src || ""); if (!ea) { ea = {}; z.set(X, ea); }
-if (!ea[fa]) {
-ea[fa] = new Promise(function (ha, ia) {
-var ja = document.createElement("canvas"); ja.width = Math.min(X.width, ba); ja.height = Math.min(X.height, ba);
-var ka = ja.getContext("2d"); if (Z === true) { ka.translate(0, ja.height); ka.scale(1, -1); }
-ka.drawImage(X, 0, 0, ja.width, ja.height);
-ja.toBlob(function (la) { if (la) ha(la); else ia(new Error("não consegui converter uma textura")); }, aa);
+function E(_) {
+var $ = _.processImage;
+_.processImage = function (aa, ba, ca, da) {
+var ea = this, fa = da || "image/png", ga = ea.options.maxTextureSize;
+if (!C || ea.options.binary !== true || typeof document === "undefined" || !D(aa)) return $.call(ea, aa, ba, ca, da);
+if (!ea.cache.images.has(aa)) ea.cache.images.set(aa, {});
+var ha = ea.cache.images.get(aa), ia = fa + ":flipY/" + String(ca);
+if (ha[ia] !== undefined) return ha[ia];
+var ja = C.get(aa), ka = ia + "|" + ga + "|" + (aa.currentSrc || aa.src || ""); if (!ja) { ja = {}; C.set(aa, ja); }
+if (!ja[ka]) {
+ja[ka] = new Promise(function (ma, na) {
+var oa = document.createElement("canvas"); oa.width = Math.min(aa.width, ga); oa.height = Math.min(aa.height, ga);
+var pa = oa.getContext("2d"); if (ca === true) { pa.translate(0, oa.height); pa.scale(1, -1); }
+pa.drawImage(aa, 0, 0, oa.width, oa.height);
+oa.toBlob(function (qa) { if (qa) ma(qa); else na(new Error("não consegui converter uma textura")); }, fa);
 });
-ea[fa]["catch"](function () { delete ea[fa]; });
+ja[ka]["catch"](function () { delete ja[ka]; });
 }
-if (!$.json.images) $.json.images = [];
-var ga = { mimeType: aa };
-$.pending.push(ea[fa].then(function (ha) { return $.processBufferViewImage(ha); }).then(function (ha) { ga.bufferView = ha; }));
-return (ca[da] = $.json.images.push(ga) - 1);
+if (!ea.json.images) ea.json.images = [];
+var la = { mimeType: fa };
+ea.pending.push(ja[ka].then(function (ma) { return ea.processBufferViewImage(ma); }).then(function (ma) { la.bufferView = ma; }));
+return (ha[ia] = ea.json.images.push(la) - 1);
 };
 return {};
 }
-function C(V, W, X, Y, Z) {
-var _ = x(V, X, Y, Z && Z.luzes);
-if (Z && Z.aceita && !Z.aceita(_)) return Promise.resolve(null);
-return new Promise(function ($, aa) {
-var ba = new W(); if (ba.register) ba.register(B);
-ba.parse(_.cena, function (ca) { $({ buffer: ca, grupos: _.grupos, malhas: _.malhas, materiais: _.materiais, luzes: _.luzes, texturas: _.texturas, ids: _.ids }); }, aa,
+function F(_, $, aa, ba, ca) {
+var da = A(_, aa, ba, ca && ca.luzes, ca && ca.mapas, ca && ca.portas);
+if (ca && ca.aceita && !ca.aceita(da)) return Promise.resolve(null);
+return new Promise(function (ea, fa) {
+var ga = new $(); if (ga.register) ga.register(E);
+ga.parse(da.cena, function (ha) { ea({ buffer: ha, grupos: da.grupos, malhas: da.malhas, materiais: da.materiais, luzes: da.luzes, texturas: da.texturas, ids: da.ids }); }, fa,
 { binary: true, onlyVisible: true, maxTextureSize: 2048 });
 });
 }
-function D(V) {
-var W = 0, X = 5381;
-V.traverse(function (Y) {
-if (!Y.isMesh || !Y.geometry) return;
-var Z = Y.userData || {}, _ = o(Z); if (!_ || !m(Y)) return;
-var $ = n(Z._p10orig || Y.material), aa = Array.isArray($) ? $.map(function (da) { return da && da.uuid; }).join(",") : ($ && $.uuid), ba = _ + "|" + aa + "|" + (Y.isInstancedMesh ? Y.count : 1);
-W++; for (var ca = 0; ca < ba.length; ca++) X = ((X << 5) + X + ba.charCodeAt(ca)) | 0;
+function G(_) {
+var $ = _.userData; if (!$ || !$._solta || !$._matFechada) return "";
+return "|p" + _.matrix.elements.map(function (aa) { return Math.round(aa * 1000); }).join(",");
+}
+function H(_) {
+var $ = 5381, aa = [];
+_.cena.children.forEach(function (ca) {
+aa.push(ca.name, JSON.stringify(ca.userData), ca.position.toArray().map(function (da) { return Math.round(da * 1000); }).join());
+ca.children.forEach(function (da) {
+da.updateMatrix(); da.geometry.computeBoundingBox(); var ea = da.geometry.boundingBox;
+aa.push([].concat(da.material).map(function (fa) { return fa.name + (fa.map && fa.map.image ? "+" + (fa.map.image.src || "") : ""); }).join(), da.geometry.attributes.position.count,
+da.matrix.elements.concat(ea.min.toArray(), ea.max.toArray()).map(function (fa) { return Math.round(fa * 1000) || 0; }).join());
 });
-return W + ":" + X;
+});
+aa = aa.join("|"); for (var ba = 0; ba < aa.length; ba++) $ = (($ << 5) + $ + aa.charCodeAt(ba)) | 0;
+return ($ >>> 0).toString(16);
 }
-function E(V, W, X, Y) {
-if (!W || !W.isPerspectiveCamera) return null;
-W.updateMatrixWorld(true);
-var Z = new V.Vector3().setFromMatrixPosition(W.matrixWorld);
-var _ = new V.Vector3(); W.getWorldDirection(_);
-var $ = X ? Z.distanceTo(X) : 10;
-if (!($ > 0.5)) $ = 10;
-var aa = Z.clone().add(_.multiplyScalar($));
-var ba = new V.Vector3(0, 1, 0).applyQuaternion(W.quaternion);
-var ca = Y && Y.clientHeight > 0 ? Y.clientWidth / Y.clientHeight : (W.aspect || 16 / 9);
-var da = function (ea) { return Math.round(ea * 10000) / 10000; };
-return { pos: [da(Z.x), da(Z.y), da(Z.z)], alvo: [da(aa.x), da(aa.y), da(aa.z)], up: [da(ba.x), da(ba.y), da(ba.z)], fov: da(W.fov), aspecto: da(ca) };
+function I(_, $) {
+var aa = 0, ba = 5381;
+_.traverse(function (ca) {
+if (!ca.isMesh || !ca.geometry) return;
+var da = ca.userData || {}, ea = p(da); if (!ea || !n(ca)) return;
+var fa = o(da._p10orig || ca.material), ga = Array.isArray(fa) ? fa.map(function (ja) { return ja && ja.uuid; }).join(",") : (fa && fa.uuid), ha = ea + "|" + ga + "|" + (ca.isInstancedMesh ? ca.count : 1) + ($ && $[ca.uuid] ? "" : G(ca));
+aa++; for (var ia = 0; ia < ha.length; ia++) ba = ((ba << 5) + ba + ha.charCodeAt(ia)) | 0;
+});
+return aa + ":" + ba;
 }
-function F(V, W) {
-if (!V || !W) return true;
-var X = ["pos", "alvo", "up"];
-for (var Y = 0; Y < X.length; Y++) for (var Z = 0; Z < 3; Z++) if (Math.abs(V[X[Y]][Z] - W[X[Y]][Z]) > g) return true;
-return Math.abs(V.fov - W.fov) > g || Math.abs(V.aspecto - W.aspecto) > g;
+function J(_, $, aa, ba) {
+if (!$ || !$.isPerspectiveCamera) return null;
+$.updateMatrixWorld(true);
+var ca = new _.Vector3().setFromMatrixPosition($.matrixWorld);
+var da = new _.Vector3(); $.getWorldDirection(da);
+var ea = aa ? ca.distanceTo(aa) : 10;
+if (!(ea > 0.5)) ea = 10;
+var fa = ca.clone().add(da.multiplyScalar(ea));
+var ga = new _.Vector3(0, 1, 0).applyQuaternion($.quaternion);
+var ha = ba && ba.clientHeight > 0 ? ba.clientWidth / ba.clientHeight : ($.aspect || 16 / 9);
+var ia = function (ja) { return Math.round(ja * 10000) / 10000; };
+return { pos: [ia(ca.x), ia(ca.y), ia(ca.z)], alvo: [ia(fa.x), ia(fa.y), ia(fa.z)], up: [ia(ga.x), ia(ga.y), ia(ga.z)], fov: ia($.fov), aspecto: ia(ha) };
 }
-var G = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
+function K(_, $) {
+if (!_ || !$) return true;
+var aa = ["pos", "alvo", "up"];
+for (var ba = 0; ba < aa.length; ba++) for (var ca = 0; ca < 3; ca++) if (Math.abs(_[aa[ba]][ca] - $[aa[ba]][ca]) > g) return true;
+return Math.abs(_.fov - $.fov) > g || Math.abs(_.aspecto - $.aspecto) > g;
+}
+var L = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
 ".rv-tw button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:3px 6px;background:transparent;color:inherit;font:600 11px var(--fonte,system-ui),sans-serif;cursor:pointer}" +
 ".rv-tw button:hover{background:rgba(128,128,128,.22)}.rv-tw button[aria-pressed=true]{background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)}.rv-tw button:focus-visible{outline:2px solid var(--aco,#2d6a9c);outline-offset:1px}" +
 ".rv-tw [data-tw=status]{font:500 11px var(--fonte,system-ui),sans-serif;opacity:.85;white-space:nowrap}.rv-tw [data-tw=status][data-ok=sim]{color:#2e9e5b;opacity:1}";
-var H = [], I = null;
-function J() {
+var M = [], N = null;
+function O() {
 if (typeof document === "undefined" || document.getElementById("rv-tw-css")) return;
-var V = document.createElement("style"); V.id = "rv-tw-css"; V.textContent = G; document.head.appendChild(V);
+var _ = document.createElement("style"); _.id = "rv-tw-css"; _.textContent = L; document.head.appendChild(_);
 }
-function K(V, W) {
-if (!l()) return null;
-J();
-var X = V("span", "rv-tw"); X.setAttribute("data-rv-tw", "1");
-var Y = V("button", null, ""); Y.type = "button"; Y.setAttribute("data-tw", "botao");
-Y.innerHTML = W("ciclo", 14) + "<span>Twinmotion</span>";
-Y.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
-Y.setAttribute("aria-label", "Sincronizar com Twinmotion"); Y.setAttribute("aria-pressed", "false");
-Y.onclick = function () { if (I) I.alternar(); else R("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
-var Z = V("span", null, ""); Z.setAttribute("data-tw", "status"); Z.hidden = true;
-X.appendChild(Y); X.appendChild(Z);
-H.push(X);
-S();
-return X;
+function P(_, $) {
+if (!m()) return null;
+O();
+var aa = _("span", "rv-tw"); aa.setAttribute("data-rv-tw", "1");
+var ba = _("button", null, ""); ba.type = "button"; ba.setAttribute("data-tw", "botao");
+ba.innerHTML = $("ciclo", 14) + "<span>Twinmotion</span>";
+ba.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
+ba.setAttribute("aria-label", "Sincronizar com Twinmotion"); ba.setAttribute("aria-pressed", "false");
+ba.onclick = function () { if (N) N.alternar(); else W("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
+var ca = _("span", null, ""); ca.setAttribute("data-tw", "status"); ca.hidden = true;
+aa.appendChild(ba); aa.appendChild(ca);
+M.push(aa);
+X();
+return aa;
 }
-var L = "orcapro:twvivo";
-function M(V) {
-var W = ""; try { W = a.Licenca.chave(); } catch (X) {}
-if (!W || typeof fetch !== "function" || !l()) return Promise.resolve(false);
-return fetch("/__directlink/" + V, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chave: W }) })
-.then(function (X) { return X.json(); }).then(function (X) { return !!(X && X.liberado); })["catch"](function () { return false; });
-}
-function N() {
-return M("status").then(function (V) { try { if (V) localStorage.setItem(L, "1"); else localStorage.removeItem(L); } catch (W) {} return V; });
-}
-function O() { try { return l() && localStorage.getItem(L) === "1"; } catch (V) { return false; } }
-function P(V) {
-var W = a.BimRibbon; if (!W || !V) return false;
-if (!O()) {
-N().then(function (X) { if (X && P(V)) { try { a.BimCmd.registrar("twvivo", V.twvivo); a.BimShell.pintarFita(); } catch (Y) {} } });
-return false;
-}
-W.acrescentar("vista", "Vista", "Apresentação", [{ id: "twvivo", rotulo: "Twinmotion\nao vivo", icone: "ciclo", grande: true,
-dica: "Abre o Direct Link e liga o envio ao vivo: modelo, cores, texturas, luzes e câmera acompanham o que você faz aqui. Clique de novo para desligar." }]);
-V.twvivo = function () {
-if (!I) { R("Abra um projeto no 3D e tente de novo."); return true; }
-I.alternar().then(function (X) { if (X) Q("Twinmotion ao vivo ligado. No Twinmotion, escolha a fonte OrcaPRO 3D no Direct Link."); });
-return true;
-};
-return true;
-}
-function Q(V) { try { a.UI.toast(V, "ok"); } catch (W) {} }
-if (typeof document !== "undefined" && typeof setTimeout === "function") setTimeout(N, 1500);
-function R(V) {
-try { if (a.UI && a.UI.toast) { a.UI.toast(V, "erro"); return; } } catch (W) {}
-try { if (I && I.S._hint) { I.S._hint(V); return; } } catch (W) {}
+var Q = "orcapro:twvivo";
+function R(_) {
+var $ = ""; try { $ = a.Licenca.chave(); } catch (aa) {}
+if (!$ || typeof fetch !== "function" || !m()) return Promise.resolve(false);
+return fetch("/__directlink/" + _, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chave: $ }) })
+.then(function (aa) { return aa.json(); }).then(function (aa) { return !!(aa && aa.liberado); })["catch"](function () { return false; });
 }
 function S() {
-var V = !!(I && I.ligado()), W = !!(I && I.conectado()), X = I ? I.dicaStatus() : "";
-H = H.filter(function (Y) { if (Y.isConnected) Y._visto = true; return Y.isConnected || !Y._visto; });
-H.forEach(function (Y) {
-var Z = Y.querySelector('[data-tw="botao"]'), _ = Y.querySelector('[data-tw="status"]');
-if (Z) Z.setAttribute("aria-pressed", V ? "true" : "false");
-if (_) {
-_.hidden = !V; _.setAttribute("data-ok", W ? "sim" : "nao");
-_.textContent = W && I.segurado() ? "Twinmotion: vista parcial, não enviada" : W ? "Twinmotion: conectado" : "Twinmotion: sem conexão"; _.title = X;
+return R("status").then(function (_) { try { if (_) localStorage.setItem(Q, "1"); else localStorage.removeItem(Q); } catch ($) {} return _; });
+}
+function T() { try { return m() && localStorage.getItem(Q) === "1"; } catch (_) { return false; } }
+function U(_) {
+var $ = a.BimRibbon; if (!$ || !_) return false;
+if (!T()) {
+S().then(function (aa) { if (aa && U(_)) { try { a.BimCmd.registrar("twvivo", _.twvivo); a.BimShell.pintarFita(); } catch (ba) {} } });
+return false;
+}
+$.acrescentar("vista", "Vista", "Apresentação", [{ id: "twvivo", rotulo: "Twinmotion\nao vivo", icone: "ciclo", grande: true,
+dica: "Abre o Direct Link e liga o envio ao vivo: modelo, cores, texturas, luzes e câmera acompanham o que você faz aqui. Clique de novo para desligar." }]);
+_.twvivo = function () {
+if (!N) { W("Abra um projeto no 3D e tente de novo."); return true; }
+N.alternar().then(function (aa) { if (aa) V("Twinmotion ao vivo ligado, em segundo plano. No Twinmotion, escolha a fonte OrcaPRO 3D no Direct Link. Para desligar, clique no botão de novo."); });
+return true;
+};
+return true;
+}
+function V(_) { try { a.UI.toast(_, "ok"); } catch ($) {} }
+if (typeof document !== "undefined" && typeof setTimeout === "function") setTimeout(S, 1500);
+function W(_) {
+try { if (a.UI && a.UI.toast) { a.UI.toast(_, "erro"); return; } } catch ($) {}
+try { if (N && N.S._hint) { N.S._hint(_); return; } } catch ($) {}
+}
+function X() {
+var _ = !!(N && N.ligado()), $ = !!(N && N.conectado()), aa = N ? N.dicaStatus() : "";
+M = M.filter(function (ba) { if (ba.isConnected) ba._visto = true; return ba.isConnected || !ba._visto; });
+M.forEach(function (ba) {
+var ca = ba.querySelector('[data-tw="botao"]'), da = ba.querySelector('[data-tw="status"]');
+if (ca) ca.setAttribute("aria-pressed", _ ? "true" : "false");
+if (da) {
+da.hidden = !_; da.setAttribute("data-ok", $ ? "sim" : "nao");
+da.textContent = $ && N.segurado() ? "Twinmotion: vista parcial, não enviada" : $ ? "Twinmotion: conectado" : N && N.reabrindo() ? "Twinmotion: reabrindo…" : "Twinmotion: sem conexão"; da.title = aa;
 }
 });
 }
-function T(V, W, X) {
-X = X || {};
-var Y = X.win || (typeof window !== "undefined" ? window : null);
-if (!Y || !V || !W) return null;
-if (Y.__bimTwDispor) { try { Y.__bimTwDispor(); } catch (Na) {} }
-var Z = false, _ = false, $ = false, aa = "", ba = null, ca = 0, da = null, ea = null, fa = false, ga = false, ha = 0;
-var ia = null, ja = 0, ka = null;
-var la = null, ma = "", na = null, oa = 0, pa = null, qa = false, ra = 0, sa = false;
-var ta = null, ua = null, va = "";
-function wa() { try { return a.BimRender && a.BimRender.luzesDaCena ? a.BimRender.luzesDaCena() : []; } catch (Na) { return []; } }
-function xa() { var Na = ""; try { Na = JSON.stringify(a.BimRender.cfg().luzes || {}); } catch (Oa) {} return D(V.scene) + Na; }
-var ya = { glb: 0, cam: 0, falhas: 0 };
-function za(Na, Oa) {
-var Pa = typeof AbortController === "function" ? new AbortController() : null, Qa = Pa ? setTimeout(function () { Pa.abort(); }, Oa) : null;
-return fetch(Na, { signal: Pa ? Pa.signal : undefined }).then(function (Ra) { if (Qa) clearTimeout(Qa); return Ra; }, function (Ra) { if (Qa) clearTimeout(Qa); throw Ra; });
+function Y(_, $, aa) {
+aa = aa || {};
+var ba = aa.win || (typeof window !== "undefined" ? window : null);
+if (!ba || !_ || !$) return null;
+if (ba.__bimTwDispor) { try { ba.__bimTwDispor(); } catch (eb) {} }
+var ca = false, da = false, ea = false, fa = "", ga = null, ha = 0, ia = null, ja = null, ka = false, la = false, ma = 0;
+var na = null, oa = 0, pa = null;
+var qa = false, ra = 0, sa = null, ta = false, ua = "", va = null, wa = "";
+var xa = null, ya = null, za = "", Aa = null, Ba = 0, Ca = null, Da = false, Ea = 0, Fa = false;
+var Ga = null, Ha = null, Ia = "", Ja = 0, Ka = 0, La = false, Ma = false;
+function Na() { try { return a.BimRender && a.BimRender.luzesDaCena ? a.BimRender.luzesDaCena() : []; } catch (eb) { return []; } }
+function Oa() { var eb = ""; try { eb = JSON.stringify(a.BimRender.cfg().luzes || {}); } catch (fb) {} return I(_.scene, va) + eb; }
+var Pa = { glb: 0, cam: 0, falhas: 0 };
+function Qa(eb, fb) {
+var gb = typeof AbortController === "function" ? new AbortController() : null, hb = gb ? setTimeout(function () { gb.abort(); }, fb) : null;
+return fetch(eb, { signal: gb ? gb.signal : undefined }).then(function (ib) { if (hb) clearTimeout(hb); return ib; }, function (ib) { if (hb) clearTimeout(hb); throw ib; });
 }
-function Aa() {
-return za(k() + "/estado?vivo=1", 1500).then(function (Na) { return Na.ok ? Na.json() : Promise.reject(new Error("estado " + Na.status)); });
-}
-function Ba(Na) {
-$ = !!Na && !qa;
-la = (Na && Na.regras) || null;
-var Oa = la ? JSON.stringify(la) : "";
-if (Oa !== ma) { ma = Oa; if (Z && na !== null && Oa !== na) Ha(); }
-aa = $ && va ? "Não enviei: " + va + ". O Twinmotion guarda o último envio. Volte para a vista 3D completa, ou desligue e ligue este botão para mandar só o que está na tela." : $ ? "Fonte \"" + ((Na && Na.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
-S();
-}
-function Ca() { $ = false; aa = "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho."; S(); }
-function Da() {
-if (ta) return Promise.resolve(ta);
-var Na = X.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
-return Na().then(function (Oa) { ta = Oa.GLTFExporter; return ta; });
-}
-function Ea() {
-if (!Z) return Promise.resolve(false);
-if (fa) { ga = true; return Promise.resolve(false); }
-fa = true; ga = false; var Na = ha;
-return Da().then(function (Oa) { na = ma; try { ia = xa(); } catch (Pa) { ia = null; } if (V._revest && V._revest.pendentes()) V._revest.terminar(); return C(W, Oa, V.scene, la, { luzes: wa(), aceita: function (Pa) { va = y(ua, Pa); return !va; } }); }).then(function (Oa) {
-if (!Z || Na !== ha) return false;
-if (!Oa) { ya.segurados = (ya.segurados || 0) + 1; return Aa().then(Ba, Ca).then(function () { return false; }); }
-return fetch(k() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Oa.buffer }).then(function (Pa) {
-if (!Pa.ok) throw new Error("glb " + Pa.status);
-ya.glb++; oa = 0; qa = false; ua = { ids: Oa.ids, texturas: Oa.texturas };
-if (pa) { clearTimeout(pa); pa = null; }
-return Aa().then(Ba, Ca).then(function () { return true; });
-}).catch(function (Pa) { ya.falhas++; Fa(); return false; });
-}).catch(function (Oa) { ya.falhas++; Ca(); return false; }).then(function (Oa) {
-fa = false;
-if (ga && Z) Ea();
-return Oa;
+function Ra() {
+var eb = ra;
+return Qa(l() + "/estado?vivo=1", 1500).then(function (fb) { return fb.ok ? fb.json() : Promise.reject(new Error("estado " + fb.status)); }).then(function (fb) {
+if (fb && (qa || eb !== ra)) fb.portasSig = ua;
+return fb;
 });
 }
-function Fa() {
-Ca();
-if (!Z) return;
-if (oa < e) {
-oa++;
-if (pa) clearTimeout(pa);
-pa = setTimeout(function () { pa = null; Ea(); }, d);
-} else { qa = true; ra = Date.now(); sa = false; }
+function Sa(eb) {
+ea = !!eb && !Da;
+ya = (eb && eb.regras) || null; xa = (eb && eb.mapas) || null;
+var fb = !!(eb && eb.portas), gb = String((eb && eb.portasSig) || "");
+if (fb !== ta || gb !== ua) { var hb = fb !== ta || (wa && gb !== wa); ta = fb; ua = gb; if (hb && ca && na !== null) { wa = ""; if (ka) la = true; else _a(); } }
+var ib = ya ? JSON.stringify(ya) : "";
+if (ib !== za) { za = ib; if (ca && Aa !== null && ib !== Aa) _a(); }
+fa = ea && Ia ? "Não enviei: " + Ia + ". O Twinmotion guarda o último envio. Volte para a vista 3D completa, ou desligue e ligue este botão para mandar só o que está na tela." : ea ? "Fonte \"" + ((eb && eb.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
+X();
 }
-function Ga() {
-if (!Z) return;
-var Na = (typeof performance !== "undefined" ? performance.now() : Date.now());
-if (Na - ja > 1000) {
-ja = Na;
-if (!da && !fa && !pa && !qa && ia !== null) { try { if (xa() !== ia) Ha(); } catch (Pa) {} }
+function Ta() {
+ea = false;
+fa = La ? "O Direct Link fechou. Estou abrindo de novo e reenvio o modelo em seguida." : !T() ? "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho." :
+"Sem resposta do OrçaPRO Direct Link. Desligue e ligue este botão para abrir de novo.";
+X();
 }
-if (Na - ca < f) return;
-var Oa = E(W, V.camera, V.orbit ? V.orbit.target : null, V.renderer && V.renderer.domElement);
-if (!Oa || !F(Oa, ba)) return;
-ca = Na; ba = Oa;
-ya.cam++;
-try { fetch(k() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Oa) }).catch(function () {}); } catch (Pa) {}
+function Ua(eb) {
+if (!eb || (eb.name !== "TypeError" && eb.message !== "estado 502")) { Ja = 0; return; }
+Ja++; Ma = true;
+if (Ja < 2 || La || Ka >= 3 || !T()) return;
+La = true; Ka++; Ja = 0; Pa.reabriu = Ka;
+var fb = ma;
+R("abrir").then(function (gb) {
+setTimeout(function () { if (fb === ma) { La = false; Ja = 0; } }, gb ? 20000 : 0);
+});
+Ta();
 }
-V._tickExtra.push(Ga);
-ka = function () { Ha(); };
-try { Y.addEventListener("bim:p10-vista", ka); } catch (Na) {}
-function Ha() {
-if (!Z) return;
-if (da) clearTimeout(da);
-da = setTimeout(function () { da = null; Ea(); }, c);
+function Va() {
+if (Ga) return Promise.resolve(Ga);
+var eb = aa.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
+return eb().then(function (fb) { Ga = fb.GLTFExporter; return Ga; });
 }
-function Ia() {
-var Na = Z;
-Z = false; ha++; ga = false; oa = 0; qa = false; na = null; ua = null; va = "";
-if (pa) { clearTimeout(pa); pa = null; }
-if (Na) { try { fetch(k() + "/estado?vivo=0").catch(function () {}); } catch (Oa) {} }
-if (da) { clearTimeout(da); da = null; }
-if (ea) { clearInterval(ea); ea = null; }
-ba = null; $ = false; S();
+function Wa(eb) {
+if (!ta || !_._folhasDePorta) return Promise.resolve(null);
+var fb, gb, hb;
+try {
+fb = z($, _._folhasDePorta());
+gb = A($, _.scene, ya, null, xa, { de: fb.de, modo: "so" });
+if (!gb.grupos) {
+if (!ua && !wa) return Promise.resolve(null);
+return fetch(l() + "/portas?sig=&n=0", { method: "POST" }).then(function (kb) { if (kb.ok) { wa = ""; ua = ""; } return null; }, function () { return null; });
 }
-function Ja() {
-var Na = a.BIM, Oa = null; try { Oa = Na && Na.estiloVisual && Na.estiloVisualModo ? Na.estiloVisualModo() : null; } catch (Sa) {}
-if (!Oa || Oa.modo === "realista") return Promise.resolve(false);
-Q("Passando a vista para o estilo Realista, para as texturas irem junto…");
-var Pa = Date.now() + 20000, Qa = -1;
-function Ra() { try { var Sa = Na.estiloVisualEstado().texturas || {}; return [].concat(Sa.carregadas || [], Sa.erros || []).length; } catch (Ta) { return 0; } }
-return Promise.resolve(Na.estiloVisual("realista", { naoGravar: true })).then(function Sa() {
-var Ta = Ra(); if ((Ta === Qa && Ta > 0) || Date.now() > Pa) return true;
-if (Ta === 0 && Date.now() > Pa - 16000) return true;
-Qa = Ta; return new Promise(function (Ua) { setTimeout(Ua, 700); }).then(Sa);
+hb = H(gb);
+} catch (kb) { return Promise.resolve(null); }
+if (hb === ua || hb === wa) { wa = hb; return Promise.resolve(fb); }
+var ib = typeof AbortController === "function" ? new AbortController() : null, jb = null;
+return F($, eb, _.scene, ya, { mapas: xa, portas: { de: fb.de, modo: "so" } }).then(function (kb) {
+jb = ib ? setTimeout(function () { ib.abort(); }, 60000) : null; qa = true; ra++;
+return fetch(l() + "/portas?sig=" + hb + "&n=" + kb.grupos, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: kb.buffer, signal: ib ? ib.signal : undefined });
+}).then(function (kb) {
+if (jb) clearTimeout(jb); qa = false; if (!kb.ok) throw new Error("portas " + kb.status);
+wa = ua = hb; Pa.portas = (Pa.portas || 0) + 1; return fb;
+})["catch"](function () { if (jb) clearTimeout(jb); qa = false; Pa.portasFalhas = (Pa.portasFalhas || 0) + 1; wa = ""; return null; });
+}
+function Xa() {
+if (!ca) return Promise.resolve(false);
+if (ka) { la = true; return Promise.resolve(false); }
+ka = true; la = false; var eb = ma, fb = null;
+return Va().then(function (gb) { if (_._revest && _._revest.pendentes()) _._revest.terminar();
+if (ta) { fb = A($, _.scene, ya, null, xa); Ia = B(sa, fb); if (Ia) return null; fb = { ids: fb.ids, texturas: fb.texturas }; }
+return Wa(gb).then(function (hb) { va = hb ? hb.de : null; return gb; }); }).then(function (gb) { if (!gb || !ca || eb !== ma) return null; Aa = za; try { na = Oa(); } catch (hb) { na = null; } if (_._revest && _._revest.pendentes()) _._revest.terminar(); return F($, gb, _.scene, ya, { luzes: Na(), mapas: xa, portas: va ? { de: va, modo: "fora" } : null, aceita: function (hb) { Ia = fb ? "" : B(Ha, hb); return !Ia; } }); }).then(function (gb) {
+if (!ca || eb !== ma) return false;
+if (!gb) { Pa.segurados = (Pa.segurados || 0) + 1; return Ra().then(Sa, Ta).then(function () { return false; }); }
+return fetch(l() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: gb.buffer }).then(function (hb) {
+if (!hb.ok) throw new Error("glb " + hb.status);
+Pa.glb++; Ba = 0; Da = false; Ha = { ids: gb.ids, texturas: gb.texturas }; sa = fb || Ha;
+if (Ca) { clearTimeout(Ca); Ca = null; }
+return Ra().then(Sa, Ta).then(function () { return true; });
+}).catch(function (hb) { Pa.falhas++; Ya(); return false; });
+}).catch(function (gb) { Pa.falhas++; Ta(); return false; }).then(function (gb) {
+ka = false;
+if (la && ca) Xa();
+return gb;
+});
+}
+function Ya() {
+Ta();
+if (!ca) return;
+if (Ba < e) {
+Ba++;
+if (Ca) clearTimeout(Ca);
+Ca = setTimeout(function () { Ca = null; Xa(); }, d);
+} else { Da = true; Ea = Date.now(); Fa = false; }
+}
+function Za() {
+if (!ca) return;
+var eb = (typeof performance !== "undefined" ? performance.now() : Date.now());
+if (eb - oa > 1000) {
+oa = eb;
+if (!ia && !ka && !Ca && !Da && na !== null) { try { if (Oa() !== na) _a(); } catch (gb) {} }
+}
+if (eb - ha < f) return;
+var fb = J($, _.camera, _.orbit ? _.orbit.target : null, _.renderer && _.renderer.domElement);
+if (!fb || !K(fb, ga)) return;
+ha = eb; ga = fb;
+Pa.cam++;
+try { fetch(l() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fb) }).catch(function () {}); } catch (gb) {}
+}
+_._tickExtra.push(Za);
+pa = function () { _a(); };
+try { ba.addEventListener("bim:p10-vista", pa); } catch (eb) {}
+function _a() {
+if (!ca) return;
+if (ia) clearTimeout(ia);
+ia = setTimeout(function () { ia = null; Xa(); }, c);
+}
+function $a() {
+var eb = ca;
+ca = false; ma++; la = false; Ba = 0; Da = false; Aa = null; Ha = null; Ia = ""; sa = null; va = null; wa = ""; ua = ""; ta = false; Ja = 0; Ka = 0; La = false; Ma = false;
+if (Ca) { clearTimeout(Ca); Ca = null; }
+if (eb) { try { fetch(l() + "/estado?vivo=0").catch(function () {}); } catch (fb) {} }
+if (ia) { clearTimeout(ia); ia = null; }
+if (ja) { clearInterval(ja); ja = null; }
+ga = null; ea = false; X();
+}
+function ab() {
+var eb = a.BIM, fb = null; try { fb = eb && eb.estiloVisual && eb.estiloVisualModo ? eb.estiloVisualModo() : null; } catch (jb) {}
+if (!fb || fb.modo === "realista") return Promise.resolve(false);
+V("Passando a vista para o estilo Realista, para as texturas irem junto…");
+var gb = Date.now() + 20000, hb = -1;
+function ib() { try { var jb = eb.estiloVisualEstado().texturas || {}; return [].concat(jb.carregadas || [], jb.erros || []).length; } catch (kb) { return 0; } }
+return Promise.resolve(eb.estiloVisual("realista", { naoGravar: true })).then(function jb() {
+var kb = ib(); if ((kb === hb && kb > 0) || Date.now() > gb) return true;
+if (kb === 0 && Date.now() > gb - 16000) return true;
+hb = kb; return new Promise(function (lb) { setTimeout(lb, 700); }).then(jb);
 })["catch"](function () { return false; });
 }
-function Ka() {
-if (_) return Promise.resolve(false);
-_ = true;
-return Aa()["catch"](function (Na) {
-if (!O()) throw Na;
-Q("Abrindo o Direct Link…");
-return M("abrir").then(function (Oa) {
-if (!Oa) throw Na;
-var Pa = Date.now() + 25000;
-return (function Qa() { return new Promise(function (Ra) { setTimeout(Ra, 800); }).then(Aa)["catch"](function (Ra) { if (Date.now() > Pa) throw Ra; return Qa(); }); })();
+function bb() {
+if (da) return Promise.resolve(false);
+da = true;
+return Ra()["catch"](function (eb) {
+if (!T()) throw eb;
+V("Abrindo o Direct Link…");
+return R("abrir").then(function (fb) {
+if (!fb) throw eb;
+var gb = Date.now() + 25000;
+return (function hb() { return new Promise(function (ib) { setTimeout(ib, 800); }).then(Ra)["catch"](function (ib) { if (Date.now() > gb) throw ib; return hb(); }); })();
 });
-}).then(function (Na) { return Ja().then(function () { return Na; }); }).then(function (Na) {
-if (!V.scene) throw new Error("sem cena");
-Z = true; ha++; ba = null; ca = 0; ia = null; Ba(Na);
-ea = setInterval(function () {
-if (!Z) return;
-Aa().then(function (Oa) {
-Ba(Oa);
-if (qa && Z && (sa || Date.now() - ra >= 30000)) { qa = false; sa = false; oa = 0; Ea(); }
-}, function () { sa = true; Ca(); });
+}).then(function (eb) { return ab().then(function () { return eb; }); }).then(function (eb) {
+if (!_.scene) throw new Error("sem cena");
+ca = true; ma++; ga = null; ha = 0; na = null; Sa(eb);
+ja = setInterval(function () {
+if (!ca) return;
+Ra().then(function (fb) {
+Ja = 0; La = false;
+if (Ma) { Ma = false; Da = true; Fa = true; }
+Sa(fb);
+if (Da && ca && (Fa || Date.now() - Ea >= 30000)) { Da = false; Fa = false; Ba = 0; Xa(); }
+}, function (fb) { if (!ca) return; Fa = true; Ta(); Ua(fb); });
 }, 5000);
-return Ea().then(function () { Ga(); return true; });
+return Xa().then(function () { Za(); return true; });
 }, function () {
-R("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo. Sem ele, leve o projeto em arquivo: Vista › Apresentação › Twinmotion e Unreal.");
+W("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo. Sem ele, leve o projeto em arquivo: Vista › Apresentação › Twinmotion e Unreal.");
 return false;
-}).then(function (Na) { _ = false; return Na; }, function (Na) { _ = false; R("Não consegui sincronizar com o Twinmotion: " + ((Na && Na.message) || Na)); return false; });
+}).then(function (eb) { da = false; return eb; }, function (eb) { da = false; W("Não consegui sincronizar com o Twinmotion: " + ((eb && eb.message) || eb)); return false; });
 }
-function La() { if (Z) { Ia(); return Promise.resolve(false); } return Ka(); }
-function Ma() { Ia(); try { Y.removeEventListener("bim:p10-vista", ka); } catch (Na) {} if (Y.__bimTwDispor === Ma) Y.__bimTwDispor = null; if (I && I.dispor === Ma) { I = null; S(); } }
-Y.__bimTwDispor = Ma;
-I = {
-S: V, alternar: La, ligar: Ka, desligar: Ia, dispor: Ma, aoReconstruir: Ha, enviarGlb: Ea,
-ligado: function () { return Z; }, conectado: function () { return $; }, dicaStatus: function () { return aa; }, segurado: function () { return va; }, diag: ya
+function cb() { if (ca) { $a(); return Promise.resolve(false); } return bb(); }
+function db() { $a(); try { ba.removeEventListener("bim:p10-vista", pa); } catch (eb) {} if (ba.__bimTwDispor === db) ba.__bimTwDispor = null; if (N && N.dispor === db) { N = null; X(); } }
+ba.__bimTwDispor = db;
+N = {
+S: _, alternar: cb, ligar: bb, desligar: $a, dispor: db, aoReconstruir: _a, enviarGlb: Xa,
+ligado: function () { return ca; }, conectado: function () { return ea; }, dicaStatus: function () { return fa; }, segurado: function () { return Ia; }, reabrindo: function () { return La; }, diag: Pa
 };
-return I;
+return N;
 }
-var U = {
+var Z = {
 URL_PADRAO: b, DEBOUNCE_GLB: c, INTERVALO_CAM: f,
-ehLocal: l, baseUrl: k, idDe: o, categoria: r, nomeMaterial: s,
-montarCena: x, parcial: y, exportarGLB: C, cameraPayload: E, cameraMudou: F,
-registrar: P, liberado: O, conferirLiberado: N, instalar: T, botaoBarra: K, assinatura: D, prepararRegras: v, cortarZ: u, RETRY_GLB: d, TENTATIVAS_GLB: e,
-aoReconstruir: function () { if (I) I.aoReconstruir(); },
-atual: function () { return I; }
+ehLocal: m, baseUrl: l, idDe: p, categoria: s, nomeMaterial: t,
+movimentoDe: y, indicePortas: z, assinaturaPortas: H, montarCena: A, parcial: B, exportarGLB: F, cameraPayload: J, cameraMudou: K,
+registrar: U, liberado: T, conferirLiberado: S, instalar: Y, botaoBarra: P, assinatura: I, prepararRegras: w, cortarZ: v, RETRY_GLB: d, TENTATIVAS_GLB: e,
+aoReconstruir: function () { if (N) N.aoReconstruir(); },
+atual: function () { return N; }
 };
-a.BimTwinmotion = U;
-if (typeof module !== "undefined" && module.exports) module.exports = U;
+a.BimTwinmotion = Z;
+if (typeof module !== "undefined" && module.exports) module.exports = Z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/bimabrirui.js ==== */
