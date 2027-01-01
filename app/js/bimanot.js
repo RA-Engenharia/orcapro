@@ -1,4 +1,4 @@
-/*RA:b82fd2b4f0dd4af7bf7a8f5132720313:38e0d0b2dca4526411718379f9c873f6*/
+/*RA:c994186034486775c61694bfbc6efa38:89af84ae0d251f7f45c2b961d4a281cf*/
 (function (a) {
 "use strict";
 function b(l, m) {
@@ -492,44 +492,44 @@ if (typeof module !== "undefined" && module.exports) module.exports = k;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 (function (a) {
 "use strict";
-function b(hc) { return Array.isArray(hc) ? hc : []; }
-function c(hc) { return typeof hc === "number" && isFinite(hc); }
-function d(hc, ic) { if (hc == null || hc === "") return ic; var jc = Number(hc); return isFinite(jc) ? jc : ic; }
-function e(hc) { return Math.round(hc * 10000) / 10000; }
-function f(hc) { return Math.round(hc * 1e6) / 1e6; }
-function g(hc) { return hc == null ? hc : JSON.parse(JSON.stringify(hc)); }
-function h(hc) { return hc == null ? "" : String(hc); }
-function i(hc, ic) {
-if (a[hc]) return a[hc];
-if (typeof require === "function") { try { return require(ic); } catch (jc) {} }
+function b(lc) { return Array.isArray(lc) ? lc : []; }
+function c(lc) { return typeof lc === "number" && isFinite(lc); }
+function d(lc, mc) { if (lc == null || lc === "") return mc; var nc = Number(lc); return isFinite(nc) ? nc : mc; }
+function e(lc) { return Math.round(lc * 10000) / 10000; }
+function f(lc) { return Math.round(lc * 1e6) / 1e6; }
+function g(lc) { return lc == null ? lc : JSON.parse(JSON.stringify(lc)); }
+function h(lc) { return lc == null ? "" : String(lc); }
+function i(lc, mc) {
+if (a[lc]) return a[lc];
+if (typeof require === "function") { try { return require(mc); } catch (nc) {} }
 return null;
 }
 function j() { return i("Desenho2D", "./desenho2d.js"); }
-function k(hc, ic) { return [hc, ic]; }
-function l(hc, ic) { return [hc[0] + ic[0], hc[1] + ic[1]]; }
-function m(hc, ic) { return [hc[0] - ic[0], hc[1] - ic[1]]; }
-function n(hc, ic) { return [hc[0] * ic, hc[1] * ic]; }
-function o(hc, ic) { return hc[0] * ic[0] + hc[1] * ic[1]; }
-function p(hc) { return Math.sqrt(hc[0] * hc[0] + hc[1] * hc[1]); }
-function q(hc) { var ic = p(hc); return ic > 1e-12 ? [hc[0] / ic, hc[1] / ic] : null; }
-function r(hc) { return [-hc[1], hc[0]]; }
-function s(hc) { return hc && c(+hc.x) && c(+hc.y) ? [+hc.x, +hc.y] : null; }
-function t(hc) { return { x: f(hc[0]), y: f(hc[1]) }; }
+function k(lc, mc) { return [lc, mc]; }
+function l(lc, mc) { return [lc[0] + mc[0], lc[1] + mc[1]]; }
+function m(lc, mc) { return [lc[0] - mc[0], lc[1] - mc[1]]; }
+function n(lc, mc) { return [lc[0] * mc, lc[1] * mc]; }
+function o(lc, mc) { return lc[0] * mc[0] + lc[1] * mc[1]; }
+function p(lc) { return Math.sqrt(lc[0] * lc[0] + lc[1] * lc[1]); }
+function q(lc) { var mc = p(lc); return mc > 1e-12 ? [lc[0] / mc, lc[1] / mc] : null; }
+function r(lc) { return [-lc[1], lc[0]]; }
+function s(lc) { return lc && c(+lc.x) && c(+lc.y) ? [+lc.x, +lc.y] : null; }
+function t(lc) { return { x: f(lc[0]), y: f(lc[1]) }; }
 var u = { 1: 0.13, 2: 0.18, 3: 0.25, 4: 0.35, 5: 0.50, 6: 0.70, 7: 0.25, 8: 0.13, 9: 0.09 };
 var v = { fina: 0.75, media: 1, grossa: 1.35 };
-function w(hc, ic) {
-var jc = u[Math.round(d(hc, 1))] || 0.13;
-return Math.round(Math.max(0.45, jc * 5.5) * (v[ic] || 1) * 100) / 100;
+function w(lc, mc) {
+var nc = u[Math.round(d(lc, 1))] || 0.13;
+return Math.round(Math.max(0.45, nc * 5.5) * (v[mc] || 1) * 100) / 100;
 }
 var x = { fonte: "Arial", texto: 2.5, pena: 1, penaMarca: 4, marca: "obliquo", tamMarca: 1.5,
 extLinha: 1.5, extChamada: 1.5, intervalo: 1.0, deslocTexto: 0.8, unidade: "m", casas: 2,
 prefixo: "", sufixo: "", textoEq: "EQ", fundo: "Transparente", sequencia: "Contínuo",
 negrito: false, italico: false, sublinhado: false, fatorLargura: 1, cor: "" };
-function y(hc) { var ic = { texto: 3, tamMarca: 3, extLinha: 3, extChamada: 3, intervalo: 2 }; Object.keys(hc || {}).forEach(function (jc) { ic[jc] = hc[jc]; }); return ic; }
-function z(hc, ic, jc, kc) {
-var lc = g(x); lc.id = hc; lc.nome = ic; lc.estilo = jc; lc.ra = true;
-Object.keys(kc || {}).forEach(function (mc) { lc[mc] = kc[mc]; });
-return lc;
+function y(lc) { var mc = { texto: 3, tamMarca: 3, extLinha: 3, extChamada: 3, intervalo: 2 }; Object.keys(lc || {}).forEach(function (nc) { mc[nc] = lc[nc]; }); return mc; }
+function z(lc, mc, nc, oc) {
+var pc = g(x); pc.id = lc; pc.nome = mc; pc.estilo = nc; pc.ra = true;
+Object.keys(oc || {}).forEach(function (qc) { pc[qc] = oc[qc]; });
+return pc;
 }
 var A = [
 z("linear", "Linear - 3 mm Arial", "Linear", y()),
@@ -580,10 +580,10 @@ var F = [
 ];
 var G = { fonte: "Arial", texto: 2.5, negrito: false, italico: false, sublinhado: false, fatorLargura: 1,
 fundo: "Opaco", borda: false, seta: "seta", pena: 7, deslocChamada: 2.0, guia: 12.7, cor: "" };
-function H(hc, ic, jc, kc) {
-var lc = g(G); lc.id = hc; lc.nome = ic; lc.texto = jc; lc.ra = true;
-Object.keys(kc || {}).forEach(function (mc) { lc[mc] = kc[mc]; });
-return lc;
+function H(lc, mc, nc, oc) {
+var pc = g(G); pc.id = lc; pc.nome = mc; pc.texto = nc; pc.ra = true;
+Object.keys(oc || {}).forEach(function (qc) { pc[qc] = oc[qc]; });
+return pc;
 }
 var I = [
 H("t2", "2 mm Arial (nota)", 2.0),
@@ -657,48 +657,48 @@ var O = [
 { id: "limite", nome: "Limite (traço-dois-pontos)", mm: [9.6, 1.6, 0.2, 1.6, 0.2, 1.6] }
 ];
 var P = 0.2;
-function Q(hc) {
-var ic = b(hc), jc = [];
-if (ic.length < 2 || ic.length > 12 || ic.length % 2) return { ok: false, motivo: "A sequência alterna traço (ou ponto) e espaço, e tem de ter um número par de partes (2 a 12)." };
-for (var kc = 0; kc < ic.length; kc++) {
-var lc = ic[kc] || {}, mc = kc % 2 === 0;
-if (mc && lc.k !== "traco" && lc.k !== "ponto") return { ok: false, motivo: "A parte " + (kc + 1) + " tem de ser traço ou ponto." };
-if (!mc && lc.k !== "espaco") return { ok: false, motivo: "A parte " + (kc + 1) + " tem de ser espaço." };
-var nc = lc.k === "ponto" ? P : Number(String(lc.v == null ? "" : lc.v).replace(",", "."));
-if (!c(nc) || nc < 0.05 || nc > 60) return { ok: false, motivo: "A parte " + (kc + 1) + " precisa de um valor entre 0,05 e 60 mm." };
-jc.push(e(nc));
+function Q(lc) {
+var mc = b(lc), nc = [];
+if (mc.length < 2 || mc.length > 12 || mc.length % 2) return { ok: false, motivo: "A sequência alterna traço (ou ponto) e espaço, e tem de ter um número par de partes (2 a 12)." };
+for (var oc = 0; oc < mc.length; oc++) {
+var pc = mc[oc] || {}, qc = oc % 2 === 0;
+if (qc && pc.k !== "traco" && pc.k !== "ponto") return { ok: false, motivo: "A parte " + (oc + 1) + " tem de ser traço ou ponto." };
+if (!qc && pc.k !== "espaco") return { ok: false, motivo: "A parte " + (oc + 1) + " tem de ser espaço." };
+var rc = pc.k === "ponto" ? P : Number(String(pc.v == null ? "" : pc.v).replace(",", "."));
+if (!c(rc) || rc < 0.05 || rc > 60) return { ok: false, motivo: "A parte " + (oc + 1) + " precisa de um valor entre 0,05 e 60 mm." };
+nc.push(e(rc));
 }
-return { ok: true, mm: jc };
+return { ok: true, mm: nc };
 }
-function R(hc) {
-return b(hc).map(function (ic, jc) { return jc % 2 ? { k: "espaco", v: ic } : (ic <= 0.3 ? { k: "ponto", v: ic } : { k: "traco", v: ic }); });
+function R(lc) {
+return b(lc).map(function (mc, nc) { return nc % 2 ? { k: "espaco", v: mc } : (mc <= 0.3 ? { k: "ponto", v: mc } : { k: "traco", v: mc }); });
 }
 var S = /^[A-Za-z0-9_\-]{1,40}$/;
-function T(hc) { return String(hc == null ? "" : hc).replace(/\s+/g, " ").trim().slice(0, 60); }
-function U(hc) {
-var ic = hc && hc.anot2d, jc = b(ic && ic.padroes).map(function (kc) { return { id: kc.id, nome: kc.nome, mm: kc.mm.slice(), ra: false }; });
-return O.map(function (kc) { return { id: kc.id, nome: kc.nome, mm: kc.mm.slice(), ra: true }; }).concat(jc);
+function T(lc) { return String(lc == null ? "" : lc).replace(/\s+/g, " ").trim().slice(0, 60); }
+function U(lc) {
+var mc = lc && lc.anot2d, nc = b(mc && mc.padroes).map(function (oc) { return { id: oc.id, nome: oc.nome, mm: oc.mm.slice(), ra: false }; });
+return O.map(function (oc) { return { id: oc.id, nome: oc.nome, mm: oc.mm.slice(), ra: true }; }).concat(nc);
 }
-function V(hc, ic) { var jc = U(hc); for (var kc = 0; kc < jc.length; kc++) if (jc[kc].id === ic) return jc[kc]; return null; }
-function W(hc) {
-var ic = Object.keys(M).map(function (jc) { var kc = M[jc]; return { id: jc, nome: jc, pena: kc.pena, traco: kc.traco ? kc.traco.slice() : null, cor: "", invisivel: !!kc.invisivel, ra: true }; });
-b(hc && hc.anot2d && hc.anot2d.estilos).forEach(function (jc) {
-var kc = V(hc, jc.padrao), lc = kc && kc.mm.length ? kc.mm.slice() : null;
-ic.push({ id: jc.id, nome: jc.nome, pena: jc.pena, traco: lc, cor: jc.cor || "", invisivel: false, ra: false, padrao: jc.padrao || "continua" });
+function V(lc, mc) { var nc = U(lc); for (var oc = 0; oc < nc.length; oc++) if (nc[oc].id === mc) return nc[oc]; return null; }
+function W(lc) {
+var mc = Object.keys(M).map(function (nc) { var oc = M[nc]; return { id: nc, nome: nc, pena: oc.pena, traco: oc.traco ? oc.traco.slice() : null, cor: "", invisivel: !!oc.invisivel, ra: true }; });
+b(lc && lc.anot2d && lc.anot2d.estilos).forEach(function (nc) {
+var oc = V(lc, nc.padrao), pc = oc && oc.mm.length ? oc.mm.slice() : null;
+mc.push({ id: nc.id, nome: nc.nome, pena: nc.pena, traco: pc, cor: nc.cor || "", invisivel: false, ra: false, padrao: nc.padrao || "continua" });
 });
-return ic;
+return mc;
 }
-function X(hc) { var ic = {}; W(hc).forEach(function (jc) { ic[jc.id] = jc; }); return ic; }
-function Y(hc, ic, jc) {
-var kc = T(ic).toLowerCase(); if (!kc) return false;
-return !W(hc).some(function (lc) { return lc.id !== jc && lc.nome.toLowerCase() === kc; });
+function X(lc) { var mc = {}; W(lc).forEach(function (nc) { mc[nc.id] = nc; }); return mc; }
+function Y(lc, mc, nc) {
+var oc = T(mc).toLowerCase(); if (!oc) return false;
+return !W(lc).some(function (pc) { return pc.id !== nc && pc.nome.toLowerCase() === oc; });
 }
-function Z(hc, ic, jc) {
-var kc = T(ic).toLowerCase(); if (!kc) return false;
-return !U(hc).some(function (lc) { return lc.id !== jc && lc.nome.toLowerCase() === kc; });
+function Z(lc, mc, nc) {
+var oc = T(mc).toLowerCase(); if (!oc) return false;
+return !U(lc).some(function (pc) { return pc.id !== nc && pc.nome.toLowerCase() === oc; });
 }
-function _(hc, ic, jc) {
-return (hc && hc[ic]) || M[ic] || M[jc ? "<Linhas invisíveis>" : "<Linhas finas>"];
+function _(lc, mc, nc) {
+return (lc && lc[mc]) || M[mc] || M[nc ? "<Linhas invisíveis>" : "<Linhas finas>"];
 }
 var $ = {
 norte: { nome: "Norte" },
@@ -721,1186 +721,1204 @@ var ea = { tipoCota: 1, tipoTexto: 1, off: 1, orient: 1, prefixo: 1, sufixo: 1, 
 texto: 1, x: 1, y: 1, lx: 1, ly: 1, comLider: 1, alinhH: 1, alinhV: 1, rot: 1, legivel: 1, simbolo: 1, escalaSimb: 1,
 chave: 1, revisao: 1, estilo: 1, padrao: 1, mascara: 1, comp: 1, larg: 1, alt: 1, titulo: 1, refs: 1, pts: 1, ang: 1, base: 1,
 txt: 1, unidade: 1, casas: 1, tmov: 1, dirMed: 1, graus: 1, auto: 1, cor: 1, nomeNivel: 1, cotaZ: 1, lado: 1 };
-function fa(hc) { var ic = hc && hc.anot2d; return (ic && ic.tipos) || { cota: [], texto: [] }; }
-function ga(hc) { return A.concat(b(fa(hc).cota)); }
-function ha(hc) { return I.concat(b(fa(hc).texto)); }
-function ia(hc, ic) { for (var jc = 0; jc < hc.length; jc++) if (hc[jc].id === ic) return hc[jc]; return null; }
-function ja(hc, ic) {
-var jc = ga(hc), kc = ia(jc, ic && ic.tipoCota);
-if (kc && B[ic.cota] && kc.estilo !== B[ic.cota] && !(kc.estilo === "Linear" && B[ic.cota] === "Linear")) kc = null;
-return kc || ia(A, C[(ic && ic.cota) || "linear"]) || A[0];
+function fa(lc) { var mc = lc && lc.anot2d; return (mc && mc.tipos) || { cota: [], texto: [] }; }
+function ga(lc) { return A.concat(b(fa(lc).cota)); }
+function ha(lc) { return I.concat(b(fa(lc).texto)); }
+function ia(lc, mc) { for (var nc = 0; nc < lc.length; nc++) if (lc[nc].id === mc) return lc[nc]; return null; }
+function ja(lc, mc) {
+var nc = ga(lc), oc = ia(nc, mc && mc.tipoCota);
+if (oc && B[mc.cota] && oc.estilo !== B[mc.cota] && !(oc.estilo === "Linear" && B[mc.cota] === "Linear")) oc = null;
+return oc || ia(A, C[(mc && mc.cota) || "linear"]) || A[0];
 }
-function ka(hc, ic) { return ia(ha(hc), ic && ic.tipoTexto) || I[1]; }
-function la(hc, ic) {
-var jc = j(); if (jc && jc.fmtNum) return jc.fmtNum(hc, ic);
-var kc = (Math.round(hc * Math.pow(10, ic)) / Math.pow(10, ic)).toFixed(ic), lc = kc.charAt(0) === "-"; if (lc) kc = kc.slice(1);
-var mc = kc.split("."); return (lc ? "-" : "") + mc[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (mc[1] ? "," + mc[1] : "");
+function ka(lc, mc) { return ia(ha(lc), mc && mc.tipoTexto) || I[1]; }
+function la(lc, mc) {
+var nc = j(); if (nc && nc.fmtNum) return nc.fmtNum(lc, mc);
+var oc = (Math.round(lc * Math.pow(10, mc)) / Math.pow(10, mc)).toFixed(mc), pc = oc.charAt(0) === "-"; if (pc) oc = oc.slice(1);
+var qc = oc.split("."); return (pc ? "-" : "") + qc[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (qc[1] ? "," + qc[1] : "");
 }
-function ma(hc, ic) {
-var jc = Math.max(0, Math.min(3, Math.round(d(ic.casas, 2))));
-if (ic.unidade === "cm") return la(hc * 100, jc > 1 ? 0 : jc);
-if (ic.unidade === "mm") return String(Math.round(hc * 1000));
-return la(hc, jc);
+function ma(lc, mc) {
+var nc = Math.max(0, Math.min(3, Math.round(d(mc.casas, 2))));
+if (mc.unidade === "cm") return la(lc * 100, nc > 1 ? 0 : nc);
+if (mc.unidade === "mm") return String(Math.round(lc * 1000));
+return la(lc, nc);
 }
-function na(hc, ic) {
-var jc = !!ic && ic.casas != null && ic.casas !== "" && c(+ic.casas), kc = !!ic && (ic.unidade === "m" || ic.unidade === "cm" || ic.unidade === "mm");
-if (!jc && !kc) return hc;
-var lc = {}; Object.keys(hc).forEach(function (mc) { lc[mc] = hc[mc]; });
-if (kc) { lc.unidade = ic.unidade; if (!jc) lc.casas = ic.unidade === "m" ? 2 : 0; }
-if (jc) lc.casas = +ic.casas;
-return lc;
+function na(lc, mc) {
+var nc = !!mc && mc.casas != null && mc.casas !== "" && c(+mc.casas), oc = !!mc && (mc.unidade === "m" || mc.unidade === "cm" || mc.unidade === "mm");
+if (!nc && !oc) return lc;
+var pc = {}; Object.keys(lc).forEach(function (qc) { pc[qc] = lc[qc]; });
+if (oc) { pc.unidade = mc.unidade; if (!nc) pc.casas = mc.unidade === "m" ? 2 : 0; }
+if (nc) pc.casas = +mc.casas;
+return pc;
 }
-function oa(hc, ic) { var jc = Math.max(0, Math.min(3, Math.round(d(ic.casas, 2)))); var kc = Math.abs(hc) < 0.5 * Math.pow(10, -jc) ? 0 : hc; return (kc > 0 ? "+" : kc < 0 ? "−" : "±") + la(Math.abs(kc), jc); }
-function pa(hc, ic, jc, kc) {
-if (kc) return h(ic.textoEq || "EQ");
-ic = na(ic, hc);
-var lc = hc.prefixo != null && hc.prefixo !== "" ? hc.prefixo : h(ic.prefixo), mc = hc.sufixo != null && hc.sufixo !== "" ? hc.sufixo : h(ic.sufixo);
-var nc;
-if (hc.cota === "angular") nc = la(jc, Math.max(0, Math.min(3, Math.round(d(ic.casas, 2))))) + "°";
-else if (hc.cota === "elevacao") nc = oa(jc, ic);
-else if (hc.cota === "inclinacao") nc = la(jc, Math.max(0, Math.min(3, Math.round(d(ic.casas, 1)))));
-else nc = ma(jc, ic);
-if (hc.txt != null && String(hc.txt) !== "") nc = String(hc.txt).replace(/<>/g, nc);
-var oc = lc + nc + mc;
-if (hc.cota === "inclinacao" && hc.graus && c(jc)) oc += " (" + la(Math.atan(jc / 100) * 180 / Math.PI, 1) + "°)";
-if (hc.orfa) oc += " (órfã)";
-return oc;
+function oa(lc, mc) { var nc = Math.max(0, Math.min(3, Math.round(d(mc.casas, 2)))); var oc = Math.abs(lc) < 0.5 * Math.pow(10, -nc) ? 0 : lc; return (oc > 0 ? "+" : oc < 0 ? "−" : "±") + la(Math.abs(oc), nc); }
+function pa(lc, mc) { var nc = ma(lc, mc); return mc && mc.semMilhar ? nc.replace(/\./g, "") : nc; }
+function qa(lc, mc, nc, oc) {
+if (oc) return h(mc.textoEq || "EQ");
+mc = na(mc, lc);
+var pc = lc.prefixo != null && lc.prefixo !== "" ? lc.prefixo : h(mc.prefixo), qc = lc.sufixo != null && lc.sufixo !== "" ? lc.sufixo : h(mc.sufixo);
+var rc;
+if (lc.cota === "angular") rc = la(nc, Math.max(0, Math.min(3, Math.round(d(mc.casas, 2))))) + "°";
+else if (lc.cota === "elevacao") rc = oa(nc, mc);
+else if (lc.cota === "inclinacao") rc = la(nc, Math.max(0, Math.min(3, Math.round(d(mc.casas, 1)))));
+else rc = pa(nc, mc);
+if (lc.txt != null && String(lc.txt) !== "") rc = String(lc.txt).replace(/<>/g, rc);
+var sc = pc + rc + qc;
+if (lc.cota === "inclinacao" && lc.graus && c(nc)) sc += " (" + la(Math.atan(nc / 100) * 180 / Math.PI, 1) + "°)";
+if (lc.orfa) sc += " (órfã)";
+return sc;
 }
-function qa(hc) { return [Math.cos(hc), -Math.sin(hc)]; }
-function ra(hc) { return [Math.sin(hc), Math.cos(hc)]; }
-function sa(hc) {
-var ic = { caixa: {}, familia: {}, eixo: {}, cobertura: {}, anot: {} };
-b(hc && hc.caixas).forEach(function (kc) { if (kc && kc.id != null) ic.caixa[kc.id] = kc; });
-b(hc && hc.familias).forEach(function (kc) { if (kc && kc.id != null) ic.familia[kc.id] = kc; });
-b(hc && hc.eixos).forEach(function (kc) { if (kc && kc.id != null) ic.eixo[kc.id] = kc; });
-b(hc && hc.coberturas).forEach(function (kc) { if (kc && kc.id != null) ic.cobertura[kc.id] = kc; });
-var jc = hc && hc.anot2d; b(jc && jc.itens).forEach(function (kc) { if (kc && kc.id != null) ic.anot[kc.id] = kc; });
-ic.estado = hc;
-return ic;
+function ra(lc) { return [Math.cos(lc), -Math.sin(lc)]; }
+function sa(lc) { return [Math.sin(lc), Math.cos(lc)]; }
+function ta(lc) {
+var mc = { caixa: {}, familia: {}, eixo: {}, cobertura: {}, anot: {} };
+b(lc && lc.caixas).forEach(function (oc) { if (oc && oc.id != null) mc.caixa[oc.id] = oc; });
+b(lc && lc.familias).forEach(function (oc) { if (oc && oc.id != null) mc.familia[oc.id] = oc; });
+b(lc && lc.eixos).forEach(function (oc) { if (oc && oc.id != null) mc.eixo[oc.id] = oc; });
+b(lc && lc.coberturas).forEach(function (oc) { if (oc && oc.id != null) mc.cobertura[oc.id] = oc; });
+var nc = lc && lc.anot2d; b(nc && nc.itens).forEach(function (oc) { if (oc && oc.id != null) mc.anot[oc.id] = oc; });
+mc.estado = lc;
+return mc;
 }
-var ta = null;
-function ua(hc, ic) {
-if (ic && ic.proj) return ic.proj;
-if (ta) { try { var jc = ta(hc); if (jc) return jc; } catch (kc) {} }
-return /^d2c-/.test(String(hc || "")) ? null : { tipo: "planta" };
+var ua = null;
+function va(lc, mc) {
+if (mc && mc.proj) return mc.proj;
+if (ua) { try { var nc = ua(lc); if (nc) return nc; } catch (oc) {} }
+return /^d2c-/.test(String(lc || "")) ? null : { tipo: "planta" };
 }
-function va(hc) {
-var ic = hc && hc.perfil; if (!ic) return null;
-if (ic.forma === "circ") return d(ic.d, 0) / 2 || null;
-if (ic.forma === "tubo-circ") return d(ic.D, 0) / 2 || null;
+function wa(lc) {
+var mc = lc && lc.perfil; if (!mc) return null;
+if (mc.forma === "circ") return d(mc.d, 0) / 2 || null;
+if (mc.forma === "tubo-circ") return d(mc.D, 0) / 2 || null;
 return null;
 }
-function wa(hc, ic, jc) {
-var kc = [d(hc.cx, 0), d(hc.cz, 0)], lc = d(hc.rotY, 0), mc = qa(lc), nc = ra(lc), oc = d(hc.comprimento, 0), pc = d(hc.espessura, 0);
-if (ic === "eixo") return { b: kc, d: mc };
-if (ic === "face+") return { b: l(kc, n(nc, pc / 2)), d: mc };
-if (ic === "face-") return { b: l(kc, n(nc, -pc / 2)), d: mc };
-if (ic === "fim0") return { b: l(kc, n(mc, -oc / 2)), d: nc };
-if (ic === "fim1") return { b: l(kc, n(mc, oc / 2)), d: nc };
-if (ic === "eixoN") return { b: kc, d: nc };
-if (ic === "aresta" && Array.isArray(hc.contorno) && hc.contorno.length >= 2) {
-var qc = Math.round(d(jc, 0)), rc = hc.contorno, sc = rc[((qc % rc.length) + rc.length) % rc.length], tc = rc[(qc + 1) % rc.length];
-var uc = q([tc.x - sc.x, tc.z - sc.z]); if (!uc) return null;
-return { b: [sc.x, sc.z], d: uc };
+function xa(lc, mc, nc) {
+var oc = [d(lc.cx, 0), d(lc.cz, 0)], pc = d(lc.rotY, 0), qc = ra(pc), rc = sa(pc), sc = d(lc.comprimento, 0), tc = d(lc.espessura, 0);
+if (mc === "eixo") return { b: oc, d: qc };
+if (mc === "face+") return { b: l(oc, n(rc, tc / 2)), d: qc };
+if (mc === "face-") return { b: l(oc, n(rc, -tc / 2)), d: qc };
+if (mc === "fim0") return { b: l(oc, n(qc, -sc / 2)), d: rc };
+if (mc === "fim1") return { b: l(oc, n(qc, sc / 2)), d: rc };
+if (mc === "eixoN") return { b: oc, d: rc };
+if (mc === "aresta" && Array.isArray(lc.contorno) && lc.contorno.length >= 2) {
+var uc = Math.round(d(nc, 0)), vc = lc.contorno, wc = vc[((uc % vc.length) + vc.length) % vc.length], xc = vc[(uc + 1) % vc.length];
+var yc = q([xc.x - wc.x, xc.z - wc.z]); if (!yc) return null;
+return { b: [wc.x, wc.z], d: yc };
 }
 return null;
 }
-function xa(hc, ic, jc) {
-jc = jc || {};
-if (!ic) return { ok: false };
-var kc = c(+ic.x) && c(+ic.y) ? [+ic.x, +ic.y] : null, lc = d(ic.s, 0), mc = ic.el;
-function nc() { return kc ? { ok: true, p: kc, d: null, solto: true } : { ok: false }; }
-if (ic.r === "p3" || ic.r === "nivelc") {
-var oc = i("BimCotas", "./bimcotas.js");
-if (!oc || !hc.estado) return nc();
-var pc = jc.proj || (jc.vista != null ? ua(jc.vista) : (jc.corte ? null : { tipo: "planta" }));
-if (!pc) return nc();
-return oc.resolverP7(hc.estado, ic, { proj: pc, niveis: jc.niveis });
+function ya(lc, mc, nc) {
+nc = nc || {};
+if (!mc) return { ok: false };
+var oc = c(+mc.x) && c(+mc.y) ? [+mc.x, +mc.y] : null, pc = d(mc.s, 0), qc = mc.el;
+function rc() { return oc ? { ok: true, p: oc, d: null, solto: true } : { ok: false }; }
+if (mc.r === "p3" || mc.r === "nivelc") {
+var sc = i("BimCotas", "./bimcotas.js");
+if (!sc || !lc.estado) return rc();
+var tc = nc.proj || (nc.vista != null ? va(nc.vista) : (nc.corte ? null : { tipo: "planta" }));
+if (!tc) return rc();
+return sc.resolverP7(lc.estado, mc, { proj: tc, niveis: nc.niveis });
 }
-if (ic.r === "lin") { var qc = q([d(ic.dx, 1), d(ic.dy, 0)]); return kc && qc ? { ok: true, p: kc, d: qc } : { ok: false }; }
-if (ic.r === "ponto" || mc == null || mc === "") {
-if (ic.r === "nivel") return kc ? { ok: true, p: kc, d: null, y: d(jc.nivelY, d(ic.yRef, 0)) } : { ok: false };
-return nc();
+if (mc.r === "lin") { var uc = q([d(mc.dx, 1), d(mc.dy, 0)]); return oc && uc ? { ok: true, p: oc, d: uc } : { ok: false }; }
+if (mc.r === "ponto" || qc == null || qc === "") {
+if (mc.r === "nivel") return oc ? { ok: true, p: oc, d: null, y: d(nc.nivelY, d(mc.yRef, 0)) } : { ok: false };
+return rc();
 }
-var rc = hc.caixa[mc];
-if (rc) {
-if (ic.r === "rampa") {
-var sc = rc.rampa ? b(rc.rampa.lances)[Math.round(d(ic.i, 0))] : null; if (!sc) return { ok: false, orfa: !rc.rampa };
-var tc = [Math.cos(d(sc.ang, 0)), Math.sin(d(sc.ang, 0))], uc = rc.rampa.par || {}, vc = rc.rampa.calc || {};
-var wc = c(+uc.inclinacao) ? +uc.inclinacao : d(vc.inclinacao, 0);
-return { ok: true, p: kc || [d(sc.x, 0), d(sc.z, 0)], d: null, incl: wc, desce: n(tc, -1) };
+var vc = lc.caixa[qc];
+if (vc) {
+if (mc.r === "rampa") {
+var wc = vc.rampa ? b(vc.rampa.lances)[Math.round(d(mc.i, 0))] : null; if (!wc) return { ok: false, orfa: !vc.rampa };
+var xc = [Math.cos(d(wc.ang, 0)), Math.sin(d(wc.ang, 0))], yc = vc.rampa.par || {}, zc = vc.rampa.calc || {};
+var Ac = c(+yc.inclinacao) ? +yc.inclinacao : d(zc.inclinacao, 0);
+return { ok: true, p: oc || [d(wc.x, 0), d(wc.z, 0)], d: null, incl: Ac, desce: n(xc, -1) };
 }
-if (rc.arco && (ic.r === "eixo" || ic.r === "face+" || ic.r === "face-" || ic.r === "contorno")) {
-var xc = i("BimCurva", "./bimcurva.js"), yc = xc ? xc.refArco(rc, ic.r) : null; if (yc) return yc;
+if (vc.arco && (mc.r === "eixo" || mc.r === "face+" || mc.r === "face-" || mc.r === "contorno")) {
+var Bc = i("BimCurva", "./bimcurva.js"), Cc = Bc ? Bc.refArco(vc, mc.r) : null; if (Cc) return Cc;
 }
-if (ic.r === "topo") {
-var zc = rc.tipo === "viga" && rc.topoViga != null ? d(rc.topoViga, 0) : d(rc.cy, 0) + d(rc.altura, 0) / 2;
-return { ok: true, p: kc || [d(rc.cx, 0), d(rc.cz, 0)], d: null, y: zc };
+if (mc.r === "topo") {
+var Dc = vc.tipo === "viga" && vc.topoViga != null ? d(vc.topoViga, 0) : d(vc.cy, 0) + d(vc.altura, 0) / 2;
+return { ok: true, p: oc || [d(vc.cx, 0), d(vc.cz, 0)], d: null, y: Dc };
 }
-if (ic.r === "centro") return { ok: true, p: [d(rc.cx, 0), d(rc.cz, 0)], d: null };
-if (ic.r === "contorno") {
-var Ac = va(rc); if (!Ac) return { ok: false };
-return { ok: true, p: [d(rc.cx, 0), d(rc.cz, 0)], d: null, c: [d(rc.cx, 0), d(rc.cz, 0)], r: Ac, circulo: true };
+if (mc.r === "centro") return { ok: true, p: [d(vc.cx, 0), d(vc.cz, 0)], d: null };
+if (mc.r === "contorno") {
+var Ec = wa(vc); if (!Ec) return { ok: false };
+return { ok: true, p: [d(vc.cx, 0), d(vc.cz, 0)], d: null, c: [d(vc.cx, 0), d(vc.cz, 0)], r: Ec, circulo: true };
 }
-var Bc = wa(rc, ic.r, ic.i); if (!Bc) return { ok: false };
-return { ok: true, p: l(Bc.b, n(Bc.d, lc)), d: Bc.d, base: Bc.b };
+var Fc = xa(vc, mc.r, mc.i); if (!Fc) return { ok: false };
+return { ok: true, p: l(Fc.b, n(Fc.d, pc)), d: Fc.d, base: Fc.b };
 }
-var Cc = hc.familia[mc];
-if (Cc) {
-var Dc = d(Cc.rotY, 0), Ec = [d(Cc.x, 0), d(Cc.z, 0)];
-if (ic.r === "centro") { var Fc = ra(Dc); return { ok: true, p: l(Ec, n(Fc, lc)), d: Fc, base: Ec }; }
-if (ic.r === "topo") return { ok: true, p: Ec, d: null, y: d(Cc.y, 0) };
-return { ok: true, p: Ec, d: null };
-}
-var Gc = hc.eixo[mc];
+var Gc = lc.familia[qc];
 if (Gc) {
-var Hc = [d(Gc.x0, 0), d(Gc.z0, 0)], Ic = q([d(Gc.x1, 0) - Hc[0], d(Gc.z1, 0) - Hc[1]]); if (!Ic) return { ok: false };
-return { ok: true, p: l(Hc, n(Ic, lc)), d: Ic, base: Hc };
+var Hc = d(Gc.rotY, 0), Ic = [d(Gc.x, 0), d(Gc.z, 0)];
+if (mc.r === "centro") { var Jc = sa(Hc); return { ok: true, p: l(Ic, n(Jc, pc)), d: Jc, base: Ic }; }
+if (mc.r === "topo") return { ok: true, p: Ic, d: null, y: d(Gc.y, 0) };
+return { ok: true, p: Ic, d: null };
 }
-var Jc = hc.cobertura[mc];
-if (Jc && ic.r === "plano") {
-var Kc = b(Jc.planos)[Math.round(d(ic.i, 0))]; if (!Kc) return { ok: false };
-var Lc = d(Kc.rotX, 0), Mc = n(ra(d(Kc.rotY, 0)), Lc >= 0 ? 1 : -1);
-return { ok: true, p: kc || [d(Kc.cx, 0), d(Kc.cz, 0)], d: null, incl: c(Jc.inclinacao) ? Jc.inclinacao : Math.tan(Math.abs(Lc)) * 100, desce: Mc };
+var Kc = lc.eixo[qc];
+if (Kc) {
+var Lc = [d(Kc.x0, 0), d(Kc.z0, 0)], Mc = q([d(Kc.x1, 0) - Lc[0], d(Kc.z1, 0) - Lc[1]]); if (!Mc) return { ok: false };
+return { ok: true, p: l(Lc, n(Mc, pc)), d: Mc, base: Lc };
 }
-var Nc = hc.anot[mc];
-if (Nc && Nc.tipo === "linha") {
-if (Nc.arco) {
-var Oc = Nc.arco; return { ok: true, p: [d(Oc.cx, 0), d(Oc.cy, 0)], d: null, c: [d(Oc.cx, 0), d(Oc.cy, 0)], r: d(Oc.r, 0), a0: d(Oc.a0, 0), a1: d(Oc.a1, 0), circulo: !(c(Oc.a0) && c(Oc.a1)) };
+var Nc = lc.cobertura[qc];
+if (Nc && mc.r === "plano") {
+var Oc = b(Nc.planos)[Math.round(d(mc.i, 0))]; if (!Oc) return { ok: false };
+var Pc = d(Oc.rotX, 0), Qc = n(sa(d(Oc.rotY, 0)), Pc >= 0 ? 1 : -1);
+return { ok: true, p: oc || [d(Oc.cx, 0), d(Oc.cz, 0)], d: null, incl: c(Nc.inclinacao) ? Nc.inclinacao : Math.tan(Math.abs(Pc)) * 100, desce: Qc };
 }
-var Pc = b(Nc.pts), Qc = Math.round(d(ic.i, 0)); if (!Pc[Qc] || !Pc[Qc + 1]) return { ok: false };
-var Rc = [Pc[Qc].x, Pc[Qc].y], Sc = q(m([Pc[Qc + 1].x, Pc[Qc + 1].y], Rc)); if (!Sc) return { ok: false };
-return { ok: true, p: l(Rc, n(Sc, lc)), d: Sc, base: Rc };
+var Rc = lc.anot[qc];
+if (Rc && Rc.tipo === "linha") {
+if (Rc.arco) {
+var Sc = Rc.arco; return { ok: true, p: [d(Sc.cx, 0), d(Sc.cy, 0)], d: null, c: [d(Sc.cx, 0), d(Sc.cy, 0)], r: d(Sc.r, 0), a0: d(Sc.a0, 0), a1: d(Sc.a1, 0), circulo: !(c(Sc.a0) && c(Sc.a1)) };
+}
+var Tc = b(Rc.pts), Uc = Math.round(d(mc.i, 0)); if (!Tc[Uc] || !Tc[Uc + 1]) return { ok: false };
+var Vc = [Tc[Uc].x, Tc[Uc].y], Wc = q(m([Tc[Uc + 1].x, Tc[Uc + 1].y], Vc)); if (!Wc) return { ok: false };
+return { ok: true, p: l(Vc, n(Wc, pc)), d: Wc, base: Vc };
 }
 return { ok: false, orfa: true };
 }
-function ya(hc, ic, jc, kc) {
-var lc = ic[0] * kc[1] - ic[1] * kc[0]; if (Math.abs(lc) < 1e-9) return null;
-var mc = ((jc[0] - hc[0]) * kc[1] - (jc[1] - hc[1]) * kc[0]) / lc;
-return l(hc, n(ic, mc));
+function za(lc, mc, nc, oc) {
+var pc = mc[0] * oc[1] - mc[1] * oc[0]; if (Math.abs(pc) < 1e-9) return null;
+var qc = ((nc[0] - lc[0]) * oc[1] - (nc[1] - lc[1]) * oc[0]) / pc;
+return l(lc, n(mc, qc));
 }
-function za(hc, ic, jc) {
-var kc = b(ic.refs).map(function (Lc) { return xa(hc, Lc, jc); });
-if (!kc.length || kc.some(function (Lc) { return !Lc.ok; })) return { ok: false, orfa: kc.some(function (Lc) { return Lc.orfa; }) };
-var lc = ic.cota;
-if (lc === "linear" || lc === "alinhada" || lc === "coordenada") {
-if (kc.length < 2) return { ok: false };
-var mc = null;
-if (ic.orient === "h") mc = [1, 0]; else if (ic.orient === "v") mc = [0, 1];
-else if (ic.dirMed && c(+ic.dirMed.x) && c(+ic.dirMed.y)) mc = q([+ic.dirMed.x, +ic.dirMed.y]);
-if (!mc && lc !== "linear") {
-for (var nc = 0; nc < kc.length && !mc; nc++) if (kc[nc].d) mc = r(kc[nc].d);
-if (!mc) mc = q(m(kc[kc.length - 1].p, kc[0].p));
-if (!mc && ic.dir) mc = q([d(ic.dir.x, 1), d(ic.dir.y, 0)]);
+function Aa(lc, mc, nc) {
+var oc = b(mc.refs).map(function (Pc) { return ya(lc, Pc, nc); });
+if (!oc.length || oc.some(function (Pc) { return !Pc.ok; })) return { ok: false, orfa: oc.some(function (Pc) { return Pc.orfa; }) };
+var pc = mc.cota;
+if (pc === "linear" || pc === "alinhada" || pc === "coordenada") {
+if (oc.length < 2) return { ok: false };
+var qc = null;
+if (mc.orient === "h") qc = [1, 0]; else if (mc.orient === "v") qc = [0, 1];
+else if (mc.dirMed && c(+mc.dirMed.x) && c(+mc.dirMed.y)) qc = q([+mc.dirMed.x, +mc.dirMed.y]);
+if (!qc && pc !== "linear") {
+for (var rc = 0; rc < oc.length && !qc; rc++) if (oc[rc].d) qc = r(oc[rc].d);
+if (!qc) qc = q(m(oc[oc.length - 1].p, oc[0].p));
+if (!qc && mc.dir) qc = q([d(mc.dir.x, 1), d(mc.dir.y, 0)]);
 }
-if (!mc) mc = [1, 0];
-if (o(m(kc[kc.length - 1].p, kc[0].p), mc) < 0) mc = n(mc, -1);
-var oc = r(mc), pc = kc.map(function (Lc) { return o(Lc.p, mc); });
-var qc = [];
-if (lc === "coordenada") {
-for (var rc = 0; rc < pc.length; rc++) qc.push({ valor: f(Math.abs(pc[rc] - pc[0])) });
-var sc = 0; qc.forEach(function (Lc) { if (Lc.valor > sc) sc = Lc.valor; });
-return { ok: true, tipo: lc, valor: sc, total: sc, segs: qc, eqOk: true,
-geo: { n: mc, t: oc, ts: pc, lineT: o(kc[0].p, oc) + d(ic.off, 0.6), pts: kc.map(function (Lc) { return Lc.p; }) } };
+if (!qc) qc = [1, 0];
+if (o(m(oc[oc.length - 1].p, oc[0].p), qc) < 0) qc = n(qc, -1);
+var sc = r(qc), tc = oc.map(function (Pc) { return o(Pc.p, qc); });
+var uc = [];
+if (pc === "coordenada") {
+for (var vc = 0; vc < tc.length; vc++) uc.push({ valor: f(Math.abs(tc[vc] - tc[0])) });
+var wc = 0; uc.forEach(function (Pc) { if (Pc.valor > wc) wc = Pc.valor; });
+return { ok: true, tipo: pc, valor: wc, total: wc, segs: uc, eqOk: true,
+geo: { n: qc, t: sc, ts: tc, lineT: o(oc[0].p, sc) + d(mc.off, 0.6), pts: oc.map(function (Pc) { return Pc.p; }) } };
 }
-for (var tc = 0; tc + 1 < pc.length; tc++) qc.push({ valor: f(Math.abs(pc[tc + 1] - pc[tc])) });
-var uc = f(Math.abs(pc[pc.length - 1] - pc[0]));
-var vc = qc.length >= 2 ? qc.every(function (Lc) { return Math.abs(Lc.valor - qc[0].valor) < 0.0005; }) : true;
-var wc = o(kc[0].p, oc) + d(ic.off, 0.6);
-return { ok: true, tipo: lc, valor: qc.length === 1 ? qc[0].valor : uc, total: uc, segs: qc, eqOk: vc,
-geo: { n: mc, t: oc, ts: pc, lineT: wc, pts: kc.map(function (Lc) { return Lc.p; }) } };
+for (var xc = 0; xc + 1 < tc.length; xc++) uc.push({ valor: f(Math.abs(tc[xc + 1] - tc[xc])) });
+var yc = f(Math.abs(tc[tc.length - 1] - tc[0]));
+var zc = uc.length >= 2 ? uc.every(function (Pc) { return Math.abs(Pc.valor - uc[0].valor) < 0.0005; }) : true;
+var Ac = o(oc[0].p, sc) + d(mc.off, 0.6);
+return { ok: true, tipo: pc, valor: uc.length === 1 ? uc[0].valor : yc, total: yc, segs: uc, eqOk: zc,
+geo: { n: qc, t: sc, ts: tc, lineT: Ac, pts: oc.map(function (Pc) { return Pc.p; }) } };
 }
-if (lc === "angular") {
-if (kc.length < 2 || !kc[0].d || !kc[1].d) return { ok: false };
-var xc = ya(kc[0].p, kc[0].d, kc[1].p, kc[1].d); if (!xc) return { ok: false, paralelas: true };
-var yc = q(m(kc[0].p, xc)) || kc[0].d, zc = q(m(kc[1].p, xc)) || kc[1].d;
-var Ac = Math.acos(Math.max(-1, Math.min(1, o(yc, zc)))) * 180 / Math.PI;
-return { ok: true, tipo: lc, valor: f(Ac), total: f(Ac), segs: [{ valor: f(Ac) }], eqOk: true, geo: { O: xc, v1: yc, v2: zc, raio: Math.max(0.05, d(ic.off, 0.8)) } };
+if (pc === "angular") {
+if (oc.length < 2 || !oc[0].d || !oc[1].d) return { ok: false };
+var Bc = za(oc[0].p, oc[0].d, oc[1].p, oc[1].d); if (!Bc) return { ok: false, paralelas: true };
+var Cc = q(m(oc[0].p, Bc)) || oc[0].d, Dc = q(m(oc[1].p, Bc)) || oc[1].d;
+var Ec = Math.acos(Math.max(-1, Math.min(1, o(Cc, Dc)))) * 180 / Math.PI;
+return { ok: true, tipo: pc, valor: f(Ec), total: f(Ec), segs: [{ valor: f(Ec) }], eqOk: true, geo: { O: Bc, v1: Cc, v2: Dc, raio: Math.max(0.05, d(mc.off, 0.8)) } };
 }
-if (lc === "radial" || lc === "diametro" || lc === "arco") {
-var Bc = kc[0]; if (!Bc.c || !(Bc.r > 0)) return { ok: false };
-var Cc = d(ic.ang, Math.PI / 4), Dc;
-if (lc === "radial") Dc = Bc.r; else if (lc === "diametro") Dc = 2 * Bc.r;
-else { if (!c(Bc.a0) || !c(Bc.a1)) return { ok: false }; var Ec = Bc.a1 - Bc.a0; while (Ec < 0) Ec += 2 * Math.PI; Dc = Bc.r * Ec; }
-return { ok: true, tipo: lc, valor: f(Dc), total: f(Dc), segs: [{ valor: f(Dc) }], eqOk: true, geo: { c: Bc.c, r: Bc.r, ang: Cc, a0: Bc.a0, a1: Bc.a1, off: d(ic.off, 0.3) } };
+if (pc === "radial" || pc === "diametro" || pc === "arco") {
+var Fc = oc[0]; if (!Fc.c || !(Fc.r > 0)) return { ok: false };
+var Gc = d(mc.ang, Math.PI / 4), Hc;
+if (pc === "radial") Hc = Fc.r; else if (pc === "diametro") Hc = 2 * Fc.r;
+else { if (!c(Fc.a0) || !c(Fc.a1)) return { ok: false }; var Ic = Fc.a1 - Fc.a0; while (Ic < 0) Ic += 2 * Math.PI; Hc = Fc.r * Ic; }
+return { ok: true, tipo: pc, valor: f(Hc), total: f(Hc), segs: [{ valor: f(Hc) }], eqOk: true, geo: { c: Fc.c, r: Fc.r, ang: Gc, a0: Fc.a0, a1: Fc.a1, off: d(mc.off, 0.3) } };
 }
-if (lc === "elevacao") {
-var Fc = kc[0], Gc = null;
-if (c(Fc.y)) Gc = Fc.y;
-else if (jc.corte) Gc = -Fc.p[1];
-else if (c(jc.nivelY)) Gc = jc.nivelY;
-if (!c(Gc)) return { ok: false };
-return { ok: true, tipo: lc, valor: f(Gc), total: f(Gc), segs: [{ valor: f(Gc) }], eqOk: true, geo: { p: Fc.p } };
+if (pc === "elevacao") {
+var Jc = oc[0], Kc = null;
+if (c(Jc.y)) Kc = Jc.y;
+else if (nc.corte) Kc = -Jc.p[1];
+else if (c(nc.nivelY)) Kc = nc.nivelY;
+if (!c(Kc)) return { ok: false };
+return { ok: true, tipo: pc, valor: f(Kc), total: f(Kc), segs: [{ valor: f(Kc) }], eqOk: true, geo: { p: Jc.p } };
 }
-if (lc === "inclinacao") {
-var Hc = kc[0], Ic = null, Jc = null;
-if (c(Hc.incl)) { Ic = Hc.incl; Jc = Hc.desce; }
-else if (kc.length >= 2) {
-var Kc = m(kc[1].p, kc[0].p);
-if (jc.corte && Math.abs(Kc[0]) > 1e-6) { Ic = Math.abs(Kc[1] / Kc[0]) * 100; Jc = q(Kc[1] > 0 ? Kc : n(Kc, -1)); Hc = { p: n(l(kc[0].p, kc[1].p), 0.5) }; }
-else if (!jc.corte && c(kc[0].y) && c(kc[1].y) && p(Kc) > 1e-6) { Ic = Math.abs(kc[1].y - kc[0].y) / p(Kc) * 100; Jc = q(kc[1].y <= kc[0].y ? Kc : n(Kc, -1)); Hc = { p: n(l(kc[0].p, kc[1].p), 0.5) }; }
-} else if (c(+ic.inclManual)) { Ic = +ic.inclManual; Jc = q([d(ic.dir && ic.dir.x, 1), d(ic.dir && ic.dir.y, 0)]); }
-if (!c(Ic)) return { ok: false };
-return { ok: true, tipo: lc, valor: f(Ic), total: f(Ic), segs: [{ valor: f(Ic) }], eqOk: true, geo: { p: Hc.p, desce: Jc || [1, 0] } };
+if (pc === "inclinacao") {
+var Lc = oc[0], Mc = null, Nc = null;
+if (c(Lc.incl)) { Mc = Lc.incl; Nc = Lc.desce; }
+else if (oc.length >= 2) {
+var Oc = m(oc[1].p, oc[0].p);
+if (nc.corte && Math.abs(Oc[0]) > 1e-6) { Mc = Math.abs(Oc[1] / Oc[0]) * 100; Nc = q(Oc[1] > 0 ? Oc : n(Oc, -1)); Lc = { p: n(l(oc[0].p, oc[1].p), 0.5) }; }
+else if (!nc.corte && c(oc[0].y) && c(oc[1].y) && p(Oc) > 1e-6) { Mc = Math.abs(oc[1].y - oc[0].y) / p(Oc) * 100; Nc = q(oc[1].y <= oc[0].y ? Oc : n(Oc, -1)); Lc = { p: n(l(oc[0].p, oc[1].p), 0.5) }; }
+} else if (c(+mc.inclManual)) { Mc = +mc.inclManual; Nc = q([d(mc.dir && mc.dir.x, 1), d(mc.dir && mc.dir.y, 0)]); }
+if (!c(Mc)) return { ok: false };
+return { ok: true, tipo: pc, valor: f(Mc), total: f(Mc), segs: [{ valor: f(Mc) }], eqOk: true, geo: { p: Lc.p, desce: Nc || [1, 0] } };
 }
 return { ok: false };
 }
-function Aa(hc) {
-if (!hc.ext.anot7) hc.ext.anot7 = { itens: {}, ordem: [], revs: {}, ordemR: [], tipos: { cota: {}, texto: {} }, ordemT: [], estilos: {}, ordemEst: [], padroes: {}, ordemPad: [] };
-return hc.ext.anot7;
+function Ba(lc) {
+if (!lc.ext.anot7) lc.ext.anot7 = { itens: {}, ordem: [], revs: {}, ordemR: [], tipos: { cota: {}, texto: {} }, ordemT: [], estilos: {}, ordemEst: [], padroes: {}, ordemPad: [] };
+return lc.ext.anot7;
 }
-function Ba(hc, ic) { return Array.isArray(hc) && hc.length >= (ic || 1) && hc.every(function (jc) { return !!jc && c(+jc.x) && c(+jc.y); }); }
-function Ca(hc) { return Array.isArray(hc) && hc.length >= 1 && hc.length <= 60 && hc.every(function (ic) { return !!ic && typeof ic === "object" && !Array.isArray(ic) && (ic.el != null || (c(+ic.x) && c(+ic.y))); }); }
-function Da(hc) {
-if (!hc || hc.id == null || typeof hc.vista !== "string" || !hc.vista || !ba[hc.tipo]) return false;
-switch (hc.tipo) {
-case "cota": return !!ca[hc.cota] && Ca(hc.refs) && (hc.off == null || c(+hc.off)) &&
-(hc.cota === "linear" || hc.cota === "alinhada" || hc.cota === "angular" || hc.cota === "coordenada" ? hc.refs.length >= 2 : true);
-case "texto": return c(+hc.x) && c(+hc.y) && String(hc.texto || "").trim().length > 0;
-case "simbolo": return c(+hc.x) && c(+hc.y) && !!$[hc.simbolo];
-case "nivelCota": return c(+hc.x) && c(+hc.y) && c(+hc.cotaZ) && Math.abs(+hc.cotaZ) < 1e4;
-case "notaChave": return c(+hc.x) && c(+hc.y) && String(hc.chave || "").trim().length > 0;
-case "nuvem": return Ba(hc.pts, 3) && hc.revisao != null && hc.revisao !== "";
-case "linha": return hc.arco ? (c(+hc.arco.cx) && c(+hc.arco.cy) && +hc.arco.r > 0) : Ba(hc.pts, 2);
-case "regiao": return Ba(hc.pts, 3);
-case "componente": return c(+hc.x) && c(+hc.y) && !!aa[hc.comp];
-case "legenda": return c(+hc.x) && c(+hc.y);
-}
-return false;
-}
-function Ea(hc) {
-var ic = g(hc); delete ic.op;
-if (ic.texto != null) ic.texto = String(ic.texto).slice(0, 2000);
-if (ic.chave != null) ic.chave = String(ic.chave).slice(0, 20);
-return ic;
-}
-function Fa(hc) {
-if (!hc || !da[hc.op]) return undefined;
-if (hc.op === "anot2d") return Da(hc);
-if (hc.op === "anot2dAjustar") return hc.id != null && !!hc.campos && typeof hc.campos === "object" && !Array.isArray(hc.campos) &&
-Object.keys(hc.campos).length > 0 && Object.keys(hc.campos).every(function (ic) { return ea[ic]; }) &&
-(hc.campos.refs == null || Ca(hc.campos.refs)) && (hc.campos.pts == null || Ba(hc.campos.pts, 2)) &&
-(hc.campos.cor == null || hc.campos.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(hc.campos.cor)));
-if (hc.op === "anot2dTipo") return hc.id != null && (hc.cat === "cota" || hc.cat === "texto") && (hc.remover === true || String(hc.nome || "").trim().length > 0) &&
-(hc.valores == null || (typeof hc.valores === "object" && !Array.isArray(hc.valores)));
-if (hc.op === "anot2dEstilo") {
-if (typeof hc.id !== "string" || !S.test(hc.id)) return false;
-if (hc.remover === true) return true;
-return T(hc.nome).length > 0 && !!u[Math.round(d(hc.pena, 0))] && (hc.cor == null || hc.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(hc.cor))) &&
-(hc.padrao == null || (typeof hc.padrao === "string" && S.test(hc.padrao)));
-}
-if (hc.op === "anot2dPadrao") {
-if (typeof hc.id !== "string" || !S.test(hc.id)) return false;
-if (hc.remover === true) return true;
-return T(hc.nome).length > 0 && Array.isArray(hc.mm) && hc.mm.length >= 2 && hc.mm.length <= 12 && hc.mm.length % 2 === 0 &&
-hc.mm.every(function (ic) { return typeof ic === "number" && isFinite(ic) && ic >= 0.05 && ic <= 60; });
-}
-if (hc.op === "revisao") return hc.id != null && String(hc.numero || "").trim().length > 0;
-return undefined;
-}
-function Ga(hc, ic) {
-if (!hc || !hc.op) return false;
-var jc = ic.ext.anot7;
-if (hc.op === "anot2d") {
-if (!Da(hc)) return false;
-jc = Aa(ic);
-jc.itens[hc.id] = Ea(hc); jc.itens[hc.id].id = hc.id;
-if (jc.ordem.indexOf(hc.id) < 0) jc.ordem.push(hc.id);
-return true;
-}
-if (hc.op === "anot2dAjustar") {
-if (!jc || !jc.itens[hc.id] || Fa(hc) !== true) return false;
-var kc = jc.itens[hc.id], lc = g(kc);
-Object.keys(hc.campos).forEach(function (zc) { lc[zc] = g(hc.campos[zc]); });
-if (!Da(lc)) return false;
-jc.itens[hc.id] = lc;
-return true;
-}
-if (hc.op === "anot2dEstilo" || hc.op === "anot2dPadrao") {
-if (Fa(hc) !== true) return false;
-jc = Aa(ic);
-var mc = hc.op === "anot2dEstilo", nc = mc ? jc.estilos : jc.padroes, oc = mc ? jc.ordemEst : jc.ordemPad;
-if (hc.remover === true) { if (!nc[hc.id]) return false; delete nc[hc.id]; oc.splice(oc.indexOf(hc.id), 1); return true; }
-var pc = T(hc.nome).toLowerCase(), qc = false;
-(mc ? Object.keys(M).map(function (zc) { return { id: zc, nome: zc }; }) : O).forEach(function (zc) { if (zc.id !== hc.id && zc.nome.toLowerCase() === pc) qc = true; });
-oc.forEach(function (zc) { if (zc !== hc.id && nc[zc].nome.toLowerCase() === pc) qc = true; });
-if (qc) return false;
-if (mc) nc[hc.id] = { id: hc.id, nome: T(hc.nome), pena: Math.round(d(hc.pena, 1)), cor: hc.cor || "", padrao: hc.padrao || "continua" };
-else nc[hc.id] = { id: hc.id, nome: T(hc.nome), mm: hc.mm.map(function (zc) { return e(zc); }) };
-if (oc.indexOf(hc.id) < 0) oc.push(hc.id);
-return true;
-}
-if (hc.op === "anot2dTipo" && hc.remover === true) {
-if (Fa(hc) !== true || !jc || !jc.tipos[hc.cat] || !jc.tipos[hc.cat][hc.id]) return false;
-delete jc.tipos[hc.cat][hc.id]; var rc = jc.ordemT.indexOf(hc.cat + ":" + hc.id); if (rc >= 0) jc.ordemT.splice(rc, 1);
-return true;
-}
-if (hc.op === "anot2dTipo") {
-if (Fa(hc) !== true) return false;
-jc = Aa(ic);
-var sc = hc.cat === "cota" ? A : I;
-var tc = jc.tipos[hc.cat][hc.base] || ia(sc, hc.base) || jc.tipos[hc.cat][hc.id] || ia(sc, hc.id) || sc[hc.cat === "cota" ? 0 : 1];
-var uc = g(tc); uc.id = String(hc.id); uc.nome = String(hc.nome).trim().slice(0, 80); uc.ra = false;
-Object.keys(hc.valores || {}).forEach(function (zc) { if (zc !== "id" && zc !== "estilo" && zc !== "ra") uc[zc] = g(hc.valores[zc]); });
-if (ia(sc, uc.id)) uc.id = uc.id + "-p";
-jc.tipos[hc.cat][uc.id] = uc; if (jc.ordemT.indexOf(hc.cat + ":" + uc.id) < 0) jc.ordemT.push(hc.cat + ":" + uc.id);
-return true;
-}
-if (hc.op === "revisao") {
-if (Fa(hc) !== true) return false;
-jc = Aa(ic);
-jc.revs[hc.id] = { id: hc.id, numero: String(hc.numero).trim().slice(0, 12), data: h(hc.data).slice(0, 20), descricao: h(hc.descricao).slice(0, 300), emitidoPor: h(hc.emitidoPor).slice(0, 80) };
-if (jc.ordemR.indexOf(hc.id) < 0) jc.ordemR.push(hc.id);
-return true;
-}
-if (hc.op === "mover" && jc && jc.itens[hc.id]) {
-var vc = d(hc.dx, 0), wc = d(hc.dy, 0), xc = jc.itens[hc.id];
-if (!vc && !wc) return true;
-["x", "lx"].forEach(function (zc) { if (c(+xc[zc])) xc[zc] = f(+xc[zc] + vc); });
-["y", "ly"].forEach(function (zc) { if (c(+xc[zc])) xc[zc] = f(+xc[zc] + wc); });
-b(xc.pts).forEach(function (zc) { zc.x = f(+zc.x + vc); zc.y = f(+zc.y + wc); });
-if (xc.arco) { xc.arco.cx = f(+xc.arco.cx + vc); xc.arco.cy = f(+xc.arco.cy + wc); }
-b(xc.refs).forEach(function (zc) { if (zc.el == null || zc.el === "") { if (c(+zc.x)) zc.x = f(+zc.x + vc); if (c(+zc.y)) zc.y = f(+zc.y + wc); } });
-return true;
-}
-if (hc.op === "apagar" && jc && jc.itens[hc.id]) {
-delete jc.itens[hc.id]; jc.ordem.splice(jc.ordem.indexOf(hc.id), 1); return true;
-}
-if (hc.op === "apagar" && jc && jc.revs[hc.id]) {
-var yc = jc.ordem.some(function (zc) { var Ac = jc.itens[zc]; return Ac && Ac.tipo === "nuvem" && String(Ac.revisao) === String(hc.id); });
-if (yc) return false;
-delete jc.revs[hc.id]; jc.ordemR.splice(jc.ordemR.indexOf(hc.id), 1); return true;
+function Ca(lc, mc) { return Array.isArray(lc) && lc.length >= (mc || 1) && lc.every(function (nc) { return !!nc && c(+nc.x) && c(+nc.y); }); }
+function Da(lc) { return Array.isArray(lc) && lc.length >= 1 && lc.length <= 60 && lc.every(function (mc) { return !!mc && typeof mc === "object" && !Array.isArray(mc) && (mc.el != null || (c(+mc.x) && c(+mc.y))); }); }
+function Ea(lc) {
+if (!lc || lc.id == null || typeof lc.vista !== "string" || !lc.vista || !ba[lc.tipo]) return false;
+switch (lc.tipo) {
+case "cota": return !!ca[lc.cota] && Da(lc.refs) && (lc.off == null || c(+lc.off)) &&
+(lc.cota === "linear" || lc.cota === "alinhada" || lc.cota === "angular" || lc.cota === "coordenada" ? lc.refs.length >= 2 : true);
+case "texto": return c(+lc.x) && c(+lc.y) && String(lc.texto || "").trim().length > 0;
+case "simbolo": return c(+lc.x) && c(+lc.y) && !!$[lc.simbolo];
+case "nivelCota": return c(+lc.x) && c(+lc.y) && c(+lc.cotaZ) && Math.abs(+lc.cotaZ) < 1e4;
+case "notaChave": return c(+lc.x) && c(+lc.y) && String(lc.chave || "").trim().length > 0;
+case "nuvem": return Ca(lc.pts, 3) && lc.revisao != null && lc.revisao !== "";
+case "linha": return lc.arco ? (c(+lc.arco.cx) && c(+lc.arco.cy) && +lc.arco.r > 0) : Ca(lc.pts, 2);
+case "regiao": return Ca(lc.pts, 3);
+case "componente": return c(+lc.x) && c(+lc.y) && !!aa[lc.comp];
+case "legenda": return c(+lc.x) && c(+lc.y);
 }
 return false;
 }
-function Ha(hc, ic) {
-var jc = parseInt(String(hc.numero).replace(/\D+/g, ""), 10), kc = parseInt(String(ic.numero).replace(/\D+/g, ""), 10);
-if (isFinite(jc) && isFinite(kc) && jc !== kc) return jc - kc;
-return String(hc.numero) < String(ic.numero) ? -1 : String(hc.numero) > String(ic.numero) ? 1 : 0;
-}
-function Ia(hc, ic) {
-var jc = hc.ext.anot7; if (!jc) return;
-var kc = { cota: [], texto: [] };
-jc.ordemT.forEach(function (pc) { var qc = pc.split(":"), rc = qc.shift(), sc = qc.join(":"); if (jc.tipos[rc] && jc.tipos[rc][sc]) kc[rc].push(jc.tipos[rc][sc]); });
-var lc = jc.ordem.map(function (pc) { return jc.itens[pc]; });
-var mc = jc.ordemR.map(function (pc) { return g(jc.revs[pc]); }).sort(Ha);
-var nc = { itens: lc, revisoes: mc, tipos: kc, violadas: [], orfas: [],
-estilos: b(jc.ordemEst).map(function (pc) { return g(jc.estilos[pc]); }), padroes: b(jc.ordemPad).map(function (pc) { return g(jc.padroes[pc]); }) };
-ic.anot2d = nc;
-var oc = sa(ic);
-lc.forEach(function (pc) {
-if (pc.tipo !== "cota") return;
-var qc = za(oc, pc, { corte: /^d2c-/.test(pc.vista), vista: pc.vista, proj: ua(pc.vista) });
-pc.calc = qc.ok ? { valor: qc.valor, total: qc.total, segs: qc.segs.map(function (rc) { return rc.valor; }), eqOk: qc.eqOk } : { erro: true, orfa: !!qc.orfa };
-if (!qc.ok && qc.orfa) nc.orfas.push(pc.id);
-if (qc.ok && pc.travada && c(+pc.valorTravado) && Math.abs(qc.valor - +pc.valorTravado) > 0.0005)
-nc.violadas.push({ id: pc.id, valor: qc.valor, travado: +pc.valorTravado, motivo: "travada" });
-if (qc.ok && pc.eq && !qc.eqOk) nc.violadas.push({ id: pc.id, valor: qc.valor, motivo: "igualdade" });
-});
-mc.forEach(function (pc) {
-var qc = {}, rc = 0;
-lc.forEach(function (sc) { if (sc.tipo === "nuvem" && String(sc.revisao) === String(pc.id)) { rc++; qc[sc.vista] = 1; } });
-pc.nuvens = rc; pc.vistas = Object.keys(qc);
-});
-}
-var Ja = null;
-function Ka(hc) {
-if (!hc || typeof hc.estender !== "function") return false;
-Ja = hc;
-hc.estender({ nome: "anotacaoP7", aplicar: Ga, fim: Ia, valida: Fa });
-return true;
-}
-function La(hc) { try { var ic = a.BimModeloVista; return ic && ic.raizAnotacao ? ic.raizAnotacao(hc) : hc; } catch (jc) { return hc; } }
-function Ma(hc, ic) {
-var jc = hc && hc.anot2d, kc = La(ic), lc = b(jc && jc.itens).filter(function (oc) { return oc && oc.vista === kc; }), mc = a.BimAnotDerivadas;
-if (mc) { var nc = b(mc(hc, kc)); if (nc.length) lc = lc.concat(nc); }
-return lc;
-}
-function Na(hc, ic) {
-var jc = hc && hc.anot2d; var kc = b(jc && jc.itens); for (var lc = 0; lc < kc.length; lc++) if (String(kc[lc].id) === String(ic)) return kc[lc];
-var mc = a.BimAnotDerivadas; if (mc && String(ic).indexOf("di|") === 0) { var nc = b(mc(hc, String(ic).split("|")[1])); for (var oc = 0; oc < nc.length; oc++) if (nc[oc].id === ic) return nc[oc]; }
-return null;
-}
-function Oa(hc) { var ic = hc && hc.anot2d; return b(ic && ic.revisoes).map(g); }
-function Pa(hc) { var ic = Oa(hc); return ic.length ? ic[ic.length - 1] : null; }
-function Qa(hc) {
-var ic = 0; Oa(hc).forEach(function (kc) { var lc = parseInt(String(kc.numero).replace(/\D+/g, ""), 10); if (isFinite(lc) && lc > ic) ic = lc; });
-var jc = Oa(hc).length ? ic + 1 : 1;
-return "R" + (jc < 10 ? "0" : "") + jc;
-}
-function Ra(hc) { var ic = hc && hc.anot2d; return b(ic && ic.violadas).map(g); }
-function Sa(hc, ic, jc) {
-var kc = m(jc, ic), lc = o(kc, kc); if (lc < 1e-12) return p(m(hc, ic));
-var mc = Math.max(0, Math.min(1, o(m(hc, ic), kc) / lc)); return p(m(hc, l(ic, n(kc, mc))));
-}
-function Ta(hc, ic) {
-var jc = [d(ic.cx, 0), d(ic.cz, 0)], kc = d(ic.rotY, 0), lc = qa(kc), mc = ra(kc), nc = m(hc, jc);
-return Math.abs(o(nc, lc)) <= d(ic.comprimento, 0) / 2 + 1e-9 && Math.abs(o(nc, mc)) <= d(ic.espessura, 0) / 2 + 1e-9;
-}
-function Ua(hc, ic) {
-var jc = false;
-for (var kc = 0, lc = ic.length - 1; kc < ic.length; lc = kc++) {
-var mc = ic[kc], nc = ic[lc];
-if (((mc[1] > hc[1]) !== (nc[1] > hc[1])) && (hc[0] < (nc[0] - mc[0]) * (hc[1] - mc[1]) / (nc[1] - mc[1]) + mc[0])) jc = !jc;
-}
-return jc;
-}
-function Va(hc, ic, jc, kc, lc, mc, nc) {
-var oc = null, pc = sa(hc);
-var qc = /^d2c-/.test(String(lc == null ? "" : lc));
-var rc = mc === "face" ? { eixo: 1, centro: 1 } : mc === "eixo" ? { "face+": 1, "face-": 1, fim0: 1, fim1: 1, aresta: 1 } : {};
-function sc(xc, yc, zc) { if (rc[xc.r] && xc.el != null && !(pc.eixo[xc.el])) return; if (yc <= jc && (!oc || yc < oc.dist - 1e-9)) oc = { ref: xc, dist: yc, rotulo: zc }; }
-function tc(xc, yc) { return f(o(m(ic, xc), yc)); }
-var uc = { x: f(ic[0]), y: f(ic[1]) };
-if (qc && (kc === "topo" || kc === "plano")) return null;
-if (kc === "topo") {
-var vc = null;
-b(hc && hc.caixas).forEach(function (xc) {
-if (!xc || (xc.tipo !== "laje" && xc.tipo !== "pilar" && xc.tipo !== "viga" && xc.tipo !== "parede")) return;
-var yc = xc.contorno ? Ua(ic, xc.contorno.map(function (Ac) { return [Ac.x, Ac.z]; })) : Ta(ic, xc);
-if (!yc) return;
-var zc = d(xc.cy, 0) + d(xc.altura, 0) / 2;
-if (nc && c(+nc.yMax) && zc > +nc.yMax + 1e-6) return;
-if (!vc || zc > vc.top) vc = { c: xc, top: zc };
-});
-if (vc) return { ref: { el: vc.c.id, r: "topo", x: uc.x, y: uc.y }, dist: 0, rotulo: "topo da " + (vc.c.tipo || "peça") };
-return { ref: { r: "nivel", x: uc.x, y: uc.y }, dist: 0, rotulo: "nível da vista" };
-}
-if (kc === "plano") {
-var wc = null;
-b(hc && hc.coberturas).forEach(function (xc) {
-b(xc.planos).forEach(function (yc, zc) {
-var Ac = { cx: yc.cx, cz: yc.cz, rotY: yc.rotY, comprimento: yc.comprimento, espessura: d(yc.largura, 0) * Math.cos(d(yc.rotX, 0)) };
-if (Ta(ic, Ac)) wc = { ref: { el: xc.id, r: "plano", i: zc, x: uc.x, y: uc.y }, dist: 0, rotulo: "água " + (zc + 1) + " da cobertura" };
-});
-});
-if (!wc) b(hc && hc.caixas).forEach(function (xc) {
-if (!xc || xc.tipo !== "rampa" || !xc.rampa) return;
-var yc = d(xc.rampa.calc && xc.rampa.calc.comprimentoSegmento, 0);
-b(xc.rampa.lances).forEach(function (zc, Ac) {
-var Bc = [Math.cos(d(zc.ang, 0)), Math.sin(d(zc.ang, 0))], Cc = m(ic, [d(zc.x, 0), d(zc.z, 0)]), Dc = o(Cc, Bc), Ec = o(Cc, [-Bc[1], Bc[0]]);
-var Fc = yc > 0 ? yc : Math.max.apply(null, b(zc.perfil).map(function (Gc) { return d(Gc.u, 0); }).concat([0]));
-if (Dc >= -1e-9 && Dc <= Fc + 1e-9 && Math.abs(Ec) <= d(zc.largura, 1.2) / 2 + 1e-9) wc = { ref: { el: xc.id, r: "rampa", i: Ac, x: uc.x, y: uc.y }, dist: 0, rotulo: "rampa (segmento " + (Ac + 1) + ")" };
-});
-});
-return wc;
-}
-b(hc && hc.caixas).forEach(function (xc) {
-if (!xc || xc.id == null || qc) return;
-var yc = va(xc);
-if (yc) {
-var zc = [d(xc.cx, 0), d(xc.cz, 0)], Ac = Math.abs(p(m(ic, zc)) - yc);
-if (kc === "circulo") sc({ el: xc.id, r: "contorno", x: uc.x, y: uc.y }, Ac, "contorno do pilar");
-else sc({ el: xc.id, r: "centro", x: uc.x, y: uc.y }, p(m(ic, zc)), "centro do pilar");
-return;
-}
-if (xc.arco) {
-var Bc = kc === "circulo" ? i("BimCurva", "./bimcurva.js") : null;
-if (Bc) ["face+", "face-", "eixo"].forEach(function (Mc) { var Nc = Bc.refArco(xc, Mc); if (Nc) sc({ el: xc.id, r: Mc, x: uc.x, y: uc.y }, Math.abs(p(m(ic, Nc.c)) - Nc.r) * (Mc === "eixo" ? 1.6 : 1), (Mc === "eixo" ? "eixo" : "face") + " da parede curva"); });
-return;
-}
-if (kc === "circulo") return;
-if (Array.isArray(xc.contorno) && xc.contorno.length >= 3) {
-xc.contorno.forEach(function (Mc, Nc) {
-var Oc = [Mc.x, Mc.z], Pc = [xc.contorno[(Nc + 1) % xc.contorno.length].x, xc.contorno[(Nc + 1) % xc.contorno.length].z], Qc = q(m(Pc, Oc)); if (!Qc) return;
-sc({ el: xc.id, r: "aresta", i: Nc, s: tc(Oc, Qc), x: uc.x, y: uc.y }, Sa(ic, Oc, Pc), "aresta da laje");
-});
-return;
-}
-var Cc = [d(xc.cx, 0), d(xc.cz, 0)], Dc = d(xc.rotY, 0), Ec = qa(Dc), Fc = ra(Dc), Gc = d(xc.comprimento, 0), Hc = d(xc.espessura, 0);
-var Ic = xc.tipo === "parede" ? "parede" : (xc.tipo || "peça");
-var Jc = xc.tipo === "laje" ? 2 : 1;
-[["face+", Hc / 2], ["face-", -Hc / 2]].forEach(function (Mc) {
-var Nc = l(Cc, n(Fc, Mc[1])), Oc = l(Nc, n(Ec, -Gc / 2)), Pc = l(Nc, n(Ec, Gc / 2));
-sc({ el: xc.id, r: Mc[0], s: tc(Nc, Ec), x: uc.x, y: uc.y }, Sa(ic, Oc, Pc) * Jc, (xc.tipo === "laje" ? "borda da " : "face da ") + Ic);
-});
-[["fim0", -Gc / 2], ["fim1", Gc / 2]].forEach(function (Mc) {
-var Nc = l(Cc, n(Ec, Mc[1])), Oc = l(Nc, n(Fc, -Hc / 2)), Pc = l(Nc, n(Fc, Hc / 2));
-sc({ el: xc.id, r: Mc[0], s: tc(Nc, Fc), x: uc.x, y: uc.y }, Sa(ic, Oc, Pc) * Jc, (xc.tipo === "laje" ? "borda da " : "ponta da ") + Ic);
-});
-if (xc.tipo === "parede" || xc.tipo === "viga") {
-var Kc = l(Cc, n(Ec, -Gc / 2)), Lc = l(Cc, n(Ec, Gc / 2));
-sc({ el: xc.id, r: "eixo", s: tc(Cc, Ec), x: uc.x, y: uc.y }, Sa(ic, Kc, Lc) * 1.6, "eixo da " + Ic);
-}
-});
-if (kc !== "circulo" && !qc) {
-b(hc && hc.familias).forEach(function (xc) {
-if (!xc || xc.id == null) return;
-var yc = [d(xc.x, 0), d(xc.z, 0)], zc = ra(d(xc.rotY, 0));
-sc({ el: xc.id, r: "centro", s: tc(yc, zc), x: uc.x, y: uc.y }, p(m(ic, yc)) * 1.2, "centro da " + (xc.host ? "abertura" : "família"));
-});
-b(hc && hc.eixos).forEach(function (xc) {
-var yc = [d(xc.x0, 0), d(xc.z0, 0)], zc = [d(xc.x1, 0), d(xc.z1, 0)], Ac = q(m(zc, yc)); if (!Ac) return;
-sc({ el: xc.id, r: "eixo", s: tc(yc, Ac), x: uc.x, y: uc.y }, Sa(ic, yc, zc), "eixo " + (xc.nome || ""));
-});
-}
-Ma(hc, lc).forEach(function (xc) {
-if (xc.tipo !== "linha") return;
-if (xc.arco) {
-var yc = xc.arco, zc = Math.abs(p(m(ic, [d(yc.cx, 0), d(yc.cy, 0)])) - d(yc.r, 0));
-if (kc === "circulo") sc({ el: xc.id, r: "arco", x: uc.x, y: uc.y }, zc, "arco de detalhe");
-return;
-}
-if (kc === "circulo") return;
-var Ac = b(xc.pts);
-for (var Bc = 0; Bc + 1 < Ac.length; Bc++) {
-var Cc = [Ac[Bc].x, Ac[Bc].y], Dc = [Ac[Bc + 1].x, Ac[Bc + 1].y], Ec = q(m(Dc, Cc)); if (!Ec) continue;
-sc({ el: xc.id, r: "seg", i: Bc, s: tc(Cc, Ec), x: uc.x, y: uc.y }, Sa(ic, Cc, Dc), "linha de detalhe");
-}
-});
-return oc;
-}
-function Wa(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "cota", cota: hc.cota || "alinhada", refs: g(b(hc.refs)), off: e(d(hc.off, 0.6)) };
-if (hc.tipoCota) ic.tipoCota = hc.tipoCota;
-if (hc.orient === "h" || hc.orient === "v") ic.orient = hc.orient;
-if (hc.prefixo) ic.prefixo = String(hc.prefixo); if (hc.sufixo) ic.sufixo = String(hc.sufixo);
-if (hc.eq) ic.eq = true;
-if (c(+hc.ang)) ic.ang = e(+hc.ang);
-if (c(+hc.lx) && c(+hc.ly)) { ic.lx = e(+hc.lx); ic.ly = e(+hc.ly); }
-if (hc.dir) ic.dir = { x: f(d(hc.dir.x, 1)), y: f(d(hc.dir.y, 0)) };
-if (c(+hc.inclManual)) ic.inclManual = +hc.inclManual;
-if (hc.dirMed && c(+hc.dirMed.x) && c(+hc.dirMed.y)) ic.dirMed = { x: f(+hc.dirMed.x), y: f(+hc.dirMed.y) };
-if (hc.txt != null && hc.txt !== "") ic.txt = String(hc.txt).slice(0, 120);
-if (hc.unidade === "m" || hc.unidade === "cm" || hc.unidade === "mm") ic.unidade = hc.unidade;
-if (c(+hc.casas) && hc.casas !== "" && hc.casas != null) ic.casas = Math.max(0, Math.min(4, Math.round(+hc.casas)));
-if (hc.graus) ic.graus = true;
-if (hc.auto) ic.auto = String(hc.auto).slice(0, 30);
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "Cota incompleta: faltam referências." };
-}
-function Xa(hc, ic, jc, kc) {
-var lc = za(sa(hc), ic, kc || {}); if (!lc.ok) return d(ic.off, 0.6);
-if (lc.geo && lc.geo.t) return e(o(jc, lc.geo.t) - o(lc.geo.pts[0], lc.geo.t));
-if (lc.geo && lc.geo.O) return e(Math.max(0.05, p(m(jc, lc.geo.O))));
-if (lc.geo && lc.geo.c) return e(p(m(jc, lc.geo.c)) - lc.geo.r);
-return d(ic.off, 0.6);
-}
-function Ya(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "texto", x: e(+hc.x), y: e(+hc.y), texto: String(hc.texto || "").trim(), tipoTexto: hc.tipoTexto || "t25" };
-if (hc.comLider && c(+hc.lx) && c(+hc.ly)) { ic.comLider = true; ic.lx = e(+hc.lx); ic.ly = e(+hc.ly); }
-if (hc.alinhH) ic.alinhH = hc.alinhH; if (c(+hc.rot)) ic.rot = e(+hc.rot);
-if (hc.cot === "o" || hc.cot === "d") ic.cot = hc.cot;
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "Escreva o texto." };
-}
-function Za(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "simbolo", x: e(+hc.x), y: e(+hc.y), simbolo: hc.simbolo || "norte", rot: e(d(hc.rot, 0)) };
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "Símbolo desconhecido." };
-}
-function _a(hc) {
-var ic = String(hc.cotaZ == null ? "" : hc.cotaZ).trim(), jc = ic === "" ? NaN : Number(ic.replace(",", "."));
-var kc = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "nivelCota", x: e(+hc.x), y: e(+hc.y), nomeNivel: String(hc.nomeNivel == null ? "Nível" : hc.nomeNivel).trim().slice(0, 40), cotaZ: isFinite(jc) ? e(jc) : NaN, lado: hc.lado === "esq" ? "esq" : "dir" };
-if (hc.auto) kc.auto = true;
-return Da(kc) ? { ok: true, op: kc } : { ok: false, motivo: "Informe a cota do nível (em metros, ex.: 3,00)." };
-}
-function $a(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "notaChave", x: e(+hc.x), y: e(+hc.y), chave: String(hc.chave || "").trim(), texto: String(hc.texto || "").trim() };
-if (c(+hc.lx) && c(+hc.ly)) { ic.comLider = true; ic.lx = e(+hc.lx); ic.ly = e(+hc.ly); }
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "A nota-chave precisa da chave (ex.: 02.01)." };
-}
-function ab(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "nuvem", pts: b(hc.pts).map(function (jc) { return { x: e(+jc.x), y: e(+jc.y) }; }), revisao: hc.revisao };
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "A nuvem precisa de 3 pontos e de uma revisão." };
-}
-function bb(hc, ic) {
-var jc = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "linha", estilo: (M[hc.estilo] || (ic && X(ic)[hc.estilo])) ? hc.estilo : "<Linhas finas>" };
-if (hc.arco) jc.arco = { cx: e(+hc.arco.cx), cy: e(+hc.arco.cy), r: e(+hc.arco.r), a0: c(+hc.arco.a0) ? f(+hc.arco.a0) : undefined, a1: c(+hc.arco.a1) ? f(+hc.arco.a1) : undefined };
-else jc.pts = b(hc.pts).map(function (kc) { return { x: e(+kc.x), y: e(+kc.y) }; });
-if (jc.arco) { if (jc.arco.a0 === undefined) delete jc.arco.a0; if (jc.arco.a1 === undefined) delete jc.arco.a1; }
-return Da(jc) ? { ok: true, op: jc } : { ok: false, motivo: "A linha precisa de 2 pontos." };
-}
-function cb(hc, ic) {
-var jc = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "regiao", pts: b(hc.pts).map(function (kc) { return { x: e(+kc.x), y: e(+kc.y) }; }),
-mascara: !!hc.mascara, padrao: hc.mascara ? null : (N[hc.padrao] ? hc.padrao : "Diagonal ascendente"),
-estilo: (M[hc.estilo] || (ic && X(ic)[hc.estilo])) ? hc.estilo : (hc.mascara ? "<Linhas invisíveis>" : "<Linhas finas>") };
-if (jc.padrao == null) delete jc.padrao;
-return Da(jc) ? { ok: true, op: jc } : { ok: false, motivo: "A região precisa de 3 pontos." };
-}
-function db(hc) {
-var ic = aa[hc.comp];
-var jc = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "componente", comp: hc.comp, x: e(+hc.x), y: e(+hc.y), rot: e(d(hc.rot, 0)),
-larg: e(d(hc.larg, ic ? ic.larg : 0.2)), alt: e(d(hc.alt, ic ? ic.alt : 0.1)) };
-return Da(jc) ? { ok: true, op: jc } : { ok: false, motivo: "Componente desconhecido." };
-}
-function eb(hc) {
-var ic = { op: "anot2d", id: hc.id, vista: La(hc.vista), tipo: "legenda", x: e(+hc.x), y: e(+hc.y), titulo: String(hc.titulo || "LEGENDA").slice(0, 80) };
-return Da(ic) ? { ok: true, op: ic } : { ok: false, motivo: "Posição inválida." };
-}
-function fb(hc) {
-var ic = { op: "revisao", id: hc.id, numero: String(hc.numero || "").trim(), data: h(hc.data), descricao: h(hc.descricao), emitidoPor: h(hc.emitidoPor) };
-return Fa(ic) === true ? { ok: true, op: ic } : { ok: false, motivo: "A revisão precisa de número (ex.: R01)." };
-}
-function gb(hc, ic, jc) {
-var kc = Na(hc, ic); if (!kc || kc.tipo !== "cota") return { ok: false, motivo: "Selecione uma cota." };
-if (!jc) return { ok: true, op: { op: "anot2dAjustar", id: ic, campos: { travada: false } } };
-var lc = kc.calc || {}; if (!c(lc.valor)) return { ok: false, motivo: "A cota não está medindo nada agora." };
-return { ok: true, op: { op: "anot2dAjustar", id: ic, campos: { travada: true, valorTravado: lc.valor } } };
-}
-function hb(hc, ic, jc, kc) {
-var lc = n(kc, jc);
-if (hc.caixa[ic.el]) { var mc = hc.caixa[ic.el]; return { op: "mover", id: mc.id, cx: e(d(mc.cx, 0) + lc[0]), cz: e(d(mc.cz, 0) + lc[1]) }; }
-if (hc.familia[ic.el]) { var nc = hc.familia[ic.el]; return { op: "mover", id: nc.id, cx: e(d(nc.x, 0) + lc[0]), cz: e(d(nc.z, 0) + lc[1]) }; }
-if (hc.eixo[ic.el]) { var oc = hc.eixo[ic.el]; return { op: "mover", id: oc.id, cx: e((d(oc.x0, 0) + d(oc.x1, 0)) / 2 + lc[0]), cz: e((d(oc.z0, 0) + d(oc.z1, 0)) / 2 + lc[1]) }; }
-return null;
-}
-function ib(hc, ic) {
-var jc = Na(hc, ic); if (!jc || jc.tipo !== "cota" || (jc.cota !== "linear" && jc.cota !== "alinhada")) return { ok: false, motivo: "EQ vale para cota linear ou alinhada." };
-if (b(jc.refs).length < 3) return { ok: false, motivo: "EQ precisa de 3 referências ou mais (cota em cadeia)." };
-var kc = sa(hc), lc = za(kc, jc, {}); if (!lc.ok) return { ok: false, motivo: "A cota não está medindo." };
-var mc = lc.geo.ts, nc = mc.length, oc = (mc[nc - 1] - mc[0]) / (nc - 1), pc = [], qc = {};
-for (var rc = 1; rc < nc - 1; rc++) {
-var sc = mc[0] + oc * rc - mc[rc]; if (Math.abs(sc) < 1e-6) continue;
-var tc = jc.refs[rc]; if (qc[tc.el]) continue; qc[tc.el] = 1;
-var uc = hb(kc, tc, sc, lc.geo.n);
-if (!uc) return { ok: false, motivo: "Uma referência do meio não é uma peça que se move (ponto solto ou linha de detalhe)." };
-pc.push(uc);
-}
-return { ok: true, ops: pc };
-}
-function jb(hc, ic, jc) {
-var kc = Na(hc, ic); if (!kc || !kc.travada || (kc.cota !== "linear" && kc.cota !== "alinhada")) return { ok: false, motivo: "A cota não está travada." };
-var lc = sa(hc), mc = za(lc, kc, {}); if (!mc.ok) return { ok: false, motivo: "A cota não está medindo." };
-var nc = b(kc.refs), oc = 0, pc = nc.length - 1;
-var qc = jc != null ? (String(nc[pc].el) === String(jc) ? pc : oc) : pc;
-var rc = qc === pc ? oc : pc, sc = rc === oc ? 1 : -1;
-var tc = sc * (mc.valor - +kc.valorTravado);
-var uc = hb(lc, nc[rc], tc, mc.geo.n);
-return uc ? { ok: true, ops: [uc] } : { ok: false, motivo: "A outra ponta da cota não é uma peça que se move." };
-}
-function kb(hc) { return String(hc == null ? "" : hc).replace(/[&<>"]/g, function (ic) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ic]; }); }
-function lb(hc) { return Math.round(hc * 10000) / 10000; }
-var mb = 'vector-effect="non-scaling-stroke"';
-function nb(hc) { return /^#[0-9a-fA-F]{3,8}$/.test(String(hc || "")) ? hc : ""; }
-function ob(hc) { var ic = nb(hc); return ic ? ' stroke="' + ic + '"' : ""; }
-function pb(hc, ic, jc, kc, lc) { return '<line x1="' + lb(hc[0]) + '" y1="' + lb(hc[1]) + '" x2="' + lb(ic[0]) + '" y2="' + lb(ic[1]) + '" stroke-width="' + jc + '" ' + mb + (kc ? ' class="' + kc + '"' : "") + (lc || "") + "/>"; }
-function qb(hc, ic, jc, kc, lc, mc, nc, oc) {
-var pc = ic / 100, qc = nc && nc.negrito ? ' font-weight="700"' : "", rc = nc && nc.italico ? ' font-style="italic"' : "", sc = nc && nc.sublinhado ? ' text-decoration="underline"' : "";
-var tc = nc && c(+nc.fatorLargura) && +nc.fatorLargura > 0 ? pc * +nc.fatorLargura : pc;
-return '<text x="0" y="0" font-size="100"' + (lc ? ' text-anchor="' + lc + '"' : "") + (oc ? ' dominant-baseline="' + oc + '"' : "") + qc + rc + sc +
-(nc && nc.fonte ? ' font-family="' + kb(nc.fonte) + ', Arial, sans-serif"' : "") +
-' transform="translate(' + lb(hc[0]) + " " + lb(hc[1]) + ")" + (mc ? " rotate(" + lb(mc) + ")" : "") + " scale(" + lb(tc * 1e3) / 1e3 + " " + lb(pc * 1e3) / 1e3 + ')" class="' + kc + '">' + jc + "</text>";
-}
-function rb(hc, ic, jc) { return String(hc).length * ic * 0.56 * (jc && +jc.fatorLargura > 0 ? +jc.fatorLargura : 1); }
-function sb(hc, ic, jc, kc) {
-var lc = d(ic && ic.texto, 2.5) * jc, mc = kc || String(hc.texto || "").split(/\r?\n/), nc = i("SvgPdf", "./svgpdf.js"), oc = ic && +ic.fatorLargura > 0 ? +ic.fatorLargura : 1, pc = 0;
-mc.forEach(function (qc) { pc = Math.max(pc, nc && nc.largura ? nc.largura(qc, lc, !!(ic && ic.negrito)) * oc : rb(qc, lc, ic)); });
-return { h: lc, lh: lc * 1.45, linhas: mc, w: pc, x0: hc.alinhH === "Centro" ? -pc / 2 : hc.alinhH === "Direita" ? -pc : 0 };
-}
-function tb(hc) { var ic = Math.atan2(hc[1], hc[0]) * 180 / Math.PI; if (ic >= 89) ic -= 180; else if (ic < -91) ic += 180; return ic; }
-function ub(hc, ic, jc, kc, lc) {
-var mc = lc === "middle" ? -ic / 2 : lc === "end" ? -ic : 0;
-return '<rect x="' + lb(mc - jc * 0.15) + '" y="' + lb(-jc * 0.95) + '" width="' + lb(ic + jc * 0.3) + '" height="' + lb(jc * 1.25) + '" class="a7-fundo" transform="translate(' + lb(hc[0]) + " " + lb(hc[1]) + ")" + (kc ? " rotate(" + lb(kc) + ")" : "") + '"/>';
-}
-function vb(hc, ic, jc, kc, lc) {
-var mc = jc.marca, nc = d(jc.tamMarca, 1.5) * kc;
-if (mc === "nenhuma") return "";
-if (mc === "ponto") return '<circle cx="' + lb(hc[0]) + '" cy="' + lb(hc[1]) + '" r="' + lb(0.5 * kc) + '" class="a7-cheio"/>';
-if (mc === "seta") {
-var oc = 2.6 * kc, pc = 0.8 * kc, qc = r(ic), rc = m(hc, n(ic, oc));
-return '<path d="M' + lb(hc[0]) + " " + lb(hc[1]) + "L" + lb(rc[0] + qc[0] * pc) + " " + lb(rc[1] + qc[1] * pc) + "L" + lb(rc[0] - qc[0] * pc) + " " + lb(rc[1] - qc[1] * pc) + 'Z" class="a7-cheio"/>';
-}
-var sc = q(l(ic, r(ic))) || ic;
-return pb(m(hc, n(sc, nc / 2)), l(hc, n(sc, nc / 2)), lc, "a7-marca");
-}
-function wb(hc, ic) {
-return String(hc).replace(/<(line|path|circle|rect|text|polygon|polyline)\b([^>]*?)(\/?)>/g, function (jc, kc, lc, mc) {
-var nc = /\bclass="([^"]*)"/.exec(lc), oc = nc ? " " + nc[1] + " " : ""; if (!oc || /\sstyle=/.test(lc)) return jc;
-var pc = /\sa7-(l|marca|hach|trava)\s/.test(oc) ? "stroke:" + ic : /\sa7-(cheio|tx|hach-p)\s/.test(oc) ? "fill:" + ic : "";
-return pc ? "<" + kc + lc + ' style="' + pc + '"' + mc + ">" : jc;
-});
-}
-function xb(hc, ic, jc, kc, lc, mc, nc) {
-var oc = w(jc.pena, lc), pc = w(jc.penaMarca, lc), qc = d(jc.texto, 2.5) * kc, rc = "", sc = ob(jc.cor);
-var tc = d(jc.intervalo, 1) * kc, uc = d(jc.extChamada, 1.5) * kc, vc = d(jc.extLinha, 1.5) * kc, wc = d(jc.deslocTexto, 0.8) * kc;
-var xc = false;
-function yc(Qd) { var Rd = hc.tmov && hc.tmov[String(Qd)]; return Rd && c(+Rd.x) && c(+Rd.y) ? [+Rd.x, +Rd.y] : [0, 0]; }
-function zc(Qd, Rd) { return Qd.replace("<text ", '<text data-a7-seg="' + Rd + '" '); }
-if (ic.tipo === "coordenada") {
-var Ac = ic.geo, Bc = Ac.n, Cc = Ac.t;
-Ac.pts.forEach(function (Qd, Rd) {
-var Sd = l(n(Bc, Ac.ts[Rd]), n(Cc, Ac.lineT)), Td = m(Sd, Qd), Ud = p(Td), Vd = Ud > 1e-9 ? n(Td, 1 / Ud) : Cc;
-if (Ud > 1e-9) rc += pb(l(Qd, n(Vd, Math.min(tc, Ud * 0.5))), Sd, oc, "a7-l");
-if (Rd === 0) rc += '<circle cx="' + lb(Sd[0]) + '" cy="' + lb(Sd[1]) + '" r="' + lb(0.7 * kc) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-var Wd = pa(hc, jc, ic.segs[Rd].valor, false), Xd = rb(Wd, qc, jc), Yd = tb(Vd), Zd = l(l(Sd, n(Vd, wc + Xd / 2)), yc(Rd));
-if (xc) rc += ub(Zd, Xd, qc, Yd, "middle");
-rc += zc(qb(l(Zd, n(r(Vd), qc * 0.35)), qc, kb(Wd), "a7-tx", "middle", Yd, jc), Rd);
-});
-} else if (ic.tipo === "linear" || ic.tipo === "alinhada") {
-var Dc = ic.geo, Ec = Dc.n, Fc = Dc.t, Gc = Dc.ts.map(function (Qd) { return l(n(Ec, Qd), n(Fc, Dc.lineT)); });
-Dc.pts.forEach(function (Qd, Rd) {
-var Sd = Gc[Rd], Td = m(Sd, Qd), Ud = p(Td); if (Ud < 1e-9) return;
-var Vd = n(Td, 1 / Ud);
-rc += pb(l(Qd, n(Vd, Math.min(tc, Ud * 0.5))), l(Sd, n(Vd, uc)), oc, "a7-l");
-});
-var Hc = Gc[0], Ic = Gc[Gc.length - 1], Jc = q(m(Ic, Hc)) || Ec;
-var Kc = tb(Jc);
-var Lc = n(r([Math.cos(Kc * Math.PI / 180), Math.sin(Kc * Math.PI / 180)]), -1);
-var Mc = ic.segs.length, Nc = 0, Oc = 0, Pc = 0, Qc = qc * 0.5;
-var Rc = ic.segs.map(function (Qd, Rd) {
-var Sd = n(l(Gc[Rd], Gc[Rd + 1]), 0.5), Td = pa(hc, jc, Qd.valor, hc.eq && Mc >= 2), Ud = rb(Td, qc, jc), Vd = p(m(Gc[Rd + 1], Gc[Rd]));
-var Wd = l(Sd, n(Lc, wc));
-if (Ud + Qc > Vd) {
-if (Rd === Mc - 1) { var Xd = vc + Ud / 2 + Qc; Wd = l(l(Ic, n(Jc, Xd)), n(Lc, wc)); Oc = Math.max(Oc, Xd + Ud / 2); Pc = 0; }
-else if (Rd === 0) { var Yd = vc + Ud / 2 + Qc; Wd = l(m(Hc, n(Jc, Yd)), n(Lc, wc)); Nc = Math.max(Nc, Yd + Ud / 2); }
-else { Pc = Pc === 1 ? 2 : 1; Wd = l(Wd, n(Lc, (qc * 1.25) * Pc)); }
-} else Pc = 0;
-return { tx: Td, p: l(Wd, yc(Rd)), w: Ud };
-});
-var Sc = Math.max(jc.marca === "obliquo" ? vc : 0, Nc), Tc = Math.max(jc.marca === "obliquo" ? vc : 0, Oc);
-rc += pb(m(Hc, n(Jc, Sc)), l(Ic, n(Jc, Tc)), oc, "a7-l");
-Gc.forEach(function (Qd, Rd) { rc += vb(Qd, Rd === 0 ? n(Jc, -1) : Jc, jc, kc, pc); });
-Rc.forEach(function (Qd, Rd) {
-if (xc) rc += ub(Qd.p, Qd.w, qc, Kc, "middle");
-rc += zc(qb(Qd.p, qc, kb(Qd.tx), "a7-tx", "middle", Kc, jc), Rd);
-});
-if (hc.travada) {
-var Uc = n(l(Hc, Ic), 0.5), Vc = 1.2 * kc, Wc = l(Uc, n(Lc, -1.6 * kc));
-rc += '<rect x="' + lb(Wc[0] - Vc / 2) + '" y="' + lb(Wc[1] - Vc / 2) + '" width="' + lb(Vc) + '" height="' + lb(Vc) + '" class="a7-trava" stroke-width="' + oc + '" ' + mb + "/>";
-}
-} else if (ic.tipo === "angular") {
-var Xc = ic.geo, Yc = Xc.raio, Zc = Math.atan2(Xc.v1[1], Xc.v1[0]), _c = Math.atan2(Xc.v2[1], Xc.v2[0]);
-var $c = _c - Zc; while ($c <= -Math.PI) $c += 2 * Math.PI; while ($c > Math.PI) $c -= 2 * Math.PI;
-var ad = l(Xc.O, n(Xc.v1, Yc)), bd = l(Xc.O, n(Xc.v2, Yc));
-rc += '<path d="M' + lb(ad[0]) + " " + lb(ad[1]) + "A" + lb(Yc) + " " + lb(Yc) + " 0 0 " + ($c > 0 ? 1 : 0) + " " + lb(bd[0]) + " " + lb(bd[1]) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-rc += pb(Xc.O, l(Xc.O, n(Xc.v1, Yc + uc)), oc, "a7-l") + pb(Xc.O, l(Xc.O, n(Xc.v2, Yc + uc)), oc, "a7-l");
-rc += vb(ad, r(Xc.v1), jc, kc, pc) + vb(bd, r(Xc.v2), jc, kc, pc);
-var cd = Zc + $c / 2, dd = l(l(Xc.O, n([Math.cos(cd), Math.sin(cd)], Yc + wc + qc * 0.4)), yc(0)), ed = pa(hc, jc, ic.valor, false), fd = tb(r([Math.cos(cd), Math.sin(cd)]));
-var gd = rb(ed, qc, jc);
-if (Yc * Math.abs($c) < gd + qc * 0.5) { var hd = [Math.cos(cd), Math.sin(cd)]; dd = l(l(Xc.O, n(hd, Yc + wc + Math.abs(hd[0]) * (gd / 2 + qc * 0.3) + Math.abs(hd[1]) * qc * 0.9)), yc(0)); fd = 0; }
-if (xc) rc += ub(dd, rb(ed, qc, jc), qc, fd, "middle");
-rc += qb(dd, qc, kb(ed), "a7-tx", "middle", fd, jc);
-} else if (ic.tipo === "radial" || ic.tipo === "diametro" || ic.tipo === "arco") {
-var id = ic.geo, jd = [Math.cos(id.ang), Math.sin(id.ang)], kd = l(id.c, n(jd, id.r)), ld = pa(hc, jc, ic.valor, false);
-if (ic.tipo === "arco") {
-var md = id.r + Math.max(0.05, id.off), nd = l(id.c, n([Math.cos(id.a0), Math.sin(id.a0)], md)), od = l(id.c, n([Math.cos(id.a1), Math.sin(id.a1)], md));
-var pd = id.a1 - id.a0; while (pd < 0) pd += 2 * Math.PI;
-rc += '<path d="M' + lb(nd[0]) + " " + lb(nd[1]) + "A" + lb(md) + " " + lb(md) + " 0 " + (pd > Math.PI ? 1 : 0) + " 1 " + lb(od[0]) + " " + lb(od[1]) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-rc += pb(l(id.c, n([Math.cos(id.a0), Math.sin(id.a0)], id.r + tc)), l(nd, n([Math.cos(id.a0), Math.sin(id.a0)], uc)), oc, "a7-l");
-rc += pb(l(id.c, n([Math.cos(id.a1), Math.sin(id.a1)], id.r + tc)), l(od, n([Math.cos(id.a1), Math.sin(id.a1)], uc)), oc, "a7-l");
-rc += vb(nd, r([Math.cos(id.a0), Math.sin(id.a0)]), jc, kc, pc) + vb(od, n(r([Math.cos(id.a1), Math.sin(id.a1)]), -1), jc, kc, pc);
-var qd = id.a0 + pd / 2, rd = l(l(id.c, n([Math.cos(qd), Math.sin(qd)], md + wc + qc * 0.4)), yc(0)), sd = tb(r([Math.cos(qd), Math.sin(qd)]));
-if (xc) rc += ub(rd, rb(ld, qc, jc), qc, sd, "middle");
-rc += qb(rd, qc, kb(ld), "a7-tx", "middle", sd, jc);
-} else {
-var td = ic.tipo === "diametro" ? l(id.c, n(jd, -id.r)) : id.c, ud = l(kd, n(jd, Math.max(0, id.off)));
-rc += pb(td, ud, oc, "a7-l");
-rc += vb(kd, jd, { marca: "seta" }, kc, pc);
-if (ic.tipo === "diametro") rc += vb(td, n(jd, -1), { marca: "seta" }, kc, pc);
-var vd = tb(jd), wd = n(r([Math.cos(vd * Math.PI / 180), Math.sin(vd * Math.PI / 180)]), -1);
-var xd = l(l(n(l(td, kd), 0.5), n(wd, wc)), yc(0));
-if (xc) rc += ub(xd, rb(ld, qc, jc), qc, vd, "middle");
-rc += qb(xd, qc, kb(ld), "a7-tx", "middle", vd, jc);
-}
-} else if (ic.tipo === "elevacao") {
-var yd = ic.geo.p, zd = pa(hc, jc, ic.valor, false), Ad = c(+hc.lx) && c(+hc.ly) ? [+hc.lx, +hc.ly] : l(yd, [6 * kc, -6 * kc]);
-if (jc.simbolo === "alvo") {
-var Bd = 1.6 * kc;
-rc += '<circle cx="' + lb(yd[0]) + '" cy="' + lb(yd[1]) + '" r="' + lb(Bd) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-rc += '<path d="M' + lb(yd[0]) + " " + lb(yd[1]) + "L" + lb(yd[0] + Bd) + " " + lb(yd[1]) + "A" + lb(Bd) + " " + lb(Bd) + " 0 0 1 " + lb(yd[0]) + " " + lb(yd[1] + Bd) + 'Z" class="a7-cheio"/>';
-rc += '<path d="M' + lb(yd[0]) + " " + lb(yd[1]) + "L" + lb(yd[0] - Bd) + " " + lb(yd[1]) + "A" + lb(Bd) + " " + lb(Bd) + " 0 0 1 " + lb(yd[0]) + " " + lb(yd[1] - Bd) + 'Z" class="a7-cheio"/>';
-} else {
-var Cd = 1.4 * kc;
-rc += '<path d="M' + lb(yd[0]) + " " + lb(yd[1]) + "L" + lb(yd[0] - Cd) + " " + lb(yd[1] - Cd * 1.5) + "L" + lb(yd[0] + Cd) + " " + lb(yd[1] - Cd * 1.5) + 'Z" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-}
-var Dd = rb(zd, qc, jc);
-rc += pb(yd, Ad, oc, "a7-l") + pb(Ad, l(Ad, [Dd + 1 * kc, 0]), oc, "a7-l");
-var Ed = l(l(Ad, [0.5 * kc, -wc]), yc(0));
-if (xc) rc += ub(Ed, Dd, qc, 0, "start");
-rc += qb(Ed, qc, kb(zd), "a7-tx", "start", 0, jc);
-} else if (ic.tipo === "inclinacao") {
-var Fd = ic.geo.p, Gd = q(ic.geo.desce) || [1, 0], Hd = 12 * kc, Id = m(Fd, n(Gd, Hd / 2)), Jd = l(Fd, n(Gd, Hd / 2)), Kd = pa(hc, jc, ic.valor, false);
-rc += pb(Id, Jd, oc, "a7-l") + vb(Jd, Gd, { marca: "seta" }, kc, pc);
-var Ld = tb(Gd), Md = n(r([Math.cos(Ld * Math.PI / 180), Math.sin(Ld * Math.PI / 180)]), -1), Nd = l(l(Fd, n(Md, wc)), yc(0));
-if (xc) rc += ub(Nd, rb(Kd, qc, jc), qc, Ld, "middle");
-rc += qb(Nd, qc, kb(Kd), "a7-tx", "middle", Ld, jc);
-}
-var Od = nb(hc.cor) || nb(jc.cor) || nb(nc);
-if (Od && !mc && !hc.violada && !hc.orfa) rc = wb(rc, Od);
-var Pd = "a7-item a7-cota a7-cota-" + ic.tipo + (/^arq/.test(String(hc.auto || "")) ? " a7-arq" : "") + (mc ? " a7-sel" : "") + (hc.violada ? " a7-violada" : "") + (hc.orfa ? " a7-orfa" : "");
-return '<g class="' + Pd + '" data-a7="' + kb(hc.id) + '"' + sc + ">" + rc + "</g>";
-}
-function yb(hc, ic, jc, kc, lc, mc) {
-var nc = sb(hc, ic, jc, mc), oc = nc.h, pc = nc.linhas, qc = nc.lh, rc = nc.w, sc = nc.x0, tc = w(ic.pena, kc), uc = "", vc = [d(hc.x, 0), d(hc.y, 0)];
-var wc = hc.alinhH === "Centro" ? "middle" : hc.alinhH === "Direita" ? "end" : "start", xc = d(hc.rot, 0);
-if (hc.comLider && c(+hc.lx) && c(+hc.ly)) {
-var yc = [+hc.lx, +hc.ly], zc = d(ic.deslocChamada, 2) * jc;
-var Ac = [vc[0] + (yc[0] < vc[0] ? sc - zc : sc + rc + zc), vc[1] - oc * 0.35];
-if (yc[0] >= vc[0] + sc && yc[0] <= vc[0] + sc + rc) Ac = [vc[0] + sc + rc / 2, yc[1] < vc[1] ? vc[1] - oc * 1.2 : vc[1] + (pc.length - 1) * qc + oc * 0.5];
-var Bc = hc.cot === "o" ? [yc[0], Ac[1]] : hc.cot === "d" ? [Ac[0] + (yc[0] < vc[0] ? -3 : 3) * jc, Ac[1]] : null;
-var Cc = Bc || Ac, Dc = ic.seta === "bolinha" ? 1 * jc : 0, Ec = yc;
-if (Dc) { var Fc = m(yc, Cc), Gc = Math.sqrt(Fc[0] * Fc[0] + Fc[1] * Fc[1]); if (Gc > Dc) Ec = m(yc, n(Fc, Dc / Gc)); }
-if (Bc) uc += pb(Ac, Bc, tc, "a7-l");
-if (!Bc || Math.abs(Bc[0] - Ec[0]) > 1e-6 || Math.abs(Bc[1] - Ec[1]) > 1e-6) uc += pb(Cc, Ec, tc, "a7-l");
-var Hc = q(m(yc, Cc)) || [1, 0];
-if (Dc) uc += '<circle cx="' + lb(yc[0]) + '" cy="' + lb(yc[1]) + '" r="' + lb(Dc) + '" fill="none" stroke-width="' + tc + '" ' + mb + ' class="a7-l a7-bolinha"/>';
-else if (ic.seta === "ponto") uc += '<circle cx="' + lb(yc[0]) + '" cy="' + lb(yc[1]) + '" r="' + lb(0.5 * jc) + '" class="a7-cheio"/>';
-else if (ic.seta !== "nenhuma") uc += vb(yc, Hc, { marca: "seta" }, jc, tc);
-}
-if (ic.fundo !== "Transparente" || ic.borda) {
-uc += '<rect x="' + lb(vc[0] + sc - oc * 0.3) + '" y="' + lb(vc[1] - oc * 1.05) + '" width="' + lb(rc + oc * 0.6) + '" height="' + lb(pc.length * qc + oc * 0.2) + '" class="' + (ic.fundo !== "Transparente" ? "a7-fundo" : "") + (ic.borda ? " a7-borda" : "") + '"' +
-(ic.borda ? ' stroke-width="' + tc + '" ' + mb : "") + (xc ? ' transform="rotate(' + lb(xc) + " " + lb(vc[0]) + " " + lb(vc[1]) + ')"' : "") + "/>";
-}
-pc.forEach(function (Ic, Jc) { uc += qb([vc[0], vc[1] + Jc * qc], oc, kb(Ic), "a7-tx", wc, xc, ic); });
-return '<g class="a7-item a7-texto' + (lc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '"' + ob(ic.cor) + ">" + uc + "</g>";
-}
-function zb(hc, ic, jc, kc, lc) {
-var mc = [d(hc.x, 0), d(hc.y, 0)], nc = d(hc.rot, 0), oc = w(3, jc), pc = "", qc = 5 * ic;
-var rc = ' transform="translate(' + lb(mc[0]) + " " + lb(mc[1]) + ")" + (nc ? " rotate(" + lb(nc) + ")" : "") + '"';
-if (hc.simbolo === "norte") {
-pc += '<circle cx="0" cy="0" r="' + lb(qc) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-pc += '<path d="M0 ' + lb(-qc) + "L" + lb(qc * 0.45) + " " + lb(qc * 0.6) + "L0 " + lb(qc * 0.25) + 'Z" class="a7-cheio"/>';
-pc += '<path d="M0 ' + lb(-qc) + "L" + lb(-qc * 0.45) + " " + lb(qc * 0.6) + "L0 " + lb(qc * 0.25) + 'Z" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>';
-pc += qb([0, -qc - 1.2 * ic], 3.5 * ic, "N", "a7-tx", "middle", 0, { negrito: true });
-} else if (hc.simbolo === "seta") {
-pc += pb([-qc * 1.4, 0], [qc * 1.4, 0], oc, "a7-l") + vb([qc * 1.4, 0], [1, 0], { marca: "seta" }, ic, oc);
-} else if (hc.simbolo === "referencia") {
-pc += '<circle cx="0" cy="0" r="' + lb(qc * 0.6) + '" fill="none" stroke-width="' + oc + '" ' + mb + ' class="a7-l"/>' + pb([-qc, 0], [qc, 0], oc, "a7-l") + pb([0, -qc], [0, qc], oc, "a7-l");
-} else if (hc.simbolo === "escala-grafica") {
-var sc = lc && lc.escala <= 25 ? 0.25 : lc && lc.escala <= 50 ? 0.5 : 1, tc = 1.6 * ic;
-for (var uc = 0; uc < 4; uc++) pc += '<rect x="' + lb(uc * sc) + '" y="0" width="' + lb(sc) + '" height="' + lb(tc) + '" class="' + (uc % 2 ? "a7-fundo" : "a7-cheio") + '" stroke-width="' + oc + '" ' + mb + "/>";
-for (var vc = 0; vc <= 4; vc++) pc += qb([vc * sc, -1 * ic], 2 * ic, la(vc * sc, sc < 1 ? 2 : 0), "a7-tx", "middle", 0, null);
-pc += qb([4 * sc + 1.5 * ic, tc], 2 * ic, "m", "a7-tx", "start", 0, null);
-}
-return '<g class="a7-item a7-simbolo' + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '"' + rc + ">" + pc + "</g>";
-}
-function Ab(hc) {
-var ic = +hc.cotaZ, jc = Math.round(Math.abs(ic) * 100) / 100, kc = la(jc, 2);
-var lc = jc === 0 ? "±" : ic > 0 ? "+" : "-";
-return (String(hc.nomeNivel || "").trim() ? String(hc.nomeNivel).trim() + " " : "") + lc + kc;
-}
-function Bb(hc, ic, jc, kc) {
-var lc = [d(hc.x, 0), d(hc.y, 0)], mc = 2.5 * ic, nc = w(2, jc), oc = hc.lado === "esq" ? -1 : 1, pc = Ab(hc), qc = rb(pc, mc, null), rc = 1.8 * ic, sc = "";
-sc += pb([lc[0] - oc * 3.5 * ic, lc[1]], [lc[0] + oc * (qc + 5.5 * ic), lc[1]], nc, "a7-l");
-sc += '<path d="M' + lb(lc[0]) + " " + lb(lc[1]) + "L" + lb(lc[0] - rc) + " " + lb(lc[1] - rc * 1.4) + "L" + lb(lc[0] + rc) + " " + lb(lc[1] - rc * 1.4) + 'Z" class="a7-cheio"/>';
-sc += qb([lc[0] + oc * 2.6 * ic, lc[1] - 1.1 * ic], mc, kb(pc), "a7-tx", oc < 0 ? "end" : "start", 0, null);
-return '<g class="a7-item a7-nivelcota' + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '">' + sc + "</g>";
-}
-function Cb(hc, ic, jc, kc) {
-var lc = [d(hc.x, 0), d(hc.y, 0)], mc = 2.5 * ic, nc = w(1, jc), oc = String(hc.chave || ""), pc = Math.max(rb(oc, mc, null) + 1.6 * ic, 6 * ic), qc = mc * 1.7, rc = "";
-if (hc.comLider && c(+hc.lx) && c(+hc.ly)) { var sc = [+hc.lx, +hc.ly], tc = [lc[0] + (sc[0] < lc[0] ? -pc / 2 : pc / 2), lc[1]]; rc += pb(tc, sc, nc, "a7-l") + vb(sc, q(m(sc, tc)) || [1, 0], { marca: "seta" }, ic, nc); }
-rc += '<rect x="' + lb(lc[0] - pc / 2) + '" y="' + lb(lc[1] - qc / 2) + '" width="' + lb(pc) + '" height="' + lb(qc) + '" class="a7-fundo a7-borda" stroke-width="' + nc + '" ' + mb + "/>";
-rc += qb([lc[0], lc[1] + mc * 0.36], mc, kb(oc), "a7-tx", "middle", 0, null);
-return '<g class="a7-item a7-nota' + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '">' + rc + "</g>";
-}
-function Db(hc) { var ic = 0; for (var jc = 0; jc < hc.length; jc++) { var kc = hc[jc], lc = hc[(jc + 1) % hc.length]; ic += kc[0] * lc[1] - lc[0] * kc[1]; } return ic / 2; }
-function Eb(hc, ic, jc, kc, lc) {
-var mc = b(hc.pts).map(s).filter(Boolean); if (mc.length < 3) return "";
-var nc = Db(mc) > 0, oc = 5 * jc, pc = "M" + lb(mc[0][0]) + " " + lb(mc[0][1]), qc = w(3, kc);
-for (var rc = 0; rc < mc.length; rc++) {
-var sc = mc[rc], tc = mc[(rc + 1) % mc.length], uc = p(m(tc, sc)), vc = Math.max(1, Math.round(uc / oc));
-for (var wc = 1; wc <= vc; wc++) { var xc = l(sc, n(m(tc, sc), wc / vc)), yc = (uc / vc) * 0.62; pc += "A" + lb(yc) + " " + lb(yc) + " 0 0 " + (nc ? 0 : 1) + " " + lb(xc[0]) + " " + lb(xc[1]); }
-}
-var zc = '<path d="' + pc + 'Z" fill="none" stroke-width="' + qc + '" ' + mb + ' class="a7-nuvem-l"/>';
-var Ac = mc[0]; mc.forEach(function (Ec) { if (Ec[1] < Ac[1] || (Ec[1] === Ac[1] && Ec[0] > Ac[0])) Ac = Ec; });
-var Bc = ic ? ic.numero : "?", Cc = 3.2 * jc, Dc = l(Ac, [3 * jc, -3.5 * jc]);
-zc += '<path d="M' + lb(Dc[0]) + " " + lb(Dc[1] - Cc) + "L" + lb(Dc[0] + Cc * 1.05) + " " + lb(Dc[1] + Cc * 0.75) + "L" + lb(Dc[0] - Cc * 1.05) + " " + lb(Dc[1] + Cc * 0.75) + 'Z" class="a7-fundo a7-nuvem-tag" stroke-width="' + qc + '" ' + mb + "/>";
-zc += qb([Dc[0], Dc[1] + Cc * 0.52], 1.9 * jc, kb(String(Bc).replace(/^R/i, "")), "a7-tx a7-nuvem-tx", "middle", 0, { negrito: true });
-return '<g class="a7-item a7-nuvem' + (lc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '" data-a7-rev="' + kb(Bc) + '">' + zc + "</g>";
-}
-function Fb(hc, ic) {
-if (!hc || !hc.traco) return "";
-var jc = hc.traco.map(function (mc) { return lb(Math.max(0.0001, mc * ic)); }).join(" "), kc = (typeof window !== "undefined" ? window : a).Desenho2D;
-var lc = kc && kc.TRACO_PX_POR_MM ? kc.TRACO_PX_POR_MM : 5 / 3;
-return ' stroke-dasharray="' + hc.traco.map(function (mc) { return Math.round(Math.max(1, Math.abs(+mc || 0) * lc) * 1000) / 1000; }).join(" ") + '" data-traco="' + jc + '"';
-}
-function Gb(hc, ic, jc, kc, lc) {
-var mc = _(lc, hc.estilo), nc = w(mc.pena, jc), oc = "";
-if (hc.arco) {
-var pc = hc.arco, qc = d(pc.r, 0), rc = [d(pc.cx, 0), d(pc.cy, 0)];
-if (c(pc.a0) && c(pc.a1)) {
-var sc = pc.a1 - pc.a0; while (sc < 0) sc += 2 * Math.PI;
-var tc = l(rc, n([Math.cos(pc.a0), Math.sin(pc.a0)], qc)), uc = l(rc, n([Math.cos(pc.a1), Math.sin(pc.a1)], qc));
-oc = "M" + lb(tc[0]) + " " + lb(tc[1]) + "A" + lb(qc) + " " + lb(qc) + " 0 " + (sc > Math.PI ? 1 : 0) + " 1 " + lb(uc[0]) + " " + lb(uc[1]);
-} else oc = "M" + lb(rc[0] - qc) + " " + lb(rc[1]) + "A" + lb(qc) + " " + lb(qc) + " 0 1 0 " + lb(rc[0] + qc) + " " + lb(rc[1]) + "A" + lb(qc) + " " + lb(qc) + " 0 1 0 " + lb(rc[0] - qc) + " " + lb(rc[1]);
-} else b(hc.pts).forEach(function (vc, wc) { oc += (wc ? "L" : "M") + lb(+vc.x) + " " + lb(+vc.y); });
-return '<g class="a7-item a7-linha' + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '" data-a7-estilo="' + kb(hc.estilo) + '"><path d="' + oc + '" fill="none" stroke-width="' + nc + '" ' + mb + Fb(mc, ic) +
-(nb(mc.cor) ? ' style="stroke:' + nb(mc.cor) + '"' : "") + ' class="a7-l' + (mc.invisivel ? " a7-invisivel" : "") + '"/></g>';
-}
-function Hb(hc, ic) { return "a7p-" + String(hc).replace(/[^a-z0-9]+/gi, "_") + "-" + ic; }
-function Ib(hc, ic, jc) {
-var kc = N[hc]; if (!kc || kc.solido || kc.cinza) return "";
-var lc = d(kc.passo, 1.5) * ic, mc = lb(0.09 * 5.5 * ic * 0.2 + 0.06 * ic), nc = Hb(hc, jc), oc = "";
-if (kc.linhas) {
-return kc.linhas.map(function (pc, qc) {
-return '<pattern id="' + nc + (qc ? "-" + qc : "") + '" patternUnits="userSpaceOnUse" width="' + lb(lc) + '" height="' + lb(lc) + '" patternTransform="rotate(' + pc + ')"><line x1="0" y1="0" x2="0" y2="' + lb(lc) + '" class="a7-hach" stroke-width="' + mc + '"/></pattern>';
-}).join("");
-}
-if (kc.concreto) oc = '<circle cx="' + lb(lc * 0.2) + '" cy="' + lb(lc * 0.3) + '" r="' + lb(lc * 0.05) + '" class="a7-hach-p"/><circle cx="' + lb(lc * 0.7) + '" cy="' + lb(lc * 0.75) + '" r="' + lb(lc * 0.04) + '" class="a7-hach-p"/>' +
-'<path d="M' + lb(lc * 0.55) + " " + lb(lc * 0.15) + "l" + lb(lc * 0.16) + " " + lb(lc * 0.05) + "l" + lb(-lc * 0.1) + " " + lb(lc * 0.13) + 'Z" fill="none" class="a7-hach" stroke-width="' + mc + '"/>' +
-'<path d="M' + lb(lc * 0.12) + " " + lb(lc * 0.7) + "l" + lb(lc * 0.12) + " " + lb(-lc * 0.06) + "l" + lb(lc * 0.02) + " " + lb(lc * 0.14) + 'Z" fill="none" class="a7-hach" stroke-width="' + mc + '"/>';
-else if (kc.pontos) oc = [[0.15, 0.2], [0.6, 0.1], [0.4, 0.55], [0.85, 0.5], [0.2, 0.85], [0.7, 0.85]].map(function (pc) { return '<circle cx="' + lb(pc[0] * lc) + '" cy="' + lb(pc[1] * lc) + '" r="' + lb(lc * 0.04) + '" class="a7-hach-p"/>'; }).join("");
-else if (kc.terra) oc = '<path d="M' + lb(lc * 0.1) + " " + lb(lc * 0.3) + "h" + lb(lc * 0.3) + "M" + lb(lc * 0.15) + " " + lb(lc * 0.42) + "h" + lb(lc * 0.2) + "M" + lb(lc * 0.55) + " " + lb(lc * 0.78) + "h" + lb(lc * 0.3) + "M" + lb(lc * 0.6) + " " + lb(lc * 0.9) + "h" + lb(lc * 0.2) + '" class="a7-hach" stroke-width="' + mc + '"/>';
-else if (kc.madeira) oc = '<path d="M0 ' + lb(lc * 0.3) + "Q" + lb(lc * 0.25) + " " + lb(lc * 0.1) + " " + lb(lc * 0.5) + " " + lb(lc * 0.3) + "T" + lb(lc) + " " + lb(lc * 0.3) + "M0 " + lb(lc * 0.8) + "Q" + lb(lc * 0.25) + " " + lb(lc * 0.6) + " " + lb(lc * 0.5) + " " + lb(lc * 0.8) + "T" + lb(lc) + " " + lb(lc * 0.8) + '" fill="none" class="a7-hach" stroke-width="' + mc + '"/>';
-return '<pattern id="' + nc + '" patternUnits="userSpaceOnUse" width="' + lb(lc) + '" height="' + lb(lc) + '">' + oc + "</pattern>";
-}
-function Jb(hc, ic) {
-var jc = N[hc]; if (!jc) return [];
-if (jc.solido) return ['class="a7-solido"'];
-if (jc.cinza) return ['class="a7-cinza"'];
-if (jc.linhas) return jc.linhas.map(function (kc, lc) { return 'fill="url(#' + Hb(hc, ic) + (lc ? "-" + lc : "") + ')"'; });
-return ['fill="url(#' + Hb(hc, ic) + ')"'];
-}
-function Kb(hc) { var ic = ""; hc.forEach(function (jc, kc) { ic += (kc ? "L" : "M") + lb(jc[0]) + " " + lb(jc[1]); }); return ic + "Z"; }
-function Lb(hc, ic, jc, kc, lc, mc) {
-var nc = b(hc.pts).map(s).filter(Boolean); if (nc.length < 3) return "";
-var oc = Kb(nc), pc = "", qc = _(mc, hc.estilo, hc.mascara);
-if (hc.mascara) pc += '<path d="' + oc + '" class="a7-mascara"/>';
-else Jb(hc.padrao, lc).forEach(function (rc) { pc += '<path d="' + oc + '" ' + rc + ' fill-rule="evenodd"/>'; });
-if (!qc.invisivel) pc += '<path d="' + oc + '" fill="none" stroke-width="' + w(qc.pena, jc) + '" ' + mb + Fb(qc, ic) + (nb(qc.cor) ? ' style="stroke:' + nb(qc.cor) + '"' : "") + ' class="a7-l"/>';
-else if (kc) pc += '<path d="' + oc + '" fill="none" stroke-width="1" ' + mb + ' class="a7-l a7-contorno-sel"/>';
-return '<g class="a7-item a7-regiao' + (hc.mascara ? " a7-mascarado" : "") + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '"' + (hc.padrao ? ' data-a7-padrao="' + kb(hc.padrao) + '"' : "") + ">" + pc + "</g>";
-}
-function Mb(hc, ic, jc, kc, lc) {
-var mc = aa[hc.comp]; if (!mc) return "";
-var nc = d(hc.larg, mc.larg), oc = d(hc.alt, mc.alt), pc = w(3, jc), qc = w(1, jc), rc = "";
-var sc = function (Cc, Dc, Ec, Fc, Gc, Hc) { return '<rect x="' + lb(Cc) + '" y="' + lb(Dc) + '" width="' + lb(Ec) + '" height="' + lb(Fc) + '" ' + (Gc || 'fill="none"') + ' stroke-width="' + pc + '" ' + mb + ' class="' + (Hc || "a7-l") + '"/>'; };
-if (hc.comp === "madeira") rc += sc(0, 0, nc, oc) + pb([0, 0], [nc, oc], qc, "a7-l") + pb([nc, 0], [0, oc], qc, "a7-l");
-else if (hc.comp === "perfil-u") {
-var tc = d(mc.esp, 0.003);
-rc += '<path d="M' + lb(nc) + " 0H0V" + lb(oc) + "H" + lb(nc) + "V" + lb(oc - tc) + "H" + lb(tc) + "V" + lb(tc) + "H" + lb(nc) + 'Z" class="a7-solido" stroke-width="' + qc + '" ' + mb + "/>";
-} else if (hc.comp === "junta") {
-rc += pb([0, 0], [0, oc], pc, "a7-l") + pb([nc, 0], [nc, oc], pc, "a7-l");
-var uc = "M0 0", vc = Math.max(2, Math.round(oc / Math.max(nc, 0.005)));
-for (var wc = 1; wc <= vc; wc++) uc += "L" + lb(wc % 2 ? nc : 0) + " " + lb(oc * wc / vc);
-rc += '<path d="' + uc + '" fill="none" stroke-width="' + qc + '" ' + mb + ' class="a7-l"/>';
-} else {
-Jb(mc.padrao, lc).forEach(function (Cc) { rc += sc(0, 0, nc, oc, Cc, "a7-semtraco"); });
-rc += sc(0, 0, nc, oc);
-if (hc.comp === "bloco-ceramico" || hc.comp === "bloco-concreto") {
-var xc = Math.min(nc, oc) * 0.18, yc = hc.comp === "bloco-ceramico" ? 3 : 2, zc = (oc - xc * (yc + 1)) / yc;
-for (var Ac = 0; Ac < yc; Ac++) rc += sc(xc, xc + Ac * (zc + xc), nc - 2 * xc, zc, 'class="a7-fundo"', "a7-l a7-fundo");
-}
-}
-var Bc = ' transform="translate(' + lb(d(hc.x, 0)) + " " + lb(d(hc.y, 0)) + ")" + (d(hc.rot, 0) ? " rotate(" + lb(d(hc.rot, 0)) + ")" : "") + '"';
-return '<g class="a7-item a7-comp' + (kc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '" data-a7-comp="' + kb(hc.comp) + '"' + Bc + ">" + rc + "</g>";
-}
-function Nb(hc) {
-var ic = {}, jc = {}, kc = {}, lc = {}, mc = [];
-hc.forEach(function (nc) {
-if (nc.tipo === "linha" && !ic[nc.estilo]) { ic[nc.estilo] = 1; mc.push({ k: "linha", nome: nc.estilo, rotulo: nc.estilo.replace(/[<>]/g, "") }); }
-if (nc.tipo === "regiao" && !nc.mascara && nc.padrao && !jc[nc.padrao]) { jc[nc.padrao] = 1; mc.push({ k: "regiao", nome: nc.padrao, rotulo: nc.padrao }); }
-if (nc.tipo === "componente" && !kc[nc.comp]) { kc[nc.comp] = 1; mc.push({ k: "componente", nome: nc.comp, rotulo: (aa[nc.comp] || {}).nome || nc.comp }); }
-if (nc.tipo === "notaChave" && !lc[nc.chave]) { lc[nc.chave] = 1; mc.push({ k: "nota", nome: nc.chave, rotulo: nc.chave + " — " + (nc.texto || "") }); }
-});
+function Fa(lc) {
+var mc = g(lc); delete mc.op;
+if (mc.texto != null) mc.texto = String(mc.texto).slice(0, 2000);
+if (mc.chave != null) mc.chave = String(mc.chave).slice(0, 20);
 return mc;
 }
-function Ob(hc, ic, jc, kc, lc, mc, nc) {
-var oc = [d(hc.x, 0), d(hc.y, 0)], pc = 2.5 * jc, qc = w(1, kc), rc = "", sc = 6 * jc;
-rc += qb([oc[0], oc[1]], 3.5 * jc, kb(String(hc.titulo || "LEGENDA").toUpperCase()), "a7-tx", "start", 0, { negrito: true });
-if (!ic.length) rc += qb([oc[0], oc[1] + sc], pc, "(nada a listar nesta vista)", "a7-tx a7-fraco", "start", 0, null);
-ic.forEach(function (tc, uc) {
-var vc = oc[1] + (uc + 1) * sc, wc = [oc[0], vc - pc * 0.4], xc = [oc[0] + 10 * jc, vc - pc * 0.4];
-if (tc.k === "linha") { var yc = (nc && nc[tc.nome]) || M[tc.nome] || {}; rc += '<path d="M' + lb(wc[0]) + " " + lb(wc[1]) + "L" + lb(xc[0]) + " " + lb(xc[1]) + '" stroke-width="' + w(yc.pena, kc) + '" ' + mb + Fb(yc, jc) + (nb(yc.cor) ? ' style="stroke:' + nb(yc.cor) + '"' : "") + ' class="a7-l"/>'; }
-else if (tc.k === "regiao") Jb(tc.nome, mc).concat(['fill="none" stroke-width="' + qc + '" ' + mb + ' class="a7-l"']).forEach(function (zc) { rc += '<rect x="' + lb(oc[0]) + '" y="' + lb(vc - pc * 1.1) + '" width="' + lb(10 * jc) + '" height="' + lb(pc * 1.4) + '" ' + zc + "/>"; });
-else if (tc.k === "componente") rc += '<rect x="' + lb(oc[0] + 2 * jc) + '" y="' + lb(vc - pc * 1.1) + '" width="' + lb(6 * jc) + '" height="' + lb(pc * 1.4) + '" fill="none" stroke-width="' + qc + '" ' + mb + ' class="a7-l"/>';
-rc += qb([oc[0] + 13 * jc, vc], pc, kb(tc.rotulo), "a7-tx", "start", 0, null);
+function Ga(lc) {
+if (!lc || !da[lc.op]) return undefined;
+if (lc.op === "anot2d") return Ea(lc);
+if (lc.op === "anot2dAjustar") return lc.id != null && !!lc.campos && typeof lc.campos === "object" && !Array.isArray(lc.campos) &&
+Object.keys(lc.campos).length > 0 && Object.keys(lc.campos).every(function (mc) { return ea[mc]; }) &&
+(lc.campos.refs == null || Da(lc.campos.refs)) && (lc.campos.pts == null || Ca(lc.campos.pts, 2)) &&
+(lc.campos.cor == null || lc.campos.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(lc.campos.cor)));
+if (lc.op === "anot2dTipo") return lc.id != null && (lc.cat === "cota" || lc.cat === "texto") && (lc.remover === true || String(lc.nome || "").trim().length > 0) &&
+(lc.valores == null || (typeof lc.valores === "object" && !Array.isArray(lc.valores)));
+if (lc.op === "anot2dEstilo") {
+if (typeof lc.id !== "string" || !S.test(lc.id)) return false;
+if (lc.remover === true) return true;
+return T(lc.nome).length > 0 && !!u[Math.round(d(lc.pena, 0))] && (lc.cor == null || lc.cor === "" || /^#[0-9a-fA-F]{6}$/.test(String(lc.cor))) &&
+(lc.padrao == null || (typeof lc.padrao === "string" && S.test(lc.padrao)));
+}
+if (lc.op === "anot2dPadrao") {
+if (typeof lc.id !== "string" || !S.test(lc.id)) return false;
+if (lc.remover === true) return true;
+return T(lc.nome).length > 0 && Array.isArray(lc.mm) && lc.mm.length >= 2 && lc.mm.length <= 12 && lc.mm.length % 2 === 0 &&
+lc.mm.every(function (mc) { return typeof mc === "number" && isFinite(mc) && mc >= 0.05 && mc <= 60; });
+}
+if (lc.op === "revisao") return lc.id != null && String(lc.numero || "").trim().length > 0;
+return undefined;
+}
+function Ha(lc, mc) {
+if (!lc || !lc.op) return false;
+var nc = mc.ext.anot7;
+if (lc.op === "anot2d") {
+if (!Ea(lc)) return false;
+nc = Ba(mc);
+nc.itens[lc.id] = Fa(lc); nc.itens[lc.id].id = lc.id;
+if (nc.ordem.indexOf(lc.id) < 0) nc.ordem.push(lc.id);
+return true;
+}
+if (lc.op === "anot2dAjustar") {
+if (!nc || !nc.itens[lc.id] || Ga(lc) !== true) return false;
+var oc = nc.itens[lc.id], pc = g(oc);
+Object.keys(lc.campos).forEach(function (Dc) { pc[Dc] = g(lc.campos[Dc]); });
+if (!Ea(pc)) return false;
+nc.itens[lc.id] = pc;
+return true;
+}
+if (lc.op === "anot2dEstilo" || lc.op === "anot2dPadrao") {
+if (Ga(lc) !== true) return false;
+nc = Ba(mc);
+var qc = lc.op === "anot2dEstilo", rc = qc ? nc.estilos : nc.padroes, sc = qc ? nc.ordemEst : nc.ordemPad;
+if (lc.remover === true) { if (!rc[lc.id]) return false; delete rc[lc.id]; sc.splice(sc.indexOf(lc.id), 1); return true; }
+var tc = T(lc.nome).toLowerCase(), uc = false;
+(qc ? Object.keys(M).map(function (Dc) { return { id: Dc, nome: Dc }; }) : O).forEach(function (Dc) { if (Dc.id !== lc.id && Dc.nome.toLowerCase() === tc) uc = true; });
+sc.forEach(function (Dc) { if (Dc !== lc.id && rc[Dc].nome.toLowerCase() === tc) uc = true; });
+if (uc) return false;
+if (qc) rc[lc.id] = { id: lc.id, nome: T(lc.nome), pena: Math.round(d(lc.pena, 1)), cor: lc.cor || "", padrao: lc.padrao || "continua" };
+else rc[lc.id] = { id: lc.id, nome: T(lc.nome), mm: lc.mm.map(function (Dc) { return e(Dc); }) };
+if (sc.indexOf(lc.id) < 0) sc.push(lc.id);
+return true;
+}
+if (lc.op === "anot2dTipo" && lc.remover === true) {
+if (Ga(lc) !== true || !nc || !nc.tipos[lc.cat] || !nc.tipos[lc.cat][lc.id]) return false;
+delete nc.tipos[lc.cat][lc.id]; var vc = nc.ordemT.indexOf(lc.cat + ":" + lc.id); if (vc >= 0) nc.ordemT.splice(vc, 1);
+return true;
+}
+if (lc.op === "anot2dTipo") {
+if (Ga(lc) !== true) return false;
+nc = Ba(mc);
+var wc = lc.cat === "cota" ? A : I;
+var xc = nc.tipos[lc.cat][lc.base] || ia(wc, lc.base) || nc.tipos[lc.cat][lc.id] || ia(wc, lc.id) || wc[lc.cat === "cota" ? 0 : 1];
+var yc = g(xc); yc.id = String(lc.id); yc.nome = String(lc.nome).trim().slice(0, 80); yc.ra = false;
+Object.keys(lc.valores || {}).forEach(function (Dc) { if (Dc !== "id" && Dc !== "estilo" && Dc !== "ra") yc[Dc] = g(lc.valores[Dc]); });
+if (ia(wc, yc.id)) yc.id = yc.id + "-p";
+nc.tipos[lc.cat][yc.id] = yc; if (nc.ordemT.indexOf(lc.cat + ":" + yc.id) < 0) nc.ordemT.push(lc.cat + ":" + yc.id);
+return true;
+}
+if (lc.op === "revisao") {
+if (Ga(lc) !== true) return false;
+nc = Ba(mc);
+nc.revs[lc.id] = { id: lc.id, numero: String(lc.numero).trim().slice(0, 12), data: h(lc.data).slice(0, 20), descricao: h(lc.descricao).slice(0, 300), emitidoPor: h(lc.emitidoPor).slice(0, 80) };
+if (nc.ordemR.indexOf(lc.id) < 0) nc.ordemR.push(lc.id);
+return true;
+}
+if (lc.op === "mover" && nc && nc.itens[lc.id]) {
+var zc = d(lc.dx, 0), Ac = d(lc.dy, 0), Bc = nc.itens[lc.id];
+if (!zc && !Ac) return true;
+["x", "lx"].forEach(function (Dc) { if (c(+Bc[Dc])) Bc[Dc] = f(+Bc[Dc] + zc); });
+["y", "ly"].forEach(function (Dc) { if (c(+Bc[Dc])) Bc[Dc] = f(+Bc[Dc] + Ac); });
+b(Bc.pts).forEach(function (Dc) { Dc.x = f(+Dc.x + zc); Dc.y = f(+Dc.y + Ac); });
+if (Bc.arco) { Bc.arco.cx = f(+Bc.arco.cx + zc); Bc.arco.cy = f(+Bc.arco.cy + Ac); }
+b(Bc.refs).forEach(function (Dc) { if (Dc.el == null || Dc.el === "") { if (c(+Dc.x)) Dc.x = f(+Dc.x + zc); if (c(+Dc.y)) Dc.y = f(+Dc.y + Ac); } });
+return true;
+}
+if (lc.op === "apagar" && nc && nc.itens[lc.id]) {
+delete nc.itens[lc.id]; nc.ordem.splice(nc.ordem.indexOf(lc.id), 1); return true;
+}
+if (lc.op === "apagar" && nc && nc.revs[lc.id]) {
+var Cc = nc.ordem.some(function (Dc) { var Ec = nc.itens[Dc]; return Ec && Ec.tipo === "nuvem" && String(Ec.revisao) === String(lc.id); });
+if (Cc) return false;
+delete nc.revs[lc.id]; nc.ordemR.splice(nc.ordemR.indexOf(lc.id), 1); return true;
+}
+return false;
+}
+function Ia(lc, mc) {
+var nc = parseInt(String(lc.numero).replace(/\D+/g, ""), 10), oc = parseInt(String(mc.numero).replace(/\D+/g, ""), 10);
+if (isFinite(nc) && isFinite(oc) && nc !== oc) return nc - oc;
+return String(lc.numero) < String(mc.numero) ? -1 : String(lc.numero) > String(mc.numero) ? 1 : 0;
+}
+function Ja(lc, mc) {
+var nc = lc.ext.anot7; if (!nc) return;
+var oc = { cota: [], texto: [] };
+nc.ordemT.forEach(function (tc) { var uc = tc.split(":"), vc = uc.shift(), wc = uc.join(":"); if (nc.tipos[vc] && nc.tipos[vc][wc]) oc[vc].push(nc.tipos[vc][wc]); });
+var pc = nc.ordem.map(function (tc) { return nc.itens[tc]; });
+var qc = nc.ordemR.map(function (tc) { return g(nc.revs[tc]); }).sort(Ia);
+var rc = { itens: pc, revisoes: qc, tipos: oc, violadas: [], orfas: [],
+estilos: b(nc.ordemEst).map(function (tc) { return g(nc.estilos[tc]); }), padroes: b(nc.ordemPad).map(function (tc) { return g(nc.padroes[tc]); }) };
+mc.anot2d = rc;
+var sc = ta(mc);
+pc.forEach(function (tc) {
+if (tc.tipo !== "cota") return;
+var uc = Aa(sc, tc, { corte: /^d2c-/.test(tc.vista), vista: tc.vista, proj: va(tc.vista) });
+tc.calc = uc.ok ? { valor: uc.valor, total: uc.total, segs: uc.segs.map(function (vc) { return vc.valor; }), eqOk: uc.eqOk } : { erro: true, orfa: !!uc.orfa };
+if (!uc.ok && uc.orfa) rc.orfas.push(tc.id);
+if (uc.ok && tc.travada && c(+tc.valorTravado) && Math.abs(uc.valor - +tc.valorTravado) > 0.0005)
+rc.violadas.push({ id: tc.id, valor: uc.valor, travado: +tc.valorTravado, motivo: "travada" });
+if (uc.ok && tc.eq && !uc.eqOk) rc.violadas.push({ id: tc.id, valor: uc.valor, motivo: "igualdade" });
 });
-return '<g class="a7-item a7-legenda' + (lc ? " a7-sel" : "") + '" data-a7="' + kb(hc.id) + '">' + rc + "</g>";
-}
-function Pb(hc, ic, jc) {
-jc = jc || {};
-var kc = Ma(hc, ic); if (!kc.length) return null;
-var lc = sa(hc), mc = /^d2c-/.test(String(ic)), nc = {}, oc = {};
-Oa(hc).forEach(function (sc) { nc[sc.id] = sc; });
-Ra(hc).forEach(function (sc) { oc[sc.id] = 1; });
-var pc = kc.map(function (sc) {
-var tc = g(sc); if (oc[sc.id]) tc.violada = true;
-var uc = { it: tc };
-if (sc.tipo === "cota") {
-var vc = { corte: mc, nivelY: jc.nivelY, vista: ic, proj: ua(ic, jc) };
-uc.m = za(lc, sc, vc); uc.t = ja(hc, sc);
-if (!uc.m.ok && uc.m.orfa) {
-var wc = g(sc); wc.refs = b(sc.refs).map(function (yc) { return c(+yc.x) && c(+yc.y) ? { x: +yc.x, y: +yc.y } : yc; });
-var xc = za(lc, wc, vc);
-if (xc.ok) { uc.m = xc; tc.orfa = true; }
-}
-}
-if (sc.tipo === "texto") uc.t = ka(hc, sc);
-return uc;
+qc.forEach(function (tc) {
+var uc = {}, vc = 0;
+pc.forEach(function (wc) { if (wc.tipo === "nuvem" && String(wc.revisao) === String(tc.id)) { vc++; uc[wc.vista] = 1; } });
+tc.nuvens = vc; tc.vistas = Object.keys(uc);
 });
-var qc = X(hc), rc = Nb(kc);
-rc.forEach(function (sc) { if (sc.k === "linha" && qc[sc.nome] && !qc[sc.nome].ra) sc.rotulo = qc[sc.nome].nome; });
-return { vista: ic, itens: pc, revs: nc, sel: jc.sel || null, sels: jc.sels || null, estilos: qc, legenda: rc };
 }
-function Qb(hc, ic, jc, kc) {
-if (!hc || !hc.itens) return "";
-var lc = (ic && ic.escala ? ic.escala : 50) / 1000, mc = (ic && ic.pena) || "media", nc = (ic && ic.escala) || 50, oc = "", pc = {}, qc = "", rc = "", sc = "";
-function tc(vc) { if (vc && !pc[vc]) pc[vc] = Ib(vc, lc, nc); }
-hc.itens.forEach(function (vc) {
-var wc = vc.it, xc = hc.sels ? !!hc.sels[wc.id] : (hc.sel != null && String(hc.sel) === String(wc.id));
-if (wc.tipo === "regiao") { if (!wc.mascara) tc(wc.padrao); if (wc.mascara) sc += Lb(wc, lc, mc, xc, nc, hc.estilos); else qc += Lb(wc, lc, mc, xc, nc, hc.estilos); }
-else if (wc.tipo === "componente") { tc((aa[wc.comp] || {}).padrao); rc += Mb(wc, lc, mc, xc, nc); }
-else if (wc.tipo === "cota") { if (vc.m && vc.m.ok) rc += xb(wc, vc.m, vc.t, lc, mc, xc, ic && ic.corCotas); }
-else if (wc.tipo === "texto") rc += yb(wc, vc.t, lc, mc, xc);
-else if (wc.tipo === "simbolo") rc += zb(wc, lc, mc, xc, ic);
-else if (wc.tipo === "nivelCota") rc += Bb(wc, lc, mc, xc);
-else if (wc.tipo === "notaChave") rc += Cb(wc, lc, mc, xc);
-else if (wc.tipo === "nuvem") rc += Eb(wc, hc.revs[wc.revisao], lc, mc, xc);
-else if (wc.tipo === "linha") rc += Gb(wc, lc, mc, xc, hc.estilos);
-else if (wc.tipo === "legenda") { (hc.legenda || []).forEach(function (yc) { if (yc.k === "regiao") tc(yc.nome); }); rc += Ob(wc, hc.legenda || [], lc, mc, xc, nc, hc.estilos); }
+var Ka = null;
+function La(lc) {
+if (!lc || typeof lc.estender !== "function") return false;
+Ka = lc;
+lc.estender({ nome: "anotacaoP7", aplicar: Ha, fim: Ja, valida: Ga });
+return true;
+}
+function Ma(lc) { try { var mc = a.BimModeloVista; return mc && mc.raizAnotacao ? mc.raizAnotacao(lc) : lc; } catch (nc) { return lc; } }
+function Na(lc, mc) {
+var nc = lc && lc.anot2d, oc = Ma(mc), pc = b(nc && nc.itens).filter(function (sc) { return sc && sc.vista === oc; }), qc = a.BimAnotDerivadas;
+if (qc) { var rc = b(qc(lc, oc)); if (rc.length) pc = pc.concat(rc); }
+return pc;
+}
+function Oa(lc, mc) {
+var nc = lc && lc.anot2d; var oc = b(nc && nc.itens); for (var pc = 0; pc < oc.length; pc++) if (String(oc[pc].id) === String(mc)) return oc[pc];
+var qc = a.BimAnotDerivadas; if (qc && String(mc).indexOf("di|") === 0) { var rc = b(qc(lc, String(mc).split("|")[1])); for (var sc = 0; sc < rc.length; sc++) if (rc[sc].id === mc) return rc[sc]; }
+return null;
+}
+function Pa(lc) { var mc = lc && lc.anot2d; return b(mc && mc.revisoes).map(g); }
+function Qa(lc) { var mc = Pa(lc); return mc.length ? mc[mc.length - 1] : null; }
+function Ra(lc) {
+var mc = 0; Pa(lc).forEach(function (oc) { var pc = parseInt(String(oc.numero).replace(/\D+/g, ""), 10); if (isFinite(pc) && pc > mc) mc = pc; });
+var nc = Pa(lc).length ? mc + 1 : 1;
+return "R" + (nc < 10 ? "0" : "") + nc;
+}
+function Sa(lc) { var mc = lc && lc.anot2d; return b(mc && mc.violadas).map(g); }
+function Ta(lc, mc, nc) {
+var oc = m(nc, mc), pc = o(oc, oc); if (pc < 1e-12) return p(m(lc, mc));
+var qc = Math.max(0, Math.min(1, o(m(lc, mc), oc) / pc)); return p(m(lc, l(mc, n(oc, qc))));
+}
+function Ua(lc, mc) {
+var nc = [d(mc.cx, 0), d(mc.cz, 0)], oc = d(mc.rotY, 0), pc = ra(oc), qc = sa(oc), rc = m(lc, nc);
+return Math.abs(o(rc, pc)) <= d(mc.comprimento, 0) / 2 + 1e-9 && Math.abs(o(rc, qc)) <= d(mc.espessura, 0) / 2 + 1e-9;
+}
+function Va(lc, mc) {
+var nc = false;
+for (var oc = 0, pc = mc.length - 1; oc < mc.length; pc = oc++) {
+var qc = mc[oc], rc = mc[pc];
+if (((qc[1] > lc[1]) !== (rc[1] > lc[1])) && (lc[0] < (rc[0] - qc[0]) * (lc[1] - qc[1]) / (rc[1] - qc[1]) + qc[0])) nc = !nc;
+}
+return nc;
+}
+function Wa(lc, mc, nc, oc, pc, qc, rc) {
+var sc = null, tc = ta(lc);
+var uc = /^d2c-/.test(String(pc == null ? "" : pc));
+var vc = qc === "face" ? { eixo: 1, centro: 1 } : qc === "eixo" ? { "face+": 1, "face-": 1, fim0: 1, fim1: 1, aresta: 1 } : {};
+function wc(Bc, Cc, Dc) { if (vc[Bc.r] && Bc.el != null && !(tc.eixo[Bc.el])) return; if (Cc <= nc && (!sc || Cc < sc.dist - 1e-9)) sc = { ref: Bc, dist: Cc, rotulo: Dc }; }
+function xc(Bc, Cc) { return f(o(m(mc, Bc), Cc)); }
+var yc = { x: f(mc[0]), y: f(mc[1]) };
+if (uc && (oc === "topo" || oc === "plano")) return null;
+if (oc === "topo") {
+var zc = null;
+b(lc && lc.caixas).forEach(function (Bc) {
+if (!Bc || (Bc.tipo !== "laje" && Bc.tipo !== "pilar" && Bc.tipo !== "viga" && Bc.tipo !== "parede")) return;
+var Cc = Bc.contorno ? Va(mc, Bc.contorno.map(function (Ec) { return [Ec.x, Ec.z]; })) : Ua(mc, Bc);
+if (!Cc) return;
+var Dc = d(Bc.cy, 0) + d(Bc.altura, 0) / 2;
+if (rc && c(+rc.yMax) && Dc > +rc.yMax + 1e-6) return;
+if (!zc || Dc > zc.top) zc = { c: Bc, top: Dc };
 });
-var uc = Object.keys(pc).map(function (vc) { return pc[vc]; }).join("");
-if (kc === "fundo") rc = "";
-else if (kc === "frente") { qc = ""; sc = ""; }
-oc = (uc ? "<defs>" + uc + "</defs>" : "") + qc + sc + rc;
-return oc ? '<g class="a7-anot' + (kc ? " a7-" + kc : "") + '" data-a7-vista="' + kb(hc.vista) + '">' + oc + "</g>" : "";
+if (zc) return { ref: { el: zc.c.id, r: "topo", x: yc.x, y: yc.y }, dist: 0, rotulo: "topo da " + (zc.c.tipo || "peça") };
+return { ref: { r: "nivel", x: yc.x, y: yc.y }, dist: 0, rotulo: "nível da vista" };
 }
-function Rb(hc, ic) {
-if (!hc || !hc.itens || !hc.itens.length) return null;
-var jc = (ic && ic.escala ? ic.escala : 50) / 1000, kc = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-function lc(mc, nc) { nc = nc || 0; if (!mc || !c(mc[0]) || !c(mc[1])) return; kc.x0 = Math.min(kc.x0, mc[0] - nc); kc.y0 = Math.min(kc.y0, mc[1] - nc); kc.x1 = Math.max(kc.x1, mc[0] + nc); kc.y1 = Math.max(kc.y1, mc[1] + nc); }
-hc.itens.forEach(function (mc) {
-var nc = mc.it;
-if (c(+nc.x)) lc([+nc.x, +nc.y], 12 * jc);
-if (nc.tipo === "texto" && c(+nc.x) && c(+nc.y)) {
-var oc = sb(nc, mc.t, jc), pc = d(nc.rot, 0) * Math.PI / 180, qc = Math.cos(pc), rc = Math.sin(pc);
-[[oc.x0, -oc.h], [oc.x0 + oc.w, -oc.h], [oc.x0, (oc.linhas.length - 1) * oc.lh], [oc.x0 + oc.w, (oc.linhas.length - 1) * oc.lh]].forEach(function (tc) { lc([+nc.x + tc[0] * qc - tc[1] * rc, +nc.y + tc[0] * rc + tc[1] * qc], 2 * jc); });
+if (oc === "plano") {
+var Ac = null;
+b(lc && lc.coberturas).forEach(function (Bc) {
+b(Bc.planos).forEach(function (Cc, Dc) {
+var Ec = { cx: Cc.cx, cz: Cc.cz, rotY: Cc.rotY, comprimento: Cc.comprimento, espessura: d(Cc.largura, 0) * Math.cos(d(Cc.rotX, 0)) };
+if (Ua(mc, Ec)) Ac = { ref: { el: Bc.id, r: "plano", i: Dc, x: yc.x, y: yc.y }, dist: 0, rotulo: "água " + (Dc + 1) + " da cobertura" };
+});
+});
+if (!Ac) b(lc && lc.caixas).forEach(function (Bc) {
+if (!Bc || Bc.tipo !== "rampa" || !Bc.rampa) return;
+var Cc = d(Bc.rampa.calc && Bc.rampa.calc.comprimentoSegmento, 0);
+b(Bc.rampa.lances).forEach(function (Dc, Ec) {
+var Fc = [Math.cos(d(Dc.ang, 0)), Math.sin(d(Dc.ang, 0))], Gc = m(mc, [d(Dc.x, 0), d(Dc.z, 0)]), Hc = o(Gc, Fc), Ic = o(Gc, [-Fc[1], Fc[0]]);
+var Jc = Cc > 0 ? Cc : Math.max.apply(null, b(Dc.perfil).map(function (Kc) { return d(Kc.u, 0); }).concat([0]));
+if (Hc >= -1e-9 && Hc <= Jc + 1e-9 && Math.abs(Ic) <= d(Dc.largura, 1.2) / 2 + 1e-9) Ac = { ref: { el: Bc.id, r: "rampa", i: Ec, x: yc.x, y: yc.y }, dist: 0, rotulo: "rampa (segmento " + (Ec + 1) + ")" };
+});
+});
+return Ac;
 }
-if (nc.tipo === "nivelCota") lc([+nc.x + (nc.lado === "esq" ? -1 : 1) * (rb(Ab(nc), 2.5 * jc, null) + 6 * jc), +nc.y], 3 * jc);
-if (c(+nc.lx)) lc([+nc.lx, +nc.ly], 4 * jc);
-b(nc.pts).forEach(function (tc) { lc([+tc.x, +tc.y], 4 * jc); });
-if (nc.arco) lc([+nc.arco.cx, +nc.arco.cy], +nc.arco.r + 2 * jc);
-if (nc.tipo === "legenda") lc([+nc.x + 60 * jc, +nc.y + (hc.legenda || []).length * 6 * jc + 8 * jc]);
-if (mc.m && mc.m.ok && mc.m.geo) {
-var sc = mc.m.geo;
-if (sc.pts && sc.t) sc.ts.forEach(function (tc) { lc(l(n(sc.n, tc), n(sc.t, sc.lineT)), 5 * jc); });
-if (sc.O) lc(sc.O, sc.raio + 6 * jc);
-if (sc.c) lc(sc.c, sc.r + Math.max(0, sc.off || 0) + 6 * jc);
-if (sc.p) lc(sc.p, 14 * jc);
+b(lc && lc.caixas).forEach(function (Bc) {
+if (!Bc || Bc.id == null || uc) return;
+var Cc = wa(Bc);
+if (Cc) {
+var Dc = [d(Bc.cx, 0), d(Bc.cz, 0)], Ec = Math.abs(p(m(mc, Dc)) - Cc);
+if (oc === "circulo") wc({ el: Bc.id, r: "contorno", x: yc.x, y: yc.y }, Ec, "contorno do pilar");
+else wc({ el: Bc.id, r: "centro", x: yc.x, y: yc.y }, p(m(mc, Dc)), "centro do pilar");
+return;
+}
+if (Bc.arco) {
+var Fc = oc === "circulo" ? i("BimCurva", "./bimcurva.js") : null;
+if (Fc) ["face+", "face-", "eixo"].forEach(function (Qc) { var Rc = Fc.refArco(Bc, Qc); if (Rc) wc({ el: Bc.id, r: Qc, x: yc.x, y: yc.y }, Math.abs(p(m(mc, Rc.c)) - Rc.r) * (Qc === "eixo" ? 1.6 : 1), (Qc === "eixo" ? "eixo" : "face") + " da parede curva"); });
+return;
+}
+if (oc === "circulo") return;
+if (Array.isArray(Bc.contorno) && Bc.contorno.length >= 3) {
+Bc.contorno.forEach(function (Qc, Rc) {
+var Sc = [Qc.x, Qc.z], Tc = [Bc.contorno[(Rc + 1) % Bc.contorno.length].x, Bc.contorno[(Rc + 1) % Bc.contorno.length].z], Uc = q(m(Tc, Sc)); if (!Uc) return;
+wc({ el: Bc.id, r: "aresta", i: Rc, s: xc(Sc, Uc), x: yc.x, y: yc.y }, Ta(mc, Sc, Tc), "aresta da laje");
+});
+return;
+}
+var Gc = [d(Bc.cx, 0), d(Bc.cz, 0)], Hc = d(Bc.rotY, 0), Ic = ra(Hc), Jc = sa(Hc), Kc = d(Bc.comprimento, 0), Lc = d(Bc.espessura, 0);
+var Mc = Bc.tipo === "parede" ? "parede" : (Bc.tipo || "peça");
+var Nc = Bc.tipo === "laje" ? 2 : 1;
+[["face+", Lc / 2], ["face-", -Lc / 2]].forEach(function (Qc) {
+var Rc = l(Gc, n(Jc, Qc[1])), Sc = l(Rc, n(Ic, -Kc / 2)), Tc = l(Rc, n(Ic, Kc / 2));
+wc({ el: Bc.id, r: Qc[0], s: xc(Rc, Ic), x: yc.x, y: yc.y }, Ta(mc, Sc, Tc) * Nc, (Bc.tipo === "laje" ? "borda da " : "face da ") + Mc);
+});
+[["fim0", -Kc / 2], ["fim1", Kc / 2]].forEach(function (Qc) {
+var Rc = l(Gc, n(Ic, Qc[1])), Sc = l(Rc, n(Jc, -Lc / 2)), Tc = l(Rc, n(Jc, Lc / 2));
+wc({ el: Bc.id, r: Qc[0], s: xc(Rc, Jc), x: yc.x, y: yc.y }, Ta(mc, Sc, Tc) * Nc, (Bc.tipo === "laje" ? "borda da " : "ponta da ") + Mc);
+});
+if (Bc.tipo === "parede" || Bc.tipo === "viga") {
+var Oc = l(Gc, n(Ic, -Kc / 2)), Pc = l(Gc, n(Ic, Kc / 2));
+wc({ el: Bc.id, r: "eixo", s: xc(Gc, Ic), x: yc.x, y: yc.y }, Ta(mc, Oc, Pc) * 1.6, "eixo da " + Mc);
 }
 });
-return kc.x0 === Infinity ? null : kc;
+if (oc !== "circulo" && !uc) {
+b(lc && lc.familias).forEach(function (Bc) {
+if (!Bc || Bc.id == null) return;
+var Cc = [d(Bc.x, 0), d(Bc.z, 0)], Dc = sa(d(Bc.rotY, 0));
+wc({ el: Bc.id, r: "centro", s: xc(Cc, Dc), x: yc.x, y: yc.y }, p(m(mc, Cc)) * 1.2, "centro da " + (Bc.host ? "abertura" : "família"));
+});
+b(lc && lc.eixos).forEach(function (Bc) {
+var Cc = [d(Bc.x0, 0), d(Bc.z0, 0)], Dc = [d(Bc.x1, 0), d(Bc.z1, 0)], Ec = q(m(Dc, Cc)); if (!Ec) return;
+wc({ el: Bc.id, r: "eixo", s: xc(Cc, Ec), x: yc.x, y: yc.y }, Ta(mc, Cc, Dc), "eixo " + (Bc.nome || ""));
+});
 }
-function Sb(hc, ic) {
-var jc = ic.id || ("pe" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), kc = T(ic.nome);
-if (!kc) return { ok: false, motivo: "Dê um nome ao estilo." };
-if (M[jc]) return { ok: false, motivo: "Os estilos da RA não mudam: duplique para editar." };
-if (!Y(hc, kc, jc)) return { ok: false, motivo: "Já existe um estilo de linha com o nome \"" + kc + "\"." };
-if (!u[Math.round(d(ic.pena, 0))]) return { ok: false, motivo: "Escolha uma espessura (pena) de 1 a 9." };
-var lc = { op: "anot2dEstilo", id: jc, nome: kc, pena: Math.round(d(ic.pena, 1)), cor: ic.cor || "", padrao: ic.padrao || "continua" };
-return Fa(lc) === true ? { ok: true, op: lc, id: jc } : { ok: false, motivo: "Estilo inválido." };
+Na(lc, pc).forEach(function (Bc) {
+if (Bc.tipo !== "linha") return;
+if (Bc.arco) {
+var Cc = Bc.arco, Dc = Math.abs(p(m(mc, [d(Cc.cx, 0), d(Cc.cy, 0)])) - d(Cc.r, 0));
+if (oc === "circulo") wc({ el: Bc.id, r: "arco", x: yc.x, y: yc.y }, Dc, "arco de detalhe");
+return;
 }
-function Tb(hc, ic, jc) {
-var kc = b(hc && hc.anot2d && hc.anot2d.estilos).some(function (nc) { return nc.id === ic; });
-if (!kc) return { ok: false, motivo: "Só se exclui estilo do projeto (os da RA são fixos)." };
-var lc = b(hc.anot2d.itens).filter(function (nc) { return nc && (nc.tipo === "linha" || nc.tipo === "regiao") && nc.estilo === ic; }), mc = [];
-if (lc.length) {
-if (!jc || jc === ic || !X(hc)[jc]) return { ok: false, motivo: "O estilo está em uso em " + lc.length + " linha(s)/região(ões): escolha o estilo substituto.", emUso: lc.length };
-lc.forEach(function (nc) { mc.push({ op: "anot2dAjustar", id: nc.id, campos: { estilo: jc } }); });
+if (oc === "circulo") return;
+var Ec = b(Bc.pts);
+for (var Fc = 0; Fc + 1 < Ec.length; Fc++) {
+var Gc = [Ec[Fc].x, Ec[Fc].y], Hc = [Ec[Fc + 1].x, Ec[Fc + 1].y], Ic = q(m(Hc, Gc)); if (!Ic) continue;
+wc({ el: Bc.id, r: "seg", i: Fc, s: xc(Gc, Ic), x: yc.x, y: yc.y }, Ta(mc, Gc, Hc), "linha de detalhe");
 }
-mc.push({ op: "anot2dEstilo", id: ic, remover: true });
-return { ok: true, ops: mc, emUso: lc.length };
+});
+return sc;
 }
-function Ub(hc, ic) {
-var jc = ic.id || ("pp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), kc = T(ic.nome);
-if (!kc) return { ok: false, motivo: "Dê um nome ao padrão." };
-if (O.some(function (oc) { return oc.id === jc; })) return { ok: false, motivo: "Os padrões da RA não mudam: duplique para editar." };
-if (!Z(hc, kc, jc)) return { ok: false, motivo: "Já existe um padrão de linha com o nome \"" + kc + "\"." };
-var lc = ic.mm || (ic.sequencia ? (Q(ic.sequencia) || {}).mm : null), mc = ic.sequencia ? Q(ic.sequencia) : null;
-if (mc && !mc.ok) return { ok: false, motivo: mc.motivo };
-var nc = { op: "anot2dPadrao", id: jc, nome: kc, mm: mc ? mc.mm : lc };
-return Fa(nc) === true ? { ok: true, op: nc, id: jc } : { ok: false, motivo: "Padrão inválido." };
+function Xa(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "cota", cota: lc.cota || "alinhada", refs: g(b(lc.refs)), off: e(d(lc.off, 0.6)) };
+if (lc.tipoCota) mc.tipoCota = lc.tipoCota;
+if (lc.orient === "h" || lc.orient === "v") mc.orient = lc.orient;
+if (lc.prefixo) mc.prefixo = String(lc.prefixo); if (lc.sufixo) mc.sufixo = String(lc.sufixo);
+if (lc.eq) mc.eq = true;
+if (c(+lc.ang)) mc.ang = e(+lc.ang);
+if (c(+lc.lx) && c(+lc.ly)) { mc.lx = e(+lc.lx); mc.ly = e(+lc.ly); }
+if (lc.dir) mc.dir = { x: f(d(lc.dir.x, 1)), y: f(d(lc.dir.y, 0)) };
+if (c(+lc.inclManual)) mc.inclManual = +lc.inclManual;
+if (lc.dirMed && c(+lc.dirMed.x) && c(+lc.dirMed.y)) mc.dirMed = { x: f(+lc.dirMed.x), y: f(+lc.dirMed.y) };
+if (lc.txt != null && lc.txt !== "") mc.txt = String(lc.txt).slice(0, 120);
+if (lc.unidade === "m" || lc.unidade === "cm" || lc.unidade === "mm") mc.unidade = lc.unidade;
+if (c(+lc.casas) && lc.casas !== "" && lc.casas != null) mc.casas = Math.max(0, Math.min(4, Math.round(+lc.casas)));
+if (lc.graus) mc.graus = true;
+if (lc.auto) mc.auto = String(lc.auto).slice(0, 30);
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "Cota incompleta: faltam referências." };
 }
-function Vb(hc, ic) {
-var jc = b(hc && hc.anot2d && hc.anot2d.padroes).some(function (lc) { return lc.id === ic; });
-if (!jc) return { ok: false, motivo: "Só se exclui padrão do projeto (os da RA são fixos)." };
-var kc = b(hc.anot2d.estilos).filter(function (lc) { return lc.padrao === ic; });
-if (kc.length) return { ok: false, motivo: "O padrão é usado por " + kc.length + " estilo(s) de linha (" + kc.map(function (lc) { return lc.nome; }).join(", ") + "): troque o padrão deles antes.", emUso: kc.length };
-return { ok: true, op: { op: "anot2dPadrao", id: ic, remover: true } };
+function Ya(lc, mc, nc, oc) {
+var pc = Aa(ta(lc), mc, oc || {}); if (!pc.ok) return d(mc.off, 0.6);
+if (pc.geo && pc.geo.t) return e(o(nc, pc.geo.t) - o(pc.geo.pts[0], pc.geo.t));
+if (pc.geo && pc.geo.O) return e(Math.max(0.05, p(m(nc, pc.geo.O))));
+if (pc.geo && pc.geo.c) return e(p(m(nc, pc.geo.c)) - pc.geo.r);
+return d(mc.off, 0.6);
 }
-function Wb(hc, ic, jc, kc) {
-var lc = ic === "cota" ? ga(hc) : ha(hc), mc = ia(lc, jc);
-if (!mc) return { ok: false, motivo: "Tipo não encontrado." };
-var nc = T(kc || (mc.nome + " (cópia)")), oc = "tp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
-if (lc.some(function (pc) { return pc.nome.toLowerCase() === nc.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + nc + "\"." };
-return { ok: true, op: { op: "anot2dTipo", id: oc, cat: ic, nome: nc, base: jc, valores: {} }, id: oc };
+function Za(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "texto", x: e(+lc.x), y: e(+lc.y), texto: String(lc.texto || "").trim(), tipoTexto: lc.tipoTexto || "t25" };
+if (lc.comLider && c(+lc.lx) && c(+lc.ly)) { mc.comLider = true; mc.lx = e(+lc.lx); mc.ly = e(+lc.ly); }
+if (lc.alinhH) mc.alinhH = lc.alinhH; if (c(+lc.rot)) mc.rot = e(+lc.rot);
+if (lc.cot === "o" || lc.cot === "d") mc.cot = lc.cot;
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "Escreva o texto." };
 }
-function Xb(hc, ic, jc, kc) {
-var lc = ic === "cota" ? ga(hc) : ha(hc), mc = ia(lc, jc), nc = T(kc);
-if (!mc) return { ok: false, motivo: "Tipo não encontrado." };
-if (mc.ra) return { ok: false, motivo: "O tipo da RA não se renomeia: duplique para editar." };
-if (!nc) return { ok: false, motivo: "Dê um nome ao tipo." };
-if (lc.some(function (oc) { return oc.id !== jc && oc.nome.toLowerCase() === nc.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + nc + "\"." };
-return { ok: true, op: { op: "anot2dTipo", id: jc, cat: ic, nome: nc, base: jc, valores: {} } };
+function _a(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "simbolo", x: e(+lc.x), y: e(+lc.y), simbolo: lc.simbolo || "norte", rot: e(d(lc.rot, 0)) };
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "Símbolo desconhecido." };
 }
-function Yb(hc, ic, jc, kc) {
-var lc = ic === "cota" ? ga(hc) : ha(hc), mc = ia(lc, jc);
-if (!mc) return { ok: false, motivo: "Tipo não encontrado." };
-if (mc.ra) return { ok: false, motivo: "O tipo da RA não se exclui." };
-var nc = ic === "cota" ? "tipoCota" : "tipoTexto", oc = [];
-var pc = b(hc && hc.anot2d && hc.anot2d.itens).filter(function (rc) { return rc && rc.tipo === ic && rc[nc] === jc; });
+function $a(lc) {
+var mc = String(lc.cotaZ == null ? "" : lc.cotaZ).trim(), nc = mc === "" ? NaN : Number(mc.replace(",", "."));
+var oc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "nivelCota", x: e(+lc.x), y: e(+lc.y), nomeNivel: String(lc.nomeNivel == null ? "Nível" : lc.nomeNivel).trim().slice(0, 40), cotaZ: isFinite(nc) ? e(nc) : NaN, lado: lc.lado === "esq" ? "esq" : "dir" };
+if (lc.auto) oc.auto = true;
+return Ea(oc) ? { ok: true, op: oc } : { ok: false, motivo: "Informe a cota do nível (em metros, ex.: 3,00)." };
+}
+function ab(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "notaChave", x: e(+lc.x), y: e(+lc.y), chave: String(lc.chave || "").trim(), texto: String(lc.texto || "").trim() };
+if (c(+lc.lx) && c(+lc.ly)) { mc.comLider = true; mc.lx = e(+lc.lx); mc.ly = e(+lc.ly); }
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "A nota-chave precisa da chave (ex.: 02.01)." };
+}
+function bb(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "nuvem", pts: b(lc.pts).map(function (nc) { return { x: e(+nc.x), y: e(+nc.y) }; }), revisao: lc.revisao };
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "A nuvem precisa de 3 pontos e de uma revisão." };
+}
+function cb(lc, mc) {
+var nc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "linha", estilo: (M[lc.estilo] || (mc && X(mc)[lc.estilo])) ? lc.estilo : "<Linhas finas>" };
+if (lc.arco) nc.arco = { cx: e(+lc.arco.cx), cy: e(+lc.arco.cy), r: e(+lc.arco.r), a0: c(+lc.arco.a0) ? f(+lc.arco.a0) : undefined, a1: c(+lc.arco.a1) ? f(+lc.arco.a1) : undefined };
+else nc.pts = b(lc.pts).map(function (oc) { return { x: e(+oc.x), y: e(+oc.y) }; });
+if (nc.arco) { if (nc.arco.a0 === undefined) delete nc.arco.a0; if (nc.arco.a1 === undefined) delete nc.arco.a1; }
+return Ea(nc) ? { ok: true, op: nc } : { ok: false, motivo: "A linha precisa de 2 pontos." };
+}
+function db(lc, mc) {
+var nc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "regiao", pts: b(lc.pts).map(function (oc) { return { x: e(+oc.x), y: e(+oc.y) }; }),
+mascara: !!lc.mascara, padrao: lc.mascara ? null : (N[lc.padrao] ? lc.padrao : "Diagonal ascendente"),
+estilo: (M[lc.estilo] || (mc && X(mc)[lc.estilo])) ? lc.estilo : (lc.mascara ? "<Linhas invisíveis>" : "<Linhas finas>") };
+if (nc.padrao == null) delete nc.padrao;
+return Ea(nc) ? { ok: true, op: nc } : { ok: false, motivo: "A região precisa de 3 pontos." };
+}
+function eb(lc) {
+var mc = aa[lc.comp];
+var nc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "componente", comp: lc.comp, x: e(+lc.x), y: e(+lc.y), rot: e(d(lc.rot, 0)),
+larg: e(d(lc.larg, mc ? mc.larg : 0.2)), alt: e(d(lc.alt, mc ? mc.alt : 0.1)) };
+return Ea(nc) ? { ok: true, op: nc } : { ok: false, motivo: "Componente desconhecido." };
+}
+function fb(lc) {
+var mc = { op: "anot2d", id: lc.id, vista: Ma(lc.vista), tipo: "legenda", x: e(+lc.x), y: e(+lc.y), titulo: String(lc.titulo || "LEGENDA").slice(0, 80) };
+return Ea(mc) ? { ok: true, op: mc } : { ok: false, motivo: "Posição inválida." };
+}
+function gb(lc) {
+var mc = { op: "revisao", id: lc.id, numero: String(lc.numero || "").trim(), data: h(lc.data), descricao: h(lc.descricao), emitidoPor: h(lc.emitidoPor) };
+return Ga(mc) === true ? { ok: true, op: mc } : { ok: false, motivo: "A revisão precisa de número (ex.: R01)." };
+}
+function hb(lc, mc, nc) {
+var oc = Oa(lc, mc); if (!oc || oc.tipo !== "cota") return { ok: false, motivo: "Selecione uma cota." };
+if (!nc) return { ok: true, op: { op: "anot2dAjustar", id: mc, campos: { travada: false } } };
+var pc = oc.calc || {}; if (!c(pc.valor)) return { ok: false, motivo: "A cota não está medindo nada agora." };
+return { ok: true, op: { op: "anot2dAjustar", id: mc, campos: { travada: true, valorTravado: pc.valor } } };
+}
+function ib(lc, mc, nc, oc) {
+var pc = n(oc, nc);
+if (lc.caixa[mc.el]) { var qc = lc.caixa[mc.el]; return { op: "mover", id: qc.id, cx: e(d(qc.cx, 0) + pc[0]), cz: e(d(qc.cz, 0) + pc[1]) }; }
+if (lc.familia[mc.el]) { var rc = lc.familia[mc.el]; return { op: "mover", id: rc.id, cx: e(d(rc.x, 0) + pc[0]), cz: e(d(rc.z, 0) + pc[1]) }; }
+if (lc.eixo[mc.el]) { var sc = lc.eixo[mc.el]; return { op: "mover", id: sc.id, cx: e((d(sc.x0, 0) + d(sc.x1, 0)) / 2 + pc[0]), cz: e((d(sc.z0, 0) + d(sc.z1, 0)) / 2 + pc[1]) }; }
+return null;
+}
+function jb(lc, mc) {
+var nc = Oa(lc, mc); if (!nc || nc.tipo !== "cota" || (nc.cota !== "linear" && nc.cota !== "alinhada")) return { ok: false, motivo: "EQ vale para cota linear ou alinhada." };
+if (b(nc.refs).length < 3) return { ok: false, motivo: "EQ precisa de 3 referências ou mais (cota em cadeia)." };
+var oc = ta(lc), pc = Aa(oc, nc, {}); if (!pc.ok) return { ok: false, motivo: "A cota não está medindo." };
+var qc = pc.geo.ts, rc = qc.length, sc = (qc[rc - 1] - qc[0]) / (rc - 1), tc = [], uc = {};
+for (var vc = 1; vc < rc - 1; vc++) {
+var wc = qc[0] + sc * vc - qc[vc]; if (Math.abs(wc) < 1e-6) continue;
+var xc = nc.refs[vc]; if (uc[xc.el]) continue; uc[xc.el] = 1;
+var yc = ib(oc, xc, wc, pc.geo.n);
+if (!yc) return { ok: false, motivo: "Uma referência do meio não é uma peça que se move (ponto solto ou linha de detalhe)." };
+tc.push(yc);
+}
+return { ok: true, ops: tc };
+}
+function kb(lc, mc, nc) {
+var oc = Oa(lc, mc); if (!oc || !oc.travada || (oc.cota !== "linear" && oc.cota !== "alinhada")) return { ok: false, motivo: "A cota não está travada." };
+var pc = ta(lc), qc = Aa(pc, oc, {}); if (!qc.ok) return { ok: false, motivo: "A cota não está medindo." };
+var rc = b(oc.refs), sc = 0, tc = rc.length - 1;
+var uc = nc != null ? (String(rc[tc].el) === String(nc) ? tc : sc) : tc;
+var vc = uc === tc ? sc : tc, wc = vc === sc ? 1 : -1;
+var xc = wc * (qc.valor - +oc.valorTravado);
+var yc = ib(pc, rc[vc], xc, qc.geo.n);
+return yc ? { ok: true, ops: [yc] } : { ok: false, motivo: "A outra ponta da cota não é uma peça que se move." };
+}
+function lb(lc) { return String(lc == null ? "" : lc).replace(/[&<>"]/g, function (mc) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[mc]; }); }
+function mb(lc) { return Math.round(lc * 10000) / 10000; }
+var nb = 'vector-effect="non-scaling-stroke"';
+function ob(lc) { return /^#[0-9a-fA-F]{3,8}$/.test(String(lc || "")) ? lc : ""; }
+function pb(lc) { var mc = ob(lc); return mc ? ' stroke="' + mc + '"' : ""; }
+function qb(lc, mc, nc, oc, pc) { return '<line x1="' + mb(lc[0]) + '" y1="' + mb(lc[1]) + '" x2="' + mb(mc[0]) + '" y2="' + mb(mc[1]) + '" stroke-width="' + nc + '" ' + nb + (oc ? ' class="' + oc + '"' : "") + (pc || "") + "/>"; }
+function rb(lc, mc, nc, oc, pc, qc, rc, sc) {
+var tc = mc / 100, uc = rc && rc.negrito ? ' font-weight="700"' : "", vc = rc && rc.italico ? ' font-style="italic"' : "", wc = rc && rc.sublinhado ? ' text-decoration="underline"' : "";
+var xc = rc && c(+rc.fatorLargura) && +rc.fatorLargura > 0 ? tc * +rc.fatorLargura : tc;
+return '<text x="0" y="0" font-size="100"' + (pc ? ' text-anchor="' + pc + '"' : "") + (sc ? ' dominant-baseline="' + sc + '"' : "") + uc + vc + wc +
+(rc && rc.fonte ? ' font-family="' + lb(rc.fonte) + ', Arial, sans-serif"' : "") +
+' transform="translate(' + mb(lc[0]) + " " + mb(lc[1]) + ")" + (qc ? " rotate(" + mb(qc) + ")" : "") + " scale(" + mb(xc * 1e3) / 1e3 + " " + mb(tc * 1e3) / 1e3 + ')" class="' + oc + '">' + nc + "</text>";
+}
+function sb(lc, mc, nc) { return String(lc).length * mc * 0.56 * (nc && +nc.fatorLargura > 0 ? +nc.fatorLargura : 1); }
+function tb(lc, mc, nc, oc) {
+var pc = d(mc && mc.texto, 2.5) * nc, qc = oc || String(lc.texto || "").split(/\r?\n/), rc = i("SvgPdf", "./svgpdf.js"), sc = mc && +mc.fatorLargura > 0 ? +mc.fatorLargura : 1, tc = 0;
+qc.forEach(function (uc) { tc = Math.max(tc, rc && rc.largura ? rc.largura(uc, pc, !!(mc && mc.negrito)) * sc : sb(uc, pc, mc)); });
+return { h: pc, lh: pc * 1.45, linhas: qc, w: tc, x0: lc.alinhH === "Centro" ? -tc / 2 : lc.alinhH === "Direita" ? -tc : 0 };
+}
+function ub(lc) { var mc = Math.atan2(lc[1], lc[0]) * 180 / Math.PI; if (mc >= 89) mc -= 180; else if (mc < -91) mc += 180; return mc; }
+function vb(lc, mc, nc, oc, pc) {
+var qc = pc === "middle" ? -mc / 2 : pc === "end" ? -mc : 0;
+return '<rect x="' + mb(qc - nc * 0.15) + '" y="' + mb(-nc * 0.95) + '" width="' + mb(mc + nc * 0.3) + '" height="' + mb(nc * 1.25) + '" class="a7-fundo" transform="translate(' + mb(lc[0]) + " " + mb(lc[1]) + ")" + (oc ? " rotate(" + mb(oc) + ")" : "") + '"/>';
+}
+function wb(lc, mc, nc, oc, pc) {
+var qc = nc.marca, rc = d(nc.tamMarca, 1.5) * oc;
+if (qc === "nenhuma") return "";
+if (qc === "ponto") return '<circle cx="' + mb(lc[0]) + '" cy="' + mb(lc[1]) + '" r="' + mb(0.5 * oc) + '" class="a7-cheio"/>';
+if (qc === "seta") {
+var sc = 2.6 * oc, tc = 0.8 * oc, uc = r(mc), vc = m(lc, n(mc, sc));
+return '<path d="M' + mb(lc[0]) + " " + mb(lc[1]) + "L" + mb(vc[0] + uc[0] * tc) + " " + mb(vc[1] + uc[1] * tc) + "L" + mb(vc[0] - uc[0] * tc) + " " + mb(vc[1] - uc[1] * tc) + 'Z" class="a7-cheio"/>';
+}
+var wc = q(l(mc, r(mc))) || mc;
+return qb(m(lc, n(wc, rc / 2)), l(lc, n(wc, rc / 2)), pc, "a7-marca");
+}
+function xb(lc, mc) {
+return String(lc).replace(/<(line|path|circle|rect|text|polygon|polyline)\b([^>]*?)(\/?)>/g, function (nc, oc, pc, qc) {
+var rc = /\bclass="([^"]*)"/.exec(pc), sc = rc ? " " + rc[1] + " " : ""; if (!sc || /\sstyle=/.test(pc)) return nc;
+var tc = /\sa7-(l|marca|hach|trava)\s/.test(sc) ? "stroke:" + mc : /\sa7-(cheio|tx|hach-p)\s/.test(sc) ? "fill:" + mc : "";
+return tc ? "<" + oc + pc + ' style="' + tc + '"' + qc + ">" : nc;
+});
+}
+function yb(lc) { return lc > 0 ? mb(lc * 96 / 25.4) + '" data-mm="' + lc : 0; }
+function zb(lc, mc) { var nc = a.BimAparencia; return nc && nc.tipoCota ? nc.tipoCota(lc, mc) : lc; }
+function Ab(lc, mc) {
+var nc = { numeros: [], linhas: [] }, oc = (mc && mc.escala ? mc.escala : 50) / 1000;
+b(lc && lc.itens).forEach(function (pc) {
+var qc = pc.it, rc = pc.m, sc = rc && rc.ok && rc.geo; if (!qc || qc.tipo !== "cota" || !sc || !sc.ts || !sc.n || !sc.t || !(rc.tipo === "linear" || rc.tipo === "alinhada")) return;
+var tc = zb(pc.t, mc), uc = d(tc.texto, 2.5) * oc, vc = sc.ts.map(function (Bc) { return l(n(sc.n, Bc), n(sc.t, sc.lineT)); }), wc = vc[vc.length - 1];
+nc.linhas.push([vc[0][0], vc[0][1], wc[0], wc[1]]);
+var xc = ub(q(m(wc, vc[0])) || sc.n) * Math.PI / 180, yc = Math.cos(xc), zc = Math.sin(xc), Ac = d(tc.deslocTexto, 0.8) * oc + uc / 2;
+b(rc.segs).forEach(function (Bc, Cc) {
+if (!vc[Cc + 1]) return; var Dc = qc.tmov && qc.tmov[String(Cc)], Ec = sb(qa(qc, tc, Bc.valor, false), uc, tc);
+var Fc = (vc[Cc][0] + vc[Cc + 1][0]) / 2 + zc * Ac + d(Dc && Dc.x, 0), Gc = (vc[Cc][1] + vc[Cc + 1][1]) / 2 - yc * Ac + d(Dc && Dc.y, 0);
+var Hc = Math.abs(yc) * Ec / 2 + Math.abs(zc) * uc / 2, Ic = Math.abs(zc) * Ec / 2 + Math.abs(yc) * uc / 2; nc.numeros.push([Fc - Hc, Gc - Ic, Fc + Hc, Gc + Ic]);
+});
+});
+return nc;
+}
+function Bb(lc, mc, nc, oc, pc, qc, rc) {
+var sc = yb(nc.penaMm) || w(nc.pena, pc), tc = yb(nc.penaMarcaMm) || w(nc.penaMarca, pc), uc = d(nc.texto, 2.5) * oc, vc = "", wc = pb(nc.cor);
+var xc = d(nc.intervalo, 1) * oc, yc = d(nc.extChamada, 1.5) * oc, zc = d(nc.extLinha, 1.5) * oc, Ac = d(nc.deslocTexto, 0.8) * oc;
+var Bc = false;
+function Cc(Ud) { var Vd = lc.tmov && lc.tmov[String(Ud)]; return Vd && c(+Vd.x) && c(+Vd.y) ? [+Vd.x, +Vd.y] : [0, 0]; }
+function Dc(Ud, Vd) { return Ud.replace("<text ", '<text data-a7-seg="' + Vd + '" '); }
+if (mc.tipo === "coordenada") {
+var Ec = mc.geo, Fc = Ec.n, Gc = Ec.t;
+Ec.pts.forEach(function (Ud, Vd) {
+var Wd = l(n(Fc, Ec.ts[Vd]), n(Gc, Ec.lineT)), Xd = m(Wd, Ud), Yd = p(Xd), Zd = Yd > 1e-9 ? n(Xd, 1 / Yd) : Gc;
+if (Yd > 1e-9) vc += qb(l(Ud, n(Zd, Math.min(xc, Yd * 0.5))), Wd, sc, "a7-l");
+if (Vd === 0) vc += '<circle cx="' + mb(Wd[0]) + '" cy="' + mb(Wd[1]) + '" r="' + mb(0.7 * oc) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+var _d = qa(lc, nc, mc.segs[Vd].valor, false), $d = sb(_d, uc, nc), ae = ub(Zd), be = l(l(Wd, n(Zd, Ac + $d / 2)), Cc(Vd));
+if (Bc) vc += vb(be, $d, uc, ae, "middle");
+vc += Dc(rb(l(be, n(r(Zd), uc * 0.35)), uc, lb(_d), "a7-tx", "middle", ae, nc), Vd);
+});
+} else if (mc.tipo === "linear" || mc.tipo === "alinhada") {
+var Hc = mc.geo, Ic = Hc.n, Jc = Hc.t, Kc = Hc.ts.map(function (Ud) { return l(n(Ic, Ud), n(Jc, Hc.lineT)); });
+Hc.pts.forEach(function (Ud, Vd) {
+var Wd = Kc[Vd], Xd = m(Wd, Ud), Yd = p(Xd); if (Yd < 1e-9) return;
+var Zd = n(Xd, 1 / Yd);
+vc += qb(l(Ud, n(Zd, Math.min(xc, Yd * 0.5))), l(Wd, n(Zd, yc)), sc, "a7-l");
+});
+var Lc = Kc[0], Mc = Kc[Kc.length - 1], Nc = q(m(Mc, Lc)) || Ic;
+var Oc = ub(Nc);
+var Pc = n(r([Math.cos(Oc * Math.PI / 180), Math.sin(Oc * Math.PI / 180)]), -1);
+var Qc = mc.segs.length, Rc = 0, Sc = 0, Tc = 0, Uc = uc * 0.5;
+var Vc = mc.segs.map(function (Ud, Vd) {
+var Wd = n(l(Kc[Vd], Kc[Vd + 1]), 0.5), Xd = qa(lc, nc, Ud.valor, lc.eq && Qc >= 2), Yd = sb(Xd, uc, nc), Zd = p(m(Kc[Vd + 1], Kc[Vd]));
+var _d = l(Wd, n(Pc, Ac));
+if (Yd + Uc > Zd) {
+if (Vd === Qc - 1) { var $d = zc + Yd / 2 + Uc; _d = l(l(Mc, n(Nc, $d)), n(Pc, Ac)); Sc = Math.max(Sc, $d + Yd / 2); Tc = 0; }
+else if (Vd === 0) { var ae = zc + Yd / 2 + Uc; _d = l(m(Lc, n(Nc, ae)), n(Pc, Ac)); Rc = Math.max(Rc, ae + Yd / 2); }
+else { Tc = Tc === 1 ? 2 : 1; _d = l(_d, n(Pc, (uc * 1.25) * Tc)); }
+} else Tc = 0;
+return { tx: Xd, p: l(_d, Cc(Vd)), w: Yd };
+});
+var Wc = Math.max(nc.marca === "obliquo" ? zc : 0, Rc), Xc = Math.max(nc.marca === "obliquo" ? zc : 0, Sc);
+vc += qb(m(Lc, n(Nc, Wc)), l(Mc, n(Nc, Xc)), sc, "a7-l");
+Kc.forEach(function (Ud, Vd) { vc += wb(Ud, Vd === 0 ? n(Nc, -1) : Nc, nc, oc, tc); });
+Vc.forEach(function (Ud, Vd) {
+if (Bc) vc += vb(Ud.p, Ud.w, uc, Oc, "middle");
+vc += Dc(rb(Ud.p, uc, lb(Ud.tx), "a7-tx", "middle", Oc, nc), Vd);
+});
+if (lc.travada) {
+var Yc = n(l(Lc, Mc), 0.5), Zc = 1.2 * oc, _c = l(Yc, n(Pc, -1.6 * oc));
+vc += '<rect x="' + mb(_c[0] - Zc / 2) + '" y="' + mb(_c[1] - Zc / 2) + '" width="' + mb(Zc) + '" height="' + mb(Zc) + '" class="a7-trava" stroke-width="' + sc + '" ' + nb + "/>";
+}
+} else if (mc.tipo === "angular") {
+var $c = mc.geo, ad = $c.raio, bd = Math.atan2($c.v1[1], $c.v1[0]), cd = Math.atan2($c.v2[1], $c.v2[0]);
+var dd = cd - bd; while (dd <= -Math.PI) dd += 2 * Math.PI; while (dd > Math.PI) dd -= 2 * Math.PI;
+var ed = l($c.O, n($c.v1, ad)), fd = l($c.O, n($c.v2, ad));
+vc += '<path d="M' + mb(ed[0]) + " " + mb(ed[1]) + "A" + mb(ad) + " " + mb(ad) + " 0 0 " + (dd > 0 ? 1 : 0) + " " + mb(fd[0]) + " " + mb(fd[1]) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+vc += qb($c.O, l($c.O, n($c.v1, ad + yc)), sc, "a7-l") + qb($c.O, l($c.O, n($c.v2, ad + yc)), sc, "a7-l");
+vc += wb(ed, r($c.v1), nc, oc, tc) + wb(fd, r($c.v2), nc, oc, tc);
+var gd = bd + dd / 2, hd = l(l($c.O, n([Math.cos(gd), Math.sin(gd)], ad + Ac + uc * 0.4)), Cc(0)), id = qa(lc, nc, mc.valor, false), jd = ub(r([Math.cos(gd), Math.sin(gd)]));
+var kd = sb(id, uc, nc);
+if (ad * Math.abs(dd) < kd + uc * 0.5) { var ld = [Math.cos(gd), Math.sin(gd)]; hd = l(l($c.O, n(ld, ad + Ac + Math.abs(ld[0]) * (kd / 2 + uc * 0.3) + Math.abs(ld[1]) * uc * 0.9)), Cc(0)); jd = 0; }
+if (Bc) vc += vb(hd, sb(id, uc, nc), uc, jd, "middle");
+vc += rb(hd, uc, lb(id), "a7-tx", "middle", jd, nc);
+} else if (mc.tipo === "radial" || mc.tipo === "diametro" || mc.tipo === "arco") {
+var md = mc.geo, nd = [Math.cos(md.ang), Math.sin(md.ang)], od = l(md.c, n(nd, md.r)), pd = qa(lc, nc, mc.valor, false);
+if (mc.tipo === "arco") {
+var qd = md.r + Math.max(0.05, md.off), rd = l(md.c, n([Math.cos(md.a0), Math.sin(md.a0)], qd)), sd = l(md.c, n([Math.cos(md.a1), Math.sin(md.a1)], qd));
+var td = md.a1 - md.a0; while (td < 0) td += 2 * Math.PI;
+vc += '<path d="M' + mb(rd[0]) + " " + mb(rd[1]) + "A" + mb(qd) + " " + mb(qd) + " 0 " + (td > Math.PI ? 1 : 0) + " 1 " + mb(sd[0]) + " " + mb(sd[1]) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+vc += qb(l(md.c, n([Math.cos(md.a0), Math.sin(md.a0)], md.r + xc)), l(rd, n([Math.cos(md.a0), Math.sin(md.a0)], yc)), sc, "a7-l");
+vc += qb(l(md.c, n([Math.cos(md.a1), Math.sin(md.a1)], md.r + xc)), l(sd, n([Math.cos(md.a1), Math.sin(md.a1)], yc)), sc, "a7-l");
+vc += wb(rd, r([Math.cos(md.a0), Math.sin(md.a0)]), nc, oc, tc) + wb(sd, n(r([Math.cos(md.a1), Math.sin(md.a1)]), -1), nc, oc, tc);
+var ud = md.a0 + td / 2, vd = l(l(md.c, n([Math.cos(ud), Math.sin(ud)], qd + Ac + uc * 0.4)), Cc(0)), wd = ub(r([Math.cos(ud), Math.sin(ud)]));
+if (Bc) vc += vb(vd, sb(pd, uc, nc), uc, wd, "middle");
+vc += rb(vd, uc, lb(pd), "a7-tx", "middle", wd, nc);
+} else {
+var xd = mc.tipo === "diametro" ? l(md.c, n(nd, -md.r)) : md.c, yd = l(od, n(nd, Math.max(0, md.off)));
+vc += qb(xd, yd, sc, "a7-l");
+vc += wb(od, nd, { marca: "seta" }, oc, tc);
+if (mc.tipo === "diametro") vc += wb(xd, n(nd, -1), { marca: "seta" }, oc, tc);
+var zd = ub(nd), Ad = n(r([Math.cos(zd * Math.PI / 180), Math.sin(zd * Math.PI / 180)]), -1);
+var Bd = l(l(n(l(xd, od), 0.5), n(Ad, Ac)), Cc(0));
+if (Bc) vc += vb(Bd, sb(pd, uc, nc), uc, zd, "middle");
+vc += rb(Bd, uc, lb(pd), "a7-tx", "middle", zd, nc);
+}
+} else if (mc.tipo === "elevacao") {
+var Cd = mc.geo.p, Dd = qa(lc, nc, mc.valor, false), Ed = c(+lc.lx) && c(+lc.ly) ? [+lc.lx, +lc.ly] : l(Cd, [6 * oc, -6 * oc]);
+if (nc.simbolo === "alvo") {
+var Fd = 1.6 * oc;
+vc += '<circle cx="' + mb(Cd[0]) + '" cy="' + mb(Cd[1]) + '" r="' + mb(Fd) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+vc += '<path d="M' + mb(Cd[0]) + " " + mb(Cd[1]) + "L" + mb(Cd[0] + Fd) + " " + mb(Cd[1]) + "A" + mb(Fd) + " " + mb(Fd) + " 0 0 1 " + mb(Cd[0]) + " " + mb(Cd[1] + Fd) + 'Z" class="a7-cheio"/>';
+vc += '<path d="M' + mb(Cd[0]) + " " + mb(Cd[1]) + "L" + mb(Cd[0] - Fd) + " " + mb(Cd[1]) + "A" + mb(Fd) + " " + mb(Fd) + " 0 0 1 " + mb(Cd[0]) + " " + mb(Cd[1] - Fd) + 'Z" class="a7-cheio"/>';
+} else {
+var Gd = 1.4 * oc;
+vc += '<path d="M' + mb(Cd[0]) + " " + mb(Cd[1]) + "L" + mb(Cd[0] - Gd) + " " + mb(Cd[1] - Gd * 1.5) + "L" + mb(Cd[0] + Gd) + " " + mb(Cd[1] - Gd * 1.5) + 'Z" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+}
+var Hd = sb(Dd, uc, nc);
+vc += qb(Cd, Ed, sc, "a7-l") + qb(Ed, l(Ed, [Hd + 1 * oc, 0]), sc, "a7-l");
+var Id = l(l(Ed, [0.5 * oc, -Ac]), Cc(0));
+if (Bc) vc += vb(Id, Hd, uc, 0, "start");
+vc += rb(Id, uc, lb(Dd), "a7-tx", "start", 0, nc);
+} else if (mc.tipo === "inclinacao") {
+var Jd = mc.geo.p, Kd = q(mc.geo.desce) || [1, 0], Ld = 12 * oc, Md = m(Jd, n(Kd, Ld / 2)), Nd = l(Jd, n(Kd, Ld / 2)), Od = qa(lc, nc, mc.valor, false);
+vc += qb(Md, Nd, sc, "a7-l") + wb(Nd, Kd, { marca: "seta" }, oc, tc);
+var Pd = ub(Kd), Qd = n(r([Math.cos(Pd * Math.PI / 180), Math.sin(Pd * Math.PI / 180)]), -1), Rd = l(l(Jd, n(Qd, Ac)), Cc(0));
+if (Bc) vc += vb(Rd, sb(Od, uc, nc), uc, Pd, "middle");
+vc += rb(Rd, uc, lb(Od), "a7-tx", "middle", Pd, nc);
+}
+var Sd = ob(lc.cor) || ob(nc.cor) || ob(rc);
+if (Sd && !qc && !lc.violada && !lc.orfa) vc = xb(vc, Sd);
+var Td = "a7-item a7-cota a7-cota-" + mc.tipo + (/^arq/.test(String(lc.auto || "")) ? " a7-arq" : "") + (qc ? " a7-sel" : "") + (lc.violada ? " a7-violada" : "") + (lc.orfa ? " a7-orfa" : "");
+return '<g class="' + Td + '" data-a7="' + lb(lc.id) + '"' + wc + ">" + vc + "</g>";
+}
+function Cb(lc, mc, nc, oc, pc, qc) {
+var rc = tb(lc, mc, nc, qc), sc = rc.h, tc = rc.linhas, uc = rc.lh, vc = rc.w, wc = rc.x0, xc = w(mc.pena, oc), yc = "", zc = [d(lc.x, 0), d(lc.y, 0)];
+var Ac = lc.alinhH === "Centro" ? "middle" : lc.alinhH === "Direita" ? "end" : "start", Bc = d(lc.rot, 0);
+if (lc.comLider && c(+lc.lx) && c(+lc.ly)) {
+var Cc = [+lc.lx, +lc.ly], Dc = d(mc.deslocChamada, 2) * nc;
+var Ec = [zc[0] + (Cc[0] < zc[0] ? wc - Dc : wc + vc + Dc), zc[1] - sc * 0.35];
+if (Cc[0] >= zc[0] + wc && Cc[0] <= zc[0] + wc + vc) Ec = [zc[0] + wc + vc / 2, Cc[1] < zc[1] ? zc[1] - sc * 1.2 : zc[1] + (tc.length - 1) * uc + sc * 0.5];
+var Fc = lc.cot === "o" ? [Cc[0], Ec[1]] : lc.cot === "d" ? [Ec[0] + (Cc[0] < zc[0] ? -3 : 3) * nc, Ec[1]] : null;
+var Gc = Fc || Ec, Hc = mc.seta === "bolinha" ? 1 * nc : 0, Ic = Cc;
+if (Hc) { var Jc = m(Cc, Gc), Kc = Math.sqrt(Jc[0] * Jc[0] + Jc[1] * Jc[1]); if (Kc > Hc) Ic = m(Cc, n(Jc, Hc / Kc)); }
+if (Fc) yc += qb(Ec, Fc, xc, "a7-l");
+if (!Fc || Math.abs(Fc[0] - Ic[0]) > 1e-6 || Math.abs(Fc[1] - Ic[1]) > 1e-6) yc += qb(Gc, Ic, xc, "a7-l");
+var Lc = q(m(Cc, Gc)) || [1, 0];
+if (Hc) yc += '<circle cx="' + mb(Cc[0]) + '" cy="' + mb(Cc[1]) + '" r="' + mb(Hc) + '" fill="none" stroke-width="' + xc + '" ' + nb + ' class="a7-l a7-bolinha"/>';
+else if (mc.seta === "ponto") yc += '<circle cx="' + mb(Cc[0]) + '" cy="' + mb(Cc[1]) + '" r="' + mb(0.5 * nc) + '" class="a7-cheio"/>';
+else if (mc.seta !== "nenhuma") yc += wb(Cc, Lc, { marca: "seta" }, nc, xc);
+}
+if (mc.fundo !== "Transparente" || mc.borda) {
+yc += '<rect x="' + mb(zc[0] + wc - sc * 0.3) + '" y="' + mb(zc[1] - sc * 1.05) + '" width="' + mb(vc + sc * 0.6) + '" height="' + mb(tc.length * uc + sc * 0.2) + '" class="' + (mc.fundo !== "Transparente" ? "a7-fundo" : "") + (mc.borda ? " a7-borda" : "") + '"' +
+(mc.borda ? ' stroke-width="' + xc + '" ' + nb : "") + (Bc ? ' transform="rotate(' + mb(Bc) + " " + mb(zc[0]) + " " + mb(zc[1]) + ')"' : "") + "/>";
+}
+tc.forEach(function (Mc, Nc) { yc += rb([zc[0], zc[1] + Nc * uc], sc, lb(Mc), "a7-tx", Ac, Bc, mc); });
+return '<g class="a7-item a7-texto' + (pc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '"' + pb(mc.cor) + ">" + yc + "</g>";
+}
+function Db(lc, mc, nc, oc, pc) {
+var qc = [d(lc.x, 0), d(lc.y, 0)], rc = d(lc.rot, 0), sc = w(3, nc), tc = "", uc = 5 * mc;
+var vc = ' transform="translate(' + mb(qc[0]) + " " + mb(qc[1]) + ")" + (rc ? " rotate(" + mb(rc) + ")" : "") + '"';
+if (lc.simbolo === "norte") {
+tc += '<circle cx="0" cy="0" r="' + mb(uc) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+tc += '<path d="M0 ' + mb(-uc) + "L" + mb(uc * 0.45) + " " + mb(uc * 0.6) + "L0 " + mb(uc * 0.25) + 'Z" class="a7-cheio"/>';
+tc += '<path d="M0 ' + mb(-uc) + "L" + mb(-uc * 0.45) + " " + mb(uc * 0.6) + "L0 " + mb(uc * 0.25) + 'Z" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>';
+tc += rb([0, -uc - 1.2 * mc], 3.5 * mc, "N", "a7-tx", "middle", 0, { negrito: true });
+} else if (lc.simbolo === "seta") {
+tc += qb([-uc * 1.4, 0], [uc * 1.4, 0], sc, "a7-l") + wb([uc * 1.4, 0], [1, 0], { marca: "seta" }, mc, sc);
+} else if (lc.simbolo === "referencia") {
+tc += '<circle cx="0" cy="0" r="' + mb(uc * 0.6) + '" fill="none" stroke-width="' + sc + '" ' + nb + ' class="a7-l"/>' + qb([-uc, 0], [uc, 0], sc, "a7-l") + qb([0, -uc], [0, uc], sc, "a7-l");
+} else if (lc.simbolo === "escala-grafica") {
+var wc = pc && pc.escala <= 25 ? 0.25 : pc && pc.escala <= 50 ? 0.5 : 1, xc = 1.6 * mc;
+for (var yc = 0; yc < 4; yc++) tc += '<rect x="' + mb(yc * wc) + '" y="0" width="' + mb(wc) + '" height="' + mb(xc) + '" class="' + (yc % 2 ? "a7-fundo" : "a7-cheio") + '" stroke-width="' + sc + '" ' + nb + "/>";
+for (var zc = 0; zc <= 4; zc++) tc += rb([zc * wc, -1 * mc], 2 * mc, la(zc * wc, wc < 1 ? 2 : 0), "a7-tx", "middle", 0, null);
+tc += rb([4 * wc + 1.5 * mc, xc], 2 * mc, "m", "a7-tx", "start", 0, null);
+}
+return '<g class="a7-item a7-simbolo' + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '"' + vc + ">" + tc + "</g>";
+}
+function Eb(lc) {
+var mc = +lc.cotaZ, nc = Math.round(Math.abs(mc) * 100) / 100, oc = la(nc, 2);
+var pc = nc === 0 ? "±" : mc > 0 ? "+" : "-";
+return (String(lc.nomeNivel || "").trim() ? String(lc.nomeNivel).trim() + " " : "") + pc + oc;
+}
+function Fb(lc, mc, nc, oc) {
+var pc = [d(lc.x, 0), d(lc.y, 0)], qc = 2.5 * mc, rc = w(2, nc), sc = lc.lado === "esq" ? -1 : 1, tc = Eb(lc), uc = sb(tc, qc, null), vc = 1.8 * mc, wc = "";
+wc += qb([pc[0] - sc * 3.5 * mc, pc[1]], [pc[0] + sc * (uc + 5.5 * mc), pc[1]], rc, "a7-l");
+wc += '<path d="M' + mb(pc[0]) + " " + mb(pc[1]) + "L" + mb(pc[0] - vc) + " " + mb(pc[1] - vc * 1.4) + "L" + mb(pc[0] + vc) + " " + mb(pc[1] - vc * 1.4) + 'Z" class="a7-cheio"/>';
+wc += rb([pc[0] + sc * 2.6 * mc, pc[1] - 1.1 * mc], qc, lb(tc), "a7-tx", sc < 0 ? "end" : "start", 0, null);
+return '<g class="a7-item a7-nivelcota' + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '">' + wc + "</g>";
+}
+function Gb(lc, mc, nc, oc) {
+var pc = [d(lc.x, 0), d(lc.y, 0)], qc = 2.5 * mc, rc = w(1, nc), sc = String(lc.chave || ""), tc = Math.max(sb(sc, qc, null) + 1.6 * mc, 6 * mc), uc = qc * 1.7, vc = "";
+if (lc.comLider && c(+lc.lx) && c(+lc.ly)) { var wc = [+lc.lx, +lc.ly], xc = [pc[0] + (wc[0] < pc[0] ? -tc / 2 : tc / 2), pc[1]]; vc += qb(xc, wc, rc, "a7-l") + wb(wc, q(m(wc, xc)) || [1, 0], { marca: "seta" }, mc, rc); }
+vc += '<rect x="' + mb(pc[0] - tc / 2) + '" y="' + mb(pc[1] - uc / 2) + '" width="' + mb(tc) + '" height="' + mb(uc) + '" class="a7-fundo a7-borda" stroke-width="' + rc + '" ' + nb + "/>";
+vc += rb([pc[0], pc[1] + qc * 0.36], qc, lb(sc), "a7-tx", "middle", 0, null);
+return '<g class="a7-item a7-nota' + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '">' + vc + "</g>";
+}
+function Hb(lc) { var mc = 0; for (var nc = 0; nc < lc.length; nc++) { var oc = lc[nc], pc = lc[(nc + 1) % lc.length]; mc += oc[0] * pc[1] - pc[0] * oc[1]; } return mc / 2; }
+function Ib(lc, mc, nc, oc, pc) {
+var qc = b(lc.pts).map(s).filter(Boolean); if (qc.length < 3) return "";
+var rc = Hb(qc) > 0, sc = 5 * nc, tc = "M" + mb(qc[0][0]) + " " + mb(qc[0][1]), uc = w(3, oc);
+for (var vc = 0; vc < qc.length; vc++) {
+var wc = qc[vc], xc = qc[(vc + 1) % qc.length], yc = p(m(xc, wc)), zc = Math.max(1, Math.round(yc / sc));
+for (var Ac = 1; Ac <= zc; Ac++) { var Bc = l(wc, n(m(xc, wc), Ac / zc)), Cc = (yc / zc) * 0.62; tc += "A" + mb(Cc) + " " + mb(Cc) + " 0 0 " + (rc ? 0 : 1) + " " + mb(Bc[0]) + " " + mb(Bc[1]); }
+}
+var Dc = '<path d="' + tc + 'Z" fill="none" stroke-width="' + uc + '" ' + nb + ' class="a7-nuvem-l"/>';
+var Ec = qc[0]; qc.forEach(function (Ic) { if (Ic[1] < Ec[1] || (Ic[1] === Ec[1] && Ic[0] > Ec[0])) Ec = Ic; });
+var Fc = mc ? mc.numero : "?", Gc = 3.2 * nc, Hc = l(Ec, [3 * nc, -3.5 * nc]);
+Dc += '<path d="M' + mb(Hc[0]) + " " + mb(Hc[1] - Gc) + "L" + mb(Hc[0] + Gc * 1.05) + " " + mb(Hc[1] + Gc * 0.75) + "L" + mb(Hc[0] - Gc * 1.05) + " " + mb(Hc[1] + Gc * 0.75) + 'Z" class="a7-fundo a7-nuvem-tag" stroke-width="' + uc + '" ' + nb + "/>";
+Dc += rb([Hc[0], Hc[1] + Gc * 0.52], 1.9 * nc, lb(String(Fc).replace(/^R/i, "")), "a7-tx a7-nuvem-tx", "middle", 0, { negrito: true });
+return '<g class="a7-item a7-nuvem' + (pc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '" data-a7-rev="' + lb(Fc) + '">' + Dc + "</g>";
+}
+function Jb(lc, mc) {
+if (!lc || !lc.traco) return "";
+var nc = lc.traco.map(function (qc) { return mb(Math.max(0.0001, qc * mc)); }).join(" "), oc = (typeof window !== "undefined" ? window : a).Desenho2D;
+var pc = oc && oc.TRACO_PX_POR_MM ? oc.TRACO_PX_POR_MM : 5 / 3;
+return ' stroke-dasharray="' + lc.traco.map(function (qc) { return Math.round(Math.max(1, Math.abs(+qc || 0) * pc) * 1000) / 1000; }).join(" ") + '" data-traco="' + nc + '"';
+}
+function Kb(lc, mc, nc, oc, pc) {
+var qc = _(pc, lc.estilo), rc = w(qc.pena, nc), sc = "";
+if (lc.arco) {
+var tc = lc.arco, uc = d(tc.r, 0), vc = [d(tc.cx, 0), d(tc.cy, 0)];
+if (c(tc.a0) && c(tc.a1)) {
+var wc = tc.a1 - tc.a0; while (wc < 0) wc += 2 * Math.PI;
+var xc = l(vc, n([Math.cos(tc.a0), Math.sin(tc.a0)], uc)), yc = l(vc, n([Math.cos(tc.a1), Math.sin(tc.a1)], uc));
+sc = "M" + mb(xc[0]) + " " + mb(xc[1]) + "A" + mb(uc) + " " + mb(uc) + " 0 " + (wc > Math.PI ? 1 : 0) + " 1 " + mb(yc[0]) + " " + mb(yc[1]);
+} else sc = "M" + mb(vc[0] - uc) + " " + mb(vc[1]) + "A" + mb(uc) + " " + mb(uc) + " 0 1 0 " + mb(vc[0] + uc) + " " + mb(vc[1]) + "A" + mb(uc) + " " + mb(uc) + " 0 1 0 " + mb(vc[0] - uc) + " " + mb(vc[1]);
+} else b(lc.pts).forEach(function (zc, Ac) { sc += (Ac ? "L" : "M") + mb(+zc.x) + " " + mb(+zc.y); });
+return '<g class="a7-item a7-linha' + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '" data-a7-estilo="' + lb(lc.estilo) + '"><path d="' + sc + '" fill="none" stroke-width="' + rc + '" ' + nb + Jb(qc, mc) +
+(ob(qc.cor) ? ' style="stroke:' + ob(qc.cor) + '"' : "") + ' class="a7-l' + (qc.invisivel ? " a7-invisivel" : "") + '"/></g>';
+}
+function Lb(lc, mc) { return "a7p-" + String(lc).replace(/[^a-z0-9]+/gi, "_") + "-" + mc; }
+function Mb(lc, mc, nc) {
+var oc = N[lc]; if (!oc || oc.solido || oc.cinza) return "";
+var pc = d(oc.passo, 1.5) * mc, qc = mb(0.09 * 5.5 * mc * 0.2 + 0.06 * mc), rc = Lb(lc, nc), sc = "";
+if (oc.linhas) {
+return oc.linhas.map(function (tc, uc) {
+return '<pattern id="' + rc + (uc ? "-" + uc : "") + '" patternUnits="userSpaceOnUse" width="' + mb(pc) + '" height="' + mb(pc) + '" patternTransform="rotate(' + tc + ')"><line x1="0" y1="0" x2="0" y2="' + mb(pc) + '" class="a7-hach" stroke-width="' + qc + '"/></pattern>';
+}).join("");
+}
+if (oc.concreto) sc = '<circle cx="' + mb(pc * 0.2) + '" cy="' + mb(pc * 0.3) + '" r="' + mb(pc * 0.05) + '" class="a7-hach-p"/><circle cx="' + mb(pc * 0.7) + '" cy="' + mb(pc * 0.75) + '" r="' + mb(pc * 0.04) + '" class="a7-hach-p"/>' +
+'<path d="M' + mb(pc * 0.55) + " " + mb(pc * 0.15) + "l" + mb(pc * 0.16) + " " + mb(pc * 0.05) + "l" + mb(-pc * 0.1) + " " + mb(pc * 0.13) + 'Z" fill="none" class="a7-hach" stroke-width="' + qc + '"/>' +
+'<path d="M' + mb(pc * 0.12) + " " + mb(pc * 0.7) + "l" + mb(pc * 0.12) + " " + mb(-pc * 0.06) + "l" + mb(pc * 0.02) + " " + mb(pc * 0.14) + 'Z" fill="none" class="a7-hach" stroke-width="' + qc + '"/>';
+else if (oc.pontos) sc = [[0.15, 0.2], [0.6, 0.1], [0.4, 0.55], [0.85, 0.5], [0.2, 0.85], [0.7, 0.85]].map(function (tc) { return '<circle cx="' + mb(tc[0] * pc) + '" cy="' + mb(tc[1] * pc) + '" r="' + mb(pc * 0.04) + '" class="a7-hach-p"/>'; }).join("");
+else if (oc.terra) sc = '<path d="M' + mb(pc * 0.1) + " " + mb(pc * 0.3) + "h" + mb(pc * 0.3) + "M" + mb(pc * 0.15) + " " + mb(pc * 0.42) + "h" + mb(pc * 0.2) + "M" + mb(pc * 0.55) + " " + mb(pc * 0.78) + "h" + mb(pc * 0.3) + "M" + mb(pc * 0.6) + " " + mb(pc * 0.9) + "h" + mb(pc * 0.2) + '" class="a7-hach" stroke-width="' + qc + '"/>';
+else if (oc.madeira) sc = '<path d="M0 ' + mb(pc * 0.3) + "Q" + mb(pc * 0.25) + " " + mb(pc * 0.1) + " " + mb(pc * 0.5) + " " + mb(pc * 0.3) + "T" + mb(pc) + " " + mb(pc * 0.3) + "M0 " + mb(pc * 0.8) + "Q" + mb(pc * 0.25) + " " + mb(pc * 0.6) + " " + mb(pc * 0.5) + " " + mb(pc * 0.8) + "T" + mb(pc) + " " + mb(pc * 0.8) + '" fill="none" class="a7-hach" stroke-width="' + qc + '"/>';
+return '<pattern id="' + rc + '" patternUnits="userSpaceOnUse" width="' + mb(pc) + '" height="' + mb(pc) + '">' + sc + "</pattern>";
+}
+function Nb(lc, mc) {
+var nc = N[lc]; if (!nc) return [];
+if (nc.solido) return ['class="a7-solido"'];
+if (nc.cinza) return ['class="a7-cinza"'];
+if (nc.linhas) return nc.linhas.map(function (oc, pc) { return 'fill="url(#' + Lb(lc, mc) + (pc ? "-" + pc : "") + ')"'; });
+return ['fill="url(#' + Lb(lc, mc) + ')"'];
+}
+function Ob(lc) { var mc = ""; lc.forEach(function (nc, oc) { mc += (oc ? "L" : "M") + mb(nc[0]) + " " + mb(nc[1]); }); return mc + "Z"; }
+function Pb(lc, mc, nc, oc, pc, qc) {
+var rc = b(lc.pts).map(s).filter(Boolean); if (rc.length < 3) return "";
+var sc = Ob(rc), tc = "", uc = _(qc, lc.estilo, lc.mascara);
+if (lc.mascara) tc += '<path d="' + sc + '" class="a7-mascara"/>';
+else Nb(lc.padrao, pc).forEach(function (vc) { tc += '<path d="' + sc + '" ' + vc + ' fill-rule="evenodd"/>'; });
+if (!uc.invisivel) tc += '<path d="' + sc + '" fill="none" stroke-width="' + w(uc.pena, nc) + '" ' + nb + Jb(uc, mc) + (ob(uc.cor) ? ' style="stroke:' + ob(uc.cor) + '"' : "") + ' class="a7-l"/>';
+else if (oc) tc += '<path d="' + sc + '" fill="none" stroke-width="1" ' + nb + ' class="a7-l a7-contorno-sel"/>';
+return '<g class="a7-item a7-regiao' + (lc.mascara ? " a7-mascarado" : "") + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '"' + (lc.padrao ? ' data-a7-padrao="' + lb(lc.padrao) + '"' : "") + ">" + tc + "</g>";
+}
+function Qb(lc, mc, nc, oc, pc) {
+var qc = aa[lc.comp]; if (!qc) return "";
+var rc = d(lc.larg, qc.larg), sc = d(lc.alt, qc.alt), tc = w(3, nc), uc = w(1, nc), vc = "";
+var wc = function (Gc, Hc, Ic, Jc, Kc, Lc) { return '<rect x="' + mb(Gc) + '" y="' + mb(Hc) + '" width="' + mb(Ic) + '" height="' + mb(Jc) + '" ' + (Kc || 'fill="none"') + ' stroke-width="' + tc + '" ' + nb + ' class="' + (Lc || "a7-l") + '"/>'; };
+if (lc.comp === "madeira") vc += wc(0, 0, rc, sc) + qb([0, 0], [rc, sc], uc, "a7-l") + qb([rc, 0], [0, sc], uc, "a7-l");
+else if (lc.comp === "perfil-u") {
+var xc = d(qc.esp, 0.003);
+vc += '<path d="M' + mb(rc) + " 0H0V" + mb(sc) + "H" + mb(rc) + "V" + mb(sc - xc) + "H" + mb(xc) + "V" + mb(xc) + "H" + mb(rc) + 'Z" class="a7-solido" stroke-width="' + uc + '" ' + nb + "/>";
+} else if (lc.comp === "junta") {
+vc += qb([0, 0], [0, sc], tc, "a7-l") + qb([rc, 0], [rc, sc], tc, "a7-l");
+var yc = "M0 0", zc = Math.max(2, Math.round(sc / Math.max(rc, 0.005)));
+for (var Ac = 1; Ac <= zc; Ac++) yc += "L" + mb(Ac % 2 ? rc : 0) + " " + mb(sc * Ac / zc);
+vc += '<path d="' + yc + '" fill="none" stroke-width="' + uc + '" ' + nb + ' class="a7-l"/>';
+} else {
+Nb(qc.padrao, pc).forEach(function (Gc) { vc += wc(0, 0, rc, sc, Gc, "a7-semtraco"); });
+vc += wc(0, 0, rc, sc);
+if (lc.comp === "bloco-ceramico" || lc.comp === "bloco-concreto") {
+var Bc = Math.min(rc, sc) * 0.18, Cc = lc.comp === "bloco-ceramico" ? 3 : 2, Dc = (sc - Bc * (Cc + 1)) / Cc;
+for (var Ec = 0; Ec < Cc; Ec++) vc += wc(Bc, Bc + Ec * (Dc + Bc), rc - 2 * Bc, Dc, 'class="a7-fundo"', "a7-l a7-fundo");
+}
+}
+var Fc = ' transform="translate(' + mb(d(lc.x, 0)) + " " + mb(d(lc.y, 0)) + ")" + (d(lc.rot, 0) ? " rotate(" + mb(d(lc.rot, 0)) + ")" : "") + '"';
+return '<g class="a7-item a7-comp' + (oc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '" data-a7-comp="' + lb(lc.comp) + '"' + Fc + ">" + vc + "</g>";
+}
+function Rb(lc) {
+var mc = {}, nc = {}, oc = {}, pc = {}, qc = [];
+lc.forEach(function (rc) {
+if (rc.tipo === "linha" && !mc[rc.estilo]) { mc[rc.estilo] = 1; qc.push({ k: "linha", nome: rc.estilo, rotulo: rc.estilo.replace(/[<>]/g, "") }); }
+if (rc.tipo === "regiao" && !rc.mascara && rc.padrao && !nc[rc.padrao]) { nc[rc.padrao] = 1; qc.push({ k: "regiao", nome: rc.padrao, rotulo: rc.padrao }); }
+if (rc.tipo === "componente" && !oc[rc.comp]) { oc[rc.comp] = 1; qc.push({ k: "componente", nome: rc.comp, rotulo: (aa[rc.comp] || {}).nome || rc.comp }); }
+if (rc.tipo === "notaChave" && !pc[rc.chave]) { pc[rc.chave] = 1; qc.push({ k: "nota", nome: rc.chave, rotulo: rc.chave + " — " + (rc.texto || "") }); }
+});
+return qc;
+}
+function Sb(lc, mc, nc, oc, pc, qc, rc) {
+var sc = [d(lc.x, 0), d(lc.y, 0)], tc = 2.5 * nc, uc = w(1, oc), vc = "", wc = 6 * nc;
+vc += rb([sc[0], sc[1]], 3.5 * nc, lb(String(lc.titulo || "LEGENDA").toUpperCase()), "a7-tx", "start", 0, { negrito: true });
+if (!mc.length) vc += rb([sc[0], sc[1] + wc], tc, "(nada a listar nesta vista)", "a7-tx a7-fraco", "start", 0, null);
+mc.forEach(function (xc, yc) {
+var zc = sc[1] + (yc + 1) * wc, Ac = [sc[0], zc - tc * 0.4], Bc = [sc[0] + 10 * nc, zc - tc * 0.4];
+if (xc.k === "linha") { var Cc = (rc && rc[xc.nome]) || M[xc.nome] || {}; vc += '<path d="M' + mb(Ac[0]) + " " + mb(Ac[1]) + "L" + mb(Bc[0]) + " " + mb(Bc[1]) + '" stroke-width="' + w(Cc.pena, oc) + '" ' + nb + Jb(Cc, nc) + (ob(Cc.cor) ? ' style="stroke:' + ob(Cc.cor) + '"' : "") + ' class="a7-l"/>'; }
+else if (xc.k === "regiao") Nb(xc.nome, qc).concat(['fill="none" stroke-width="' + uc + '" ' + nb + ' class="a7-l"']).forEach(function (Dc) { vc += '<rect x="' + mb(sc[0]) + '" y="' + mb(zc - tc * 1.1) + '" width="' + mb(10 * nc) + '" height="' + mb(tc * 1.4) + '" ' + Dc + "/>"; });
+else if (xc.k === "componente") vc += '<rect x="' + mb(sc[0] + 2 * nc) + '" y="' + mb(zc - tc * 1.1) + '" width="' + mb(6 * nc) + '" height="' + mb(tc * 1.4) + '" fill="none" stroke-width="' + uc + '" ' + nb + ' class="a7-l"/>';
+vc += rb([sc[0] + 13 * nc, zc], tc, lb(xc.rotulo), "a7-tx", "start", 0, null);
+});
+return '<g class="a7-item a7-legenda' + (pc ? " a7-sel" : "") + '" data-a7="' + lb(lc.id) + '">' + vc + "</g>";
+}
+function Tb(lc, mc, nc) {
+nc = nc || {};
+var oc = Na(lc, mc); if (!oc.length) return null;
+var pc = ta(lc), qc = /^d2c-/.test(String(mc)), rc = {}, sc = {};
+Pa(lc).forEach(function (wc) { rc[wc.id] = wc; });
+Sa(lc).forEach(function (wc) { sc[wc.id] = 1; });
+var tc = oc.map(function (wc) {
+var xc = g(wc); if (sc[wc.id]) xc.violada = true;
+var yc = { it: xc };
+if (wc.tipo === "cota") {
+var zc = { corte: qc, nivelY: nc.nivelY, vista: mc, proj: va(mc, nc) };
+yc.m = Aa(pc, wc, zc); yc.t = ja(lc, wc);
+if (!yc.m.ok && yc.m.orfa) {
+var Ac = g(wc); Ac.refs = b(wc.refs).map(function (Cc) { return c(+Cc.x) && c(+Cc.y) ? { x: +Cc.x, y: +Cc.y } : Cc; });
+var Bc = Aa(pc, Ac, zc);
+if (Bc.ok) { yc.m = Bc; xc.orfa = true; }
+}
+}
+if (wc.tipo === "texto") yc.t = ka(lc, wc);
+return yc;
+});
+var uc = X(lc), vc = Rb(oc);
+vc.forEach(function (wc) { if (wc.k === "linha" && uc[wc.nome] && !uc[wc.nome].ra) wc.rotulo = uc[wc.nome].nome; });
+return { vista: mc, itens: tc, revs: rc, sel: nc.sel || null, sels: nc.sels || null, estilos: uc, legenda: vc };
+}
+function Ub(lc, mc, nc, oc) {
+if (!lc || !lc.itens) return "";
+var pc = (mc && mc.escala ? mc.escala : 50) / 1000, qc = (mc && mc.pena) || "media", rc = (mc && mc.escala) || 50, sc = "", tc = {}, uc = "", vc = "", wc = "";
+function xc(zc) { if (zc && !tc[zc]) tc[zc] = Mb(zc, pc, rc); }
+lc.itens.forEach(function (zc) {
+var Ac = zc.it, Bc = lc.sels ? !!lc.sels[Ac.id] : (lc.sel != null && String(lc.sel) === String(Ac.id));
+if (Ac.tipo === "regiao") { if (!Ac.mascara) xc(Ac.padrao); if (Ac.mascara) wc += Pb(Ac, pc, qc, Bc, rc, lc.estilos); else uc += Pb(Ac, pc, qc, Bc, rc, lc.estilos); }
+else if (Ac.tipo === "componente") { xc((aa[Ac.comp] || {}).padrao); vc += Qb(Ac, pc, qc, Bc, rc); }
+else if (Ac.tipo === "cota") { if (zc.m && zc.m.ok) vc += Bb(Ac, zc.m, zb(zc.t, mc), pc, qc, Bc, mc && mc.corCotas); }
+else if (Ac.tipo === "texto") vc += Cb(Ac, zc.t, pc, qc, Bc);
+else if (Ac.tipo === "simbolo") vc += Db(Ac, pc, qc, Bc, mc);
+else if (Ac.tipo === "nivelCota") vc += Fb(Ac, pc, qc, Bc);
+else if (Ac.tipo === "notaChave") vc += Gb(Ac, pc, qc, Bc);
+else if (Ac.tipo === "nuvem") vc += Ib(Ac, lc.revs[Ac.revisao], pc, qc, Bc);
+else if (Ac.tipo === "linha") vc += Kb(Ac, pc, qc, Bc, lc.estilos);
+else if (Ac.tipo === "legenda") { (lc.legenda || []).forEach(function (Cc) { if (Cc.k === "regiao") xc(Cc.nome); }); vc += Sb(Ac, lc.legenda || [], pc, qc, Bc, rc, lc.estilos); }
+});
+var yc = Object.keys(tc).map(function (zc) { return tc[zc]; }).join("");
+if (oc === "fundo") vc = "";
+else if (oc === "frente") { uc = ""; wc = ""; }
+sc = (yc ? "<defs>" + yc + "</defs>" : "") + uc + wc + vc;
+return sc ? '<g class="a7-anot' + (oc ? " a7-" + oc : "") + '" data-a7-vista="' + lb(lc.vista) + '">' + sc + "</g>" : "";
+}
+function Vb(lc, mc) {
+if (!lc || !lc.itens || !lc.itens.length) return null;
+var nc = (mc && mc.escala ? mc.escala : 50) / 1000, oc = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+function pc(qc, rc) { rc = rc || 0; if (!qc || !c(qc[0]) || !c(qc[1])) return; oc.x0 = Math.min(oc.x0, qc[0] - rc); oc.y0 = Math.min(oc.y0, qc[1] - rc); oc.x1 = Math.max(oc.x1, qc[0] + rc); oc.y1 = Math.max(oc.y1, qc[1] + rc); }
+lc.itens.forEach(function (qc) {
+var rc = qc.it;
+if (c(+rc.x)) pc([+rc.x, +rc.y], 12 * nc);
+if (rc.tipo === "texto" && c(+rc.x) && c(+rc.y)) {
+var sc = tb(rc, qc.t, nc), tc = d(rc.rot, 0) * Math.PI / 180, uc = Math.cos(tc), vc = Math.sin(tc);
+[[sc.x0, -sc.h], [sc.x0 + sc.w, -sc.h], [sc.x0, (sc.linhas.length - 1) * sc.lh], [sc.x0 + sc.w, (sc.linhas.length - 1) * sc.lh]].forEach(function (xc) { pc([+rc.x + xc[0] * uc - xc[1] * vc, +rc.y + xc[0] * vc + xc[1] * uc], 2 * nc); });
+}
+if (rc.tipo === "nivelCota") pc([+rc.x + (rc.lado === "esq" ? -1 : 1) * (sb(Eb(rc), 2.5 * nc, null) + 6 * nc), +rc.y], 3 * nc);
+if (c(+rc.lx)) pc([+rc.lx, +rc.ly], 4 * nc);
+b(rc.pts).forEach(function (xc) { pc([+xc.x, +xc.y], 4 * nc); });
+if (rc.arco) pc([+rc.arco.cx, +rc.arco.cy], +rc.arco.r + 2 * nc);
+if (rc.tipo === "legenda") pc([+rc.x + 60 * nc, +rc.y + (lc.legenda || []).length * 6 * nc + 8 * nc]);
+if (qc.m && qc.m.ok && qc.m.geo) {
+var wc = qc.m.geo;
+if (wc.pts && wc.t) wc.ts.forEach(function (xc) { pc(l(n(wc.n, xc), n(wc.t, wc.lineT)), 5 * nc); });
+if (wc.O) pc(wc.O, wc.raio + 6 * nc);
+if (wc.c) pc(wc.c, wc.r + Math.max(0, wc.off || 0) + 6 * nc);
+if (wc.p) pc(wc.p, 14 * nc);
+}
+});
+return oc.x0 === Infinity ? null : oc;
+}
+function Wb(lc, mc) {
+var nc = mc.id || ("pe" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), oc = T(mc.nome);
+if (!oc) return { ok: false, motivo: "Dê um nome ao estilo." };
+if (M[nc]) return { ok: false, motivo: "Os estilos da RA não mudam: duplique para editar." };
+if (!Y(lc, oc, nc)) return { ok: false, motivo: "Já existe um estilo de linha com o nome \"" + oc + "\"." };
+if (!u[Math.round(d(mc.pena, 0))]) return { ok: false, motivo: "Escolha uma espessura (pena) de 1 a 9." };
+var pc = { op: "anot2dEstilo", id: nc, nome: oc, pena: Math.round(d(mc.pena, 1)), cor: mc.cor || "", padrao: mc.padrao || "continua" };
+return Ga(pc) === true ? { ok: true, op: pc, id: nc } : { ok: false, motivo: "Estilo inválido." };
+}
+function Xb(lc, mc, nc) {
+var oc = b(lc && lc.anot2d && lc.anot2d.estilos).some(function (rc) { return rc.id === mc; });
+if (!oc) return { ok: false, motivo: "Só se exclui estilo do projeto (os da RA são fixos)." };
+var pc = b(lc.anot2d.itens).filter(function (rc) { return rc && (rc.tipo === "linha" || rc.tipo === "regiao") && rc.estilo === mc; }), qc = [];
 if (pc.length) {
-var qc = ia(lc, kc);
-if (!qc || qc.id === jc) return { ok: false, motivo: "O tipo está em uso em " + pc.length + " anotação(ões): escolha o tipo substituto.", emUso: pc.length };
-pc.forEach(function (rc) {
-if (ic === "cota" && B[rc.cota] && qc.estilo !== B[rc.cota]) return;
-var sc = {}; sc[nc] = qc.id; oc.push({ op: "anot2dAjustar", id: rc.id, campos: sc });
+if (!nc || nc === mc || !X(lc)[nc]) return { ok: false, motivo: "O estilo está em uso em " + pc.length + " linha(s)/região(ões): escolha o estilo substituto.", emUso: pc.length };
+pc.forEach(function (rc) { qc.push({ op: "anot2dAjustar", id: rc.id, campos: { estilo: nc } }); });
+}
+qc.push({ op: "anot2dEstilo", id: mc, remover: true });
+return { ok: true, ops: qc, emUso: pc.length };
+}
+function Yb(lc, mc) {
+var nc = mc.id || ("pp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)), oc = T(mc.nome);
+if (!oc) return { ok: false, motivo: "Dê um nome ao padrão." };
+if (O.some(function (sc) { return sc.id === nc; })) return { ok: false, motivo: "Os padrões da RA não mudam: duplique para editar." };
+if (!Z(lc, oc, nc)) return { ok: false, motivo: "Já existe um padrão de linha com o nome \"" + oc + "\"." };
+var pc = mc.mm || (mc.sequencia ? (Q(mc.sequencia) || {}).mm : null), qc = mc.sequencia ? Q(mc.sequencia) : null;
+if (qc && !qc.ok) return { ok: false, motivo: qc.motivo };
+var rc = { op: "anot2dPadrao", id: nc, nome: oc, mm: qc ? qc.mm : pc };
+return Ga(rc) === true ? { ok: true, op: rc, id: nc } : { ok: false, motivo: "Padrão inválido." };
+}
+function Zb(lc, mc) {
+var nc = b(lc && lc.anot2d && lc.anot2d.padroes).some(function (pc) { return pc.id === mc; });
+if (!nc) return { ok: false, motivo: "Só se exclui padrão do projeto (os da RA são fixos)." };
+var oc = b(lc.anot2d.estilos).filter(function (pc) { return pc.padrao === mc; });
+if (oc.length) return { ok: false, motivo: "O padrão é usado por " + oc.length + " estilo(s) de linha (" + oc.map(function (pc) { return pc.nome; }).join(", ") + "): troque o padrão deles antes.", emUso: oc.length };
+return { ok: true, op: { op: "anot2dPadrao", id: mc, remover: true } };
+}
+function _b(lc, mc, nc, oc) {
+var pc = mc === "cota" ? ga(lc) : ha(lc), qc = ia(pc, nc);
+if (!qc) return { ok: false, motivo: "Tipo não encontrado." };
+var rc = T(oc || (qc.nome + " (cópia)")), sc = "tp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+if (pc.some(function (tc) { return tc.nome.toLowerCase() === rc.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + rc + "\"." };
+return { ok: true, op: { op: "anot2dTipo", id: sc, cat: mc, nome: rc, base: nc, valores: {} }, id: sc };
+}
+function $b(lc, mc, nc, oc) {
+var pc = mc === "cota" ? ga(lc) : ha(lc), qc = ia(pc, nc), rc = T(oc);
+if (!qc) return { ok: false, motivo: "Tipo não encontrado." };
+if (qc.ra) return { ok: false, motivo: "O tipo da RA não se renomeia: duplique para editar." };
+if (!rc) return { ok: false, motivo: "Dê um nome ao tipo." };
+if (pc.some(function (sc) { return sc.id !== nc && sc.nome.toLowerCase() === rc.toLowerCase(); })) return { ok: false, motivo: "Já existe um tipo com o nome \"" + rc + "\"." };
+return { ok: true, op: { op: "anot2dTipo", id: nc, cat: mc, nome: rc, base: nc, valores: {} } };
+}
+function ac(lc, mc, nc, oc) {
+var pc = mc === "cota" ? ga(lc) : ha(lc), qc = ia(pc, nc);
+if (!qc) return { ok: false, motivo: "Tipo não encontrado." };
+if (qc.ra) return { ok: false, motivo: "O tipo da RA não se exclui." };
+var rc = mc === "cota" ? "tipoCota" : "tipoTexto", sc = [];
+var tc = b(lc && lc.anot2d && lc.anot2d.itens).filter(function (vc) { return vc && vc.tipo === mc && vc[rc] === nc; });
+if (tc.length) {
+var uc = ia(pc, oc);
+if (!uc || uc.id === nc) return { ok: false, motivo: "O tipo está em uso em " + tc.length + " anotação(ões): escolha o tipo substituto.", emUso: tc.length };
+tc.forEach(function (vc) {
+if (mc === "cota" && B[vc.cota] && uc.estilo !== B[vc.cota]) return;
+var wc = {}; wc[rc] = uc.id; sc.push({ op: "anot2dAjustar", id: vc.id, campos: wc });
 });
 }
-oc.push({ op: "anot2dTipo", id: jc, cat: ic, remover: true });
-return { ok: true, ops: oc, emUso: pc.length };
+sc.push({ op: "anot2dTipo", id: nc, cat: mc, remover: true });
+return { ok: true, ops: sc, emUso: tc.length };
 }
-var Zb = { texto: 1, simbolo: 1, nivelCota: 1, notaChave: 1, nuvem: 1, linha: 1, regiao: 1, componente: 1 };
-function _b(hc) { return !!(hc && Zb[hc.tipo]); }
-function $b(hc) {
-if (!hc) return null;
-if (c(+hc.x) && c(+hc.y)) return [+hc.x, +hc.y];
-if (hc.arco && c(+hc.arco.cx) && c(+hc.arco.cy)) return [+hc.arco.cx, +hc.arco.cy];
-var ic = b(hc.pts)[0]; return ic && c(+ic.x) && c(+ic.y) ? [+ic.x, +ic.y] : null;
+var bc = { texto: 1, simbolo: 1, nivelCota: 1, notaChave: 1, nuvem: 1, linha: 1, regiao: 1, componente: 1 };
+function cc(lc) { return !!(lc && bc[lc.tipo]); }
+function dc(lc) {
+if (!lc) return null;
+if (c(+lc.x) && c(+lc.y)) return [+lc.x, +lc.y];
+if (lc.arco && c(+lc.arco.cx) && c(+lc.arco.cy)) return [+lc.arco.cx, +lc.arco.cy];
+var mc = b(lc.pts)[0]; return mc && c(+mc.x) && c(+mc.y) ? [+mc.x, +mc.y] : null;
 }
-function ac(hc, ic, jc) {
-["x", "lx"].forEach(function (kc) { if (c(+hc[kc])) hc[kc] = f(+hc[kc] + ic); });
-["y", "ly"].forEach(function (kc) { if (c(+hc[kc])) hc[kc] = f(+hc[kc] + jc); });
-b(hc.pts).forEach(function (kc) { kc.x = f(+kc.x + ic); kc.y = f(+kc.y + jc); });
-if (hc.arco) { hc.arco.cx = f(+hc.arco.cx + ic); hc.arco.cy = f(+hc.arco.cy + jc); }
+function ec(lc, mc, nc) {
+["x", "lx"].forEach(function (oc) { if (c(+lc[oc])) lc[oc] = f(+lc[oc] + mc); });
+["y", "ly"].forEach(function (oc) { if (c(+lc[oc])) lc[oc] = f(+lc[oc] + nc); });
+b(lc.pts).forEach(function (oc) { oc.x = f(+oc.x + mc); oc.y = f(+oc.y + nc); });
+if (lc.arco) { lc.arco.cx = f(+lc.arco.cx + mc); lc.arco.cy = f(+lc.arco.cy + nc); }
 }
-function bc(hc, ic, jc, kc) {
-var lc = b(hc).filter(_b), mc = b(hc).length - lc.length;
-if (!lc.length || !ic || !jc || !c(+jc.x) || !c(+jc.y)) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: mc };
-var nc = Infinity, oc = Infinity, pc = -Infinity, qc = -Infinity;
-lc.forEach(function (vc) { var wc = $b(vc); if (!wc) return; nc = Math.min(nc, wc[0]); oc = Math.min(oc, wc[1]); pc = Math.max(pc, wc[0]); qc = Math.max(qc, wc[1]); });
-if (nc === Infinity) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: mc };
-var rc = +jc.x - (nc + pc) / 2, sc = +jc.y - (oc + qc) / 2, tc = [], uc = [];
-lc.forEach(function (vc) {
-var wc = g(vc); delete wc.calc; delete wc.violada; delete wc.orfa;
-wc.op = "anot2d"; wc.id = kc(); wc.vista = La(ic);
-ac(wc, rc, sc);
-if (!Da(wc)) { mc++; return; }
-tc.push(cc(wc)); uc.push(wc.id);
+function fc(lc, mc, nc, oc) {
+var pc = b(lc).filter(cc), qc = b(lc).length - pc.length;
+if (!pc.length || !mc || !nc || !c(+nc.x) || !c(+nc.y)) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: qc };
+var rc = Infinity, sc = Infinity, tc = -Infinity, uc = -Infinity;
+pc.forEach(function (zc) { var Ac = dc(zc); if (!Ac) return; rc = Math.min(rc, Ac[0]); sc = Math.min(sc, Ac[1]); tc = Math.max(tc, Ac[0]); uc = Math.max(uc, Ac[1]); });
+if (rc === Infinity) return { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: qc };
+var vc = +nc.x - (rc + tc) / 2, wc = +nc.y - (sc + uc) / 2, xc = [], yc = [];
+pc.forEach(function (zc) {
+var Ac = g(zc); delete Ac.calc; delete Ac.violada; delete Ac.orfa;
+Ac.op = "anot2d"; Ac.id = oc(); Ac.vista = Ma(mc);
+ec(Ac, vc, wc);
+if (!Ea(Ac)) { qc++; return; }
+xc.push(gc(Ac)); yc.push(Ac.id);
 });
-return tc.length ? { ok: true, ops: tc, ids: uc, ignoradas: mc } : { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: mc };
+return xc.length ? { ok: true, ops: xc, ids: yc, ignoradas: qc } : { ok: false, motivo: "Nada para colar.", ops: [], ids: [], ignoradas: qc };
 }
-function cc(hc) { var ic = g(hc); ic.op = "anot2d"; return ic; }
-function dc(hc, ic) { var jc = c(+hc) && +hc > 0 ? +hc : 50; return f((jc / 1000) * (ic ? 10 : 1)); }
-function ec(hc, ic) {
-if (!hc || !ic || !c(+hc.x) || !c(+hc.y) || !c(+hc.width) || !c(+hc.height)) return false;
-var jc = +hc.x, kc = +hc.y, lc = jc + +hc.width, mc = kc + +hc.height;
-if (ic.modo === "cruzando") return !(lc < ic.x0 || jc > ic.x1 || mc < ic.y0 || kc > ic.y1);
-return jc >= ic.x0 && lc <= ic.x1 && kc >= ic.y0 && mc <= ic.y1;
+function gc(lc) { var mc = g(lc); mc.op = "anot2d"; return mc; }
+function hc(lc, mc) { var nc = c(+lc) && +lc > 0 ? +lc : 50; return f((nc / 1000) * (mc ? 10 : 1)); }
+function ic(lc, mc) {
+if (!lc || !mc || !c(+lc.x) || !c(+lc.y) || !c(+lc.width) || !c(+lc.height)) return false;
+var nc = +lc.x, oc = +lc.y, pc = nc + +lc.width, qc = oc + +lc.height;
+if (mc.modo === "cruzando") return !(pc < mc.x0 || nc > mc.x1 || qc < mc.y0 || oc > mc.y1);
+return nc >= mc.x0 && pc <= mc.x1 && oc >= mc.y0 && qc <= mc.y1;
 }
-var fc = {
+var jc = {
 PADROES_LINHA: O, compilarSequencia: Q, sequenciaDe: R, padroesLinha: U, estilosLinha: W, mapaEstilos: X, estiloDe: _,
-opEstilo: Sb, opsEstiloRemover: Tb, opPadrao: Ub, opPadraoRemover: Vb, nomeEstiloLivre: Y, nomePadraoLivre: Z,
-opTipoDuplicar: Wb, opTipoRenomear: Xb, opsTipoExcluir: Yb,
-janelaPega: ec, copiavel: _b, opsColar: bc, passoSeta: dc, COPIAVEIS: Zb,
+opEstilo: Wb, opsEstiloRemover: Xb, opPadrao: Yb, opPadraoRemover: Zb, nomeEstiloLivre: Y, nomePadraoLivre: Z,
+opTipoDuplicar: _b, opTipoRenomear: $b, opsTipoExcluir: ac,
+janelaPega: ic, copiavel: cc, opsColar: fc, passoSeta: hc, COPIAVEIS: bc,
 PENAS_RA: u, TIPOS_COTA: A, TIPOS_TEXTO: I, PARAMS_TIPO_COTA: E, PARAMS_INST_COTA: F,
 PARAMS_TIPO_TEXTO: K, PARAMS_INST_TEXTO: L, ESTILOS_LINHA: M, PADROES: N,
 SIMBOLOS: $, COMPONENTES: aa, MARCAS: D, SETAS: J, ESTILO_DA_COTA: B, TIPOS_DE_COTA: ca,
-ehOp: function (hc) { return !!da[hc]; },
-penaPx: w, fmtComp: ma, fmtElev: oa, textoCota: pa,
+ehOp: function (lc) { return !!da[lc]; },
+penaPx: w, fmtComp: ma, fmtElev: oa, textoCota: qa,
 tiposCota: ga, tiposTexto: ha, tipoCotaDe: ja, tipoTextoDe: ka,
-indice: sa, resolverRef: xa, medirCota: function (hc, ic, jc) { return za(sa(hc), ic, jc || {}); },
-acharRef: Va, offsetPara: Xa,
-validaOp: Fa, aplicarOp: Ga, fimOp: Ia, registrar: Ka,
-tingir: wb, itensDaVista: Ma, item: Na, revisoes: Oa, revisaoAtual: Pa, proximoNumero: Qa, violacoes: Ra,
-opCota: Wa, opTexto: Ya, opSimbolo: Za, opNivelCota: _a, textoNivelCota: Ab, opNotaChave: $a, opNuvem: ab, opLinha: bb, opRegiao: cb,
-opComponente: db, opLegenda: eb, opRevisao: fb, opTravar: gb, opsIgualar: ib, opsManterTrava: jb,
-anotarVista: Pb, svg: Qb, caixa: Rb, conteudoLegenda: Nb,
-fonteVistas: function (hc) { ta = typeof hc === "function" ? hc : null; return true; },
-projDe: function (hc, ic) { return ua(hc, ic); }, comPrecisao: na
+indice: ta, resolverRef: ya, medirCota: function (lc, mc, nc) { return Aa(ta(lc), mc, nc || {}); },
+acharRef: Wa, offsetPara: Ya,
+validaOp: Ga, aplicarOp: Ha, fimOp: Ja, registrar: La,
+tingir: xb, itensDaVista: Na, item: Oa, revisoes: Pa, revisaoAtual: Qa, proximoNumero: Ra, violacoes: Sa,
+opCota: Xa, opTexto: Za, opSimbolo: _a, opNivelCota: $a, textoNivelCota: Eb, opNotaChave: ab, opNuvem: bb, opLinha: cb, opRegiao: db,
+opComponente: eb, opLegenda: fb, opRevisao: gb, opTravar: hb, opsIgualar: jb, opsManterTrava: kb,
+anotarVista: Tb, svg: Ub, caixa: Vb, ocupaCotas: Ab, conteudoLegenda: Rb,
+fonteVistas: function (lc) { ua = typeof lc === "function" ? lc : null; return true; },
+projDe: function (lc, mc) { return va(lc, mc); }, comPrecisao: na
 };
-if (a.BimEdit) Ka(a.BimEdit);
-else if (typeof require === "function") { try { var gc = require("./bimedit.js"); if (gc) Ka(gc); } catch (hc) {} }
-a.BimAnotP7 = fc;
-(a.BimAnot = a.BimAnot || {}).P7 = fc;
-if (typeof module !== "undefined" && module.exports) { module.exports.P7 = fc; module.exports.BimAnotP7 = fc; }
+if (a.BimEdit) La(a.BimEdit);
+else if (typeof require === "function") { try { var kc = require("./bimedit.js"); if (kc) La(kc); } catch (lc) {} }
+a.BimAnotP7 = jc;
+(a.BimAnot = a.BimAnot || {}).P7 = jc;
+if (typeof module !== "undefined" && module.exports) { module.exports.P7 = jc; module.exports.BimAnotP7 = jc; }
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

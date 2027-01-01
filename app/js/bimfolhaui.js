@@ -1,4 +1,4 @@
-/*RA:65e8d0d0ec0bad5e3b0345ccd2f7abf0:380fc9e50501c1ff4b06be08bb583815*/
+/*RA:1a693f19a5906aa58823fa3d460c9623:ab67fc78d0fc93afb20b5c0e17792720*/
 (function (a) {
 "use strict";
 function b() { return a.Prancha; }
@@ -319,7 +319,7 @@ try {
 var K = A._p6 ? A._p6() : null, L = K && K.fundoDeSistema ? K.fundoDeSistema(o, true) : null;
 if (!L && J.inst) { var M = function (ga) { if (!ga || !ga.fundo) return ga; var ha = {}; Object.keys(ga).forEach(function (ia) { if (ia !== "fundo") ha[ia] = ga[ia]; }); return ha; }; J.inst = Object.assign({}, J.inst, { linhas: (J.inst.linhas || []).map(M), simbolos: (J.inst.simbolos || []).map(M) }); }
 } catch (ga) { }
-var N = i(A.estilo(o)); N.titulo = false;
+var N = i(A.estilo(o)); N.titulo = false; if (N.revit) N.revit = 2;
 if (y) {
 N.convencao = s; if (s === "reforma") delete N.corCotas;
 if (s === "construirDemolir") try { var O = a.BimConstruirDemolir, P = this._estadoBim(); if (O && P && J.ambientes && J.ambientes.itens) J.ambientes.itens.forEach(function (ga) { if (O.pisoRemove(P, ga.id) && ga.pts && ga.pts.length >= 3) ga.hachura = "piso"; }); } catch (ga) { }

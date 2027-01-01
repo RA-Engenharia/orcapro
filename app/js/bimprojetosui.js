@@ -1,4 +1,4 @@
-/*RA:addd9955b14954ebb825209a4cd5a5f6:5646ca749c47346f1b5b10d514d509e8*/
+/*RA:6cb9f3bc658ae34e2dfb70df9cf96fe8:21a5da2a3eef59a5b4a1acc3728da8fb*/
 (function (a) {
 "use strict";
 function b() { return a.Gestao || null; }
@@ -1423,7 +1423,7 @@ if (a.BimInicio) a.BimInicio.ligar(s, A);
 }
 var C = s._bi;
 function D(G, H) { if (C.html[G] === H) return; C.html[G] = H; C.vaos[G].innerHTML = H; }
-D("cab", '<div class="bp-marca">' + (a.IconesBim ? a.IconesBim.marca(30) : i("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2>NativBIM <b class="bi-ano">2027</b></h2>' +
+D("cab", '<div class="bp-marca">' + (a.IconesBim ? a.IconesBim.marca(30) : i("obra", 28)) + '</div><div style="flex:1;min-width:0"><h2 aria-label="NativBIM 2027">' + (a.IconesBim && a.IconesBim.marcaN ? a.IconesBim.marcaN() + "ativBIM" : "NativBIM") + ' <b class="bi-ano">2027</b></h2>' +
 "<p>Abra um projeto ou comece um novo. O modelo só entra na tela quando você escolher.</p></div>" +
 (z ? '<button type="button" class="bp-mini" data-bp="salvar-como" title="O que está aberto na obra “' + f(m(w._bimSel)) + '” vira um projeto (recentes, sistema e computador)">Salvar o que está aberto como projeto</button>' : "") +
 (x ? '<button type="button" class="bp-mini" data-bp="voltar">Voltar ao modelo</button>' : "") +

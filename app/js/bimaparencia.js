@@ -1,62 +1,73 @@
-/*RA:af22cbf40e3a0451324eba3a0818f9e1:600bb4dee40b7f69d69689aefd6fde88*/
+/*RA:f75302cb4197eb3dbfd2ced2e3e5b6d3:22ba0c09490fa79ad1ab545f0844e3b5*/
 (function (a) {
 "use strict";
-var b = "orcapro:bim:telarevit", c = 96 / 25.4, d = 12, e = 1.75, f = 0.3, g = 0.9;
-function h() { try { return !!(a.BimTwinmotion && a.BimTwinmotion.liberado && a.BimTwinmotion.liberado()); } catch (t) { return false; } }
-function i() {
-if (!h()) return false;
-try { return a.localStorage.getItem(b) !== "0"; } catch (t) { return true; }
+var b = "orcapro:bim:telarevit", c = 96 / 25.4, d = 12, e = 0.6, f = 1.75, g = 0.3, h = 0.9;
+function i() { try { return !!(a.BimTwinmotion && a.BimTwinmotion.liberado && a.BimTwinmotion.liberado()); } catch (v) { return false; } }
+function j() {
+if (!i()) return false;
+try { return a.localStorage.getItem(b) !== "0"; } catch (v) { return true; }
 }
-function j(t, u, v, w) {
-var x = w > 0 ? w : 1, y = u > 0 ? u * c : (+t > 0 ? +t : 1), z = y * (v > 0 ? v : c) / c;
-return Math.max(y / c >= 0.35 && z > y * 0.2 ? 2 : 1, Math.round(Math.min(d, z) * x)) / x;
+function k(v, w, x, y) {
+var z = y > 0 ? y : 1, A = w > 0 ? w * c : (+v > 0 ? +v : 1), B = A * (x > 0 ? x : c) / c;
+return Math.max(A / c >= 0.35 && B > A * e ? 2 : 1, Math.round(Math.min(d, B) * z)) / z;
 }
-function k(t, u, v) {
-if (!t || t.length < 2) return ""; var w = Infinity; t.forEach(function (y, z) { if (z % 2) w = Math.min(w, y); }); if (!(w > 0)) return "";
-var x = Math.max(u > 0 ? u : c, ((v > 0 ? v : 1) + 2) / w);
-return t.map(function (y) { return Math.round(Math.max(1, y * x) * 100) / 100; }).join(" ");
+function l(v, w, x) {
+if (!v || v.length < 2) return ""; var y = Infinity; v.forEach(function (A, B) { if (B % 2) y = Math.min(y, A); }); if (!(y > 0)) return "";
+var z = Math.max(w > 0 ? w : c, ((x > 0 ? x : 1) + 2) / y);
+return v.map(function (A) { return Math.round(Math.max(1, A * z) * 100) / 100; }).join(" ");
 }
-function l(t) {
-if (!t || !i()) return t;
-var u = {}; Object.keys(t).forEach(function (v) { u[v] = t[v]; });
-u.afastaCota = e; u.penaCotaMm = f; u.penaTiqueMm = g; return u;
+function m(v) {
+if (!v || !j()) return v;
+var w = {}; Object.keys(v).forEach(function (x) { w[x] = v[x]; });
+w.revit = 1;
+w.afastaCota = f; w.penaCotaMm = g; w.penaTiqueMm = h; return w;
 }
-function m(t) { return i() ? 0x003bbd : t; }
-function n() { return a.BimShell && a.BimShell._raiz; }
-function o() {
-var t = n(), u = i(); if (!t) return false;
-if (u) t.setAttribute("data-rv-tela-revit", "1"); else t.removeAttribute("data-rv-tela-revit");
-try { if (a.BimRibbon && a.BimRibbon.comando("tela-revit")) a.BimRibbon.setAtivo("tela-revit", u); } catch (v) {}
-return u;
+function n(v, w) {
+if (!v || !w || !(w.afastaCota > 0) || !v.ra || v.estilo !== "Linear") return v;
+var x = {}; Object.keys(v).forEach(function (y) { x[y] = v[y]; });
+x.semMilhar = true; x.deslocTexto = w.afastaCota; x.penaMm = w.penaCotaMm; x.penaMarcaMm = w.penaTiqueMm;
+if (v.id === "linear-ponto") {
+x.texto = +w.textoCota > 0 ? +w.textoCota : 3; x.tamMarca = 3; x.extLinha = 3; x.extChamada = 3; x.intervalo = 2;
+x.marca = w.marcaCota || "obliquo"; x.unidade = w.unidade || "m"; x.casas = w.casas != null ? +w.casas : 2;
 }
-function p() {
-o();
-try { var t = a.Bim2D; if (t && t._cache) Object.keys(t._cache).forEach(function (u) { t.redesenhar(u, false); }); } catch (u) {}
-try { a.BimShell.pintarFita(); } catch (u) {}
+return x;
 }
-function q(t) {
-var u = t == null ? !i() : !!t;
-try { if (u) a.localStorage.removeItem(b); else a.localStorage.setItem(b, "0"); } catch (v) {}
-p(); return i();
+function o(v) { return j() ? 0x003bbd : v; }
+function p() { return a.BimShell && a.BimShell._raiz; }
+function q() {
+var v = p(), w = j(); if (!v) return false;
+if (w) v.setAttribute("data-rv-tela-revit", "1"); else v.removeAttribute("data-rv-tela-revit");
+try { if (a.BimRibbon && a.BimRibbon.comando("tela-revit")) a.BimRibbon.setAtivo("tela-revit", w); } catch (x) {}
+return w;
 }
-function r(t) {
-var u = a.BimRibbon; if (!u || !t) return false;
-if (!h()) {
-if (!r._espera && a.BimTwinmotion && a.BimTwinmotion.conferirLiberado) {
-r._espera = true;
-a.BimTwinmotion.conferirLiberado().then(function (v) { r._espera = false; if (v && r(t)) { try { a.BimCmd.registrar("tela-revit", t["tela-revit"]); } catch (w) {} p(); } });
+function r() {
+q();
+try { var v = a.Bim2D; if (v && v._cache) Object.keys(v._cache).forEach(function (w) { v.redesenhar(w, false); }); } catch (w) {}
+try { a.BimShell.pintarFita(); } catch (w) {}
+}
+function s(v) {
+var w = v == null ? !j() : !!v;
+try { if (w) a.localStorage.removeItem(b); else a.localStorage.setItem(b, "0"); } catch (x) {}
+r(); return j();
+}
+function t(v) {
+var w = a.BimRibbon; if (!w || !v) return false;
+if (!i()) {
+if (!t._espera && a.BimTwinmotion && a.BimTwinmotion.conferirLiberado) {
+t._espera = true;
+a.BimTwinmotion.conferirLiberado().then(function (x) { t._espera = false; if (x && t(v)) { try { a.BimCmd.registrar("tela-revit", v["tela-revit"]); } catch (y) {} r(); } });
 }
 return false;
 }
-u.acrescentar("vista", "Vista", "Janelas", [{ id: "tela-revit", rotulo: "Tela padrão\nRevit", icone: "tema", grande: true, tipo: "alterna",
-dica: "A área de desenho como no Revit: linhas em preto, parede sem miolo cinza, espessura pela pena e pelo zoom, cota em Arial 3 mm. Só na tela: a folha, o PDF e o DXF não mudam." }]);
-t["tela-revit"] = function () {
-var v = q(); try { a.BimShell.status(v ? "Tela padrão Revit ligada." : "Tela padrão Revit desligada: a aparência do NativBIM voltou."); } catch (w) {}
+w.acrescentar("vista", "Vista", "Janelas", [{ id: "tela-revit", rotulo: "Tela padrão\nRevit", icone: "tema", grande: true, tipo: "alterna",
+dica: "A área de desenho como no Revit: linhas em preto, parede sem miolo cinza, espessura pela pena e pelo zoom, cota em Arial 3 mm. A cota vale também na folha; a cor e a parede, só na tela." }]);
+v["tela-revit"] = function () {
+var x = s(); try { a.BimShell.status(x ? "Tela padrão Revit ligada." : "Tela padrão Revit desligada: a aparência do NativBIM voltou."); } catch (y) {}
 return true;
 };
-o(); return true;
+q(); return true;
 }
-var s = { liberada: h, ligada: i, larguraPx: j, vestirVista: l, tracoPx: k, corSelecao3d: m, marcar: o, alternar: q, registrar: r };
-a.BimAparencia = s;
-if (typeof module !== "undefined" && module.exports) module.exports = s;
+var u = { liberada: i, ligada: j, larguraPx: k, vestirVista: m, tipoCota: n, tracoPx: l, corSelecao3d: o, marcar: q, alternar: s, registrar: t };
+a.BimAparencia = u;
+if (typeof module !== "undefined" && module.exports) module.exports = u;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

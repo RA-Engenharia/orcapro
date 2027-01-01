@@ -1,4 +1,4 @@
-/*RA:d864efbca7fc7b83692622ba43c55cfb:f8543b48cd02fbabeb4943e9d9325a0d*/
+/*RA:e19b5968edf0f801868882a8c1815ddc:2c9235475201154f79ed42f3eb1ce341*/
 (function (a) {
 "use strict";
 function b() { return a.BimFoco || null; }
@@ -37,7 +37,12 @@ realce: function (k) { return this._lerR()[k || this._ativa] || ""; },
 realceDaVista: function (k) {
 var l = b(); if (!l || !this.livre() || !this._ehDois(k)) return null;
 var m = this.realce(k); if (!m) return null;
+if (m === "nenhuma" && this._arqPura(k)) return null;
 return m === "nenhuma" ? "coordenacao" : l.paraVista(m);
+},
+_arqPura: function (k) {
+var l = a.BimAparencia, m = a.BimModeloVista, n = a.BimEstiloVista; if (!l || !l.ligada || !l.ligada() || !m || !m.estado) return false;
+try { var o = m.estado(), p = m.efetivo(o.vistas[k] || {}, o); return !!((n && n.soArquitetura && n.soArquitetura(p)) || (m._foraDaArq && m._foraDaArq(p, null))); } catch (q) { return false; }
 },
 destacar: function (k, l) {
 var m = b(); l = l || this._ativa; if (!m) return false;

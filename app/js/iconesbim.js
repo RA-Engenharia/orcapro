@@ -1,4 +1,4 @@
-/*RA:421804321e521b163b2ba4176faab627:1ec99b693219ec5a695f0a60bc5e0916*/
+/*RA:c6d27c59d570f058007f5150b62fe720:e7adacd84dffcc3e4382a6c24436d576*/
 (function (a) {
 "use strict";
 var b = { a: "#ffffff", b: "#cbd8ea", c: "#7e97bc", v: "#5f7ca6", j: "#aeccfb", k: "#4c8df5", K: "#3a6cbe", s: "#eaf0f8", S: "#8fa6c8", e: "#4c8df5", E: "#4078d2", y: "#ffd21a", Y: "#d9ad00", r: "#ff7a72", g: "#2fd27a" };
@@ -79,6 +79,11 @@ return r ? r.replace('class="ic-svg"', 'class="ic-svg icx"') : "";
 marca: function (o) {
 var p = "nbm" + (this._seq = (this._seq || 0) + 1);
 return '<svg class="nb-marca" viewBox="0 0 512 512" width="' + (o || 22) + '" height="' + (o || 22) + '" role="img" aria-label="NativBIM">' + m.replace(/@/g, p) + "</svg>";
+},
+marcaN: function () {
+var o = "nbn" + (this._seq = (this._seq || 0) + 1);
+return '<svg class="nb-n" viewBox="0 0 327.9 299.2" aria-hidden="true" style="height:.7em;width:.767em;display:inline-block;vertical-align:baseline;margin-right:.055em;overflow:visible"><defs><linearGradient id="' + o + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd528"/><stop offset=".16" stop-color="#fbd52c"/><stop offset=".34" stop-color="#98cb5f"/><stop offset=".48" stop-color="#37c36d"/><stop offset=".66" stop-color="#29b2b4"/><stop offset=".81" stop-color="#3f98f1"/><stop offset="1" stop-color="#468fff"/></linearGradient></defs>' +
+'<path fill="currentColor" d="M0 0H109.3V299.2H0ZM218.6 0H327.9V299.2H218.6Z"/><path fill="url(#' + o + ')" d="M0 0H109.3L327.9 299.2H218.6Z"/></svg>';
 }
 };
 a.IconesBim = n;

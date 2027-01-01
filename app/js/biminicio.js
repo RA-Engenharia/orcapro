@@ -1,4 +1,4 @@
-/*RA:a0ace2d8787a158586cfdfe42340e359:449605a3788ed86da4af7092e80afc05*/
+/*RA:6b3f9d0d822fa4fa05cec650b9c25d62:b0ba04c9ff889949e33b71380305dcac*/
 (function (a) {
 "use strict";
 var b = [
@@ -47,17 +47,23 @@ var h = [
 { ic: "tiposParede", t: "Troque o tipo da parede vendo a parede", d: "Selecione a parede e clique no tipo, em Propriedades: aparecem o bloco e as camadas de cada uma." },
 { ic: "redeAgua", t: "Detalhe isométrico livre", d: "Recorte qualquer trecho do hidrossanitário e leve o isométrico para a prancha." }
 ];
-var i = { chega: 950, espera: 850, monta: 3400, brilho: 620, abre: 700, fase: 4800 };
+var i = { chega: 950, espera: 850, monta: 3400, brilho: 620, volta: 7000, abre: 700, fase: 4800, repouso: 14000, solta: 500 };
 function j(L) { return L < 0 ? 0 : (L > 1 ? 1 : L); }
 function k(L) { L = j(L); return L * L * (3 - 2 * L); }
 function l(L) {
-var M = i, N = M.chega + M.espera, O = N + M.monta, P = O + M.abre, Q;
-var R = { entrada: j(L / M.chega), montagem: j((L - N) / M.monta), brilho: j((L - O + 0.06 * M.monta) / (0.06 * M.monta + M.brilho)), abre: k((L - O) / M.abre), giro: k((L - N) / (M.monta + 300)), fase: -1, anima: true };
-if (R.brilho >= 1) R.brilho = 0;
-if (L >= P) { Q = Math.floor((L - P) / M.fase); R.fase = Q < b.length ? Q : 0; if (Q >= b.length) R.anima = false; }
-return R;
+var M = i, N = M.chega + M.espera, O = N + M.monta, P = O + M.volta, Q = P + M.abre, R = Q + M.fase * b.length, S, T;
+var U = { entrada: j(L / M.chega), montagem: j((L - N) / M.monta), brilho: j((L - O + 0.06 * M.monta) / (0.06 * M.monta + M.brilho)), abre: k((L - P) / M.abre), giro: k((L - N) / (M.monta + 300)), fase: -1, acesa: -1, volta: -1, az: 0, falta: 0, anima: true };
+if (U.brilho >= 1) U.brilho = 0;
+function V(W) { var X = k(W); U.volta = W; U.az = 360 * X; return Math.min(b.length - 1, Math.floor(X * b.length)); }
+if (L >= O && L < P) U.acesa = V((L - O) / M.volta);
+if (L >= Q && L < R) { S = Math.floor((L - Q) / M.fase); U.fase = U.acesa = S; U.az = 8 * Math.sin(Math.PI * (L - Q) / M.fase); }
+if (L >= R) {
+T = (L - R) % (M.repouso + M.volta);
+if (T < M.repouso) { U.fase = U.acesa = 0; U.anima = false; U.falta = M.repouso - T; } else U.fase = U.acesa = V((T - M.repouso) / M.volta);
 }
-var m = i.chega + i.espera + i.monta + i.abre + i.fase * 5 + 1;
+return U;
+}
+var m = i.chega + i.espera + i.monta + i.volta + i.abre + i.fase * 5 + 1;
 function n(L) {
 var M = c.map(function (R) { var S = R.em.split("-"); return new Date(+S[0], +S[1] - 1, +S[2]).getTime(); }), N = L.getTime(), O, P = -1;
 for (O = 0; O < M.length; O++) if (N >= M[O]) P = O;
@@ -81,77 +87,76 @@ R = M.projetar(N, [P * 0.5, -1, O * 0.5]); S = M.projetar(N, [(P + 1) * 0.5, -1,
 }
 L.globalAlpha = 1;
 }
-function s(L, M, N, O, P) {
-var Q = M.MEDIDAS, R = Q.H / 5, S = 2 * Q.A, T = 3 * Q.A, U = R * O, V = R * (O + 1), W = M.FACES, X = null, Y = [["direita", [[T, U, 0], [T, U, Q.B], [T, V, Q.B], [T, V, 0]]]], Z, _, $;
-if (O > 2) { Y.push(["frontal", [[S, U, Q.B], [T, U, Q.B], [T, V, Q.B], [S, V, Q.B]]], ["posterior", [[S, U, 0], [T, U, 0], [T, V, 0], [S, V, 0]]]); }
-if (O === 4) Y.push(["superior", [[S, V, 0], [T, V, 0], [T, V, Q.B], [S, V, Q.B]]]);
-for (Z = 0; Z < Y.length; Z++) {
-if (M.frente(N, W[Y[Z][0]].n) <= 0.05) continue;
-L.beginPath(); for (_ = 0; _ < 4; _++) { $ = M.projetar(N, q(Q, M.CHAO, Y[Z][1][_][0], Y[Z][1][_][1], Y[Z][1][_][2])); if (_) L.lineTo($[0], $[1]); else L.moveTo($[0], $[1]); }
-L.closePath(); L.globalAlpha = 0.62 * P; L.fillStyle = b[O].cor; L.fill(); L.globalAlpha = P; L.strokeStyle = "#ffffff"; L.lineWidth = 1.3; L.stroke();
-if (!Z) X = M.projetar(N, q(Q, M.CHAO, T, (U + V) / 2, 0));
-}
-L.globalAlpha = 1; return X || M.projetar(N, q(Q, M.CHAO, T, (U + V) / 2, Q.B / 2));
+function s(L, M, N) {
+var O = L.MEDIDAS, P = O.H / 5;
+return L.projetar(M, q(O, L.CHAO, 3 * O.A, P * (N + 0.5), L.frente(M, L.FACES.direita.n) > 0.05 ? 0 : O.B / 2));
 }
 function t(L, M, N) { var O = document.createElement(L); if (M) O.className = M; if (N != null) O.innerHTML = N; return O; }
 function u(L, M) {
 M = M || {};
 var N = a.BimCuboLogo, O = t("canvas", "bi-tela"), P = t("div", "bi-fase"), Q = t("div", "bi-abas"), R = t("button", "bi-denovo", "Ver de novo");
-var S = 0, T = 0, U = null, V = 0, W = 0, X = 0, Y = -2, Z = null, _ = -1;
+var S = 0, T = 0, U = null, V = 0, W = 0, X = 0, Y = -2, Z = null, _ = -1, $ = 0, aa = false, ba = 0, ca = 0;
 L.innerHTML = ""; L.setAttribute("role", "group"); L.setAttribute("aria-label", "As fases do BIM");
 O.setAttribute("aria-hidden", "true"); R.type = "button"; R.setAttribute("data-bi", "denovo");
 Q.setAttribute("role", "tablist"); Q.setAttribute("aria-label", "Fases do BIM, de 3D a 7D"); P.setAttribute("role", "tabpanel"); P.id = "bi-fase-texto";
-b.forEach(function (ja, ka) { var la = t("button", "bi-aba", "<b>" + ja.sigla + "</b><span>" + ja.nome + "<i>" + (ja.ano ? (ka === 4 ? "a partir de " : "desde ") + ja.ano : "sem data") + "</i></span>"); la.type = "button"; la.style.setProperty("--bi-cor", ja.cor); la.setAttribute("role", "tab"); la.setAttribute("data-bi-fase", String(ka)); la.setAttribute("aria-controls", "bi-fase-texto"); Q.appendChild(la); });
+b.forEach(function (ra, sa) { var ta = t("button", "bi-aba", "<b>" + ra.sigla + "</b><span>" + ra.nome + "<i>" + (ra.ano ? (sa === 4 ? "a partir de " : "desde ") + ra.ano : "sem data") + "</i></span>"); ta.type = "button"; ta.style.setProperty("--bi-cor", ra.cor); ta.setAttribute("role", "tab"); ta.setAttribute("data-bi-fase", String(sa)); ta.setAttribute("aria-controls", "bi-fase-texto"); Q.appendChild(ta); });
 L.appendChild(O); L.appendChild(P); L.appendChild(Q); L.appendChild(R);
-function $(ja) {
-if (ja === Y) return; Y = ja;
-[].forEach.call(Q.children, function (la, ma) { la.setAttribute("aria-selected", ma === ja ? "true" : "false"); la.tabIndex = ma === Math.max(0, ja) ? 0 : -1; });
-if (ja < 0) { P.innerHTML = ""; return; }
-var ka = b[ja]; P.style.setProperty("--bi-cor", ka.cor);
-P.innerHTML = '<div class="bi-f-tit"><b>' + ka.sigla + "</b><span>" + ka.nome + "</span></div><p class=\"bi-f-prazo\">" + ka.prazo + "</p><p>" + ka.oque + '</p><p class="bi-f-aqui"><strong>No NativBIM:</strong> ' + ka.aqui + "</p>";
+function da(ra) {
+if (ra === Y) return; Y = ra;
+[].forEach.call(Q.children, function (ta, ua) { ta.setAttribute("aria-selected", ua === ra ? "true" : "false"); ta.tabIndex = ua === Math.max(0, ra) ? 0 : -1; });
+if (ra < 0) { P.innerHTML = ""; return; }
+var sa = b[ra]; P.style.setProperty("--bi-cor", sa.cor);
+P.innerHTML = '<div class="bi-f-tit"><b>' + sa.sigla + "</b><span>" + sa.nome + "</span></div><p class=\"bi-f-prazo\">" + sa.prazo + "</p><p>" + sa.oque + '</p><p class="bi-f-aqui"><strong>No NativBIM:</strong> ' + sa.aqui + "</p>";
 }
-function aa() { return (a.performance && a.performance.now) ? a.performance.now() : Date.now(); }
-function ba() { var ja = l(T ? aa() - S : 0); if (U != null) { ja = l(m); ja.fase = U; ja.anima = false; } return ja; }
-function ca() {
-var ja = O.clientWidth, ka = O.clientHeight; if (!ja || !ka || !N) return null;
-var la = (O.ownerDocument && O.ownerDocument.defaultView) || window, ma = Math.min(2, la.devicePixelRatio || 1), na = ba(), oa = ja <= 640;
-if (O.width !== Math.round(ja * ma) || O.height !== Math.round(ka * ma)) { O.width = Math.round(ja * ma); O.height = Math.round(ka * ma); }
-var pa = O.getContext("2d"); if (!pa) return null;
-var qa = oa ? Math.min(ja * 0.27, ka * 0.25) : Math.min(ja * 0.17, (ka - 78) * 0.375), ra = qa / p, sa = oa ? ja / 2 : ja * (0.5 - 0.215 * na.abre), ta = oa ? ka * 0.27 : (ka - 78) * 0.485;
-var ua = N.vista(o(18 + 17 * na.giro + V, 24 + W), sa / ra, ta / ra, p);
-pa.setTransform(1, 0, 0, 1, 0, 0); pa.clearRect(0, 0, O.width, O.height); pa.setTransform(ma * ra, 0, 0, ma * ra, 0, 0);
-r(pa, N, ua);
-var va = N.lista(ua, { montagem: na.montagem, entrada: na.entrada, brilho: na.brilho, nomes: { frontal: "NATIVBIM", direita: "NATIVBIM", posterior: "NATIVBIM", esquerda: "NATIVBIM" } }); N.desenhar(pa, va, { escala: ma * ra });
-if (na.fase >= 0) {
-var wa = s(pa, N, ua, na.fase, 1);
-N.desenhar(pa, va.filter(function (Ba) { return Ba.t === "texto" && Ba.cubo === na.fase; }), { escala: ma * ra });
-if (!oa && Math.abs(V) < 60) { var xa = P.getBoundingClientRect(), ya = O.getBoundingClientRect(), za = (xa.left - ya.left - 12) / ra, Aa = (xa.top - ya.top + 22) / ra; pa.globalAlpha = 0.95; pa.strokeStyle = b[na.fase].cor; pa.lineWidth = 1.1; pa.beginPath(); pa.moveTo(wa[0], wa[1]); pa.lineTo(za - 14, Aa); pa.lineTo(za, Aa); pa.stroke(); pa.fillStyle = "#ffffff"; pa.beginPath(); pa.arc(wa[0], wa[1], 2.1, 0, 7); pa.fill(); }
+function ea() { return (a.performance && a.performance.now) ? a.performance.now() : Date.now(); }
+function fa() { var ra = l(T ? ea() - S : 0); if (U != null) { ra = l(m); ra.fase = ra.acesa = U; var sa = (ea() - ca) / i.solta; ra.az = ba * (1 - k(sa)); ra.anima = sa < 1; ra.falta = 0; } return ra; }
+function ga(ra) { return ((ra + 180) % 360 + 360) % 360 - 180; }
+function ha() {
+var ra = O.clientWidth, sa = O.clientHeight; if (!ra || !sa || !N) return null;
+var ta = (O.ownerDocument && O.ownerDocument.defaultView) || window, ua = Math.min(2, ta.devicePixelRatio || 1), va = fa(), wa = ra <= 640;
+if (O.width !== Math.round(ra * ua) || O.height !== Math.round(sa * ua)) { O.width = Math.round(ra * ua); O.height = Math.round(sa * ua); }
+var xa = O.getContext("2d"); if (!xa) return null;
+var ya = wa ? Math.min(ra * 0.27, sa * 0.25) : Math.min(ra * 0.17, (sa - 78) * 0.375), za = ya / p, Aa = wa ? ra / 2 : ra * (0.5 - 0.215 * va.abre), Ba = wa ? sa * 0.27 : (sa - 78) * 0.485;
+var Ca = N.vista(o(18 + 17 * va.giro + V + va.az, 24 + W), Aa / za, Ba / za, p);
+xa.setTransform(1, 0, 0, 1, 0, 0); xa.clearRect(0, 0, O.width, O.height); xa.setTransform(ua * za, 0, 0, ua * za, 0, 0);
+r(xa, N, Ca);
+var Da = N.lista(Ca, { montagem: va.montagem, entrada: va.entrada, brilho: va.brilho, acesa: va.acesa >= 0 ? { i: va.acesa, cor: b[va.acesa].cor } : null, nomes: { frontal: "NATIVBIM", direita: "NATIVBIM", posterior: "NATIVBIM", esquerda: "NATIVBIM" } }); N.desenhar(xa, Da, { escala: ua * za });
+if (va.fase >= 0) {
+var Ea = s(N, Ca, va.fase);
+if (!wa && va.volta < 0 && Math.abs(ga(V + va.az)) < 60) { var Fa = P.getBoundingClientRect(), Ga = O.getBoundingClientRect(), Ha = (Fa.left - Ga.left - 12) / za, Ia = (Fa.top - Ga.top + 22) / za; xa.globalAlpha = 0.95; xa.strokeStyle = b[va.fase].cor; xa.lineWidth = 1.1; xa.beginPath(); xa.moveTo(Ea[0], Ea[1]); xa.lineTo(Ha - 14, Ia); xa.lineTo(Ha, Ia); xa.stroke(); xa.fillStyle = "#ffffff"; xa.beginPath(); xa.arc(Ea[0], Ea[1], 2.1, 0, 7); xa.fill(); }
 }
-pa.globalAlpha = 1; $(na.fase);
-if (na.abre !== _) { _ = na.abre; L.style.setProperty("--bi-abre", String(na.abre)); L.classList.toggle("bi-aberto", na.abre >= 1); }
-O._bi = { v: ua, k: ra, m: na };
-return na;
+xa.globalAlpha = 1; da(va.fase);
+if (va.abre !== _) { _ = va.abre; L.style.setProperty("--bi-abre", String(va.abre)); L.classList.toggle("bi-aberto", va.abre >= 1); }
+O._bi = { v: Ca, k: za, m: va };
+return va;
 }
-function da() { X = 0; var ja = ca(); if (ja && ja.anima && L.offsetParent && !document.hidden) X = requestAnimationFrame(da); }
-function ea() { if (!X) X = requestAnimationFrame(da); }
-function fa(ja) { U = ja; T = 1; $(ja); ea(); }
-function ga(ja) { if (ja || !T) { U = null; T = 1; S = aa(); V = W = 0; Y = -2; } ea(); }
-function ha() { if (X) cancelAnimationFrame(X); X = 0; }
-Q.addEventListener("click", function (ja) { var ka = ja.target.closest ? ja.target.closest("[data-bi-fase]") : null; if (ka) fa(+ka.getAttribute("data-bi-fase")); });
-Q.addEventListener("keydown", function (ja) { var ka = ja.key === "ArrowRight" ? 1 : (ja.key === "ArrowLeft" ? -1 : 0), la; if (!ka) return; ja.preventDefault(); la = (Math.max(0, Y) + ka + 5) % 5; fa(la); Q.children[la].focus(); });
-R.addEventListener("click", function () { ga(true); });
-function ia(ja) { var ka = O._bi, la = O.getBoundingClientRect(), ma = ka && ka.m.montagem >= 1 ? N.faseEm(ka.v, (ja.clientX - la.left) / ka.k, (ja.clientY - la.top) / ka.k) : null; return ma ? N.FASES.indexOf(ma) : -1; }
-O.addEventListener("pointerdown", function (ja) { if (ja.button) return; Z = { x: ja.clientX, y: ja.clientY, az: V, el: W, andou: false }; try { O.setPointerCapture(ja.pointerId); } catch (ka) {} });
-O.addEventListener("pointermove", function (ja) {
-if (!Z) { O.style.cursor = ia(ja) >= 0 ? "pointer" : "grab"; return; }
-var ka = ja.clientX - Z.x, la = ja.clientY - Z.y; if (Math.abs(ka) + Math.abs(la) > 4) Z.andou = true;
-if (Z.andou) { O.style.cursor = "grabbing"; V = Z.az - ka * 0.5; W = Math.max(-18, Math.min(50, Z.el + la * 0.35)); ea(); }
+function ia() {
+X = 0; var ra = ha(); if (!ra || !L.offsetParent || document.hidden) return;
+if (ra.anima) X = requestAnimationFrame(ia); else if (ra.falta && !$) $ = setTimeout(la, ra.falta + 20);
+}
+function ja() { if ($) clearTimeout($); $ = 0; }
+function ka() { ja(); if (U == null && T && ea() - S > m) S = ea() - m; }
+function la() { $ = 0; if (!L.offsetParent || document.hidden) return; if (aa || Z || Q.contains(document.activeElement)) ka(); ma(); }
+function ma() { if (!X) X = requestAnimationFrame(ia); }
+function na(ra) { var sa = fa(); ba = ga(sa.az); ca = ea(); ja(); U = ra; T = 1; da(ra); ma(); }
+function oa(ra) { if (ra || !T) { U = null; T = 1; S = ea(); V = W = 0; Y = -2; ja(); } else ka(); ma(); }
+function pa() { if (X) cancelAnimationFrame(X); X = 0; ja(); }
+Q.addEventListener("click", function (ra) { var sa = ra.target.closest ? ra.target.closest("[data-bi-fase]") : null; if (sa) na(+sa.getAttribute("data-bi-fase")); });
+Q.addEventListener("keydown", function (ra) { var sa = ra.key === "ArrowRight" ? 1 : (ra.key === "ArrowLeft" ? -1 : 0), ta; if (!sa) return; ra.preventDefault(); ta = (Math.max(0, Y) + sa + 5) % 5; na(ta); Q.children[ta].focus(); });
+R.addEventListener("click", function () { oa(true); });
+L.addEventListener("pointerenter", function () { aa = true; }); L.addEventListener("pointerleave", function () { aa = false; });
+function qa(ra) { var sa = O._bi, ta = O.getBoundingClientRect(), ua = sa && sa.m.montagem >= 1 ? N.faseEm(sa.v, (ra.clientX - ta.left) / sa.k, (ra.clientY - ta.top) / sa.k) : null; return ua ? N.FASES.indexOf(ua) : -1; }
+O.addEventListener("pointerdown", function (ra) { if (ra.button) return; Z = { x: ra.clientX, y: ra.clientY, az: V, el: W, andou: false }; try { O.setPointerCapture(ra.pointerId); } catch (sa) {} });
+O.addEventListener("pointermove", function (ra) {
+if (!Z) { O.style.cursor = qa(ra) >= 0 ? "pointer" : "grab"; return; }
+var sa = ra.clientX - Z.x, ta = ra.clientY - Z.y; if (Math.abs(sa) + Math.abs(ta) > 4) Z.andou = true;
+if (Z.andou) { O.style.cursor = "grabbing"; V = Z.az - sa * 0.5; W = Math.max(-18, Math.min(50, Z.el + ta * 0.35)); ma(); }
 });
-O.addEventListener("pointerup", function (ja) { var ka = Z, la; Z = null; if (ka && !ka.andou && (la = ia(ja)) >= 0) fa(la); });
+O.addEventListener("pointerup", function (ra) { var sa = Z, ta; Z = null; if (sa && !sa.andou && (ta = qa(ra)) >= 0) na(ta); });
 O.addEventListener("pointercancel", function () { Z = null; });
-if (a.ResizeObserver) { try { new a.ResizeObserver(function () { if (T) ea(); }).observe(O); } catch (ja) {} }
-document.addEventListener("visibilitychange", function () { if (!document.hidden && L.offsetParent && T) ea(); });
-return { tocar: ga, parar: ha, irPara: fa, estado: ba, pintar: ca };
+if (a.ResizeObserver) { try { new a.ResizeObserver(function () { if (T) ma(); }).observe(O); } catch (ra) {} }
+document.addEventListener("visibilitychange", function () { if (!document.hidden && L.offsetParent && T) { ka(); ma(); } });
+return { tocar: oa, parar: pa, irPara: na, estado: fa, pintar: ha };
 }
 function v(L) { return String(L == null ? "" : L).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function w(L, M, N) { return '<a href="' + v(L) + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + v(L) + '"' + (N ? ' class="' + N + '"' : "") + ">" + v(M) + "</a>"; }
