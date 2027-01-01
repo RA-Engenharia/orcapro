@@ -1,4 +1,4 @@
-/*RA:0d03307af8e84b30cd56637aa3e4aa0d:efdbfb7b2d5ea1003ff75b27fc7838ba*/
+/*RA:f6a1c8ff42c746e587256f0d6bc92eb5:1226abe6cb3bf5a474461d42ad81590f*/
 (function (a) {
 "use strict";
 function b() { return { v: [], f: [], l: [] }; }
@@ -470,7 +470,7 @@ for (ta = 0; ta < ra.v.length; ta += 3) { sa[0] = Math.min(sa[0], ra.v[ta]); sa[
 return sa;
 }
 var ka = ["Madeira", "Madeira clara", "Madeira freijó", "Madeira nogueira", "Madeira escura"], la = ["Laca branca", "Laca grafite", "Aço pintado cinza"],
-ma = ["Alumínio", "Alumínio branco", "Alumínio preto", "Alumínio bronze"], na = ["Vidro", "Vidro temperado", "Vidro fumê", "Vidro verde", "Vidro jateado"],
+ma = ["Alumínio", "Alumínio branco", "Alumínio preto", "Alumínio bronze"], na = ["Vidro", "Vidro incolor", "Vidro temperado", "Vidro fumê", "Vidro preto", "Vidro espelhado", "Vidro bronze", "Vidro azul", "Vidro verde", "Vidro jateado"],
 oa = ["Metal cromado", "Metal preto", "Latão"];
 function pa(ra, sa) {
 var ta = String(ra || "").toLowerCase(), ua = String(sa || "").toLowerCase();

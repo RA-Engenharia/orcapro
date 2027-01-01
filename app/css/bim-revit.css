@@ -1,4 +1,4 @@
-/*RA:062d534cefd497469e0b7251d32c1059:6cf5057eb9cdd9b1da84d9c082fd0c76*/
+/*RA:fab21abbb42064f83cef23194d37e4de:e2498620a86d1e9dec8f2a89bc4359f0*/
 .bim-revit {
   --rv-titulo-bg: #2f2f2f;
   --rv-titulo-tx: #f0f0f0;
@@ -1091,4 +1091,5 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg :is(path, rect, polygon):is([fill^="url(#d2-nm-alv"], [fill="#dcdcdc"], [fill="#efefef"]) { fill: var(--d2-papel); }
 .bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg .d2-p6-sobre[fill="url(#d2-nm-alv-s)"] { fill: none; }
 .bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg .d2-cota line[data-mm="0.3"] { shape-rendering: crispEdges; }
+.bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg .d2-cota-tx { paint-order: stroke; stroke: var(--d2-papel); stroke-width: 22px; stroke-linejoin: round; }
 .bim-revit[data-rv-tela-revit] .bim-tela-2d svg.d2-svg :is(.d2-titulo, .d2-norte, .d2-norte-c, .d2-norte-p, .d2-proj-legenda) { display: none; }

@@ -1,4 +1,4 @@
-/*RA:2f4199b74c5d62e2209bae3753cfbd93:b422018372e32dcb632a711230ad67b3*/
+/*RA:64fada28fb128317263415cc555e351c:bd8eca785ea52af3c32bc06137f240d5*/
 (function (a) {
 "use strict";
 var b = 96 / 25.4;
@@ -94,40 +94,45 @@ U._pz = Y;
 if (!Y) continue;
 Z = (aa ? a.BimAparencia.larguraPx(Y.b, Y.mm, R, $) : u(t(Y.b, Y.mm, R), $)) + "px";
 if (U._pzW !== Z) { U._pzW = Z; U.style.strokeWidth = Z; }
+if (U._pzT0 === undefined) { var ba = U.getAttribute("data-traco"); U._pzT0 = ba ? ba.split(/[\s,]+/).map(Number).filter(function (ta) { return ta >= 0; }) : null; U._pzMarca = !!(U._pzT0 && / d2-eixo /.test(" " + U.getAttribute("class") + " ") && U.parentNode && / d2-marca /.test(" " + U.parentNode.getAttribute("class") + " ")); }
+if (U._pzT0) {
+var ca = aa ? a.BimAparencia.tracoPx(U._pzMarca ? [2.38125, 1.5875] : U._pzT0.map(function (ta) { return ta * O / R; }), R, parseFloat(Z)) : "";
+if (U._pzD !== ca && (ca || U._pzD)) { U._pzD = ca; U.style.strokeDasharray = ca; U.style.strokeLinecap = ca ? "butt" : ""; }
 }
-var ba = M.querySelectorAll("pattern"), ca, da, ea, fa, ga, ha;
-for (T = 0; T < ba.length; T++) {
-ca = ba[T]; da = parseFloat(ca.getAttribute("width")); if (!(da > 0)) continue;
-ea = x(da * O);
-ha = ca.querySelector("rect[data-pz-tom]");
-if (!ha) {
-ha = M.ownerDocument.createElementNS(H, "rect");
-ha.setAttribute("data-pz-tom", "1"); ha.setAttribute("width", ca.getAttribute("width")); ha.setAttribute("height", ca.getAttribute("height") || ca.getAttribute("width"));
-ha.style.fill = "var(--d2-tinta,#000000)"; ha.setAttribute("fill-opacity", "0"); ha.setAttribute("stroke", "none");
-ca.insertBefore(ha, ca.firstChild);
 }
-if (ca._pzT === ea.tom && ca._pzL === ea.linha) continue;
-ca._pzT = ea.tom; ca._pzL = ea.linha;
-ha.setAttribute("fill-opacity", String(ea.tom));
-fa = ca.querySelectorAll("line, path");
-for (ga = 0; ga < fa.length; ga++) fa[ga].style.strokeOpacity = ea.linha;
+var da = M.querySelectorAll("pattern"), ea, fa, ga, ha, ia, ja;
+for (T = 0; T < da.length; T++) {
+ea = da[T]; fa = parseFloat(ea.getAttribute("width")); if (!(fa > 0)) continue;
+ga = x(fa * O);
+ja = ea.querySelector("rect[data-pz-tom]");
+if (!ja) {
+ja = M.ownerDocument.createElementNS(H, "rect");
+ja.setAttribute("data-pz-tom", "1"); ja.setAttribute("width", ea.getAttribute("width")); ja.setAttribute("height", ea.getAttribute("height") || ea.getAttribute("width"));
+ja.style.fill = "var(--d2-tinta,#000000)"; ja.setAttribute("fill-opacity", "0"); ja.setAttribute("stroke", "none");
+ea.insertBefore(ja, ea.firstChild);
 }
-var ia = M.querySelectorAll("text"), ja, ka, la, ma, na;
-for (T = 0; T < ia.length; T++) {
-ja = ia[T];
-ka = ja.getAttribute("data-pz-h");
-if (ka === null) {
-ma = ja.getAttribute("transform") || ""; na = /scale\(\s*([0-9.eE+-]+)/.exec(ma);
-ka = na ? 100 * parseFloat(na[1]) : parseFloat(ja.getAttribute("font-size")) || 0;
-ja.setAttribute("data-pz-h", String(ka));
+if (ea._pzT === ga.tom && ea._pzL === ga.linha) continue;
+ea._pzT = ga.tom; ea._pzL = ga.linha;
+ja.setAttribute("fill-opacity", String(ga.tom));
+ha = ea.querySelectorAll("line, path");
+for (ia = 0; ia < ha.length; ia++) ha[ia].style.strokeOpacity = ga.linha;
 }
-ka = parseFloat(ka); if (!(ka > 0)) continue;
-la = F(ka * O, ja.getAttribute("class"), N.modelo ? ka * 1000 / Q : 0);
-var oa = la.visivel ? "" : "none", pa = la.visivel && la.opacidade < 1 ? String(la.opacidade) : "";
-if (ja._pzD !== oa) { ja._pzD = oa; ja.style.display = oa; }
-if (ja._pzO !== pa) { ja._pzO = pa; ja.style.opacity = pa; }
+var ka = M.querySelectorAll("text"), la, ma, na, oa, pa;
+for (T = 0; T < ka.length; T++) {
+la = ka[T];
+ma = la.getAttribute("data-pz-h");
+if (ma === null) {
+oa = la.getAttribute("transform") || ""; pa = /scale\(\s*([0-9.eE+-]+)/.exec(oa);
+ma = pa ? 100 * parseFloat(pa[1]) : parseFloat(la.getAttribute("font-size")) || 0;
+la.setAttribute("data-pz-h", String(ma));
 }
-var qa = 2.4 * R < A ? "1" : ""; if ((M.getAttribute("data-pz-longe") || "") !== qa) { if (qa) M.setAttribute("data-pz-longe", "1"); else M.removeAttribute("data-pz-longe"); }
+ma = parseFloat(ma); if (!(ma > 0)) continue;
+na = F(ma * O, la.getAttribute("class"), N.modelo ? ma * 1000 / Q : 0);
+var qa = na.visivel ? "" : "none", ra = na.visivel && na.opacidade < 1 ? String(na.opacidade) : "";
+if (la._pzD !== qa) { la._pzD = qa; la.style.display = qa; }
+if (la._pzO !== ra) { la._pzO = ra; la.style.opacity = ra; }
+}
+var sa = 2.4 * R < A ? "1" : ""; if ((M.getAttribute("data-pz-longe") || "") !== sa) { if (sa) M.setAttribute("data-pz-longe", "1"); else M.removeAttribute("data-pz-longe"); }
 return true;
 }
 var L = { motor: G, aplicar: K };

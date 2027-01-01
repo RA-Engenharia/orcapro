@@ -1,4 +1,4 @@
-/*RA:7cc695f023700308545e9340125e19ab:d8220271e259634492f0bd8c78ee584d*/
+/*RA:fd6f329479468ab0104c8c85f7aac4ae:ffa988b1861de4499257398893ce47cf*/
 (function (a) {
 "use strict";
 var b = Math.PI, c = 90000, d = c;
@@ -729,26 +729,28 @@ Ba(ab, Math.max(0.001, bb.esp - Math.max(0.0015, bb.junta * 0.5)), 0.92);
 };
 ya.filete = function (ab) {
 var bb = ab.r, cb = ab.R, db = bb.larg, eb = bb.alt, fb = cb.area / (db * eb), gb = 0, hb = cb.y0, ib = ab.m("peca", bb.slug), jb = oa(bb.slug), kb = jb ? jb.m : 1;
-if (fb * 13 > d) { var lb = Math.min(1.7, Math.sqrt(fb * 13 / d)); db *= lb; eb *= lb; }
+var lb = (ab.op && ab.op.quinasX) || [], mb = (ab.op && ab.op.semQ) || ab.sem, nb = lb.length ? sa(bb, mb) : null;
+function ob(zb, Ab) { return lb.some(function (Bb) { return Bb[1] > 0 ? Ab > Bb[0] - 0.004 : zb < Bb[0] + 0.004; }); }
+if (fb * 13 > d) db *= Math.min(2.9, fb * 13 / d);
 while (hb < cb.y1 - 1e-4 && gb < 4000) {
-var mb = g(eb * 0.6, eb * 1.5, l(ab.sem, gb, 1, 61)); if (cb.y1 - hb - mb < eb * 0.45) mb = cb.y1 - hb;
-var nb = cb.u0 - db * 0.9 * l(ab.sem, gb, 2, 61), ob = 0;
-while (nb < cb.u1 - 1e-4) {
-var pb = db * g(0.35, 1.7, l(ab.sem, gb, ob, 62)), qb = gb * 4099 + ob * 131 + 17, rb = mb > eb * 1.02 && l(ab.sem, gb, ob, 63) < 0.34, sb = g(0.38, 0.62, l(ab.sem, gb, ob, 64));
-(rb ? [[hb, hb + mb * sb], [hb + mb * sb, hb + mb]] : [[hb, hb + mb]]).forEach(function (tb, ub) {
-var vb = qb + ub * 7, wb = 0.0007, xb = Q(wa(nb + wb, tb[0] + wb, nb + pb - wb, tb[1] - wb), cb); if (!xb.length) return;
+var pb = g(eb * 0.6, eb * 1.5, l(mb, gb, 1, 61)); if (cb.y1 - hb - pb < eb * 0.45) pb = cb.y1 - hb;
+var qb = cb.u0 - db * 0.9 * l(ab.sem, gb, 2, 61), rb = 0;
+while (qb < cb.u1 - 1e-4) {
+var sb = db * g(0.35, 1.7, l(ab.sem, gb, rb, 62)), tb = nb && ob(qb, qb + sb), ub = tb ? mb : ab.sem, vb = tb ? 977 : rb, wb = gb * 4099 + vb * 131 + 17, xb = pb > eb * 1.02 && l(ub, gb, vb, 63) < 0.34, yb = g(0.38, 0.62, l(ub, gb, vb, 64));
+(xb ? [[hb, hb + pb * yb], [hb + pb * yb, hb + pb]] : [[hb, hb + pb]]).forEach(function (zb, Ab) {
+var Bb = wb + Ab * 7, Cb = 0.0007, Db = Q(wa(qb + Cb, zb[0] + Cb, qb + sb - Cb, zb[1] - Cb), cb); if (!Db.length) return;
 ab.pecas++;
-var yb = bb.esp * g(0.42, 1, l(vb, 1, 7, 1)), zb = tb[1] - tb[0], Ab = (l(vb, 1, 7, 2) - 0.5) * 0.012 / pb, Bb = (l(vb, 1, 7, 3) - 0.5) * 0.14, Cb = nb + pb / 2, Db = (tb[0] + tb[1]) / 2, Eb = ab.T.de(vb), Fb = V(kb, 1, l(vb, 1, 7, 9) < 0.5 ? 0 : b, l(vb, 1, 7, 4), l(vb, 1, 7, 5));
-function Gb(Hb, Ib) { return Math.max(0.006, yb + Ab * (Hb - Cb) + Bb * (Ib - Db)); }
-xb.forEach(function (Hb) {
-ab.cont.push(Hb); var Ib = s(Hb), Jb = t(Hb), Kb = Ib[0] + (l(vb, 1, 7, 6) - 0.5) * 0.5 * (Jb[2] - Jb[0]), Lb = Ib[1] + (l(vb, 1, 7, 7) - 0.5) * 0.4 * (Jb[3] - Jb[1]);
-va(ib, Hb, Gb, [Kb, Lb], Gb(Kb, Lb) + g(0.0005, 0.0035, l(vb, 1, 7, 8)), Eb, Fb, 0.86);
-Hb.forEach(function (Mb, Nb) { var Ob = Hb[(Nb + 1) % Hb.length]; W(ib, Mb, Ob, Gb(Mb[0], Mb[1]), Gb(Ob[0], Ob[1]), 0, Eb, Fb, 0.72, 0.2); });
+var Eb = bb.esp * g(0.42, 1, l(Bb, 1, 7, 1)), Fb = zb[1] - zb[0], Gb = tb ? 0 : (l(Bb, 1, 7, 2) - 0.5) * 0.012 / sb, Hb = (l(Bb, 1, 7, 3) - 0.5) * 0.14, Ib = qb + sb / 2, Jb = (zb[0] + zb[1]) / 2, Kb = tb ? nb.de(Bb) : ab.T.de(Bb), Lb = V(kb, 1, l(Bb, 1, 7, 9) < 0.5 ? 0 : b, l(Bb, 1, 7, 4), l(Bb, 1, 7, 5));
+function Mb(Nb, Ob) { return Math.max(0.006, Eb + Gb * (Nb - Ib) + Hb * (Ob - Jb)); }
+Db.forEach(function (Nb) {
+ab.cont.push(Nb); var Ob = s(Nb), Pb = t(Nb), Qb = Ob[0] + (l(Bb, 1, 7, 6) - 0.5) * 0.5 * (Pb[2] - Pb[0]), Rb = Ob[1] + (l(Bb, 1, 7, 7) - 0.5) * 0.4 * (Pb[3] - Pb[1]);
+va(ib, Nb, Mb, [Qb, Rb], Mb(Qb, Rb) + g(0.0005, 0.0035, l(Bb, 1, 7, 8)), Kb, Lb, 0.86);
+Nb.forEach(function (Sb, Tb) { var Ub = Nb[(Tb + 1) % Nb.length]; W(ib, Sb, Ub, Mb(Sb[0], Sb[1]), Mb(Ub[0], Ub[1]), 0, Kb, Lb, 0.72, 0.2); });
 });
 });
-nb += pb; ob++;
+qb += sb; rb++;
 }
-hb += mb; gb++;
+hb += pb; gb++;
 }
 Ba(ab, 0.004, 0.6);
 };

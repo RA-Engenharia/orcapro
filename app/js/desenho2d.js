@@ -1,4 +1,4 @@
-/*RA:b7df54430f828debd25dc192bac5c62c:d1493d2a8d9125f1b06250a81311c082*/
+/*RA:aebaeb2a14f388328900f9e8d7241e20:10b4d4bcda10b2cf83c6aa2b2c763d1b*/
 (function (a) {
 "use strict";
 var b = {
@@ -7,24 +7,24 @@ media: { rotulo: "Média", corte: 1.89, vista: 0.68, cota: 0.68, marca: 0.68 },
 grossa: { rotulo: "Grossa", corte: 2.65, vista: 0.95, cota: 0.95, marca: 0.95 }
 };
 var c = { fina: 0.7, media: 1, grossa: 1.4 };
-function d(ld) { return c[ld] || 1; }
+function d(od) { return c[od] || 1; }
 var e = {
 hachura: "Hachura diagonal 45°", cruzada: "Hachura cruzada", concreto: "Concreto (pontos e triângulos)", tijolo: "Tijolo",
 cinza: "Cinza sólido", preto: "Preto sólido", vazio: "Branco (vazio, só contorno)", solido: "Sólido escuro"
 };
 var f = { solido: "#3a3a3a", preto: "#111111", cinza: "#cfd3d8" };
 var g = { hachura: "d2-hach", cruzada: "d2-hach-x", concreto: "d2-hach-c", tijolo: "d2-hach-t" };
-function h(ld, md) {
-var nd = "#000000", od = function (pd) { return ia(pd * md); };
-if (ld === "cruzada") return '<pattern id="d2-hach-x" patternUnits="userSpaceOnUse" width="' + od(2.4) + '" height="' + od(2.4) + '" patternTransform="rotate(45)">' +
-'<line x1="0" y1="0" x2="0" y2="' + od(2.4) + '" stroke="' + nd + '" stroke-width="' + od(0.16) + '"/><line x1="0" y1="0" x2="' + od(2.4) + '" y2="0" stroke="' + nd + '" stroke-width="' + od(0.16) + '"/></pattern>';
-if (ld === "concreto") return '<pattern id="d2-hach-c" patternUnits="userSpaceOnUse" width="' + od(4) + '" height="' + od(4) + '">' +
-'<circle cx="' + od(0.9) + '" cy="' + od(1.1) + '" r="' + od(0.22) + '" fill="' + nd + '"/><circle cx="' + od(3.1) + '" cy="' + od(3) + '" r="' + od(0.18) + '" fill="' + nd + '"/>' +
-'<polygon points="' + od(2.5) + "," + od(0.5) + " " + od(3.4) + "," + od(1.5) + " " + od(1.9) + "," + od(1.6) + '" fill="none" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/>' +
-'<polygon points="' + od(0.6) + "," + od(2.6) + " " + od(1.5) + "," + od(2.4) + " " + od(1.1) + "," + od(3.5) + '" fill="none" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/></pattern>';
-if (ld === "tijolo") return '<pattern id="d2-hach-t" patternUnits="userSpaceOnUse" width="' + od(4) + '" height="' + od(2.4) + '">' +
-'<line x1="0" y1="0" x2="' + od(4) + '" y2="0" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/><line x1="0" y1="' + od(1.2) + '" x2="' + od(4) + '" y2="' + od(1.2) + '" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/>' +
-'<line x1="0" y1="0" x2="0" y2="' + od(1.2) + '" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/><line x1="' + od(2) + '" y1="' + od(1.2) + '" x2="' + od(2) + '" y2="' + od(2.4) + '" stroke="' + nd + '" stroke-width="' + od(0.14) + '"/></pattern>';
+function h(od, pd) {
+var qd = "#000000", rd = function (sd) { return ia(sd * pd); };
+if (od === "cruzada") return '<pattern id="d2-hach-x" patternUnits="userSpaceOnUse" width="' + rd(2.4) + '" height="' + rd(2.4) + '" patternTransform="rotate(45)">' +
+'<line x1="0" y1="0" x2="0" y2="' + rd(2.4) + '" stroke="' + qd + '" stroke-width="' + rd(0.16) + '"/><line x1="0" y1="0" x2="' + rd(2.4) + '" y2="0" stroke="' + qd + '" stroke-width="' + rd(0.16) + '"/></pattern>';
+if (od === "concreto") return '<pattern id="d2-hach-c" patternUnits="userSpaceOnUse" width="' + rd(4) + '" height="' + rd(4) + '">' +
+'<circle cx="' + rd(0.9) + '" cy="' + rd(1.1) + '" r="' + rd(0.22) + '" fill="' + qd + '"/><circle cx="' + rd(3.1) + '" cy="' + rd(3) + '" r="' + rd(0.18) + '" fill="' + qd + '"/>' +
+'<polygon points="' + rd(2.5) + "," + rd(0.5) + " " + rd(3.4) + "," + rd(1.5) + " " + rd(1.9) + "," + rd(1.6) + '" fill="none" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/>' +
+'<polygon points="' + rd(0.6) + "," + rd(2.6) + " " + rd(1.5) + "," + rd(2.4) + " " + rd(1.1) + "," + rd(3.5) + '" fill="none" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/></pattern>';
+if (od === "tijolo") return '<pattern id="d2-hach-t" patternUnits="userSpaceOnUse" width="' + rd(4) + '" height="' + rd(2.4) + '">' +
+'<line x1="0" y1="0" x2="' + rd(4) + '" y2="0" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/><line x1="0" y1="' + rd(1.2) + '" x2="' + rd(4) + '" y2="' + rd(1.2) + '" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/>' +
+'<line x1="0" y1="0" x2="0" y2="' + rd(1.2) + '" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/><line x1="' + rd(2) + '" y1="' + rd(1.2) + '" x2="' + rd(2) + '" y2="' + rd(2.4) + '" stroke="' + qd + '" stroke-width="' + rd(0.14) + '"/></pattern>';
 return "";
 }
 var i = {
@@ -34,53 +34,53 @@ preta: { rotulo: "Preto cheio", alv: "#1c1c1c", risco: null, conc: "#1c1c1c", al
 branca: { rotulo: "Branca com hachura fina", alv: "#ffffff", risco: "#5a5a5a", conc: "#a6a6a6", alvMt: "#ffffff", concMt: "#e2e2e2" }
 };
 var j = { alvenaria: 1, bloco: 1, celular: 1 }, k = { concreto: 1 }, l = { argamassa: 1, ceramica: 1 }, m = 1.6 , n = 0.13, o = 50, p = 25;
-function q(ld, md, nd) {
-var od = ld && i[ld.parede]; if (!od) return null;
-if (k[md]) return { cor: nd ? od.concMt : od.conc, risco: null };
-if (!j[md]) return null;
-return { cor: nd ? od.alvMt : od.alv, risco: !nd && od.risco && ld.escala <= o ? od.risco : null };
+function q(od, pd, qd) {
+var rd = od && i[od.parede]; if (!rd) return null;
+if (k[pd]) return { cor: qd ? rd.concMt : rd.conc, risco: null };
+if (!j[pd]) return null;
+return { cor: qd ? rd.alvMt : rd.alv, risco: !qd && rd.risco && od.escala <= o ? rd.risco : null };
 }
-function r(ld, md, nd, od) {
-if (!nd || nd.corCat || nd.corPreench || O(md).cam) return null; if (md.corteForcado && /wall|parede/i.test(od)) return null;
-return q(md, nd.preench, nd.meioTom || (ld.tipo === "planta" && !/column|pilar|wall/i.test(od)));
+function r(od, pd, qd, rd) {
+if (!qd || qd.corCat || qd.corPreench || O(pd).cam) return null; if (pd.corteForcado && /wall|parede/i.test(rd)) return null;
+return q(pd, qd.preench, qd.meioTom || (od.tipo === "planta" && !/column|pilar|wall/i.test(rd)));
 }
-function s(ld) { return ld.risco ? "url(#d2-nm-alv)" : ld.cor; }
-function t(ld, md) {
-var nd = q(ld, "alvenaria"); if (!nd || !nd.risco) return "";
-var od = ia(m * md);
-return '<pattern id="d2-nm-alv" patternUnits="userSpaceOnUse" width="' + od + '" height="' + od + '" patternTransform="rotate(45)"><rect width="' + od + '" height="' + od + '" fill="' + nd.cor + '"/>' +
-'<line x1="0" y1="0" x2="0" y2="' + od + '" stroke="' + nd.risco + '" stroke-width="' + ia(n * md) + '" style="stroke:' + nd.risco + '"/></pattern>' +
-'<pattern id="d2-nm-alv-s" patternUnits="userSpaceOnUse" width="' + od + '" height="' + od + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + od + '" stroke="' + nd.risco + '" stroke-width="' + ia(n * md) + '" style="stroke:' + nd.risco + '"/></pattern>';
+function s(od) { return od.risco ? "url(#d2-nm-alv)" : od.cor; }
+function t(od, pd) {
+var qd = q(od, "alvenaria"); if (!qd || !qd.risco) return "";
+var rd = ia(m * pd);
+return '<pattern id="d2-nm-alv" patternUnits="userSpaceOnUse" width="' + rd + '" height="' + rd + '" patternTransform="rotate(45)"><rect width="' + rd + '" height="' + rd + '" fill="' + qd.cor + '"/>' +
+'<line x1="0" y1="0" x2="0" y2="' + rd + '" stroke="' + qd.risco + '" stroke-width="' + ia(n * pd) + '" style="stroke:' + qd.risco + '"/></pattern>' +
+'<pattern id="d2-nm-alv-s" patternUnits="userSpaceOnUse" width="' + rd + '" height="' + rd + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + rd + '" stroke="' + qd.risco + '" stroke-width="' + ia(n * pd) + '" style="stroke:' + qd.risco + '"/></pattern>';
 }
-function u(ld, md) {
-if (!md || !i[md.parede] || O(md).cam) return null;
-var nd = { resto: [], corpos: [], uniao: [] };
-ld.forEach(function (od) {
-var pd = (od.itens || []).filter(function (sd) { return sd.k === "camada" && sd.hach !== "fino"; }), qd = null;
-pd.forEach(function (sd) { if (!qd && (j[sd.hach] || k[sd.hach])) qd = k[sd.hach] ? "concreto" : "alvenaria"; });
-if (!qd || !pd.every(function (sd) { return j[sd.hach] || k[sd.hach] || l[sd.hach]; })) { nd.resto.push(od); nd.uniao.push(od); return; }
-var rd = md.escala > p;
-pd.forEach(function (sd) { if (rd || !l[sd.hach]) nd.corpos.push({ id: od.id, mat: l[sd.hach] || j[sd.hach] ? (l[sd.hach] ? qd : "alvenaria") : "concreto", pts: sd.pts }); });
-if (!rd) nd.resto.push({ id: od.id, camadas: od.camadas, itens: (od.itens || []).filter(function (sd) { return !(j[sd.hach] || k[sd.hach]); }) });
-nd.uniao.push({ itens: pd.map(function (sd) { var td = {}; Object.keys(sd).forEach(function (ud) { td[ud] = sd[ud]; }); if (rd) { td.camada = "corpo"; td.hach = qd; } return td; }) });
+function u(od, pd) {
+if (!pd || !i[pd.parede] || O(pd).cam) return null;
+var qd = { resto: [], corpos: [], uniao: [] };
+od.forEach(function (rd) {
+var sd = (rd.itens || []).filter(function (vd) { return vd.k === "camada" && vd.hach !== "fino"; }), td = null;
+sd.forEach(function (vd) { if (!td && (j[vd.hach] || k[vd.hach])) td = k[vd.hach] ? "concreto" : "alvenaria"; });
+if (!td || !sd.every(function (vd) { return j[vd.hach] || k[vd.hach] || l[vd.hach]; })) { qd.resto.push(rd); qd.uniao.push(rd); return; }
+var ud = pd.escala > p;
+sd.forEach(function (vd) { if (ud || !l[vd.hach]) qd.corpos.push({ id: rd.id, mat: l[vd.hach] || j[vd.hach] ? (l[vd.hach] ? td : "alvenaria") : "concreto", pts: vd.pts }); });
+if (!ud) qd.resto.push({ id: rd.id, camadas: rd.camadas, itens: (rd.itens || []).filter(function (vd) { return !(j[vd.hach] || k[vd.hach]); }) });
+qd.uniao.push({ itens: sd.map(function (vd) { var wd = {}; Object.keys(vd).forEach(function (xd) { wd[xd] = vd[xd]; }); if (ud) { wd.camada = "corpo"; wd.hach = td; } return wd; }) });
 });
-if (md.escala > p) gb(nd);
-return nd;
+if (pd.escala > p) gb(qd);
+return qd;
 }
-function v(ld) { return f[ld] || (g[ld] ? "url(#" + g[ld] + ")" : "none"); }
+function v(od) { return f[od] || (g[od] ? "url(#" + g[od] + ")" : "none"); }
 var w = [["", "Padrão (preto)"], ["#111111", "Preto"], ["#d00000", "Vermelho"], ["#0b5fff", "Azul"], ["#1f8a3b", "Verde"]];
-function x(ld) {
-var md = w.map(function (od) { return { id: od[0], rotulo: od[1] }; }), nd = String(ld || "").toLowerCase();
-if (nd && !md.some(function (od) { return od.id === nd; })) md.push({ id: nd, rotulo: "Personalizada (" + nd + ")" });
-return md;
+function x(od) {
+var pd = w.map(function (rd) { return { id: rd[0], rotulo: rd[1] }; }), qd = String(od || "").toLowerCase();
+if (qd && !pd.some(function (rd) { return rd.id === qd; })) pd.push({ id: qd, rotulo: "Personalizada (" + qd + ")" });
+return pd;
 }
-function y(ld, md) {
+function y(od, pd) {
 if (typeof document === "undefined") return false;
-var nd = document.createElement("input"); nd.type = "color"; nd.value = /^#[0-9a-fA-F]{6}$/.test(String(ld || "")) ? ld : "#d00000";
-nd.style.cssText = "position:fixed;left:-100px;top:-100px;opacity:0";
-nd.addEventListener("change", function () { try { md(String(nd.value).toLowerCase()); } finally { if (nd.parentNode) nd.parentNode.removeChild(nd); } });
-nd.addEventListener("blur", function () { setTimeout(function () { if (nd.parentNode) nd.parentNode.removeChild(nd); }, 400); });
-document.body.appendChild(nd); nd.click(); return true;
+var qd = document.createElement("input"); qd.type = "color"; qd.value = /^#[0-9a-fA-F]{6}$/.test(String(od || "")) ? od : "#d00000";
+qd.style.cssText = "position:fixed;left:-100px;top:-100px;opacity:0";
+qd.addEventListener("change", function () { try { pd(String(qd.value).toLowerCase()); } finally { if (qd.parentNode) qd.parentNode.removeChild(qd); } });
+qd.addEventListener("blur", function () { setTimeout(function () { if (qd.parentNode) qd.parentNode.removeChild(qd); }, 400); });
+document.body.appendChild(qd); qd.click(); return true;
 }
 var z = { obliquo: "Traço oblíquo", seta: "Seta", ponto: "Ponto" };
 var A = { m: "metros (3,45)", cm: "centímetros (345)", mm: "milímetros (3450)" };
@@ -101,14 +101,14 @@ legenda: false, pisoHachura: "#333333"
 var G = { arq: { cam: 1, etq: 1 }, caderno: { cam: 1, etq: 1, cota: 1 }, exec: { cam: 1, etq: 1, cota: 1 }, piso: { piso: 1 }, "corte-exec": { cota: 1 } };
 var H = "#c50606", I = ["#d7d7d7", "#9a9a9a", "#555555"], J = "#ff8000", K = "#e9e9e9";
 var L = 3.7795, M = 0.13 * L, N = 0.5 * L;
-function O(ld) { var md = (ld && G[ld.estiloVista]) || {}; return ld && ld.visual ? (md.piso ? { piso: 1 } : {}) : md; }
+function O(od) { var pd = (od && G[od.estiloVista]) || {}; return od && od.visual ? (pd.piso ? { piso: 1 } : {}) : pd; }
 var P = null, Q = 1;
 function R() {
 if (a.BimVisual) return a.BimVisual;
-if (typeof window === "undefined" && typeof require === "function") { try { return require("./bimvisual.js"); } catch (ld) { return null; } }
+if (typeof window === "undefined" && typeof require === "function") { try { return require("./bimvisual.js"); } catch (od) { return null; } }
 return null;
 }
-function S(ld) { var md = ld && ld.visual ? R() : null; var nd = md && md.ler ? md.ler(ld.visual, ld.visualTipo, ld.visualTudo) : null; return nd && +ld.letraMin > 0 ? md.comLetra(nd, +ld.letraMin) : nd; }
+function S(od) { var pd = od && od.visual ? R() : null; var qd = pd && pd.ler ? pd.ler(od.visual, od.visualTipo, od.visualTudo) : null; return qd && +od.letraMin > 0 ? pd.comLetra(qd, +od.letraMin) : qd; }
 var T = /^(IFC(WALL|COLUMN|BEAM|SLAB|ROOF|STAIR|RAMP|RAILING|FOOTING|PILE|MEMBER|PLATE|CURTAINWALL|DOOR|WINDOW|COVERING|BUILDINGELEMENTPART)|PAREDE|PILAR|VIGA|LAJE)/i;
 function U() {
 return { escala: 50, pena: "media", preenchimento: "hachura", cotas: true, marcaCota: "obliquo",
@@ -119,1736 +119,1744 @@ corteForcado: false,
 corCotas: "",
 niveisOcultos: [] };
 }
-function V(ld) {
-var md = U(), nd = {};
-Object.keys(md).forEach(function (rd) { nd[rd] = (ld && ld[rd] != null) ? ld[rd] : md[rd]; });
-if (!b[nd.pena]) nd.pena = "media";
-if (!e[nd.preenchimento]) nd.preenchimento = "hachura";
-if (!z[nd.marcaCota]) nd.marcaCota = "obliquo";
-if (!A[nd.unidade]) nd.unidade = "m";
-nd.escala = Math.max(1, +nd.escala || 50);
-nd.textoCota = Math.max(1, Math.min(6, +nd.textoCota || 3));
-nd.casas = Math.max(0, Math.min(3, Math.round(+nd.casas)));
-if (isNaN(nd.casas)) nd.casas = 2;
-nd.cotas = !!nd.cotas; nd.cotaParcial = !!nd.cotaParcial; nd.niveis = !!nd.niveis; nd.marcasCorte = !!nd.marcasCorte; nd.titulo = !!nd.titulo;
-nd.identAmbiente = nd.identAmbiente !== false && nd.identAmbiente !== "false";
-if (!C[nd.esquemaCores]) nd.esquemaCores = "nenhum";
-if (!D[nd.convencao]) nd.convencao = "padrao";
-if (nd.convencao === "padrao") delete nd.convencao;
-if (ld && +ld.letraMin > 0) { nd.letraMin = Math.min(6, +ld.letraMin); nd.textoCota = Math.max(nd.textoCota, nd.letraMin); }
-if (ld && i[ld.parede]) nd.parede = ld.parede;
-if (ld && ld.grafico) nd.grafico = 1;
-nd.corteForcado = nd.corteForcado === true || nd.corteForcado === "true"; if (!nd.corteForcado) delete nd.corteForcado;
-nd.corCotas = /^#[0-9a-fA-F]{6}$/.test(String(nd.corCotas || "")) ? String(nd.corCotas).toLowerCase() : ""; if (!nd.corCotas) delete nd.corCotas;
-nd.niveisOcultos = Array.isArray(nd.niveisOcultos) ? nd.niveisOcultos.filter(function (rd) { return typeof rd === "string" && rd; }).slice(0, 400) : []; if (!nd.niveisOcultos.length) delete nd.niveisOcultos;
-if (ld && G[ld.estiloVista]) nd.estiloVista = ld.estiloVista;
-if (ld && ld.estiloEscolhido === true) nd.estiloEscolhido = true;
-if (ld && (ld.caimentoTelha === true || ld.caimentoTelha === false)) nd.caimentoTelha = ld.caimentoTelha;
-if (ld && (ld.blocosPlanta === "1" || ld.blocosPlanta === "2" || ld.blocosPlanta === "12")) nd.blocosPlanta = ld.blocosPlanta;
-if (ld && (ld.blocosCotas === true || ld.blocosCotas === "sim")) nd.blocosCotas = true;
-if (ld && (ld.blocosGraute === true || ld.blocosGraute === "sim")) nd.blocosGraute = true;
-if (ld && (ld.telaAmarracao === false || ld.telaAmarracao === "nao")) nd.telaAmarracao = false;
-if (ld && (ld.alvMontagem === true || ld.alvMontagem === "true" || ld.alvMontagem === "sim")) nd.alvMontagem = true;
-if (ld && (ld.marcaEsquadrias === true || ld.marcaEsquadrias === false)) nd.marcaEsquadrias = ld.marcaEsquadrias;
-if (ld && (ld.setaEscoamento === true || ld.setaEscoamento === false)) nd.setaEscoamento = ld.setaEscoamento;
-if (ld && (ld.cotaFundo === true || ld.cotaFundo === false)) nd.cotaFundo = ld.cotaFundo;
-if (ld && ld.visual) {
-var od = R();
-if (od && od.existe(ld.visual)) {
-nd.visual = ld.visual; nd.visualTipo = { planta: 1, corte: 1, elevacao: 1 }[ld.visualTipo] ? ld.visualTipo : "planta"; if (ld.visualTudo === true) nd.visualTudo = true; if (ld.visualCotas === true || ld.visualCotas === false) nd.visualCotas = ld.visualCotas;
-var pd = od.ler(nd.visual, nd.visualTipo), qd = "visual:" + nd.visual; i[qd] = od.parede(pd); nd.parede = qd; nd.grafico = 1; delete nd.corteForcado;
-nd.corCotas = pd.cota.cor; nd.marcaCota = pd.cota.marca; nd.textoCota = Math.max(pd.cota.texto, nd.letraMin || 0); if (pd.cota.unidade) { nd.unidade = pd.cota.unidade; nd.casas = pd.cota.casas != null ? pd.cota.casas : nd.casas; }
-if (!(nd.visualCotas != null ? nd.visualCotas : pd.cota.ver)) nd.cotas = false; if (!(nd.visualCotas != null ? nd.visualCotas : pd.nivel.ver)) nd.niveis = false;
+function V(od) {
+var pd = U(), qd = {};
+Object.keys(pd).forEach(function (ud) { qd[ud] = (od && od[ud] != null) ? od[ud] : pd[ud]; });
+if (!b[qd.pena]) qd.pena = "media";
+if (!e[qd.preenchimento]) qd.preenchimento = "hachura";
+if (!z[qd.marcaCota]) qd.marcaCota = "obliquo";
+if (!A[qd.unidade]) qd.unidade = "m";
+qd.escala = Math.max(1, +qd.escala || 50);
+qd.textoCota = Math.max(1, Math.min(6, +qd.textoCota || 3));
+qd.casas = Math.max(0, Math.min(3, Math.round(+qd.casas)));
+if (isNaN(qd.casas)) qd.casas = 2;
+qd.cotas = !!qd.cotas; qd.cotaParcial = !!qd.cotaParcial; qd.niveis = !!qd.niveis; qd.marcasCorte = !!qd.marcasCorte; qd.titulo = !!qd.titulo;
+qd.identAmbiente = qd.identAmbiente !== false && qd.identAmbiente !== "false";
+if (!C[qd.esquemaCores]) qd.esquemaCores = "nenhum";
+if (!D[qd.convencao]) qd.convencao = "padrao";
+if (qd.convencao === "padrao") delete qd.convencao;
+if (od && +od.letraMin > 0) { qd.letraMin = Math.min(6, +od.letraMin); qd.textoCota = Math.max(qd.textoCota, qd.letraMin); }
+if (od && i[od.parede]) qd.parede = od.parede;
+if (od && +od.afastaCota > 0) { qd.afastaCota = +od.afastaCota; qd.penaCotaMm = +od.penaCotaMm || 0.18; qd.penaTiqueMm = +od.penaTiqueMm || 0.18; }
+if (od && od.grafico) qd.grafico = 1;
+qd.corteForcado = qd.corteForcado === true || qd.corteForcado === "true"; if (!qd.corteForcado) delete qd.corteForcado;
+qd.corCotas = /^#[0-9a-fA-F]{6}$/.test(String(qd.corCotas || "")) ? String(qd.corCotas).toLowerCase() : ""; if (!qd.corCotas) delete qd.corCotas;
+qd.niveisOcultos = Array.isArray(qd.niveisOcultos) ? qd.niveisOcultos.filter(function (ud) { return typeof ud === "string" && ud; }).slice(0, 400) : []; if (!qd.niveisOcultos.length) delete qd.niveisOcultos;
+if (od && G[od.estiloVista]) qd.estiloVista = od.estiloVista;
+if (od && od.estiloEscolhido === true) qd.estiloEscolhido = true;
+if (od && (od.caimentoTelha === true || od.caimentoTelha === false)) qd.caimentoTelha = od.caimentoTelha;
+if (od && (od.blocosPlanta === "1" || od.blocosPlanta === "2" || od.blocosPlanta === "12")) qd.blocosPlanta = od.blocosPlanta;
+if (od && (od.blocosCotas === true || od.blocosCotas === "sim")) qd.blocosCotas = true;
+if (od && (od.blocosGraute === true || od.blocosGraute === "sim")) qd.blocosGraute = true;
+if (od && (od.telaAmarracao === false || od.telaAmarracao === "nao")) qd.telaAmarracao = false;
+if (od && (od.alvMontagem === true || od.alvMontagem === "true" || od.alvMontagem === "sim")) qd.alvMontagem = true;
+if (od && (od.marcaEsquadrias === true || od.marcaEsquadrias === false)) qd.marcaEsquadrias = od.marcaEsquadrias;
+if (od && (od.setaEscoamento === true || od.setaEscoamento === false)) qd.setaEscoamento = od.setaEscoamento;
+if (od && (od.cotaFundo === true || od.cotaFundo === false)) qd.cotaFundo = od.cotaFundo;
+if (od && od.visual) {
+var rd = R();
+if (rd && rd.existe(od.visual)) {
+qd.visual = od.visual; qd.visualTipo = { planta: 1, corte: 1, elevacao: 1 }[od.visualTipo] ? od.visualTipo : "planta"; if (od.visualTudo === true) qd.visualTudo = true; if (od.visualCotas === true || od.visualCotas === false) qd.visualCotas = od.visualCotas;
+var sd = rd.ler(qd.visual, qd.visualTipo), td = "visual:" + qd.visual; i[td] = rd.parede(sd); qd.parede = td; qd.grafico = 1; delete qd.corteForcado;
+qd.corCotas = sd.cota.cor; qd.marcaCota = sd.cota.marca; qd.textoCota = Math.max(sd.cota.texto, qd.letraMin || 0); if (sd.cota.unidade) { qd.unidade = sd.cota.unidade; qd.casas = sd.cota.casas != null ? sd.cota.casas : qd.casas; }
+if (!(qd.visualCotas != null ? qd.visualCotas : sd.cota.ver)) qd.cotas = false; if (!(qd.visualCotas != null ? qd.visualCotas : sd.nivel.ver)) qd.niveis = false;
 }
 }
-["eleComoProjeto", "eleEletrodutos", "eleFiacao", "eleTextos"].forEach(function (rd) { if (ld && (ld[rd] === true || ld[rd] === false)) nd[rd] = ld[rd]; });
-return nd;
-}
-function W(ld, md) { return ld && ld.letraMin > md ? ld.letraMin : md; }
-function X(ld, md, nd) { return ld && ld.letraMin > nd ? ld.letraMin * 0.358 : md; }
-function Y(ld, md) {
-var nd = (Math.round(ld * Math.pow(10, md)) / Math.pow(10, md)).toFixed(md);
-var od = nd.charAt(0) === "-"; if (od) nd = nd.slice(1);
-var pd = nd.split("."), qd = pd[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-return (od ? "-" : "") + qd + (pd[1] ? "," + pd[1] : "");
-}
-function Z(ld, md) {
-var nd = V(md);
-if (nd.unidade === "cm") return Y(ld * 100, nd.casas > 1 ? 0 : nd.casas);
-if (nd.unidade === "mm") return Y(ld * 1000, 0);
-return Y(ld, nd.casas);
-}
-function _(ld) { return (ld > 0.0005 ? "+" : ld < -0.0005 ? "" : "±") + Y(Math.abs(ld) < 0.0005 ? 0 : ld, 2); }
-function $(ld, md) {
-var nd = ld.slice().sort(function (qd, rd) { return qd - rd; }), od = [], pd = [];
-nd.forEach(function (qd) {
-if (pd.length && qd - pd[pd.length - 1] > md) { od.push(aa(pd)); pd = []; }
-pd.push(qd);
-});
-if (pd.length) od.push(aa(pd));
-return od;
-}
-function aa(ld) { var md = 0; ld.forEach(function (nd) { md += nd; }); return md / ld.length; }
-function ba(ld) {
-var md = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-function nd(od, pd) { if (od < md.x0) md.x0 = od; if (od > md.x1) md.x1 = od; if (pd < md.y0) md.y0 = pd; if (pd > md.y1) md.y1 = pd; }
-(ld.cortes || []).forEach(function (od) { (od.pts || []).forEach(function (pd) { nd(pd[0], pd[1]); }); });
-(ld.linhas || []).forEach(function (od) { nd(od[0], od[1]); nd(od[2], od[3]); });
-(ld.portas || []).forEach(function (od) { rb(od).forEach(function (pd) { nd(pd[0], pd[1]); }); });
-(ld.acima || []).forEach(function (od) {
-if (!od) return;
-(od.pts || []).forEach(function (pd) { nd(pd[0], pd[1]); });
-(od.segs || []).forEach(function (pd) { nd(pd[0], pd[1]); nd(pd[2], pd[3]); });
-});
-if (md.x0 === Infinity) return null;
-return md;
-}
-function ca(ld, md, nd, od) {
-var pd = [], qd = nd ? (ba({ cortes: ld.cortes }) || ba(ld)) : null, rd = od || 0.8;
-(ld.cortes || []).forEach(function (sd) {
-if (qd) {
-var td = Infinity, ud = -Infinity, vd = Infinity, wd = -Infinity;
-(sd.pts || []).forEach(function (Gd) { if (Gd[0] < vd) vd = Gd[0]; if (Gd[0] > wd) wd = Gd[0]; if (Gd[1] < td) td = Gd[1]; if (Gd[1] > ud) ud = Gd[1]; });
-if (nd === "cima" && td > qd.y0 + rd) return;
-if (nd === "baixo" && ud < qd.y1 - rd) return;
-if (nd === "esq" && vd > qd.x0 + rd) return;
-if (nd === "dir" && wd < qd.x1 - rd) return;
-}
-var xd = sd.pts || [], yd = xd.length, zd = sd.fechado ? yd : yd - 1;
-for (var Ad = 0; Ad < zd; Ad++) {
-var Bd = xd[Ad], Cd = xd[(Ad + 1) % yd];
-var Dd = Math.abs(Cd[0] - Bd[0]), Ed = Math.abs(Cd[1] - Bd[1]), Fd = Math.sqrt(Dd * Dd + Ed * Ed);
-if (Fd < 0.05) continue;
-if (md === "x" && Dd < 0.012) pd.push((Bd[0] + Cd[0]) / 2);
-if (md === "y" && Ed < 0.012) pd.push((Bd[1] + Cd[1]) / 2);
-}
-});
-return $(pd, 0.015);
-}
-var da = 10;
-function ea(ld) {
-var md = ld.map(function (wd) {
-var xd = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-(wd.pts || []).forEach(function (yd) { if (yd[0] < xd.x0) xd.x0 = yd[0]; if (yd[0] > xd.x1) xd.x1 = yd[0]; if (yd[1] < xd.y0) xd.y0 = yd[1]; if (yd[1] > xd.y1) xd.y1 = yd[1]; });
-return xd;
-}), nd = md.map(function (wd, xd) { return xd; });
-function od(wd) { while (nd[wd] !== wd) { nd[wd] = nd[nd[wd]]; wd = nd[wd]; } return wd; }
-var pd = md.map(function (wd, xd) { return xd; }).filter(function (wd) { return md[wd].x0 !== Infinity; }).sort(function (wd, xd) { return md[wd].x0 - md[xd].x0; });
-for (var qd = 0; qd < pd.length; qd++) {
-var rd = pd[qd];
-for (var sd = qd + 1; sd < pd.length; sd++) {
-var td = pd[sd];
-if (md[td].x0 - da > md[rd].x1) break;
-if (md[rd].y0 - da <= md[td].y1 && md[td].y0 - da <= md[rd].y1) nd[od(td)] = od(rd);
-}
-}
-var ud = {}, vd = [];
-ld.forEach(function (wd, xd) { if (md[xd].x0 === Infinity) return; var yd = od(xd); if (!ud[yd]) { ud[yd] = []; vd.push(ud[yd]); } ud[yd].push(wd); });
-return vd;
-}
-function fa(ld, md) {
-var nd = { x0: md.x0, y0: md.y0, x1: md.x1, y1: md.y1 }, od = da / 2;
-function pd(qd) {
-var rd = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-qd.forEach(function (sd) { if (sd[0] < rd.x0) rd.x0 = sd[0]; if (sd[0] > rd.x1) rd.x1 = sd[0]; if (sd[1] < rd.y0) rd.y0 = sd[1]; if (sd[1] > rd.y1) rd.y1 = sd[1]; });
-if (rd.x0 === Infinity || rd.x0 > md.x1 + od || rd.x1 < md.x0 - od || rd.y0 > md.y1 + od || rd.y1 < md.y0 - od) return;
-if (rd.x0 < nd.x0) nd.x0 = rd.x0; if (rd.x1 > nd.x1) nd.x1 = rd.x1; if (rd.y0 < nd.y0) nd.y0 = rd.y0; if (rd.y1 > nd.y1) nd.y1 = rd.y1;
-}
-(ld.linhas || []).forEach(function (qd) { if (qd) pd([[qd[0], qd[1]], [qd[2], qd[3]]]); });
-(ld.portas || []).forEach(function (qd) { pd(rb(qd)); });
-(ld.acima || []).forEach(function (qd) {
-if (!qd) return;
-var rd = (qd.pts || []).slice(); (qd.segs || []).forEach(function (sd) { rd.push([sd[0], sd[1]], [sd[2], sd[3]]); });
-pd(rd);
-});
-return nd;
-}
-function ga(ld, md, nd) {
-var od = V(md), pd = ba(ld), qd = [];
-if (!pd || !od.cotas) return qd;
-if (ld.detalhe) return qd;
-var rd = [], sd = nd || (Ha(ld, od) ? Ga(ld.esquadrias, ld.portas, od.escala / 1000, ld.cortes, od) : []);
-sd.forEach(function (Ld, Md) { var Nd = wa(ld.esquadrias[Md] && ld.esquadrias[Md].off); Ld.caixas.forEach(function (Od) { rd.push([Od[0] + Nd.dx, Od[1] + Nd.dz, Od[2] + Nd.dx, Od[3] + Nd.dz]); }); });
-var td = function (Ld) { return !!(Ld && (Ld.inst || (Ld.k && String(Ld.k).indexOf("|inst:") >= 0))); };
-var ud = function (Ld) { return td(Ld) || (!!Ld && /^IFC(DOOR|WINDOW)/i.test(String(Ld.ifc || Ld.t || ""))); };
-if ((ld.cortes || []).some(ud)) { var vd = ld; ld = {}; Object.keys(vd).forEach(function (Ld) { ld[Ld] = vd[Ld]; }); ld.cortes = (vd.cortes || []).filter(function (Ld) { return !ud(Ld); }); }
-var wd = od.escala / 1000, xd = (od.letraMin ? 10 : 7) * wd, yd = 9 * wd;
-var zd = yd;
-function Ad(Ld, Md, Nd, Od) {
-var Pd = 0, Qd = Ld === "h" ? 0 : 1, Rd = Ld === "h" ? 1 : 0;
-rd.forEach(function (Sd) { if (Sd[Qd + 2] < Nd || Sd[Qd] > Od || Md - Sd[Rd] > 30 * wd) return; Pd = Math.max(Pd, Md - Sd[Rd]); });
-return Pd;
-}
-function Bd(Ld, Md, Nd, Od, Pd, Qd, Rd, Sd) {
-yd = zd;
-if (rd.length && Od < 0 && Sd == null) yd = Math.max(zd, Ad(Ld, Nd, Qd, Rd) + 2.2 * wd);
-var Td = Nd + Od * ((Sd != null ? Sd * wd : yd) + xd * Pd);
-if (Md.length >= 3 && od.cotaParcial && Md.length <= 80) {
-for (var Ud = 0; Ud + 1 < Md.length; Ud++) {
-var Vd = Md[Ud], Wd = Md[Ud + 1];
-if (Wd - Vd < 0.04) continue;
-qd.push({ eixo: Ld, a: Vd, b: Wd, base: Nd, linha: Td, valor: Wd - Vd, parcial: true });
-}
-Td = Nd + Od * (yd + xd * (Pd + 1));
-}
-if (Rd - Qd > 0.02) qd.push({ eixo: Ld, a: Qd, b: Rd, base: Nd, linha: Td, valor: Rd - Qd, parcial: false });
-}
-if (ld.tipo === "corte") {
-var Cd = null;
-(ld.niveis || []).forEach(function (Ld) { if (Ld.y >= pd.y0 - 0.01 && Ld.y <= pd.y1 + 0.01 && (Cd == null || Ld.y > Cd)) Cd = Ld.y; });
-var Dd = Cd != null ? Cd : pd.y1;
-var Ed = [pd.x0, pd.x1], Fd = null;
-if (od.grafico && Cd != null && pd.y1 - Dd < 2.5) Fd = ba({ cortes: (ld.cortes || []).filter(function (Ld) { return !/^IFC(FURNISHING|BUILDINGELEMENTPROXY|GEOGRAPHIC|SITE)/i.test(String(Ld.ifc || Ld.t || "")); }) });
-if (Fd && Fd.x1 - Fd.x0 > 1) Bd("h", [Fd.x0, Fd.x1], pd.y1, +1, 0, Fd.x0, Fd.x1, 6);
-else Bd("h", $(Ed, 0.015), Dd, +1, 0, pd.x0, pd.x1, Cd != null ? 12 : null);
-var Gd = ca(ld, "y", "dir", 1.5).filter(function (Ld) { return Ld <= Dd + 0.01; });
-(ld.niveis || []).forEach(function (Ld) { if (Ld.y >= pd.y0 - 0.01 && Ld.y <= Dd + 0.01) Gd.push(Ld.y); });
-Gd = $(Gd.concat([pd.y0, Dd]), 0.03);
-Bd("v", Gd, pd.x1, +1, 0, pd.y0, Dd);
-} else {
-var Hd = ea(ld.cortes || []);
-if (Hd.length <= 1) {
-var Id = ba({ cortes: ld.cortes }) || pd;
-var Jd = $(ca(ld, "x", "cima", 0.8).concat([Id.x0, Id.x1]), 0.015);
-Bd("h", Jd, pd.y0, -1, 0, Id.x0, Id.x1);
-var Kd = $(ca(ld, "y", "esq", 0.8).concat([Id.y0, Id.y1]), 0.015);
-Bd("v", Kd, pd.x0, -1, 0, Id.y0, Id.y1);
-} else Hd.forEach(function (Ld) {
-var Md = { cortes: Ld }, Nd = ba(Md);
-if (!Nd) return;
-var Od = fa(ld, Nd);
-if (Nd.x1 - Nd.x0 >= 1) {
-var Pd = $(ca(Md, "x", "cima", 0.8).concat([Nd.x0, Nd.x1]), 0.015);
-Bd("h", Pd, Od.y0, -1, 0, Nd.x0, Nd.x1);
-}
-if (Nd.y1 - Nd.y0 >= 1) {
-var Qd = $(ca(Md, "y", "esq", 0.8).concat([Nd.y0, Nd.y1]), 0.015);
-Bd("v", Qd, Od.x0, -1, 0, Nd.y0, Nd.y1);
-}
-});
-}
+["eleComoProjeto", "eleEletrodutos", "eleFiacao", "eleTextos"].forEach(function (ud) { if (od && (od[ud] === true || od[ud] === false)) qd[ud] = od[ud]; });
 return qd;
 }
-function ha(ld) { return String(ld == null ? "" : ld).replace(/[&<>"]/g, function (md) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[md]; }); }
-function ia(ld) { return Math.round(ld * 10000) / 10000; }
-function ja(ld, md, nd) {
-if (!ld || ld.length < 2) return "";
-var od = "M" + ia(ld[0][0]) + " " + ia(ld[0][1]);
-if (!nd) { for (var pd = 1; pd < ld.length; pd++) od += "L" + ia(ld[pd][0]) + " " + ia(ld[pd][1]); return od + (md ? "Z" : ""); }
-var qd = ld.length, rd = md ? qd : qd - 1, sd = 0;
-while (sd < rd) {
-var td = nd[sd], ud = td && td.n > 0 ? td.n : 1, vd = (sd + ud) % qd, wd = ld[vd];
-if (td && td.r > 0) od += "A" + ia(td.r) + " " + ia(td.r) + " 0 " + (td.grande ? 1 : 0) + " " + (td.horario ? 1 : 0) + " " + ia(wd[0]) + " " + ia(wd[1]);
-else if (!(md && vd === 0)) od += "L" + ia(wd[0]) + " " + ia(wd[1]);
-sd += ud;
+function W(od, pd) { return od && od.letraMin > pd ? od.letraMin : pd; }
+function X(od, pd, qd) { return od && od.letraMin > qd ? od.letraMin * 0.358 : pd; }
+function Y(od, pd) {
+var qd = (Math.round(od * Math.pow(10, pd)) / Math.pow(10, pd)).toFixed(pd);
+var rd = qd.charAt(0) === "-"; if (rd) qd = qd.slice(1);
+var sd = qd.split("."), td = sd[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+return (rd ? "-" : "") + td + (sd[1] ? "," + sd[1] : "");
 }
-return od + (md ? "Z" : "");
+function Z(od, pd) {
+var qd = V(pd);
+if (qd.unidade === "cm") return Y(od * 100, qd.casas > 1 ? 0 : qd.casas);
+if (qd.unidade === "mm") return Y(od * 1000, 0);
+return Y(od, qd.casas);
+}
+function _(od) { return (od > 0.0005 ? "+" : od < -0.0005 ? "" : "±") + Y(Math.abs(od) < 0.0005 ? 0 : od, 2); }
+function $(od, pd) {
+var qd = od.slice().sort(function (td, ud) { return td - ud; }), rd = [], sd = [];
+qd.forEach(function (td) {
+if (sd.length && td - sd[sd.length - 1] > pd) { rd.push(aa(sd)); sd = []; }
+sd.push(td);
+});
+if (sd.length) rd.push(aa(sd));
+return rd;
+}
+function aa(od) { var pd = 0; od.forEach(function (qd) { pd += qd; }); return pd / od.length; }
+function ba(od) {
+var pd = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+function qd(rd, sd) { if (rd < pd.x0) pd.x0 = rd; if (rd > pd.x1) pd.x1 = rd; if (sd < pd.y0) pd.y0 = sd; if (sd > pd.y1) pd.y1 = sd; }
+(od.cortes || []).forEach(function (rd) { (rd.pts || []).forEach(function (sd) { qd(sd[0], sd[1]); }); });
+(od.linhas || []).forEach(function (rd) { qd(rd[0], rd[1]); qd(rd[2], rd[3]); });
+(od.portas || []).forEach(function (rd) { rb(rd).forEach(function (sd) { qd(sd[0], sd[1]); }); });
+(od.acima || []).forEach(function (rd) {
+if (!rd) return;
+(rd.pts || []).forEach(function (sd) { qd(sd[0], sd[1]); });
+(rd.segs || []).forEach(function (sd) { qd(sd[0], sd[1]); qd(sd[2], sd[3]); });
+});
+if (pd.x0 === Infinity) return null;
+return pd;
+}
+function ca(od, pd, qd, rd) {
+var sd = [], td = qd ? (ba({ cortes: od.cortes }) || ba(od)) : null, ud = rd || 0.8;
+(od.cortes || []).forEach(function (vd) {
+if (td) {
+var wd = Infinity, xd = -Infinity, yd = Infinity, zd = -Infinity;
+(vd.pts || []).forEach(function (Jd) { if (Jd[0] < yd) yd = Jd[0]; if (Jd[0] > zd) zd = Jd[0]; if (Jd[1] < wd) wd = Jd[1]; if (Jd[1] > xd) xd = Jd[1]; });
+if (qd === "cima" && wd > td.y0 + ud) return;
+if (qd === "baixo" && xd < td.y1 - ud) return;
+if (qd === "esq" && yd > td.x0 + ud) return;
+if (qd === "dir" && zd < td.x1 - ud) return;
+}
+var Ad = vd.pts || [], Bd = Ad.length, Cd = vd.fechado ? Bd : Bd - 1;
+for (var Dd = 0; Dd < Cd; Dd++) {
+var Ed = Ad[Dd], Fd = Ad[(Dd + 1) % Bd];
+var Gd = Math.abs(Fd[0] - Ed[0]), Hd = Math.abs(Fd[1] - Ed[1]), Id = Math.sqrt(Gd * Gd + Hd * Hd);
+if (Id < 0.05) continue;
+if (pd === "x" && Gd < 0.012) sd.push((Ed[0] + Fd[0]) / 2);
+if (pd === "y" && Hd < 0.012) sd.push((Ed[1] + Fd[1]) / 2);
+}
+});
+return $(sd, 0.015);
+}
+var da = 10;
+function ea(od) {
+var pd = od.map(function (zd) {
+var Ad = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+(zd.pts || []).forEach(function (Bd) { if (Bd[0] < Ad.x0) Ad.x0 = Bd[0]; if (Bd[0] > Ad.x1) Ad.x1 = Bd[0]; if (Bd[1] < Ad.y0) Ad.y0 = Bd[1]; if (Bd[1] > Ad.y1) Ad.y1 = Bd[1]; });
+return Ad;
+}), qd = pd.map(function (zd, Ad) { return Ad; });
+function rd(zd) { while (qd[zd] !== zd) { qd[zd] = qd[qd[zd]]; zd = qd[zd]; } return zd; }
+var sd = pd.map(function (zd, Ad) { return Ad; }).filter(function (zd) { return pd[zd].x0 !== Infinity; }).sort(function (zd, Ad) { return pd[zd].x0 - pd[Ad].x0; });
+for (var td = 0; td < sd.length; td++) {
+var ud = sd[td];
+for (var vd = td + 1; vd < sd.length; vd++) {
+var wd = sd[vd];
+if (pd[wd].x0 - da > pd[ud].x1) break;
+if (pd[ud].y0 - da <= pd[wd].y1 && pd[wd].y0 - da <= pd[ud].y1) qd[rd(wd)] = rd(ud);
+}
+}
+var xd = {}, yd = [];
+od.forEach(function (zd, Ad) { if (pd[Ad].x0 === Infinity) return; var Bd = rd(Ad); if (!xd[Bd]) { xd[Bd] = []; yd.push(xd[Bd]); } xd[Bd].push(zd); });
+return yd;
+}
+function fa(od, pd) {
+var qd = { x0: pd.x0, y0: pd.y0, x1: pd.x1, y1: pd.y1 }, rd = da / 2;
+function sd(td) {
+var ud = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+td.forEach(function (vd) { if (vd[0] < ud.x0) ud.x0 = vd[0]; if (vd[0] > ud.x1) ud.x1 = vd[0]; if (vd[1] < ud.y0) ud.y0 = vd[1]; if (vd[1] > ud.y1) ud.y1 = vd[1]; });
+if (ud.x0 === Infinity || ud.x0 > pd.x1 + rd || ud.x1 < pd.x0 - rd || ud.y0 > pd.y1 + rd || ud.y1 < pd.y0 - rd) return;
+if (ud.x0 < qd.x0) qd.x0 = ud.x0; if (ud.x1 > qd.x1) qd.x1 = ud.x1; if (ud.y0 < qd.y0) qd.y0 = ud.y0; if (ud.y1 > qd.y1) qd.y1 = ud.y1;
+}
+(od.linhas || []).forEach(function (td) { if (td) sd([[td[0], td[1]], [td[2], td[3]]]); });
+(od.portas || []).forEach(function (td) { sd(rb(td)); });
+(od.acima || []).forEach(function (td) {
+if (!td) return;
+var ud = (td.pts || []).slice(); (td.segs || []).forEach(function (vd) { ud.push([vd[0], vd[1]], [vd[2], vd[3]]); });
+sd(ud);
+});
+return qd;
+}
+function ga(od, pd, qd) {
+var rd = V(pd), sd = ba(od), td = [];
+if (!sd || !rd.cotas) return td;
+if (od.detalhe) return td;
+var ud = [], vd = qd || (Ha(od, rd) ? Ga(od.esquadrias, od.portas, rd.escala / 1000, od.cortes, rd) : []);
+vd.forEach(function (Od, Pd) { var Qd = wa(od.esquadrias[Pd] && od.esquadrias[Pd].off); Od.caixas.forEach(function (Rd) { ud.push([Rd[0] + Qd.dx, Rd[1] + Qd.dz, Rd[2] + Qd.dx, Rd[3] + Qd.dz]); }); });
+var wd = function (Od) { return !!(Od && (Od.inst || (Od.k && String(Od.k).indexOf("|inst:") >= 0))); };
+var xd = function (Od) { return wd(Od) || (!!Od && /^IFC(DOOR|WINDOW)/i.test(String(Od.ifc || Od.t || ""))); };
+if ((od.cortes || []).some(xd)) { var yd = od; od = {}; Object.keys(yd).forEach(function (Od) { od[Od] = yd[Od]; }); od.cortes = (yd.cortes || []).filter(function (Od) { return !xd(Od); }); }
+var zd = rd.escala / 1000, Ad = (rd.letraMin ? 10 : 7) * zd, Bd = 9 * zd;
+var Cd = Bd;
+function Dd(Od, Pd, Qd, Rd) {
+var Sd = 0, Td = Od === "h" ? 0 : 1, Ud = Od === "h" ? 1 : 0;
+ud.forEach(function (Vd) { if (Vd[Td + 2] < Qd || Vd[Td] > Rd || Pd - Vd[Ud] > 30 * zd) return; Sd = Math.max(Sd, Pd - Vd[Ud]); });
+return Sd;
+}
+function Ed(Od, Pd, Qd, Rd, Sd, Td, Ud, Vd) {
+Bd = Cd;
+if (ud.length && Rd < 0 && Vd == null) Bd = Math.max(Cd, Dd(Od, Qd, Td, Ud) + 2.2 * zd);
+var Wd = Qd + Rd * ((Vd != null ? Vd * zd : Bd) + Ad * Sd);
+if (Pd.length >= 3 && rd.cotaParcial && Pd.length <= 80) {
+for (var Xd = 0; Xd + 1 < Pd.length; Xd++) {
+var Yd = Pd[Xd], Zd = Pd[Xd + 1];
+if (Zd - Yd < 0.04) continue;
+td.push({ eixo: Od, a: Yd, b: Zd, base: Qd, linha: Wd, valor: Zd - Yd, parcial: true });
+}
+Wd = Qd + Rd * (Bd + Ad * (Sd + 1));
+}
+if (Ud - Td > 0.02) td.push({ eixo: Od, a: Td, b: Ud, base: Qd, linha: Wd, valor: Ud - Td, parcial: false });
+}
+if (od.tipo === "corte") {
+var Fd = null;
+(od.niveis || []).forEach(function (Od) { if (Od.y >= sd.y0 - 0.01 && Od.y <= sd.y1 + 0.01 && (Fd == null || Od.y > Fd)) Fd = Od.y; });
+var Gd = Fd != null ? Fd : sd.y1;
+var Hd = [sd.x0, sd.x1], Id = null;
+if (rd.grafico && Fd != null && sd.y1 - Gd < 2.5) Id = ba({ cortes: (od.cortes || []).filter(function (Od) { return !/^IFC(FURNISHING|BUILDINGELEMENTPROXY|GEOGRAPHIC|SITE)/i.test(String(Od.ifc || Od.t || "")); }) });
+if (Id && Id.x1 - Id.x0 > 1) Ed("h", [Id.x0, Id.x1], sd.y1, +1, 0, Id.x0, Id.x1, 6);
+else Ed("h", $(Hd, 0.015), Gd, +1, 0, sd.x0, sd.x1, Fd != null ? 12 : null);
+var Jd = ca(od, "y", "dir", 1.5).filter(function (Od) { return Od <= Gd + 0.01; });
+(od.niveis || []).forEach(function (Od) { if (Od.y >= sd.y0 - 0.01 && Od.y <= Gd + 0.01) Jd.push(Od.y); });
+Jd = $(Jd.concat([sd.y0, Gd]), 0.03);
+Ed("v", Jd, sd.x1, +1, 0, sd.y0, Gd);
+} else {
+var Kd = ea(od.cortes || []);
+if (Kd.length <= 1) {
+var Ld = ba({ cortes: od.cortes }) || sd;
+var Md = $(ca(od, "x", "cima", 0.8).concat([Ld.x0, Ld.x1]), 0.015);
+Ed("h", Md, sd.y0, -1, 0, Ld.x0, Ld.x1);
+var Nd = $(ca(od, "y", "esq", 0.8).concat([Ld.y0, Ld.y1]), 0.015);
+Ed("v", Nd, sd.x0, -1, 0, Ld.y0, Ld.y1);
+} else Kd.forEach(function (Od) {
+var Pd = { cortes: Od }, Qd = ba(Pd);
+if (!Qd) return;
+var Rd = fa(od, Qd);
+if (Qd.x1 - Qd.x0 >= 1) {
+var Sd = $(ca(Pd, "x", "cima", 0.8).concat([Qd.x0, Qd.x1]), 0.015);
+Ed("h", Sd, Rd.y0, -1, 0, Qd.x0, Qd.x1);
+}
+if (Qd.y1 - Qd.y0 >= 1) {
+var Td = $(ca(Pd, "y", "esq", 0.8).concat([Qd.y0, Qd.y1]), 0.015);
+Ed("v", Td, Rd.x0, -1, 0, Qd.y0, Qd.y1);
+}
+});
+}
+return td;
+}
+function ha(od) { return String(od == null ? "" : od).replace(/[&<>"]/g, function (pd) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[pd]; }); }
+function ia(od) { return Math.round(od * 10000) / 10000; }
+function ja(od, pd, qd) {
+if (!od || od.length < 2) return "";
+var rd = "M" + ia(od[0][0]) + " " + ia(od[0][1]);
+if (!qd) { for (var sd = 1; sd < od.length; sd++) rd += "L" + ia(od[sd][0]) + " " + ia(od[sd][1]); return rd + (pd ? "Z" : ""); }
+var td = od.length, ud = pd ? td : td - 1, vd = 0;
+while (vd < ud) {
+var wd = qd[vd], xd = wd && wd.n > 0 ? wd.n : 1, yd = (vd + xd) % td, zd = od[yd];
+if (wd && wd.r > 0) rd += "A" + ia(wd.r) + " " + ia(wd.r) + " 0 " + (wd.grande ? 1 : 0) + " " + (wd.horario ? 1 : 0) + " " + ia(zd[0]) + " " + ia(zd[1]);
+else if (!(pd && yd === 0)) rd += "L" + ia(zd[0]) + " " + ia(zd[1]);
+vd += xd;
+}
+return rd + (pd ? "Z" : "");
 }
 var ka = 'vector-effect="non-scaling-stroke"';
 var la = 5 / 3;
-function ma(ld) {
-return (ld || []).map(function (md) { var nd = Math.abs(+md || 0) * la; return Math.round(Math.max(1, nd) * 1000) / 1000; }).join(" ");
+function ma(od) {
+return (od || []).map(function (pd) { var qd = Math.abs(+pd || 0) * la; return Math.round(Math.max(1, qd) * 1000) / 1000; }).join(" ");
 }
-function na(ld, md) { return ' stroke-dasharray="' + ma(ld) + '" data-traco="' + md + '"'; }
-function oa(ld, md) { return na(ld, ld.map(function (nd) { return ia(nd * md); }).join(" ")); }
-function pa(ld, md, nd, od, pd, qd, rd, sd) {
-var td = nd / 100;
-return '<text x="0" y="0" font-size="100"' + (qd ? ' text-anchor="' + qd + '"' : "") +
-' transform="translate(' + ia(ld) + " " + ia(md) + ")" + (rd ? " rotate(" + rd + ")" : "") + " scale(" + (Q !== 1 ? (Math.round(td * Q * 1e7) / 1e7) + " " : "") + (Math.round(td * 1e7) / 1e7) + ')" class="' + pd + '"' + (sd || "") + ">" + od + "</text>";
+function na(od, pd) { return ' stroke-dasharray="' + ma(od) + '" data-traco="' + pd + '"'; }
+function oa(od, pd) { return na(od, od.map(function (qd) { return ia(qd * pd); }).join(" ")); }
+function pa(od, pd, qd, rd, sd, td, ud, vd) {
+var wd = qd / 100;
+return '<text x="0" y="0" font-size="100"' + (td ? ' text-anchor="' + td + '"' : "") +
+' transform="translate(' + ia(od) + " " + ia(pd) + ")" + (ud ? " rotate(" + ud + ")" : "") + " scale(" + (Q !== 1 ? (Math.round(wd * Q * 1e7) / 1e7) + " " : "") + (Math.round(wd * 1e7) / 1e7) + ')" class="' + sd + '"' + (vd || "") + ">" + rd + "</text>";
 }
-function qa(ld, md, nd, od) {
-var pd = md.escala / 1000, qd = md.textoCota * pd, rd = 3 * pd, sd = 2 * pd, td = 1.5 * pd;
-var ud = md.corCotas ? ' style="stroke:' + md.corCotas + '"' : "", vd = md.corCotas ? ' style="fill:' + md.corCotas + '"' : "";
-var wd = md.afastaCota > 0 ? +md.afastaCota : 0.8, xd = md.afastaCota > 0 ? ' data-mm="' + md.penaCotaMm + '"' : "", yd = md.afastaCota > 0 ? ' data-mm="' + md.penaTiqueMm + '"' : "";
-var zd = "", Ad = ha(Z(ld.valor, md)), Bd = (ld.a + ld.b) / 2, Cd = ld.linha >= ld.base ? 1 : -1;
-var Dd = String(Z(ld.valor, md)).length * qd * 0.56, Ed = Dd + qd * 0.5 > Math.abs(ld.b - ld.a), Fd = Math.max(ld.a, ld.b), Gd = Math.min(ld.a, ld.b);
-var Hd = null;
-if (Ed && od) {
-var Id = ld.eixo + "|" + Math.round(ld.linha * 1e4) + "|2", Jd = od[Id] || (od[Id] = []), Kd = qd * 0.25;
-if (!Jd.some(function (Yd) { return Bd - Dd / 2 - Kd < Yd[1] && Bd + Dd / 2 + Kd > Yd[0]; })) {
-Jd.push([Bd - Dd / 2, Bd + Dd / 2]); Ed = false;
-Hd = Cd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716;
+function qa(od, pd, qd, rd) {
+var sd = pd.escala / 1000, td = pd.textoCota * sd, ud = 3 * sd, vd = 2 * sd, wd = 1.5 * sd;
+var xd = pd.corCotas ? ' style="stroke:' + pd.corCotas + '"' : "", yd = pd.corCotas ? ' style="fill:' + pd.corCotas + '"' : "";
+var zd = pd.afastaCota > 0 ? +pd.afastaCota : 0.8, Ad = pd.afastaCota > 0 ? ' data-mm="' + pd.penaCotaMm + '"' : "", Bd = pd.afastaCota > 0 ? ' data-mm="' + pd.penaTiqueMm + '"' : "";
+var Cd = "", Dd = ha(Z(od.valor, pd)), Ed = (od.a + od.b) / 2, Fd = od.linha >= od.base ? 1 : -1;
+var Gd = String(Z(od.valor, pd)).length * td * 0.56, Hd = Gd + td * 0.5 > Math.abs(od.b - od.a), Id = Math.max(od.a, od.b), Jd = Math.min(od.a, od.b);
+var Kd = null;
+if (Hd && rd) {
+var Ld = od.eixo + "|" + Math.round(od.linha * 1e4) + "|2", Md = rd[Ld] || (rd[Ld] = []), Nd = td * 0.25;
+if (!Md.some(function (de) { return Ed - Gd / 2 - Nd < de[1] && Ed + Gd / 2 + Nd > de[0]; })) {
+Md.push([Ed - Gd / 2, Ed + Gd / 2]); Hd = false;
+Kd = Fd < 0 ? -(ud + 0.4 * sd) : ud + 0.4 * sd + td * 0.716;
+} else if (pd.afastaCota > 0) {
+for (var Od = 0; Od < 2 && Hd; Od++) {
+var Pd = od.eixo + "|" + Math.round(od.linha * 1e4) + "|o" + Od, Qd = rd[Pd] || (rd[Pd] = []);
+if (Qd.some(function (de) { return Ed - Gd / 2 - Nd < de[1] && Ed + Gd / 2 + Nd > de[0]; })) continue;
+Qd.push([Ed - Gd / 2, Ed + Gd / 2]); Hd = false; var Rd = 1.6 * sd + Od * td * 1.15;
+Kd = Fd < 0 ? Rd + td * 0.716 : -Rd;
 }
 }
-if (Ed) Bd = Fd + rd + qd * 0.4 + Dd / 2;
-var Ld = false, Md = ld.eixo + "|" + Math.round(ld.linha * 1e4), Nd = qd * 0.3;
-if (od && Hd === null) {
-var Od = od[Md] || (od[Md] = []);
-var Pd = function (Yd) { return Od.some(function (Zd) { return Yd - Dd / 2 - Nd < Zd[1] && Yd + Dd / 2 + Nd > Zd[0]; }); };
-if (Ed && Pd(Bd)) {
-var Qd = Gd - rd - qd * 0.4 - Dd / 2;
-if (!Pd(Qd)) Bd = Qd;
-else if (md.letraMin) { Bd = (ld.a + ld.b) / 2; Ed = false; Ld = true; Hd = Cd < 0 ? -(rd + 0.4 * pd) : rd + 0.4 * pd + qd * 0.716; }
-else { var Rd = Bd; for (var Sd = 0; Sd < 40 && Pd(Rd); Sd++) Rd += Dd * 0.5 + Nd; Bd = Rd; }
 }
-if (!Ld) Od.push([Bd - Dd / 2, Bd + Dd / 2]);
+if (Hd) Ed = Id + ud + td * 0.4 + Gd / 2;
+var Sd = false, Td = od.eixo + "|" + Math.round(od.linha * 1e4), Ud = td * 0.3;
+if (rd && Kd === null) {
+var Vd = rd[Td] || (rd[Td] = []);
+var Wd = function (de) { return Vd.some(function (ee) { return de - Gd / 2 - Ud < ee[1] && de + Gd / 2 + Ud > ee[0]; }); };
+if (Hd && Wd(Ed)) {
+var Xd = Jd - ud - td * 0.4 - Gd / 2;
+if (!Wd(Xd)) Ed = Xd;
+else if (pd.letraMin) { Ed = (od.a + od.b) / 2; Hd = false; Sd = true; Kd = Fd < 0 ? -(ud + 0.4 * sd) : ud + 0.4 * sd + td * 0.716; }
+else { var Yd = Ed; for (var Zd = 0; Zd < 40 && Wd(Yd); Zd++) Yd += Gd * 0.5 + Ud; Ed = Yd; }
 }
-var Td = vd; if (md.letraMin) Td += ' data-d2-alvo="' + (ld.eixo === "h" ? ia((ld.a + ld.b) / 2) + " " + ia(ld.linha) : ia(ld.linha) + " " + ia((ld.a + ld.b) / 2)) + '"';
-function Ud(Yd, Zd, _d, $d, ae, be) { return '<line x1="' + ia(Yd) + '" y1="' + ia(Zd) + '" x2="' + ia(_d) + '" y2="' + ia($d) + '" stroke-width="' + ae + '"' + (be || xd) + " " + ka + ud + "/>"; }
-function Vd(Yd, Zd, _d) {
-if (md.marcaCota === "ponto") return '<circle cx="' + ia(Yd) + '" cy="' + ia(Zd) + '" r="' + ia(0.7 * pd) + '" class="d2-cota-pt"' + vd + "/>";
-if (md.marcaCota === "seta") {
-var $d = 2.6 * pd, ae = 0.9 * pd, be = Math.cos(_d), ce = Math.sin(_d);
-var de = [Yd - be * $d - ce * ae, Zd - ce * $d + be * ae], ee = [Yd - be * $d + ce * ae, Zd - ce * $d - be * ae];
-return '<path d="M' + ia(Yd) + " " + ia(Zd) + "L" + ia(de[0]) + " " + ia(de[1]) + "L" + ia(ee[0]) + " " + ia(ee[1]) + 'Z" class="d2-cota-pt"' + vd + "/>";
+if (!Sd) Vd.push([Ed - Gd / 2, Ed + Gd / 2]);
 }
-return Ud(Yd - td * 0.7071, Zd + td * 0.7071, Yd + td * 0.7071, Zd - td * 0.7071, nd.marca, yd);
+var _d = yd; if (pd.letraMin) _d += ' data-d2-alvo="' + (od.eixo === "h" ? ia((od.a + od.b) / 2) + " " + ia(od.linha) : ia(od.linha) + " " + ia((od.a + od.b) / 2)) + '"';
+function $d(de, ee, fe, ge, he, ie) { return '<line x1="' + ia(de) + '" y1="' + ia(ee) + '" x2="' + ia(fe) + '" y2="' + ia(ge) + '" stroke-width="' + he + '"' + (ie || Ad) + " " + ka + xd + "/>"; }
+function ae(de, ee, fe) {
+if (pd.marcaCota === "ponto") return '<circle cx="' + ia(de) + '" cy="' + ia(ee) + '" r="' + ia(0.7 * sd) + '" class="d2-cota-pt"' + yd + "/>";
+if (pd.marcaCota === "seta") {
+var ge = 2.6 * sd, he = 0.9 * sd, ie = Math.cos(fe), je = Math.sin(fe);
+var ke = [de - ie * ge - je * he, ee - je * ge + ie * he], le = [de - ie * ge + je * he, ee - je * ge - ie * he];
+return '<path d="M' + ia(de) + " " + ia(ee) + "L" + ia(ke[0]) + " " + ia(ke[1]) + "L" + ia(le[0]) + " " + ia(le[1]) + 'Z" class="d2-cota-pt"' + yd + "/>";
 }
-if (ld.eixo === "h") {
-var Wd = ld.linha;
-zd += Ud(ld.a, ld.base + Cd * sd, ld.a, Wd + Cd * rd, nd.cota) + Ud(ld.b, ld.base + Cd * sd, ld.b, Wd + Cd * rd, nd.cota);
-zd += Ud(ld.a - (md.marcaCota === "obliquo" ? rd : 0), Wd, ld.b + (md.marcaCota === "obliquo" ? rd : 0), Wd, nd.cota);
-if (Ed) zd += Bd > Fd ? Ud(Fd, Wd, Bd + Dd / 2, Wd, nd.cota) : Ud(Bd - Dd / 2, Wd, Gd, Wd, nd.cota);
-zd += Vd(ld.a, Wd, Math.PI) + Vd(ld.b, Wd, 0);
-zd += pa(Bd, Hd === null ? Wd - wd * pd : Wd + Hd, qd, Ad, "d2-cota-tx", "middle", 0, Td);
+return $d(de - wd * 0.7071, ee + wd * 0.7071, de + wd * 0.7071, ee - wd * 0.7071, qd.marca, Bd);
+}
+if (od.eixo === "h") {
+var be = od.linha;
+Cd += $d(od.a, od.base + Fd * vd, od.a, be + Fd * ud, qd.cota) + $d(od.b, od.base + Fd * vd, od.b, be + Fd * ud, qd.cota);
+Cd += $d(od.a - (pd.marcaCota === "obliquo" ? ud : 0), be, od.b + (pd.marcaCota === "obliquo" ? ud : 0), be, qd.cota);
+if (Hd) Cd += Ed > Id ? $d(Id, be, Ed + Gd / 2, be, qd.cota) : $d(Ed - Gd / 2, be, Jd, be, qd.cota);
+Cd += ae(od.a, be, Math.PI) + ae(od.b, be, 0);
+Cd += pa(Ed, Kd === null ? be - zd * sd : be + Kd, td, Dd, "d2-cota-tx", "middle", 0, _d);
 } else {
-var Xd = ld.linha;
-zd += Ud(ld.base + Cd * sd, ld.a, Xd + Cd * rd, ld.a, nd.cota) + Ud(ld.base + Cd * sd, ld.b, Xd + Cd * rd, ld.b, nd.cota);
-zd += Ud(Xd, ld.a - (md.marcaCota === "obliquo" ? rd : 0), Xd, ld.b + (md.marcaCota === "obliquo" ? rd : 0), nd.cota);
-if (Ed) zd += Bd > Fd ? Ud(Xd, Fd, Xd, Bd + Dd / 2, nd.cota) : Ud(Xd, Bd - Dd / 2, Xd, Gd, nd.cota);
-zd += Vd(Xd, ld.a, -Math.PI / 2) + Vd(Xd, ld.b, Math.PI / 2);
-zd += pa(Hd === null ? Xd - wd * pd : Xd + Hd, Bd, qd, Ad, "d2-cota-tx", "middle", -90, Td);
+var ce = od.linha;
+Cd += $d(od.base + Fd * vd, od.a, ce + Fd * ud, od.a, qd.cota) + $d(od.base + Fd * vd, od.b, ce + Fd * ud, od.b, qd.cota);
+Cd += $d(ce, od.a - (pd.marcaCota === "obliquo" ? ud : 0), ce, od.b + (pd.marcaCota === "obliquo" ? ud : 0), qd.cota);
+if (Hd) Cd += Ed > Id ? $d(ce, Id, ce, Ed + Gd / 2, qd.cota) : $d(ce, Ed - Gd / 2, ce, Jd, qd.cota);
+Cd += ae(ce, od.a, -Math.PI / 2) + ae(ce, od.b, Math.PI / 2);
+Cd += pa(Kd === null ? ce - zd * sd : ce + Kd, Ed, td, Dd, "d2-cota-tx", "middle", -90, _d);
 }
-return '<g class="d2-cota' + (ld.parcial ? " d2-parcial" : "") + '">' + zd + "</g>";
+return '<g class="d2-cota' + (od.parcial ? " d2-parcial" : "") + '">' + Cd + "</g>";
 }
-function ra(ld, md, nd) {
-var od = ld.b[0] - ld.a[0], pd = ld.b[1] - ld.a[1], qd = Math.sqrt(od * od + pd * pd); if (!(qd > 1e-6)) return "";
-var rd = md.escala / 1000, sd = md.textoCota * rd, td = od / qd, ud = pd / qd, vd = pd / qd, wd = -od / qd, xd = +ld.off || 0, yd = xd >= 0 ? 1 : -1, zd = 2.1213 * rd, Ad = 2 * rd, Bd = 3 * rd;
-var Cd = [ld.a[0] + vd * xd, ld.a[1] + wd * xd], Dd = [ld.b[0] + vd * xd, ld.b[1] + wd * xd];
-var Ed = md.corCotas ? ' style="stroke:' + md.corCotas + '"' : "", Fd = md.corCotas ? ' style="fill:' + md.corCotas + '"' : "";
-function Gd(Od, Pd, Qd, Rd, Sd) { return '<line x1="' + ia(Od) + '" y1="' + ia(Pd) + '" x2="' + ia(Qd) + '" y2="' + ia(Rd) + '" stroke-width="' + Sd + '" ' + ka + Ed + "/>"; }
-var Hd = Gd(ld.a[0] + vd * Ad * yd, ld.a[1] + wd * Ad * yd, Cd[0] + vd * Bd * yd, Cd[1] + wd * Bd * yd, nd.cota) +
-Gd(ld.b[0] + vd * Ad * yd, ld.b[1] + wd * Ad * yd, Dd[0] + vd * Bd * yd, Dd[1] + wd * Bd * yd, nd.cota) +
-(md.marcaCota === "obliquo" ? Gd(Cd[0] - td * Bd, Cd[1] - ud * Bd, Dd[0] + td * Bd, Dd[1] + ud * Bd, nd.cota) : Gd(Cd[0], Cd[1], Dd[0], Dd[1], nd.cota));
-[[Cd, -1], [Dd, 1]].forEach(function (Od) {
-var Pd = Od[0], Qd = Od[1];
-if (md.marcaCota === "ponto") { Hd += '<circle cx="' + ia(Pd[0]) + '" cy="' + ia(Pd[1]) + '" r="' + ia(0.7 * rd) + '" class="d2-cota-pt"' + Fd + "/>"; return; }
-if (md.marcaCota === "seta") {
-var Rd = 2.6 * rd, Sd = 0.9 * rd, Td = td * Qd, Ud = ud * Qd;
-var Vd = [Pd[0] - Td * Rd - Ud * Sd, Pd[1] - Ud * Rd + Td * Sd], Wd = [Pd[0] - Td * Rd + Ud * Sd, Pd[1] - Ud * Rd - Td * Sd];
-Hd += '<path d="M' + ia(Pd[0]) + " " + ia(Pd[1]) + "L" + ia(Vd[0]) + " " + ia(Vd[1]) + "L" + ia(Wd[0]) + " " + ia(Wd[1]) + 'Z" class="d2-cota-pt"' + Fd + "/>"; return;
+function ra(od, pd, qd) {
+var rd = od.b[0] - od.a[0], sd = od.b[1] - od.a[1], td = Math.sqrt(rd * rd + sd * sd); if (!(td > 1e-6)) return "";
+var ud = pd.escala / 1000, vd = pd.textoCota * ud, wd = rd / td, xd = sd / td, yd = sd / td, zd = -rd / td, Ad = +od.off || 0, Bd = Ad >= 0 ? 1 : -1, Cd = 2.1213 * ud, Dd = 2 * ud, Ed = 3 * ud;
+var Fd = [od.a[0] + yd * Ad, od.a[1] + zd * Ad], Gd = [od.b[0] + yd * Ad, od.b[1] + zd * Ad];
+var Hd = pd.corCotas ? ' style="stroke:' + pd.corCotas + '"' : "", Id = pd.corCotas ? ' style="fill:' + pd.corCotas + '"' : "";
+function Jd(Rd, Sd, Td, Ud, Vd) { return '<line x1="' + ia(Rd) + '" y1="' + ia(Sd) + '" x2="' + ia(Td) + '" y2="' + ia(Ud) + '" stroke-width="' + Vd + '" ' + ka + Hd + "/>"; }
+var Kd = Jd(od.a[0] + yd * Dd * Bd, od.a[1] + zd * Dd * Bd, Fd[0] + yd * Ed * Bd, Fd[1] + zd * Ed * Bd, qd.cota) +
+Jd(od.b[0] + yd * Dd * Bd, od.b[1] + zd * Dd * Bd, Gd[0] + yd * Ed * Bd, Gd[1] + zd * Ed * Bd, qd.cota) +
+(pd.marcaCota === "obliquo" ? Jd(Fd[0] - wd * Ed, Fd[1] - xd * Ed, Gd[0] + wd * Ed, Gd[1] + xd * Ed, qd.cota) : Jd(Fd[0], Fd[1], Gd[0], Gd[1], qd.cota));
+[[Fd, -1], [Gd, 1]].forEach(function (Rd) {
+var Sd = Rd[0], Td = Rd[1];
+if (pd.marcaCota === "ponto") { Kd += '<circle cx="' + ia(Sd[0]) + '" cy="' + ia(Sd[1]) + '" r="' + ia(0.7 * ud) + '" class="d2-cota-pt"' + Id + "/>"; return; }
+if (pd.marcaCota === "seta") {
+var Ud = 2.6 * ud, Vd = 0.9 * ud, Wd = wd * Td, Xd = xd * Td;
+var Yd = [Sd[0] - Wd * Ud - Xd * Vd, Sd[1] - Xd * Ud + Wd * Vd], Zd = [Sd[0] - Wd * Ud + Xd * Vd, Sd[1] - Xd * Ud - Wd * Vd];
+Kd += '<path d="M' + ia(Sd[0]) + " " + ia(Sd[1]) + "L" + ia(Yd[0]) + " " + ia(Yd[1]) + "L" + ia(Zd[0]) + " " + ia(Zd[1]) + 'Z" class="d2-cota-pt"' + Id + "/>"; return;
 }
-Hd += Gd(Pd[0] - (td + vd) * zd * 0.5, Pd[1] - (ud + wd) * zd * 0.5, Pd[0] + (td + vd) * zd * 0.5, Pd[1] + (ud + wd) * zd * 0.5, nd.marca);
+Kd += Jd(Sd[0] - (wd + yd) * Cd * 0.5, Sd[1] - (xd + zd) * Cd * 0.5, Sd[0] + (wd + yd) * Cd * 0.5, Sd[1] + (xd + zd) * Cd * 0.5, qd.marca);
 });
-var Id = Math.atan2(ud, td) * 180 / Math.PI; if (Id >= 89) Id -= 180; else if (Id < -91) Id += 180;
-var Jd = Id * Math.PI / 180, Kd = Math.sin(Jd), Ld = -Math.cos(Jd);
-var Md = (Cd[0] + Dd[0]) / 2 + Kd * 0.8 * rd, Nd = (Cd[1] + Dd[1]) / 2 + Ld * 0.8 * rd;
-Hd += pa(Md, Nd, sd, ha(Z(ld.valor != null ? ld.valor : qd, md)), "d2-cota-tx", "middle", ia(Id), Fd);
-return '<g class="d2-cota d2-cota-modelo"' + (ld.id != null ? ' data-cm="' + ha(String(ld.id)) + '"' : "") + ">" + Hd + "</g>";
+var Ld = Math.atan2(xd, wd) * 180 / Math.PI; if (Ld >= 89) Ld -= 180; else if (Ld < -91) Ld += 180;
+var Md = Ld * Math.PI / 180, Nd = Math.sin(Md), Od = -Math.cos(Md);
+var Pd = (Fd[0] + Gd[0]) / 2 + Nd * 0.8 * ud, Qd = (Fd[1] + Gd[1]) / 2 + Od * 0.8 * ud;
+Kd += pa(Pd, Qd, vd, ha(Z(od.valor != null ? od.valor : td, pd)), "d2-cota-tx", "middle", ia(Ld), Id);
+return '<g class="d2-cota d2-cota-modelo"' + (od.id != null ? ' data-cm="' + ha(String(od.id)) + '"' : "") + ">" + Kd + "</g>";
 }
-function sa(ld, md, nd, od) {
-od = od || {}; var pd = "";
-function qd(sd) { return ' data-mm="' + sd + '" stroke-width="' + ia(sd * L) + '" ' + ka; }
-function rd(sd) { return ' style="fill:' + (sd.f || "none") + ";stroke:" + (sd.c && sd.w ? sd.c : "none") + '"'; }
-ld.forEach(function (sd) {
-var td, ud;
-if (sd.l) {
-td = md(sd.l[0], sd.l[1]); ud = md(sd.l[2], sd.l[3]);
-if (sd.reto) { var vd = (td[0] + ud[0]) / 2, wd = (td[1] + ud[1]) / 2, xd = Math.abs(sd.l[2] - sd.l[0]) * nd / 2; td = [vd - xd, wd]; ud = [vd + xd, wd]; }
-pd += '<line x1="' + ia(td[0]) + '" y1="' + ia(td[1]) + '" x2="' + ia(ud[0]) + '" y2="' + ia(ud[1]) + '"' + qd(sd.w || 0.13) + (sd.tr ? oa(sd.tr, nd) : "") + ' class="' + (od.l || "d2-vs-l") + '" style="stroke:' + sd.c + '"/>'; }
-else if (sd.p) pd += '<path d="M' + sd.p.map(function (yd) { td = md(yd[0], yd[1]); return ia(td[0]) + " " + ia(td[1]); }).join("L") + 'Z"' + (sd.c && sd.w ? qd(sd.w) : "") + ' class="' + (od.p || "d2-vs-p") + '"' + rd(sd) + "/>";
-else if (sd.o) { td = md(sd.o[0], sd.o[1]); pd += '<circle cx="' + ia(td[0]) + '" cy="' + ia(td[1]) + '" r="' + ia(sd.o[2] * nd) + '"' + (sd.c && sd.w ? qd(sd.w) : "") + ' class="' + (od.o || "d2-vs-o") + '"' + rd(sd) + "/>"; }
-else if (sd.t != null && sd.t !== "") {
-td = md(sd.x, sd.y);
-pd += pa(td[0], td[1] + (sd.meio ? sd.h * 0.358 : sd.acima ? -sd.h * 0.22 : sd.abaixo ? sd.h * 0.93 : 0) * nd, sd.h * nd, ha(sd.t), (od.t || "d2-vs-t") + (sd.b ? " d2-vs-b" : ""), sd.an || "start", 0, (sd.b ? ' font-weight="bold"' : "") + ' style="fill:' + sd.c + (sd.halo ? "" : ";stroke:none") + '"');
+function sa(od, pd, qd, rd) {
+rd = rd || {}; var sd = "";
+function td(vd) { return ' data-mm="' + vd + '" stroke-width="' + ia(vd * L) + '" ' + ka; }
+function ud(vd) { return ' style="fill:' + (vd.f || "none") + ";stroke:" + (vd.c && vd.w ? vd.c : "none") + '"'; }
+od.forEach(function (vd) {
+var wd, xd;
+if (vd.l) {
+wd = pd(vd.l[0], vd.l[1]); xd = pd(vd.l[2], vd.l[3]);
+if (vd.reto) { var yd = (wd[0] + xd[0]) / 2, zd = (wd[1] + xd[1]) / 2, Ad = Math.abs(vd.l[2] - vd.l[0]) * qd / 2; wd = [yd - Ad, zd]; xd = [yd + Ad, zd]; }
+sd += '<line x1="' + ia(wd[0]) + '" y1="' + ia(wd[1]) + '" x2="' + ia(xd[0]) + '" y2="' + ia(xd[1]) + '"' + td(vd.w || 0.13) + (vd.tr ? oa(vd.tr, qd) : "") + ' class="' + (rd.l || "d2-vs-l") + '" style="stroke:' + vd.c + '"/>'; }
+else if (vd.p) sd += '<path d="M' + vd.p.map(function (Bd) { wd = pd(Bd[0], Bd[1]); return ia(wd[0]) + " " + ia(wd[1]); }).join("L") + 'Z"' + (vd.c && vd.w ? td(vd.w) : "") + ' class="' + (rd.p || "d2-vs-p") + '"' + ud(vd) + "/>";
+else if (vd.o) { wd = pd(vd.o[0], vd.o[1]); sd += '<circle cx="' + ia(wd[0]) + '" cy="' + ia(wd[1]) + '" r="' + ia(vd.o[2] * qd) + '"' + (vd.c && vd.w ? td(vd.w) : "") + ' class="' + (rd.o || "d2-vs-o") + '"' + ud(vd) + "/>"; }
+else if (vd.t != null && vd.t !== "") {
+wd = pd(vd.x, vd.y);
+sd += pa(wd[0], wd[1] + (vd.meio ? vd.h * 0.358 : vd.acima ? -vd.h * 0.22 : vd.abaixo ? vd.h * 0.93 : 0) * qd, vd.h * qd, ha(vd.t), (rd.t || "d2-vs-t") + (vd.b ? " d2-vs-b" : ""), vd.an || "start", 0, (vd.b ? ' font-weight="bold"' : "") + ' style="fill:' + vd.c + (vd.halo ? "" : ";stroke:none") + '"');
 }
+});
+return sd;
+}
+function ta(od, pd, qd, rd) {
+var sd = Math.abs(od[1] - pd[1]) < 0.02, td = sd ? 0 : 1; if (!sd && Math.abs(od[0] - pd[0]) > 0.02) return od;
+var ud = od[td] > pd[td] ? 1 : -1, vd = od.slice(), wd = null;
+qd.forEach(function (xd) {
+if (xd.eixo !== (sd ? "v" : "h") || od[1 - td] < xd.a || od[1 - td] > xd.b || (xd.linha - pd[td]) * ud <= 0) return;
+if ((od[td] - xd.linha) * ud < -40 * rd || (od[td] - xd.linha) * ud > 4 * rd) return;
+if (wd == null || (xd.linha - wd) * ud > 0) wd = xd.linha;
+});
+if (wd != null) vd[td] = ud > 0 ? Math.max(od[td], wd + 5 * rd) : Math.min(od[td], wd - 5 * rd);
+return vd;
+}
+function ua(od, pd, qd, rd) {
+var sd = pd.escala / 1000, td = 4 * sd, ud = od.a, vd = od.b;
+if (pd.grafico && rd && rd.length) { ud = ta(ud, vd, rd, sd); vd = ta(vd, ud, rd, sd); }
+var wd = vd[0] - ud[0], xd = vd[1] - ud[1], yd = Math.sqrt(wd * wd + xd * xd) || 1, zd = wd / yd, Ad = xd / yd;
+var Bd = (od.olhar && od.olhar[0]) || -Ad, Cd = (od.olhar && od.olhar[1]) || zd;
+if (P) {
+var Dd = R(), Ed = P.secao, Fd = '<line x1="' + ia(ud[0]) + '" y1="' + ia(ud[1]) + '" x2="' + ia(vd[0]) + '" y2="' + ia(vd[1]) + '" data-mm="' + Ed.pena + '" stroke-width="' + ia(Ed.pena * L) + '" ' + ka + oa(Ed.traco, sd) + ' class="d2-eixo" style="stroke:' + Ed.cor + '"/>';
+[[ud, -1, "ini"], [vd, 1, "fim"]].forEach(function (Hd) { Fd += sa(Dd.secao(P, od, Hd[2]), function (Id, Jd) { return [Hd[0][0] + (zd * Hd[1] * Id + Bd * Jd) * sd, Hd[0][1] + (Ad * Hd[1] * Id + Cd * Jd) * sd]; }, sd, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-marca-seta", l: "d2-eixo" }); });
+return '<g class="d2-marca" data-d2-corte="' + ha(od.id) + '">' + Fd + "</g>";
+}
+var Gd = '<line x1="' + ia(ud[0]) + '" y1="' + ia(ud[1]) + '" x2="' + ia(vd[0]) + '" y2="' + ia(vd[1]) + '" stroke-width="' + qd.marca + '" ' + ka + oa([8, 1.5, 1, 1.5], sd) + ' class="d2-eixo"/>';
+[ud, vd].forEach(function (Hd, Id) {
+var Jd = Hd[0] - (Id ? -1 : 1) * zd * td * 1.2, Kd = Hd[1] - (Id ? -1 : 1) * Ad * td * 1.2;
+var Ld = [Jd + Bd * td * 1.9, Kd + Cd * td * 1.9], Md = [Jd + zd * td * 0.9, Kd + Ad * td * 0.9], Nd = [Jd - zd * td * 0.9, Kd - Ad * td * 0.9];
+Gd += '<path d="M' + ia(Md[0]) + " " + ia(Md[1]) + "L" + ia(Ld[0]) + " " + ia(Ld[1]) + "L" + ia(Nd[0]) + " " + ia(Nd[1]) + 'Z" class="d2-marca-seta"/>';
+Gd += '<circle cx="' + ia(Jd) + '" cy="' + ia(Kd) + '" r="' + ia(td) + '" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-marca-circ"/>';
+Gd += pa(Jd, Kd + X(pd, 1.1, 3.2) * sd, W(pd, 3.2) * sd, ha(od.letra), "d2-marca-tx", "middle");
+});
+return '<g class="d2-marca" data-d2-corte="' + ha(od.id) + '">' + Gd + "</g>";
+}
+function va(od, pd, qd) {
+var rd = pd.escala / 1000, sd = 6 * rd, td = "#c00000", ud = "";
+od.forEach(function (vd) {
+var wd = vd.centro.x, xd = vd.centro.z, yd = vd.sentido.x, zd = vd.sentido.z;
+var Ad = wd - yd * sd, Bd = xd - zd * sd, Cd = wd + yd * sd, Dd = xd + zd * sd, Ed = 2.2 * rd, Fd = 0.9 * rd;
+var Gd = Cd - yd * Ed, Hd = Dd - zd * Ed;
+ud += '<line x1="' + ia(Ad) + '" y1="' + ia(Bd) + '" x2="' + ia(Gd) + '" y2="' + ia(Hd) + '" stroke="' + td + '" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-caim-l"/>';
+ud += '<path d="M' + ia(Cd) + " " + ia(Dd) + "L" + ia(Gd - zd * Fd) + " " + ia(Hd + yd * Fd) + "L" + ia(Gd + zd * Fd) + " " + ia(Hd - yd * Fd) + 'Z" fill="' + td + '" class="d2-caim-p"/>';
+var Id = ' fill="' + td + '" font-family="Arial,Helvetica,sans-serif" font-weight="bold" stroke="#ffffff" stroke-width="' + ia(0.7 * rd) + '" paint-order="stroke"';
+ud += pa(wd, Math.min(Bd, Dd) - 1.6 * rd, W(pd, 2.6) * rd, ha(vd.texto), "d2-caim-tx", "middle", 0, Id);
+if (vd.rotulo) ud += pa(wd, Math.max(Bd, Dd) + (pd.letraMin ? 2 + pd.letraMin * 0.716 : 3.4) * rd, W(pd, 2) * rd, ha(vd.rotulo), "d2-caim-tx", "middle", 0, Id);
+});
+return '<g class="d2-caimentos">' + ud + "</g>";
+}
+function wa(od) { return { dx: od && isFinite(od.dx) ? +od.dx : 0, dz: od && isFinite(od.dz) ? +od.dz : 0 }; }
+function xa(od, pd, qd, rd, sd, td, ud) {
+var vd = qd - od, wd = rd - pd, xd = Math.sqrt(vd * vd + wd * wd);
+if (xd < sd * 2.5) return "";
+return '<line x1="' + ia(od) + '" y1="' + ia(pd) + '" x2="' + ia(qd - vd / xd * sd) + '" y2="' + ia(rd - wd / xd * sd) + '" stroke="#000000" stroke-width="' + td.cota + '" ' + ka + ' class="d2-rotulo-chamada"/>';
+}
+function ya(od) { return W(od, 2.4) / 2.4; }
+function za(od, pd, qd) { return Math.max(2.6, String(od || "").length * 0.72 + 0.4) * pd * (qd || 1); }
+function Aa(od, pd, qd, rd, sd) {
+var td = (od.normal ? od.normal.x : 0) * pd, ud = (od.normal ? od.normal.z : 1) * pd, vd = ya(sd), wd = 2.6 * qd * vd, xd = W(sd, 2.2) * qd, yd = za(od.marca, qd, vd), zd = (od.esp || 0.15) / 2 + (sd && sd.letraMin ? 2.6 * vd + 1 : 3.6) * qd + Math.abs(td) * (yd - wd);
+var Ad = od.centro.x + td * zd - ud * pd * (rd || 0), Bd = od.centro.z + ud * zd + td * pd * (rd || 0);
+var Cd = String(od.texto || "").length, Dd = ud < -0.3 ? Bd - wd - 0.9 * qd : Bd + wd + xd + 0.4 * qd, Ed = Ad + (Math.abs(ud) <= 0.3 ? td * Cd * 0.62 * xd / 2 : 0), Fd = Cd * 0.56 * xd, Gd = 0.35 * qd;
+var Hd = [[Ad - yd - Gd, Bd - wd - Gd, Ad + yd + Gd, Bd + wd + Gd]];
+if (Cd) Hd.push([Ed - Fd / 2 - Gd, Dd - 0.74 * xd - Gd, Ed + Fd / 2 + Gd, Dd + 0.04 * xd + Gd]);
+return { cx: Ad, cy: Bd, tx: Ed, ty: Dd, caixas: Hd, lado: pd };
+}
+function Ba(od, pd) {
+var qd = od[2] - od[0], rd = od[3] - od[1], sd = 0, td = 1, ud = [-qd, qd, -rd, rd], vd = [od[0] - pd[0], pd[2] - od[0], od[1] - pd[1], pd[3] - od[1]], wd, xd;
+for (wd = 0; wd < 4; wd++) {
+if (Math.abs(ud[wd]) < 1e-12) { if (vd[wd] < 0) return false; continue; }
+xd = vd[wd] / ud[wd]; if (ud[wd] < 0) { if (xd > td) return false; if (xd > sd) sd = xd; } else { if (xd < sd) return false; if (xd < td) td = xd; }
+}
+return true;
+}
+function Ca(od) {
+var pd = [];
+(od || []).forEach(function (qd) {
+if (!qd) return;
+(qd.folhas || []).forEach(function (rd) { for (var sd = 0; sd < rd.length; sd++) { var td = rd[sd], ud = rd[(sd + 1) % rd.length]; pd.push([td[0], td[1], ud[0], ud[1]]); } });
+(qd.linhas || []).forEach(function (rd) { pd.push([rd[0], rd[1], rd[2], rd[3]]); });
+(qd.arcos || []).forEach(function (rd) {
+if (!rd || !rd.c || !rd.de || !rd.ate || !(rd.r > 0)) return;
+var sd = Math.atan2(rd.de[1] - rd.c[1], rd.de[0] - rd.c[0]), td = Math.atan2(rd.ate[1] - rd.c[1], rd.ate[0] - rd.c[0]) - sd, ud, vd = rd.de, wd;
+while (td > Math.PI) td -= 2 * Math.PI; while (td < -Math.PI) td += 2 * Math.PI;
+for (ud = 1; ud <= 10; ud++) { wd = [rd.c[0] + rd.r * Math.cos(sd + td * ud / 10), rd.c[1] + rd.r * Math.sin(sd + td * ud / 10)]; pd.push([vd[0], vd[1], wd[0], wd[1]]); vd = wd; }
+});
 });
 return pd;
 }
-function ta(ld, md, nd, od) {
-var pd = Math.abs(ld[1] - md[1]) < 0.02, qd = pd ? 0 : 1; if (!pd && Math.abs(ld[0] - md[0]) > 0.02) return ld;
-var rd = ld[qd] > md[qd] ? 1 : -1, sd = ld.slice(), td = null;
-nd.forEach(function (ud) {
-if (ud.eixo !== (pd ? "v" : "h") || ld[1 - qd] < ud.a || ld[1 - qd] > ud.b || (ud.linha - md[qd]) * rd <= 0) return;
-if ((ld[qd] - ud.linha) * rd < -40 * od || (ld[qd] - ud.linha) * rd > 4 * od) return;
-if (td == null || (ud.linha - td) * rd > 0) td = ud.linha;
-});
-if (td != null) sd[qd] = rd > 0 ? Math.max(ld[qd], td + 5 * od) : Math.min(ld[qd], td - 5 * od);
-return sd;
-}
-function ua(ld, md, nd, od) {
-var pd = md.escala / 1000, qd = 4 * pd, rd = ld.a, sd = ld.b;
-if (md.grafico && od && od.length) { rd = ta(rd, sd, od, pd); sd = ta(sd, rd, od, pd); }
-var td = sd[0] - rd[0], ud = sd[1] - rd[1], vd = Math.sqrt(td * td + ud * ud) || 1, wd = td / vd, xd = ud / vd;
-var yd = (ld.olhar && ld.olhar[0]) || -xd, zd = (ld.olhar && ld.olhar[1]) || wd;
-if (P) {
-var Ad = R(), Bd = P.secao, Cd = '<line x1="' + ia(rd[0]) + '" y1="' + ia(rd[1]) + '" x2="' + ia(sd[0]) + '" y2="' + ia(sd[1]) + '" data-mm="' + Bd.pena + '" stroke-width="' + ia(Bd.pena * L) + '" ' + ka + oa(Bd.traco, pd) + ' class="d2-eixo" style="stroke:' + Bd.cor + '"/>';
-[[rd, -1, "ini"], [sd, 1, "fim"]].forEach(function (Ed) { Cd += sa(Ad.secao(P, ld, Ed[2]), function (Fd, Gd) { return [Ed[0][0] + (wd * Ed[1] * Fd + yd * Gd) * pd, Ed[0][1] + (xd * Ed[1] * Fd + zd * Gd) * pd]; }, pd, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-marca-seta", l: "d2-eixo" }); });
-return '<g class="d2-marca" data-d2-corte="' + ha(ld.id) + '">' + Cd + "</g>";
-}
-var Dd = '<line x1="' + ia(rd[0]) + '" y1="' + ia(rd[1]) + '" x2="' + ia(sd[0]) + '" y2="' + ia(sd[1]) + '" stroke-width="' + nd.marca + '" ' + ka + oa([8, 1.5, 1, 1.5], pd) + ' class="d2-eixo"/>';
-[rd, sd].forEach(function (Ed, Fd) {
-var Gd = Ed[0] - (Fd ? -1 : 1) * wd * qd * 1.2, Hd = Ed[1] - (Fd ? -1 : 1) * xd * qd * 1.2;
-var Id = [Gd + yd * qd * 1.9, Hd + zd * qd * 1.9], Jd = [Gd + wd * qd * 0.9, Hd + xd * qd * 0.9], Kd = [Gd - wd * qd * 0.9, Hd - xd * qd * 0.9];
-Dd += '<path d="M' + ia(Jd[0]) + " " + ia(Jd[1]) + "L" + ia(Id[0]) + " " + ia(Id[1]) + "L" + ia(Kd[0]) + " " + ia(Kd[1]) + 'Z" class="d2-marca-seta"/>';
-Dd += '<circle cx="' + ia(Gd) + '" cy="' + ia(Hd) + '" r="' + ia(qd) + '" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-marca-circ"/>';
-Dd += pa(Gd, Hd + X(md, 1.1, 3.2) * pd, W(md, 3.2) * pd, ha(ld.letra), "d2-marca-tx", "middle");
-});
-return '<g class="d2-marca" data-d2-corte="' + ha(ld.id) + '">' + Dd + "</g>";
-}
-function va(ld, md, nd) {
-var od = md.escala / 1000, pd = 6 * od, qd = "#c00000", rd = "";
-ld.forEach(function (sd) {
-var td = sd.centro.x, ud = sd.centro.z, vd = sd.sentido.x, wd = sd.sentido.z;
-var xd = td - vd * pd, yd = ud - wd * pd, zd = td + vd * pd, Ad = ud + wd * pd, Bd = 2.2 * od, Cd = 0.9 * od;
-var Dd = zd - vd * Bd, Ed = Ad - wd * Bd;
-rd += '<line x1="' + ia(xd) + '" y1="' + ia(yd) + '" x2="' + ia(Dd) + '" y2="' + ia(Ed) + '" stroke="' + qd + '" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-caim-l"/>';
-rd += '<path d="M' + ia(zd) + " " + ia(Ad) + "L" + ia(Dd - wd * Cd) + " " + ia(Ed + vd * Cd) + "L" + ia(Dd + wd * Cd) + " " + ia(Ed - vd * Cd) + 'Z" fill="' + qd + '" class="d2-caim-p"/>';
-var Fd = ' fill="' + qd + '" font-family="Arial,Helvetica,sans-serif" font-weight="bold" stroke="#ffffff" stroke-width="' + ia(0.7 * od) + '" paint-order="stroke"';
-rd += pa(td, Math.min(yd, Ad) - 1.6 * od, W(md, 2.6) * od, ha(sd.texto), "d2-caim-tx", "middle", 0, Fd);
-if (sd.rotulo) rd += pa(td, Math.max(yd, Ad) + (md.letraMin ? 2 + md.letraMin * 0.716 : 3.4) * od, W(md, 2) * od, ha(sd.rotulo), "d2-caim-tx", "middle", 0, Fd);
-});
-return '<g class="d2-caimentos">' + rd + "</g>";
-}
-function wa(ld) { return { dx: ld && isFinite(ld.dx) ? +ld.dx : 0, dz: ld && isFinite(ld.dz) ? +ld.dz : 0 }; }
-function xa(ld, md, nd, od, pd, qd, rd) {
-var sd = nd - ld, td = od - md, ud = Math.sqrt(sd * sd + td * td);
-if (ud < pd * 2.5) return "";
-return '<line x1="' + ia(ld) + '" y1="' + ia(md) + '" x2="' + ia(nd - sd / ud * pd) + '" y2="' + ia(od - td / ud * pd) + '" stroke="#000000" stroke-width="' + qd.cota + '" ' + ka + ' class="d2-rotulo-chamada"/>';
-}
-function ya(ld) { return W(ld, 2.4) / 2.4; }
-function za(ld, md, nd) { return Math.max(2.6, String(ld || "").length * 0.72 + 0.4) * md * (nd || 1); }
-function Aa(ld, md, nd, od, pd) {
-var qd = (ld.normal ? ld.normal.x : 0) * md, rd = (ld.normal ? ld.normal.z : 1) * md, sd = ya(pd), td = 2.6 * nd * sd, ud = W(pd, 2.2) * nd, vd = za(ld.marca, nd, sd), wd = (ld.esp || 0.15) / 2 + (pd && pd.letraMin ? 2.6 * sd + 1 : 3.6) * nd + Math.abs(qd) * (vd - td);
-var xd = ld.centro.x + qd * wd - rd * md * (od || 0), yd = ld.centro.z + rd * wd + qd * md * (od || 0);
-var zd = String(ld.texto || "").length, Ad = rd < -0.3 ? yd - td - 0.9 * nd : yd + td + ud + 0.4 * nd, Bd = xd + (Math.abs(rd) <= 0.3 ? qd * zd * 0.62 * ud / 2 : 0), Cd = zd * 0.56 * ud, Dd = 0.35 * nd;
-var Ed = [[xd - vd - Dd, yd - td - Dd, xd + vd + Dd, yd + td + Dd]];
-if (zd) Ed.push([Bd - Cd / 2 - Dd, Ad - 0.74 * ud - Dd, Bd + Cd / 2 + Dd, Ad + 0.04 * ud + Dd]);
-return { cx: xd, cy: yd, tx: Bd, ty: Ad, caixas: Ed, lado: md };
-}
-function Ba(ld, md) {
-var nd = ld[2] - ld[0], od = ld[3] - ld[1], pd = 0, qd = 1, rd = [-nd, nd, -od, od], sd = [ld[0] - md[0], md[2] - ld[0], ld[1] - md[1], md[3] - ld[1]], td, ud;
-for (td = 0; td < 4; td++) {
-if (Math.abs(rd[td]) < 1e-12) { if (sd[td] < 0) return false; continue; }
-ud = sd[td] / rd[td]; if (rd[td] < 0) { if (ud > qd) return false; if (ud > pd) pd = ud; } else { if (ud < pd) return false; if (ud < qd) qd = ud; }
-}
-return true;
-}
-function Ca(ld) {
-var md = [];
-(ld || []).forEach(function (nd) {
-if (!nd) return;
-(nd.folhas || []).forEach(function (od) { for (var pd = 0; pd < od.length; pd++) { var qd = od[pd], rd = od[(pd + 1) % od.length]; md.push([qd[0], qd[1], rd[0], rd[1]]); } });
-(nd.linhas || []).forEach(function (od) { md.push([od[0], od[1], od[2], od[3]]); });
-(nd.arcos || []).forEach(function (od) {
-if (!od || !od.c || !od.de || !od.ate || !(od.r > 0)) return;
-var pd = Math.atan2(od.de[1] - od.c[1], od.de[0] - od.c[0]), qd = Math.atan2(od.ate[1] - od.c[1], od.ate[0] - od.c[0]) - pd, rd, sd = od.de, td;
-while (qd > Math.PI) qd -= 2 * Math.PI; while (qd < -Math.PI) qd += 2 * Math.PI;
-for (rd = 1; rd <= 10; rd++) { td = [od.c[0] + od.r * Math.cos(pd + qd * rd / 10), od.c[1] + od.r * Math.sin(pd + qd * rd / 10)]; md.push([sd[0], sd[1], td[0], td[1]]); sd = td; }
-});
-});
-return md;
-}
 var Da = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2]];
-function Ea(ld) {
-var md = {}, nd = [], od = [];
-function pd(qd, rd) {
-var sd = Math.floor(qd[0] / ld), td = Math.floor(qd[2] / ld), ud = Math.floor(qd[1] / ld), vd = Math.floor(qd[3] / ld), wd, xd;
-if (!((td - sd + 1) * (vd - ud + 1) <= 100)) return false;
-for (wd = sd; wd <= td; wd++) for (xd = ud; xd <= vd; xd++) if (rd(wd + ":" + xd)) return true;
+function Ea(od) {
+var pd = {}, qd = [], rd = [];
+function sd(td, ud) {
+var vd = Math.floor(td[0] / od), wd = Math.floor(td[2] / od), xd = Math.floor(td[1] / od), yd = Math.floor(td[3] / od), zd, Ad;
+if (!((wd - vd + 1) * (yd - xd + 1) <= 100)) return false;
+for (zd = vd; zd <= wd; zd++) for (Ad = xd; Ad <= yd; Ad++) if (ud(zd + ":" + Ad)) return true;
 return true;
 }
 return {
-por: function (qd, rd) { nd.push(rd); if (!pd(qd, function (sd) { (md[sd] || (md[sd] = [])).push(rd); })) od.push(rd); },
-algum: function (qd, rd) {
-var sd = false; if (od.some(rd)) return true;
-return pd(qd, function (td) { sd = sd || !!(md[td] && md[td].some(rd)); return sd; }) ? sd : nd.some(rd);
+por: function (td, ud) { qd.push(ud); if (!sd(td, function (vd) { (pd[vd] || (pd[vd] = [])).push(ud); })) rd.push(ud); },
+algum: function (td, ud) {
+var vd = false; if (rd.some(ud)) return true;
+return sd(td, function (wd) { vd = vd || !!(pd[wd] && pd[wd].some(ud)); return vd; }) ? vd : qd.some(ud);
 }
 };
 }
-function Fa(ld) { return [Math.min(ld[0], ld[2]), Math.min(ld[1], ld[3]), Math.max(ld[0], ld[2]), Math.max(ld[1], ld[3])]; }
-function Ga(ld, md, nd, od, pd) {
-var qd = Math.max(1, 12 * nd), rd = Ea(qd), sd = Ea(qd), td = null;
-Ca(md).forEach(function (wd) { rd.por(Fa(wd), wd); });
-function ud(wd) {
-if (!td) {
-td = Ea(qd);
-(od || []).forEach(function (xd) { var yd = xd.pts || [], zd, Ad, Bd, Cd; for (zd = 0; zd < yd.length; zd++) { Ad = yd[zd]; Bd = yd[(zd + 1) % yd.length]; if (zd + 1 < yd.length || xd.fechado) { Cd = [Ad[0], Ad[1], Bd[0], Bd[1]]; td.por(Fa(Cd), Cd); } } });
+function Fa(od) { return [Math.min(od[0], od[2]), Math.min(od[1], od[3]), Math.max(od[0], od[2]), Math.max(od[1], od[3])]; }
+function Ga(od, pd, qd, rd, sd) {
+var td = Math.max(1, 12 * qd), ud = Ea(td), vd = Ea(td), wd = null;
+Ca(pd).forEach(function (zd) { ud.por(Fa(zd), zd); });
+function xd(zd) {
+if (!wd) {
+wd = Ea(td);
+(rd || []).forEach(function (Ad) { var Bd = Ad.pts || [], Cd, Dd, Ed, Fd; for (Cd = 0; Cd < Bd.length; Cd++) { Dd = Bd[Cd]; Ed = Bd[(Cd + 1) % Bd.length]; if (Cd + 1 < Bd.length || Ad.fechado) { Fd = [Dd[0], Dd[1], Ed[0], Ed[1]]; wd.por(Fa(Fd), Fd); } } });
 }
-return !wd.caixas.some(function (xd) { return td.algum(xd, function (yd) { return Ba(yd, xd); }); });
+return !zd.caixas.some(function (Ad) { return wd.algum(Ad, function (Bd) { return Ba(Bd, Ad); }); });
 }
-function vd(wd) {
-return !wd.caixas.some(function (xd) {
-return rd.algum(xd, function (yd) { return Ba(yd, xd); }) || sd.algum(xd, function (yd) { return xd[0] < yd[2] && yd[0] < xd[2] && xd[1] < yd[3] && yd[1] < xd[3]; });
+function yd(zd) {
+return !zd.caixas.some(function (Ad) {
+return ud.algum(Ad, function (Bd) { return Ba(Bd, Ad); }) || vd.algum(Ad, function (Bd) { return Ad[0] < Bd[2] && Bd[0] < Ad[2] && Ad[1] < Bd[3] && Bd[1] < Ad[3]; });
 });
 }
-return ld.map(function (wd) {
-var xd = Aa(wd, 1, nd, 0, pd), yd, zd, Ad = ya(pd);
-if (!(wd.off && !wd.off.b) && !vd(xd)) {
-yd = Aa(wd, -1, nd, 0, pd);
-if (vd(yd)) xd = yd;
-else for (zd = 0; zd < Da.length; zd++) { yd = Aa(wd, Da[zd][0], nd, Da[zd][1] * 4.5 * nd * Ad, pd); if (vd(yd) && ud(yd)) { xd = yd; break; } }
+return od.map(function (zd) {
+var Ad = Aa(zd, 1, qd, 0, sd), Bd, Cd, Dd = ya(sd);
+if (!(zd.off && !zd.off.b) && !yd(Ad)) {
+Bd = Aa(zd, -1, qd, 0, sd);
+if (yd(Bd)) Ad = Bd;
+else for (Cd = 0; Cd < Da.length; Cd++) { Bd = Aa(zd, Da[Cd][0], qd, Da[Cd][1] * 4.5 * qd * Dd, sd); if (yd(Bd) && xd(Bd)) { Ad = Bd; break; } }
 }
-if (!wd.off) xd.caixas.forEach(function (Bd) { sd.por(Bd, Bd); });
-return xd;
+if (!zd.off) Ad.caixas.forEach(function (Ed) { vd.por(Ed, Ed); });
+return Ad;
 });
 }
-function Ha(ld, md) { return !!(ld.tipo === "planta" && ld.esquadrias && ld.esquadrias.length && md.marcaEsquadrias !== false); }
-function Ia(ld, md, nd, od) {
-var pd = md.escala / 1000, qd = ya(md), rd = 2.6 * pd * qd, sd = W(md, 2.2) * pd, td = "#000000", ud = "";
-ld.forEach(function (vd, wd) {
-var xd = od[wd], yd = wa(vd.off), zd = xd.cx + yd.dx, Ad = xd.cy + yd.dz, Bd = "";
-if (yd.dx || yd.dz) Bd += xa(vd.centro.x, vd.centro.z, zd, Ad, rd, nd, pd);
-var Cd = ' fill="' + td + '" font-family="Arial,Helvetica,sans-serif" stroke="#ffffff" stroke-width="' + ia(0.7 * pd) + '" paint-order="stroke"';
-var Dd = za(vd.marca, pd, qd), Ed = ' fill="#ffffff" stroke="' + td + '" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-esq-c"/>';
-Bd += Dd > rd + 1e-9 ? '<rect x="' + ia(zd - Dd) + '" y="' + ia(Ad - rd) + '" width="' + ia(2 * Dd) + '" height="' + ia(2 * rd) + '" rx="' + ia(rd) + '"' + Ed : '<circle cx="' + ia(zd) + '" cy="' + ia(Ad) + '" r="' + ia(rd) + '"' + Ed;
-Bd += pa(zd, Ad + X(md, 0.85, 2.4) * pd, W(md, 2.4) * pd, ha(vd.marca), "d2-esq-tx", "middle", 0, Cd + ' font-weight="bold"');
-if (vd.texto) {
-Bd += pa(xd.tx + yd.dx, xd.ty + yd.dz, sd, ha(vd.texto), "d2-esq-tx", "middle", 0, Cd);
+function Ha(od, pd) { return !!(od.tipo === "planta" && od.esquadrias && od.esquadrias.length && pd.marcaEsquadrias !== false); }
+function Ia(od, pd, qd, rd) {
+var sd = pd.escala / 1000, td = ya(pd), ud = 2.6 * sd * td, vd = W(pd, 2.2) * sd, wd = "#000000", xd = "";
+od.forEach(function (yd, zd) {
+var Ad = rd[zd], Bd = wa(yd.off), Cd = Ad.cx + Bd.dx, Dd = Ad.cy + Bd.dz, Ed = "";
+if (Bd.dx || Bd.dz) Ed += xa(yd.centro.x, yd.centro.z, Cd, Dd, ud, qd, sd);
+var Fd = ' fill="' + wd + '" font-family="Arial,Helvetica,sans-serif" stroke="#ffffff" stroke-width="' + ia(0.7 * sd) + '" paint-order="stroke"';
+var Gd = za(yd.marca, sd, td), Hd = ' fill="#ffffff" stroke="' + wd + '" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-esq-c"/>';
+Ed += Gd > ud + 1e-9 ? '<rect x="' + ia(Cd - Gd) + '" y="' + ia(Dd - ud) + '" width="' + ia(2 * Gd) + '" height="' + ia(2 * ud) + '" rx="' + ia(ud) + '"' + Hd : '<circle cx="' + ia(Cd) + '" cy="' + ia(Dd) + '" r="' + ia(ud) + '"' + Hd;
+Ed += pa(Cd, Dd + X(pd, 0.85, 2.4) * sd, W(pd, 2.4) * sd, ha(yd.marca), "d2-esq-tx", "middle", 0, Fd + ' font-weight="bold"');
+if (yd.texto) {
+Ed += pa(Ad.tx + Bd.dx, Ad.ty + Bd.dz, vd, ha(yd.texto), "d2-esq-tx", "middle", 0, Fd);
 }
-ud += '<g class="d2-esq-g d2-rotulo' + (md.letraMin && vd.off ? " d2-parado" : "") + '" data-d2-rotulo="esq:' + ha(vd.id) + '"' + (md.letraMin ? ' data-d2-vao="' + ia(vd.centro.x) + " " + ia(vd.centro.z) + '"' : "") + ">" + Bd + "</g>";
+xd += '<g class="d2-esq-g d2-rotulo' + (pd.letraMin && yd.off ? " d2-parado" : "") + '" data-d2-rotulo="esq:' + ha(yd.id) + '"' + (pd.letraMin ? ' data-d2-vao="' + ia(yd.centro.x) + " " + ia(yd.centro.z) + '"' : "") + ">" + Ed + "</g>";
 });
-return '<g class="d2-esquadrias">' + ud + "</g>";
+return '<g class="d2-esquadrias">' + xd + "</g>";
 }
-function Ja(ld, md, nd, od) {
-var pd = nd.escala / 1000, qd = 4 * pd, rd = "", sd = ld.a, td = ld.b, ud = [];
-if (!sd) { sd = [ld.x, md.y1 + 4 * pd]; td = [ld.x, md.y0 - 4 * pd]; }
-var vd = td[0] - sd[0], wd = td[1] - sd[1], xd = Math.sqrt(vd * vd + wd * wd) || 1, yd = vd / xd, zd = wd / xd;
+function Ja(od, pd, qd, rd) {
+var sd = qd.escala / 1000, td = 4 * sd, ud = "", vd = od.a, wd = od.b, xd = [];
+if (!vd) { vd = [od.x, pd.y1 + 4 * sd]; wd = [od.x, pd.y0 - 4 * sd]; }
+var yd = wd[0] - vd[0], zd = wd[1] - vd[1], Ad = Math.sqrt(yd * yd + zd * zd) || 1, Bd = yd / Ad, Cd = zd / Ad;
 if (P) {
-var Ad = P.eixo, Bd = R(), Cd = [], Dd = Ad.r * pd;
-if (ld.a) Cd = [[sd[0] - yd * Dd, sd[1] - zd * Dd], [td[0] + yd * Dd, td[1] + zd * Dd]]; else { sd = [ld.x, md.y1 + (Ad.onde === "alto" ? 4 : 24) * pd]; if (Ad.onde !== "baixo") Cd.push([td[0], td[1] - Dd]); if (Ad.onde !== "alto") Cd.push([sd[0], sd[1] + Dd]); }
-rd = '<line x1="' + ia(sd[0]) + '" y1="' + ia(sd[1]) + '" x2="' + ia(td[0]) + '" y2="' + ia(td[1]) + '" data-mm="' + Ad.pena + '" stroke-width="' + ia(Ad.pena * L) + '" ' + ka + oa(Ad.traco, pd) + ' class="d2-eixo"/>';
-Cd.forEach(function (Ed) { rd += sa(Bd.eixo(P, ld.nome, 0, 0), function (Fd, Gd) { return [Ed[0] + Fd * pd, Ed[1] + Gd * pd]; }, pd, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-vs-p" }); });
-return '<g class="d2-eixo-g" data-d2-eixo="' + ha(ld.id || ld.nome) + '">' + rd + "</g>";
+var Dd = P.eixo, Ed = R(), Fd = [], Gd = Dd.r * sd;
+if (od.a) Fd = [[vd[0] - Bd * Gd, vd[1] - Cd * Gd], [wd[0] + Bd * Gd, wd[1] + Cd * Gd]]; else { vd = [od.x, pd.y1 + (Dd.onde === "alto" ? 4 : 24) * sd]; if (Dd.onde !== "baixo") Fd.push([wd[0], wd[1] - Gd]); if (Dd.onde !== "alto") Fd.push([vd[0], vd[1] + Gd]); }
+ud = '<line x1="' + ia(vd[0]) + '" y1="' + ia(vd[1]) + '" x2="' + ia(wd[0]) + '" y2="' + ia(wd[1]) + '" data-mm="' + Dd.pena + '" stroke-width="' + ia(Dd.pena * L) + '" ' + ka + oa(Dd.traco, sd) + ' class="d2-eixo"/>';
+Fd.forEach(function (Hd) { ud += sa(Ed.eixo(P, od.nome, 0, 0), function (Id, Jd) { return [Hd[0] + Id * sd, Hd[1] + Jd * sd]; }, sd, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-vs-p" }); });
+return '<g class="d2-eixo-g" data-d2-eixo="' + ha(od.id || od.nome) + '">' + ud + "</g>";
 }
-rd += '<line x1="' + ia(sd[0]) + '" y1="' + ia(sd[1]) + '" x2="' + ia(td[0]) + '" y2="' + ia(td[1]) + '" stroke-width="' + od.marca + '" ' + ka + oa([12.7, 3.175, 3.175, 3.175], pd) + ' class="d2-eixo"/>';
-if (ld.a) ud = [[sd[0] - yd * qd, sd[1] - zd * qd], [td[0] + yd * qd, td[1] + zd * qd]]; else ud = [[td[0], td[1] - qd]];
-ud.forEach(function (Ed) {
-rd += '<circle cx="' + ia(Ed[0]) + '" cy="' + ia(Ed[1]) + '" r="' + ia(qd) + '" stroke-width="' + od.marca + '" ' + ka + ' class="d2-marca-circ"/>';
-rd += pa(Ed[0], Ed[1] + X(nd, 1.1, 3.2) * pd, W(nd, 3.2) * pd, ha(ld.nome), "d2-marca-tx", "middle");
+ud += '<line x1="' + ia(vd[0]) + '" y1="' + ia(vd[1]) + '" x2="' + ia(wd[0]) + '" y2="' + ia(wd[1]) + '" stroke-width="' + rd.marca + '" ' + ka + oa([12.7, 3.175, 3.175, 3.175], sd) + ' class="d2-eixo"/>';
+if (od.a) xd = [[vd[0] - Bd * td, vd[1] - Cd * td], [wd[0] + Bd * td, wd[1] + Cd * td]]; else xd = [[wd[0], wd[1] - td]];
+xd.forEach(function (Hd) {
+ud += '<circle cx="' + ia(Hd[0]) + '" cy="' + ia(Hd[1]) + '" r="' + ia(td) + '" stroke-width="' + rd.marca + '" ' + ka + ' class="d2-marca-circ"/>';
+ud += pa(Hd[0], Hd[1] + X(qd, 1.1, 3.2) * sd, W(qd, 3.2) * sd, ha(od.nome), "d2-marca-tx", "middle");
 });
-return '<g class="d2-eixo-g" data-d2-eixo="' + ha(ld.id || ld.nome) + '">' + rd + "</g>";
+return '<g class="d2-eixo-g" data-d2-eixo="' + ha(od.id || od.nome) + '">' + ud + "</g>";
 }
-function Ka(ld) { return String(ld.nome == null ? "" : ld.nome) + "|" + ia(ld.cota != null ? +ld.cota : -ld.y); }
-function La(ld, md) {
-var nd = {}, od = [], pd = {};
-((md && md.niveisOcultos) || []).forEach(function (qd) { pd[qd] = 1; });
-(ld.niveis || []).forEach(function (qd) {
-if (!qd || !isFinite(+qd.y)) return;
-var rd = Ka(qd); if (nd[rd]) return; nd[rd] = 1;
-od.push({ chave: rd, nome: qd.nome, y: +qd.y, cota: qd.cota != null ? +qd.cota : -qd.y, oculto: !!pd[rd] });
+function Ka(od) { return String(od.nome == null ? "" : od.nome) + "|" + ia(od.cota != null ? +od.cota : -od.y); }
+function La(od, pd) {
+var qd = {}, rd = [], sd = {};
+((pd && pd.niveisOcultos) || []).forEach(function (td) { sd[td] = 1; });
+(od.niveis || []).forEach(function (td) {
+if (!td || !isFinite(+td.y)) return;
+var ud = Ka(td); if (qd[ud]) return; qd[ud] = 1;
+rd.push({ chave: ud, nome: td.nome, y: +td.y, cota: td.cota != null ? +td.cota : -td.y, oculto: !!sd[ud] });
 });
-return od.sort(function (qd, rd) { return qd.y - rd.y; });
+return rd.sort(function (td, ud) { return td.y - ud.y; });
 }
-function Ma(ld, md, nd) {
-var od = W(nd, 2.5) * md, pd = od * 1.3, qd = ld.map(function (vd) { return vd.y - 1.6 * md; }), rd = [], sd = [];
-for (var td = 0; td < ld.length; td++) rd[td] = td ? Math.max(qd[td], rd[td - 1] + pd) : qd[td];
-for (var ud = 0; ud < ld.length; ud++) sd[ud] = Math.abs(rd[ud] - qd[ud]) > 1e-9 || (ud > 0 && qd[ud] - qd[ud - 1] < pd) || (ud < ld.length - 1 && qd[ud + 1] - qd[ud] < pd);
-return ld.map(function (vd, wd) { return { by: rd[wd], desloc: sd[wd] }; });
+function Ma(od, pd, qd) {
+var rd = W(qd, 2.5) * pd, sd = rd * 1.3, td = od.map(function (yd) { return yd.y - 1.6 * pd; }), ud = [], vd = [];
+for (var wd = 0; wd < od.length; wd++) ud[wd] = wd ? Math.max(td[wd], ud[wd - 1] + sd) : td[wd];
+for (var xd = 0; xd < od.length; xd++) vd[xd] = Math.abs(ud[xd] - td[xd]) > 1e-9 || (xd > 0 && td[xd] - td[xd - 1] < sd) || (xd < od.length - 1 && td[xd + 1] - td[xd] < sd);
+return od.map(function (yd, zd) { return { by: ud[zd], desloc: vd[zd] }; });
 }
-function Na(ld, md, nd, od, pd) {
-var qd = nd.escala / 1000, rd = md.x1 + 22 * qd, sd = "", td = W(nd, 2.5) * qd, ud = pd || { by: ld.y - 1.6 * qd, desloc: false };
-sd += '<line x1="' + ia(md.x0 - 3 * qd) + '" y1="' + ia(ld.y) + '" x2="' + ia(rd + 12 * qd) + '" y2="' + ia(ld.y) + '" stroke-width="' + od.cota + '" ' + ka + oa([20, 5, 10, 5], qd) + ' class="d2-nivel-l"/>';
-var vd = 1.8 * qd, wd = ha(ld.nome) + " " + ha(_(ld.cota != null ? ld.cota : -ld.y));
-function xd(zd, Ad) { return '<path d="M' + ia(zd) + " " + ia(Ad) + "L" + ia(zd - vd) + " " + ia(Ad - vd * 1.4) + "L" + ia(zd + vd) + " " + ia(Ad - vd * 1.4) + 'Z" class="d2-nivel-tri"/>'; }
-if (ud.desloc) {
-var yd = rd + 14 * qd + vd;
-sd += '<line x1="' + ia(rd + 12 * qd) + '" y1="' + ia(ld.y) + '" x2="' + ia(rd + 14 * qd) + '" y2="' + ia(ud.by - vd * 0.7) + '" stroke-width="' + od.cota + '" ' + ka + ' class="d2-nivel-l"/>';
-sd += xd(yd, ud.by) + pa(yd + vd + 0.8 * qd, ud.by, td, wd, "d2-nivel-tx");
-} else sd += xd(rd, ld.y) + pa(rd + 2.6 * qd, ud.by, td, wd, "d2-nivel-tx");
-return '<g class="d2-nivel" data-d2-nivel="' + ha(ld.chave || Ka(ld)) + '">' + sd + "</g>";
+function Na(od, pd, qd, rd, sd) {
+var td = qd.escala / 1000, ud = pd.x1 + 22 * td, vd = "", wd = W(qd, 2.5) * td, xd = sd || { by: od.y - 1.6 * td, desloc: false };
+vd += '<line x1="' + ia(pd.x0 - 3 * td) + '" y1="' + ia(od.y) + '" x2="' + ia(ud + 12 * td) + '" y2="' + ia(od.y) + '" stroke-width="' + rd.cota + '" ' + ka + oa([20, 5, 10, 5], td) + ' class="d2-nivel-l"/>';
+var yd = 1.8 * td, zd = ha(od.nome) + " " + ha(_(od.cota != null ? od.cota : -od.y));
+function Ad(Cd, Dd) { return '<path d="M' + ia(Cd) + " " + ia(Dd) + "L" + ia(Cd - yd) + " " + ia(Dd - yd * 1.4) + "L" + ia(Cd + yd) + " " + ia(Dd - yd * 1.4) + 'Z" class="d2-nivel-tri"/>'; }
+if (xd.desloc) {
+var Bd = ud + 14 * td + yd;
+vd += '<line x1="' + ia(ud + 12 * td) + '" y1="' + ia(od.y) + '" x2="' + ia(ud + 14 * td) + '" y2="' + ia(xd.by - yd * 0.7) + '" stroke-width="' + rd.cota + '" ' + ka + ' class="d2-nivel-l"/>';
+vd += Ad(Bd, xd.by) + pa(Bd + yd + 0.8 * td, xd.by, wd, zd, "d2-nivel-tx");
+} else vd += Ad(ud, od.y) + pa(ud + 2.6 * td, xd.by, wd, zd, "d2-nivel-tx");
+return '<g class="d2-nivel" data-d2-nivel="' + ha(od.chave || Ka(od)) + '">' + vd + "</g>";
 }
-function Oa(ld, md) {
-var nd = ld.map(function (sd) { return { c: sd, n: 1 }; }), od, pd, qd;
-for (od = 1; od < nd.length;) {
-pd = nd[od - 1]; qd = nd[od];
-if (qd.c - pd.c < md * (pd.n + qd.n) / 2 - 1e-9) { nd.splice(od - 1, 2, { c: (pd.c * pd.n + qd.c * qd.n) / (pd.n + qd.n), n: pd.n + qd.n }); od = Math.max(1, od - 1); } else od++;
+function Oa(od, pd) {
+var qd = od.map(function (vd) { return { c: vd, n: 1 }; }), rd, sd, td;
+for (rd = 1; rd < qd.length;) {
+sd = qd[rd - 1]; td = qd[rd];
+if (td.c - sd.c < pd * (sd.n + td.n) / 2 - 1e-9) { qd.splice(rd - 1, 2, { c: (sd.c * sd.n + td.c * td.n) / (sd.n + td.n), n: sd.n + td.n }); rd = Math.max(1, rd - 1); } else rd++;
 }
-var rd = []; nd.forEach(function (sd) { for (var td = 0; td < sd.n; td++) rd.push(sd.c + (td - (sd.n - 1) / 2) * md); }); return rd;
+var ud = []; qd.forEach(function (vd) { for (var wd = 0; wd < vd.n; wd++) ud.push(vd.c + (wd - (vd.n - 1) / 2) * pd); }); return ud;
 }
-function Pa(ld, md) { return La(ld, md).filter(function (nd) { return !nd.oculto; }).map(function (nd) { return { n: nd, p: { nome: nd.nome, cota: _(nd.cota) } }; }); }
-function Qa(ld, md) { var nd = R(), od = 0; if (md.niveis && !ld.detalhe) Pa(ld, md).forEach(function (pd) { od = Math.max(od, nd.nivel(P, pd.p, "dir").larg); }); return od; }
-function Ra(ld, md, nd) {
-var od = md.escala / 1000, pd = R(), qd = P.nivel, rd = Pa(ld, md), sd = rd.map(function () { return ""; }), td; if (!rd.length) return "";
-td = pd.nivel(P, rd[0].p, "dir");
-var ud = Oa(rd.map(function (xd) { return xd.n.y; }), (td.alto + td.baixo + 0.7) * od), vd = qd.lados === 2 ? ["esq", "dir"] : ["dir"], wd = ' data-mm="' + qd.pena + '" stroke-width="' + ia(qd.pena * L) + '" ' + ka;
-rd.forEach(function (xd, yd) {
-sd[yd] += '<line x1="' + ia(nd.esq) + '" y1="' + ia(xd.n.y) + '" x2="' + ia(nd.dir) + '" y2="' + ia(xd.n.y) + '"' + wd + oa(qd.traco, od) + ' class="d2-nivel-l"/>';
-vd.forEach(function (zd) {
-var Ad = zd === "esq" ? -1 : 1, Bd = nd[zd], Cd = Bd + Ad * 4 * od;
-sd[yd] += '<line x1="' + ia(Bd) + '" y1="' + ia(xd.n.y) + '" x2="' + ia(Cd) + '" y2="' + ia(ud[yd]) + '"' + wd + ' class="d2-nivel-l"/>' +
-sa(pd.nivel(P, xd.p, zd).pecas, function (Dd, Ed) { return [Cd + Dd * od, ud[yd] + Ed * od]; }, od, { t: "d2-nivel-tx", p: "d2-nivel-tri", o: "d2-nivel-tri", l: "d2-nivel-l" });
+function Pa(od, pd) { return La(od, pd).filter(function (qd) { return !qd.oculto; }).map(function (qd) { return { n: qd, p: { nome: qd.nome, cota: _(qd.cota) } }; }); }
+function Qa(od, pd) { var qd = R(), rd = 0; if (pd.niveis && !od.detalhe) Pa(od, pd).forEach(function (sd) { rd = Math.max(rd, qd.nivel(P, sd.p, "dir").larg); }); return rd; }
+function Ra(od, pd, qd) {
+var rd = pd.escala / 1000, sd = R(), td = P.nivel, ud = Pa(od, pd), vd = ud.map(function () { return ""; }), wd; if (!ud.length) return "";
+wd = sd.nivel(P, ud[0].p, "dir");
+var xd = Oa(ud.map(function (Ad) { return Ad.n.y; }), (wd.alto + wd.baixo + 0.7) * rd), yd = td.lados === 2 ? ["esq", "dir"] : ["dir"], zd = ' data-mm="' + td.pena + '" stroke-width="' + ia(td.pena * L) + '" ' + ka;
+ud.forEach(function (Ad, Bd) {
+vd[Bd] += '<line x1="' + ia(qd.esq) + '" y1="' + ia(Ad.n.y) + '" x2="' + ia(qd.dir) + '" y2="' + ia(Ad.n.y) + '"' + zd + oa(td.traco, rd) + ' class="d2-nivel-l"/>';
+yd.forEach(function (Cd) {
+var Dd = Cd === "esq" ? -1 : 1, Ed = qd[Cd], Fd = Ed + Dd * 4 * rd;
+vd[Bd] += '<line x1="' + ia(Ed) + '" y1="' + ia(Ad.n.y) + '" x2="' + ia(Fd) + '" y2="' + ia(xd[Bd]) + '"' + zd + ' class="d2-nivel-l"/>' +
+sa(sd.nivel(P, Ad.p, Cd).pecas, function (Gd, Hd) { return [Fd + Gd * rd, xd[Bd] + Hd * rd]; }, rd, { t: "d2-nivel-tx", p: "d2-nivel-tri", o: "d2-nivel-tri", l: "d2-nivel-l" });
 });
-sd[yd] = '<g class="d2-nivel" data-d2-nivel="' + ha(xd.n.chave) + '">' + sd[yd] + "</g>";
+vd[Bd] = '<g class="d2-nivel" data-d2-nivel="' + ha(Ad.n.chave) + '">' + vd[Bd] + "</g>";
 });
-return sd.join("");
+return vd.join("");
 }
-function Sa(ld, md, nd) {
-var od = nd.escala / 1000, pd = R(), qd = P.secao, rd = md.y0 - 9 * od, sd = md.y1 + 3 * od;
-return ld.map(function (td) {
-var ud = '<line x1="' + ia(td.x) + '" y1="' + ia(rd) + '" x2="' + ia(td.x) + '" y2="' + ia(sd) + '" data-mm="' + ia(qd.pena * 0.7) + '" stroke-width="' + ia(qd.pena * 0.7 * L) + '" ' + ka + oa(qd.traco, od) + ' class="d2-eixo" style="stroke:' + qd.cor + '"/>';
-[[rd, -1, "ini"], [sd, 1, "fim"]].forEach(function (vd) { ud += sa(pd.secao(P, td, vd[2]), function (wd, xd) { return [td.x + td.olha * xd * od, vd[0] + vd[1] * wd * od]; }, od, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-marca-seta", l: "d2-eixo" }); });
-return '<g class="d2-marca" data-d2-corte="' + ha(td.id) + '">' + ud + "</g>";
+function Sa(od, pd, qd) {
+var rd = qd.escala / 1000, sd = R(), td = P.secao, ud = pd.y0 - 9 * rd, vd = pd.y1 + 3 * rd;
+return od.map(function (wd) {
+var xd = '<line x1="' + ia(wd.x) + '" y1="' + ia(ud) + '" x2="' + ia(wd.x) + '" y2="' + ia(vd) + '" data-mm="' + ia(td.pena * 0.7) + '" stroke-width="' + ia(td.pena * 0.7 * L) + '" ' + ka + oa(td.traco, rd) + ' class="d2-eixo" style="stroke:' + td.cor + '"/>';
+[[ud, -1, "ini"], [vd, 1, "fim"]].forEach(function (yd) { xd += sa(sd.secao(P, wd, yd[2]), function (zd, Ad) { return [wd.x + wd.olha * Ad * rd, yd[0] + yd[1] * zd * rd]; }, rd, { t: "d2-marca-tx", o: "d2-marca-circ", p: "d2-marca-seta", l: "d2-eixo" }); });
+return '<g class="d2-marca" data-d2-corte="' + ha(wd.id) + '">' + xd + "</g>";
 }).join("");
 }
-function Ta(ld, md) {
-var nd = md.escala / 1000, od = R();
-return '<g class="d2-ambientes">' + ld.map(function (pd) {
-var qd = od.pisoNoCorte(P, pd.nome, _(pd.cota)), rd = 0; qd.forEach(function (sd) { if (sd.t) rd = Math.max(rd, od.largura(P, sd.t, sd.h)); });
-if (rd * nd > pd.x1 - pd.x0 - 0.1) return "";
-return sa(qd, function (sd, td) { return [(pd.x0 + pd.x1) / 2 + sd * nd, pd.y + td * nd]; }, nd, { t: "d2-amb-tx" });
+function Ta(od, pd) {
+var qd = pd.escala / 1000, rd = R();
+return '<g class="d2-ambientes">' + od.map(function (sd) {
+var td = rd.pisoNoCorte(P, sd.nome, _(sd.cota)), ud = 0; td.forEach(function (vd) { if (vd.t) ud = Math.max(ud, rd.largura(P, vd.t, vd.h)); });
+if (ud * qd > sd.x1 - sd.x0 - 0.1) return "";
+return sa(td, function (vd, wd) { return [(sd.x0 + sd.x1) / 2 + vd * qd, sd.y + wd * qd]; }, qd, { t: "d2-amb-tx" });
 }).join("") + "</g>";
 }
-function Ua(ld, md, nd, od) {
-var pd = nd.escala / 1000, qd = La(ld, nd).filter(function (td) { return !td.oculto; }), rd = Ma(qd, pd, nd), sd = "";
-qd.forEach(function (td, ud) { sd += Na(td, md, nd, od, rd[ud]); });
-return sd;
+function Ua(od, pd, qd, rd) {
+var sd = qd.escala / 1000, td = La(od, qd).filter(function (wd) { return !wd.oculto; }), ud = Ma(td, sd, qd), vd = "";
+td.forEach(function (wd, xd) { vd += Na(wd, pd, qd, rd, ud[xd]); });
+return vd;
 }
-function Va(ld, md, nd) {
-var od = P, pd = Q, qd = S(md);
-if (!qd) { P = null; Q = 1; try { return Wa(ld, md, nd); } finally { P = od; Q = pd; } }
-var rd = R(), sd = {}, td; for (td in nd || {}) sd[td] = nd[td]; if (sd.p6) sd.p6 = rd.vestirP6(sd.p6, qd);
-P = qd; Q = qd.letra.estreita || 1;
-try { var ud = Wa(ld, md, sd); ud.svg = rd.vestirSvg(ud.svg, qd).replace(/^<svg /, '<svg data-d2-visual="' + qd.id + '" style="--d2-papel:' + qd.papel + ";--d2-tinta:" + qd.tinta + ";--d2-fraco:" + qd.tinta + ";--d2-meiotom:" + qd.meio + ";--d2-hach:" + qd.tinta + ";--d2-divisa:" + qd.tinta + ";--d2-acima:" + qd.meio + ";--d2-t-piso:" + qd.meio + '" '); return ud; }
-finally { P = od; Q = pd; }
+function Va(od, pd, qd) {
+var rd = P, sd = Q, td = S(pd);
+if (!td) { P = null; Q = 1; try { return Wa(od, pd, qd); } finally { P = rd; Q = sd; } }
+var ud = R(), vd = {}, wd; for (wd in qd || {}) vd[wd] = qd[wd]; if (vd.p6) vd.p6 = ud.vestirP6(vd.p6, td);
+P = td; Q = td.letra.estreita || 1;
+try { var xd = Wa(od, pd, vd); xd.svg = ud.vestirSvg(xd.svg, td).replace(/^<svg /, '<svg data-d2-visual="' + td.id + '" style="--d2-papel:' + td.papel + ";--d2-tinta:" + td.tinta + ";--d2-fraco:" + td.tinta + ";--d2-meiotom:" + td.meio + ";--d2-hach:" + td.tinta + ";--d2-divisa:" + td.tinta + ";--d2-acima:" + td.meio + ";--d2-t-piso:" + td.meio + '" '); return xd; }
+finally { P = rd; Q = sd; }
 }
-function Wa(ld, md, nd) {
-var od = V(md), pd = b[od.pena], qd = od.escala / 1000, rd = O(od);
-if (P) { var sd = ia(P.cota.pena * L); pd = { rotulo: pd.rotulo, corte: pd.corte, vista: M, cota: sd, marca: ia(Math.max(P.cota.pena * 1.6, 0.18) * L) }; ld = Jb(ld, od); }
-if (rd.cota) {
-od.corCotas = H; od.unidade = "cm"; od.casas = 0; od.textoCota = W(od, 1.8); od.marcaCota = "obliquo";
-pd = { rotulo: pd.rotulo, corte: pd.corte, vista: pd.vista, cota: M, marca: M };
+function Wa(od, pd, qd) {
+var rd = V(pd), sd = b[rd.pena], td = rd.escala / 1000, ud = O(rd);
+if (P) { var vd = ia(P.cota.pena * L); sd = { rotulo: sd.rotulo, corte: sd.corte, vista: M, cota: vd, marca: ia(Math.max(P.cota.pena * 1.6, 0.18) * L) }; od = Jb(od, rd); }
+if (ud.cota) {
+rd.corCotas = H; rd.unidade = "cm"; rd.casas = 0; rd.textoCota = W(rd, 1.8); rd.marcaCota = "obliquo";
+sd = { rotulo: sd.rotulo, corte: sd.corte, vista: sd.vista, cota: M, marca: M };
 }
-var td = ba(ld) || (ld.area && ld.area.x1 > ld.area.x0 && ld.area.y1 > ld.area.y0 ? { x0: ld.area.x0, y0: ld.area.y0, x1: ld.area.x1, y1: ld.area.y1 } : null) || { x0: 0, y0: 0, x1: 1, y1: 1 };
-var ud = Ha(ld, od) ? Ga(ld.esquadrias, ld.portas, qd, ld.cortes, od) : [];
-var vd = ga(ld, od, ud);
-if (P && ld.tipo === "corte" && ld.chao && ld.chao.segs && ld.chao.segs.length) {
-var wd = Math.max.apply(null, ld.chao.segs.map(function (We) { return Math.max(We[1], We[3]); })) + (/^(pontos|cheio)$/.test(P.chao.modelo) ? P.chao.prof + 1.5 : 0) * qd, xd = wd - td.y1;
-if (xd > 0) { vd.forEach(function (We) { if (We.eixo === "h") { We.base += xd; We.linha += xd; } }); td.y1 = wd; }
+var wd = ba(od) || (od.area && od.area.x1 > od.area.x0 && od.area.y1 > od.area.y0 ? { x0: od.area.x0, y0: od.area.y0, x1: od.area.x1, y1: od.area.y1 } : null) || { x0: 0, y0: 0, x1: 1, y1: 1 };
+var xd = Ha(od, rd) ? Ga(od.esquadrias, od.portas, td, od.cortes, rd) : [];
+var yd = ga(od, rd, xd);
+if (P && od.tipo === "corte" && od.chao && od.chao.segs && od.chao.segs.length) {
+var zd = Math.max.apply(null, od.chao.segs.map(function (Ze) { return Math.max(Ze[1], Ze[3]); })) + (/^(pontos|cheio)$/.test(P.chao.modelo) ? P.chao.prof + 1.5 : 0) * td, Ad = zd - wd.y1;
+if (Ad > 0) { yd.forEach(function (Ze) { if (Ze.eixo === "h") { Ze.base += Ad; Ze.linha += Ad; } }); wd.y1 = zd; }
 }
-var yd = 32 * qd;
-if (ud.length) vd.forEach(function (We) { yd = Math.max(yd, Math.abs(We.linha - We.base) + 9 * qd); });
-var zd = od.convencao === "reforma" ? E : (od.convencao === "construirDemolir" ? F : null);
-var Ad = !!(zd && (zd.legenda === false || (nd && nd.semLegenda))), Bd = zd ? (zd.novo.hachura ? "url(#d2-hach-n)" : zd.novo.fill) : null;
-var Cd = { x: td.x0 - yd, y: td.y0 - yd, w: Math.max((td.x1 - td.x0) + 2 * yd + (ld.tipo === "corte" && od.niveis && !ld.detalhe ? 88 * qd : 0), zd && !Ad ? 118 * qd : 0), h: (td.y1 - td.y0) + 2 * yd + (od.titulo ? 10 * qd : 0) + (zd && !Ad ? 22 * qd : 0) };
-var Dd = null;
-if (P && ld.tipo === "corte") {
-var Ed = Qa(ld, od), Fd = td.x1 + 6 * qd, Gd = td.x0 - 6 * qd, Hd = td.y1; vd.forEach(function (We) { if (We.eixo === "v") { Fd = Math.max(Fd, We.linha + 6 * qd); Gd = Math.min(Gd, We.linha - 6 * qd); } else Hd = Math.max(Hd, We.linha + 4 * qd); });
-Dd = { dir: Fd, esq: P.nivel.lados === 2 ? Gd : td.x0 - 3 * qd };
-var Id = Ed ? Fd + (6 + Ed) * qd : Fd, Jd = Ed && P.nivel.lados === 2 ? Gd - (6 + Ed) * qd : td.x0 - 8 * qd, Kd = td.y0 - (P.secao.noCorte && ld.cortesCruzados && ld.cortesCruzados.length ? 22 : 12) * qd, Ld = Math.max(Hd + 4 * qd, td.y1 + (P.chao.modelo === "pontos" || P.chao.modelo === "cheio" ? P.chao.prof + 5 : 8) * qd) + (od.titulo ? 14 * qd : 0);
-Cd = { x: Jd, y: Kd, w: Math.max(Id - Jd, zd && !Ad ? 118 * qd : 0), h: Ld - Kd + (zd && !Ad ? 22 * qd : 0) };
+var Bd = 32 * td;
+if (xd.length) yd.forEach(function (Ze) { Bd = Math.max(Bd, Math.abs(Ze.linha - Ze.base) + 9 * td); });
+var Cd = rd.convencao === "reforma" ? E : (rd.convencao === "construirDemolir" ? F : null);
+var Dd = !!(Cd && (Cd.legenda === false || (qd && qd.semLegenda))), Ed = Cd ? (Cd.novo.hachura ? "url(#d2-hach-n)" : Cd.novo.fill) : null;
+var Fd = { x: wd.x0 - Bd, y: wd.y0 - Bd, w: Math.max((wd.x1 - wd.x0) + 2 * Bd + (od.tipo === "corte" && rd.niveis && !od.detalhe ? 88 * td : 0), Cd && !Dd ? 118 * td : 0), h: (wd.y1 - wd.y0) + 2 * Bd + (rd.titulo ? 10 * td : 0) + (Cd && !Dd ? 22 * td : 0) };
+var Gd = null;
+if (P && od.tipo === "corte") {
+var Hd = Qa(od, rd), Id = wd.x1 + 6 * td, Jd = wd.x0 - 6 * td, Kd = wd.y1; yd.forEach(function (Ze) { if (Ze.eixo === "v") { Id = Math.max(Id, Ze.linha + 6 * td); Jd = Math.min(Jd, Ze.linha - 6 * td); } else Kd = Math.max(Kd, Ze.linha + 4 * td); });
+Gd = { dir: Id, esq: P.nivel.lados === 2 ? Jd : wd.x0 - 3 * td };
+var Ld = Hd ? Id + (6 + Hd) * td : Id, Md = Hd && P.nivel.lados === 2 ? Jd - (6 + Hd) * td : wd.x0 - 8 * td, Nd = wd.y0 - (P.secao.noCorte && od.cortesCruzados && od.cortesCruzados.length ? 22 : 12) * td, Od = Math.max(Kd + 4 * td, wd.y1 + (P.chao.modelo === "pontos" || P.chao.modelo === "cheio" ? P.chao.prof + 5 : 8) * td) + (rd.titulo ? 14 * td : 0);
+Fd = { x: Md, y: Nd, w: Math.max(Ld - Md, Cd && !Dd ? 118 * td : 0), h: Od - Nd + (Cd && !Dd ? 22 * td : 0) };
 }
-var Md = ld.cad || [], Nd = "", Od = "", Pd = null;
-if (Md.length) {
-var Qd = { x0: Cd.x, y0: Cd.y, x1: Cd.x + Cd.w, y1: Cd.y + Cd.h };
-Md.forEach(function (We) {
-if (We.norte && ld.tipo === "planta") { Pd = We.norte; return; }
-var Xe = We.seg || [];
-for (var Ye = 0; Ye + 3 < Xe.length; Ye += 4) {
-Nd += "M" + ia(Xe[Ye]) + " " + ia(Xe[Ye + 1]) + "L" + ia(Xe[Ye + 2]) + " " + ia(Xe[Ye + 3]);
-if (Xe[Ye] < Qd.x0) Qd.x0 = Xe[Ye]; if (Xe[Ye] > Qd.x1) Qd.x1 = Xe[Ye]; if (Xe[Ye + 2] < Qd.x0) Qd.x0 = Xe[Ye + 2]; if (Xe[Ye + 2] > Qd.x1) Qd.x1 = Xe[Ye + 2];
-if (Xe[Ye + 1] < Qd.y0) Qd.y0 = Xe[Ye + 1]; if (Xe[Ye + 1] > Qd.y1) Qd.y1 = Xe[Ye + 1]; if (Xe[Ye + 3] < Qd.y0) Qd.y0 = Xe[Ye + 3]; if (Xe[Ye + 3] > Qd.y1) Qd.y1 = Xe[Ye + 3];
+var Pd = od.cad || [], Qd = "", Rd = "", Sd = null;
+if (Pd.length) {
+var Td = { x0: Fd.x, y0: Fd.y, x1: Fd.x + Fd.w, y1: Fd.y + Fd.h };
+Pd.forEach(function (Ze) {
+if (Ze.norte && od.tipo === "planta") { Sd = Ze.norte; return; }
+var _e = Ze.seg || [];
+for (var $e = 0; $e + 3 < _e.length; $e += 4) {
+Qd += "M" + ia(_e[$e]) + " " + ia(_e[$e + 1]) + "L" + ia(_e[$e + 2]) + " " + ia(_e[$e + 3]);
+if (_e[$e] < Td.x0) Td.x0 = _e[$e]; if (_e[$e] > Td.x1) Td.x1 = _e[$e]; if (_e[$e + 2] < Td.x0) Td.x0 = _e[$e + 2]; if (_e[$e + 2] > Td.x1) Td.x1 = _e[$e + 2];
+if (_e[$e + 1] < Td.y0) Td.y0 = _e[$e + 1]; if (_e[$e + 1] > Td.y1) Td.y1 = _e[$e + 1]; if (_e[$e + 3] < Td.y0) Td.y0 = _e[$e + 3]; if (_e[$e + 3] > Td.y1) Td.y1 = _e[$e + 3];
 }
-(We.tx || []).forEach(function (Ze) {
-var _e = od.grafico && Ze[3], $e = W(od, 2.2) * qd; if (!_e) { Od += pa(Ze[0], Ze[1], $e, ha(Ze[2]), "d2-cad-tx"); return; }
-if (_e.canto) { Od += pa(Ze[0] + _e.nx * 4 * qd, Ze[1] + _e.ny * 4 * qd + (_e.ny > 0 ? $e * 0.72 : 0), $e, ha(Ze[2]), "d2-cad-tx", _e.nx < 0 ? "end" : "start"); return; }
-var af = Math.atan2(_e.uy, _e.ux) * 180 / Math.PI; if (af > 90.001) af -= 180; if (af <= -89.999) af += 180;
-var bf = af * Math.PI / 180, cf = -Math.sin(bf), df = Math.cos(bf), ef = _e.nx * cf + _e.ny * df > 0 ? 1.2 * qd + $e * 0.72 : -1.2 * qd;
-Od += pa(Ze[0] + cf * ef, Ze[1] + df * ef, $e, ha(Ze[2]), "d2-cad-tx", "middle", ia(af));
+(Ze.tx || []).forEach(function (af) {
+var bf = rd.grafico && af[3], cf = W(rd, 2.2) * td; if (!bf) { Rd += pa(af[0], af[1], cf, ha(af[2]), "d2-cad-tx"); return; }
+if (bf.canto) { Rd += pa(af[0] + bf.nx * 4 * td, af[1] + bf.ny * 4 * td + (bf.ny > 0 ? cf * 0.72 : 0), cf, ha(af[2]), "d2-cad-tx", bf.nx < 0 ? "end" : "start"); return; }
+var df = Math.atan2(bf.uy, bf.ux) * 180 / Math.PI; if (df > 90.001) df -= 180; if (df <= -89.999) df += 180;
+var ef = df * Math.PI / 180, ff = -Math.sin(ef), gf = Math.cos(ef), hf = bf.nx * ff + bf.ny * gf > 0 ? 1.2 * td + cf * 0.72 : -1.2 * td;
+Rd += pa(af[0] + ff * hf, af[1] + gf * hf, cf, ha(af[2]), "d2-cad-tx", "middle", ia(df));
 });
 });
-Cd = { x: Qd.x0, y: Qd.y0, w: Qd.x1 - Qd.x0, h: Qd.y1 - Qd.y0 };
+Fd = { x: Td.x0, y: Td.y0, w: Td.x1 - Td.x0, h: Td.y1 - Td.y0 };
 }
-var Rd = ld.eixos || [];
-if (Rd.length) {
-var Sd = { x0: Cd.x, y0: Cd.y, x1: Cd.x + Cd.w, y1: Cd.y + Cd.h }, Td = 9 * qd;
-Rd.forEach(function (We) {
-(We.a ? [We.a, We.b] : [[We.x, td.y0 - 4 * qd - 2 * Td]].concat(P && P.eixo.onde !== "alto" ? [[We.x, td.y1 + 34 * qd]] : [])).forEach(function (Xe) {
-if (Xe[0] - Td < Sd.x0) Sd.x0 = Xe[0] - Td; if (Xe[0] + Td > Sd.x1) Sd.x1 = Xe[0] + Td;
-if (Xe[1] - Td < Sd.y0) Sd.y0 = Xe[1] - Td; if (Xe[1] + Td > Sd.y1) Sd.y1 = Xe[1] + Td;
+var Ud = od.eixos || [];
+if (Ud.length) {
+var Vd = { x0: Fd.x, y0: Fd.y, x1: Fd.x + Fd.w, y1: Fd.y + Fd.h }, Wd = 9 * td;
+Ud.forEach(function (Ze) {
+(Ze.a ? [Ze.a, Ze.b] : [[Ze.x, wd.y0 - 4 * td - 2 * Wd]].concat(P && P.eixo.onde !== "alto" ? [[Ze.x, wd.y1 + 34 * td]] : [])).forEach(function (_e) {
+if (_e[0] - Wd < Vd.x0) Vd.x0 = _e[0] - Wd; if (_e[0] + Wd > Vd.x1) Vd.x1 = _e[0] + Wd;
+if (_e[1] - Wd < Vd.y0) Vd.y0 = _e[1] - Wd; if (_e[1] + Wd > Vd.y1) Vd.y1 = _e[1] + Wd;
 });
 });
-Cd = { x: Sd.x0, y: Sd.y0, w: Sd.x1 - Sd.x0, h: Sd.y1 - Sd.y0 };
+Fd = { x: Vd.x0, y: Vd.y0, w: Vd.x1 - Vd.x0, h: Vd.y1 - Vd.y0 };
 }
-var Ud = (ld.tipo === "planta" && ld.ambientes) ? ld.ambientes : null, Vd = Ud && Ud.legenda && (Ud.legenda.itens || []).length ? Ud.legenda : null, Wd = 0, Xd = td.y0;
-var Yd = 6 * qd, Zd = td.x1 + 14 * qd + Yd, _d = td.y0 + 6 * qd + Yd;
-if (Pd) {
-Xd = _d + Yd + 9 * qd;
-var $d = { x1: Math.max(Cd.x + Cd.w, Zd + Yd + 6 * qd), y1: Math.max(Cd.y + Cd.h, Xd) };
-Cd = { x: Cd.x, y: Cd.y, w: $d.x1 - Cd.x, h: $d.y1 - Cd.y };
+var Xd = (od.tipo === "planta" && od.ambientes) ? od.ambientes : null, Yd = Xd && Xd.legenda && (Xd.legenda.itens || []).length ? Xd.legenda : null, Zd = 0, _d = wd.y0;
+var $d = 6 * td, ae = wd.x1 + 14 * td + $d, be = wd.y0 + 6 * td + $d;
+if (Sd) {
+_d = be + $d + 9 * td;
+var ce = { x1: Math.max(Fd.x + Fd.w, ae + $d + 6 * td), y1: Math.max(Fd.y + Fd.h, _d) };
+Fd = { x: Fd.x, y: Fd.y, w: ce.x1 - Fd.x, h: ce.y1 - Fd.y };
 }
-if (Vd) {
-Wd = td.x1 + 14 * qd;
-var ae = Math.max(String(Vd.titulo || "").length, Vd.itens.reduce(function (We, Xe) { return Math.max(We, String(Xe.rotulo || "").length + 6); }, 0));
-var be = W(od, 2.6) * qd * 0.62 * ae + 4 * qd, ce = 9 * qd + Vd.itens.length * 6 * qd;
-var de = { x0: Cd.x, y0: Cd.y, x1: Math.max(Cd.x + Cd.w, Wd + be), y1: Math.max(Cd.y + Cd.h, Xd + ce) };
-Cd = { x: de.x0, y: de.y0, w: de.x1 - de.x0, h: de.y1 - de.y0 };
+if (Yd) {
+Zd = wd.x1 + 14 * td;
+var de = Math.max(String(Yd.titulo || "").length, Yd.itens.reduce(function (Ze, _e) { return Math.max(Ze, String(_e.rotulo || "").length + 6); }, 0));
+var ee = W(rd, 2.6) * td * 0.62 * de + 4 * td, fe = 9 * td + Yd.itens.length * 6 * td;
+var ge = { x0: Fd.x, y0: Fd.y, x1: Math.max(Fd.x + Fd.w, Zd + ee), y1: Math.max(Fd.y + Fd.h, _d + fe) };
+Fd = { x: ge.x0, y: ge.y0, w: ge.x1 - ge.x0, h: ge.y1 - ge.y0 };
 }
-var ee = (ld.tipo === "planta" && !(nd && nd.semLegenda)) ? Kc(ld.acima) : [], fe = 0, ge = 0;
-if (ee.length) {
-fe = Vd ? Wd : td.x1 + 14 * qd; ge = Xd + (Vd ? 9 * qd + Vd.itens.length * 6 * qd + 6 * qd : 0);
-var he = 10 * qd + W(od, 2.4) * qd * 0.62 * 27, ie = 9 * qd + ee.length * 6 * qd;
-var je = { x0: Cd.x, y0: Cd.y, x1: Math.max(Cd.x + Cd.w, fe + he), y1: Math.max(Cd.y + Cd.h, ge + ie) };
-Cd = { x: je.x0, y: je.y0, w: je.x1 - je.x0, h: je.y1 - je.y0 };
+var he = (od.tipo === "planta" && !(qd && qd.semLegenda)) ? Nc(od.acima) : [], ie = 0, je = 0;
+if (he.length) {
+ie = Yd ? Zd : wd.x1 + 14 * td; je = _d + (Yd ? 9 * td + Yd.itens.length * 6 * td + 6 * td : 0);
+var ke = 10 * td + W(rd, 2.4) * td * 0.62 * 27, le = 9 * td + he.length * 6 * td;
+var me = { x0: Fd.x, y0: Fd.y, x1: Math.max(Fd.x + Fd.w, ie + ke), y1: Math.max(Fd.y + Fd.h, je + le) };
+Fd = { x: me.x0, y: me.y0, w: me.x1 - me.x0, h: me.y1 - me.y0 };
 }
-var ke = ld.anotP7 && a.BimAnotP7 ? a.BimAnotP7 : null, le = ke ? ke.caixa(ld.anotP7, od) : null;
-if (le) { var me = Math.min(Cd.x, le.x0), ne = Math.min(Cd.y, le.y0); Cd = { x: me, y: ne, w: Math.max(Cd.x + Cd.w, le.x1) - me, h: Math.max(Cd.y + Cd.h, le.y1) - ne }; }
-var oe = Dd ? Cd.y + Cd.h - 7 * qd : td.y1 + yd * 0.62 + 6 * qd;
-if (od.titulo && nd && nd.titulo && le && ld.tipo === "corte" && le.y1 > oe - 5 * qd) { oe = le.y1 + 7 * qd; Cd = { x: Cd.x, y: Cd.y, w: Cd.w, h: Math.max(Cd.h, oe + 8 * qd - Cd.y) }; }
-if (ld.marcasP6 && ld.marcasP6.length) Cd = tc(ld.marcasP6, Cd, qd);
-var pe = (!zd && ld.tipo === "planta" && ld.blocos) ? Xa(ld.blocos, od, pd, ld.blocosX) : null;
-var qe = !zd && ld.tipo === "planta" && ld.telas && ld.telas.length ? ld.telas : null, re = null;
-if (qe && !(od.titulo && nd && nd.titulo)) { re = Cd.y + Cd.h + 3 * qd; Cd = { x: Cd.x, y: Cd.y, w: Math.max(Cd.w, td.x0 + (od.letraMin ? 8 + 27 * 0.72 * od.letraMin : 80) * qd - Cd.x), h: Cd.h + 5 * qd }; }
-if (pe && pe.caixa) {
-var se = pe.caixa, te = Math.min(Cd.x, se.x0 - 3 * qd), ue = Math.min(Cd.y, se.y0 - 3 * qd);
-Cd = { x: te, y: ue, w: Math.max(Cd.x + Cd.w, se.x1 + 3 * qd) - te, h: Math.max(Cd.y + Cd.h, se.y1 + 3 * qd) - ue };
+var ne = od.anotP7 && a.BimAnotP7 ? a.BimAnotP7 : null, oe = ne ? ne.caixa(od.anotP7, rd) : null;
+if (oe) { var pe = Math.min(Fd.x, oe.x0), qe = Math.min(Fd.y, oe.y0); Fd = { x: pe, y: qe, w: Math.max(Fd.x + Fd.w, oe.x1) - pe, h: Math.max(Fd.y + Fd.h, oe.y1) - qe }; }
+var re = Gd ? Fd.y + Fd.h - 7 * td : wd.y1 + Bd * 0.62 + 6 * td;
+if (rd.titulo && qd && qd.titulo && oe && od.tipo === "corte" && oe.y1 > re - 5 * td) { re = oe.y1 + 7 * td; Fd = { x: Fd.x, y: Fd.y, w: Fd.w, h: Math.max(Fd.h, re + 8 * td - Fd.y) }; }
+if (od.marcasP6 && od.marcasP6.length) Fd = tc(od.marcasP6, Fd, td);
+var se = (!Cd && od.tipo === "planta" && od.blocos) ? Xa(od.blocos, rd, sd, od.blocosX) : null;
+var te = !Cd && od.tipo === "planta" && od.telas && od.telas.length ? od.telas : null, ue = null;
+if (te && !(rd.titulo && qd && qd.titulo)) { ue = Fd.y + Fd.h + 3 * td; Fd = { x: Fd.x, y: Fd.y, w: Math.max(Fd.w, wd.x0 + (rd.letraMin ? 8 + 27 * 0.72 * rd.letraMin : 80) * td - Fd.x), h: Fd.h + 5 * td }; }
+if (se && se.caixa) {
+var ve = se.caixa, we = Math.min(Fd.x, ve.x0 - 3 * td), xe = Math.min(Fd.y, ve.y0 - 3 * td);
+Fd = { x: we, y: xe, w: Math.max(Fd.x + Fd.w, ve.x1 + 3 * td) - we, h: Math.max(Fd.y + Fd.h, ve.y1 + 3 * td) - xe };
 }
-var ve = !zd && ld.tipo === "corte" && ld.alvMontagem && ld.alvMontagem.ok ? a.AlvCorte : null, we = ve ? ve.svg(ld.alvMontagem, { k: qd, px: L, ns: ka }) : null, xe = null;
-if (we && !(nd && nd.semLegenda)) { xe = ve.legenda(ld.alvMontagem, { k: qd, px: L, ns: ka, x: td.x0, y: Cd.y + Cd.h + 1 * qd, w: td.x1 - td.x0 }); Cd = { x: Cd.x, y: Cd.y, w: Math.max(Cd.w, td.x0 + xe.w - Cd.x), h: Cd.h + xe.h + 3 * qd }; }
-var ye = [];
-var ze = nd && nd.p6 ? pc(ld, od, nd.p6, we ? we.frente : "") : null;
-ye.push('<svg xmlns="http://www.w3.org/2000/svg" class="d2-svg" data-d2-tipo="' + ha(ld.tipo) + '" viewBox="' + ia(Cd.x) + " " + ia(Cd.y) + " " + ia(Cd.w) + " " + ia(Cd.h) + '" preserveAspectRatio="xMidYMid meet"' + (ze ? ' data-d2-p6="1"' : "") + ">");
-ye.push("<defs>" +
-'<pattern id="d2-hach" patternUnits="userSpaceOnUse" width="' + ia(1.6 * qd) + '" height="' + ia(1.6 * qd) + '" patternTransform="rotate(45)">' +
-'<line x1="0" y1="0" x2="0" y2="' + ia(1.6 * qd) + '" stroke="#1a1a1a" stroke-width="' + ia(0.18 * qd) + '"/></pattern>' +
-(rd.cam ? '<pattern id="d2-hach-ex" patternUnits="userSpaceOnUse" width="' + ia(1.6 * qd) + '" height="' + ia(1.6 * qd) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + ia(1.6 * qd) + '" stroke="' + K + '" stroke-width="' + ia(0.25 * qd) + '"/></pattern>' : "") +
-(zd && zd.pisoHachura ? '<pattern id="d2-hach-piso" patternUnits="userSpaceOnUse" width="' + ia(2 * qd) + '" height="' + ia(2 * qd) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + ia(2 * qd) + '" stroke="' + zd.pisoHachura + '" stroke-width="' + ia(0.25 * qd) + '"/></pattern>' : "") +
-(zd && zd.novo.hachura ? '<pattern id="d2-hach-n" patternUnits="userSpaceOnUse" width="' + ia(1.6 * qd) + '" height="' + ia(1.6 * qd) + '" patternTransform="rotate(45)"><rect width="' + ia(1.6 * qd) + '" height="' + ia(1.6 * qd) + '" fill="' + zd.novo.fill + '"/><line x1="0" y1="0" x2="0" y2="' + ia(1.6 * qd) + '" stroke="' + zd.novo.hachura + '" stroke-width="' + ia(0.22 * qd) + '"/></pattern>' : "") +
-(od.preenchimento === "cruzada" || od.preenchimento === "concreto" || od.preenchimento === "tijolo" ? h(od.preenchimento, qd) : "") +
-t(od, qd) +
-(P && P.chao.modelo === "pontos" ? '<pattern id="d2-hach-vp" patternUnits="userSpaceOnUse" width="' + ia(1.3 * qd) + '" height="' + ia(1.3 * qd) + '"><circle cx="' + ia(0.33 * qd) + '" cy="' + ia(0.33 * qd) + '" r="' + ia(0.13 * qd) + '" fill="' + P.chao.cor + '"/><circle cx="' + ia(0.98 * qd) + '" cy="' + ia(0.98 * qd) + '" r="' + ia(0.13 * qd) + '" fill="' + P.chao.cor + '"/></pattern>' : "") +
-(ze ? ze.defs : "") + "</defs>");
-ye.push('<rect x="' + ia(Cd.x) + '" y="' + ia(Cd.y) + '" width="' + ia(Cd.w) + '" height="' + ia(Cd.h) + '" class="d2-papel"/>');
-if (P) { if (ld.chao && ld.tipo === "corte") ye.push(Hb(ld.chao, od)); if (ld.fundoImg) ye.push(Ib(ld.fundoImg)); }
-if (Nd) ye.push('<g class="d2-cad"><path d="' + Nd + '" class="d2-cad-l" stroke-width="' + ia(pd.vista * 0.8) + '" ' + ka + "/>" + Od + "</g>");
-if (Ud) ye.push(wb(Ud));
-if (Ud && Ud.paginacao) ye.push(Gb(Ud.paginacao, od, pd));
-if (ld.tipo === "planta" && ld.subj) ye.push(mc(ld.subj));
-if (ld.tipo === "planta" && ld.acima && ld.acima.length) ye.push(id(ld.acima, od, pd, ld.acimaRotulo, nd && nd.p6 ? nd.p6 : null, ed(ld.esquadrias, ud)));
-if (ze) ye.push(ze.corpo); else {
-var Ae = "", Be = !!(nd && nd.porCategoria);
-if (Be) {
-var Ce = {}, De = [];
-(ld.linhas || []).forEach(function (We, Xe) { var Ye = (ld.linhasK && ld.linhasK[Xe]) || "_"; if (!(Ye in Ce)) { Ce[Ye] = ""; De.push(Ye); } Ce[Ye] += "M" + ia(We[0]) + " " + ia(We[1]) + "L" + ia(We[2]) + " " + ia(We[3]); });
-De.forEach(function (We) { ye.push('<path d="' + Ce[We] + '" class="d2-vista" data-cat="' + ha(We) + '" stroke-width="' + pd.vista + '" ' + ka + "/>"); });
+var ye = !Cd && od.tipo === "corte" && od.alvMontagem && od.alvMontagem.ok ? a.AlvCorte : null, ze = ye ? ye.svg(od.alvMontagem, { k: td, px: L, ns: ka }) : null, Ae = null;
+if (ze && !(qd && qd.semLegenda)) { Ae = ye.legenda(od.alvMontagem, { k: td, px: L, ns: ka, x: wd.x0, y: Fd.y + Fd.h + 1 * td, w: wd.x1 - wd.x0 }); Fd = { x: Fd.x, y: Fd.y, w: Math.max(Fd.w, wd.x0 + Ae.w - Fd.x), h: Fd.h + Ae.h + 3 * td }; }
+var Be = [];
+var Ce = qd && qd.p6 ? pc(od, rd, qd.p6, ze ? ze.frente : "") : null;
+Be.push('<svg xmlns="http://www.w3.org/2000/svg" class="d2-svg" data-d2-tipo="' + ha(od.tipo) + '" viewBox="' + ia(Fd.x) + " " + ia(Fd.y) + " " + ia(Fd.w) + " " + ia(Fd.h) + '" preserveAspectRatio="xMidYMid meet"' + (Ce ? ' data-d2-p6="1"' : "") + ">");
+Be.push("<defs>" +
+'<pattern id="d2-hach" patternUnits="userSpaceOnUse" width="' + ia(1.6 * td) + '" height="' + ia(1.6 * td) + '" patternTransform="rotate(45)">' +
+'<line x1="0" y1="0" x2="0" y2="' + ia(1.6 * td) + '" stroke="#1a1a1a" stroke-width="' + ia(0.18 * td) + '"/></pattern>' +
+(ud.cam ? '<pattern id="d2-hach-ex" patternUnits="userSpaceOnUse" width="' + ia(1.6 * td) + '" height="' + ia(1.6 * td) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + ia(1.6 * td) + '" stroke="' + K + '" stroke-width="' + ia(0.25 * td) + '"/></pattern>' : "") +
+(Cd && Cd.pisoHachura ? '<pattern id="d2-hach-piso" patternUnits="userSpaceOnUse" width="' + ia(2 * td) + '" height="' + ia(2 * td) + '" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="' + ia(2 * td) + '" stroke="' + Cd.pisoHachura + '" stroke-width="' + ia(0.25 * td) + '"/></pattern>' : "") +
+(Cd && Cd.novo.hachura ? '<pattern id="d2-hach-n" patternUnits="userSpaceOnUse" width="' + ia(1.6 * td) + '" height="' + ia(1.6 * td) + '" patternTransform="rotate(45)"><rect width="' + ia(1.6 * td) + '" height="' + ia(1.6 * td) + '" fill="' + Cd.novo.fill + '"/><line x1="0" y1="0" x2="0" y2="' + ia(1.6 * td) + '" stroke="' + Cd.novo.hachura + '" stroke-width="' + ia(0.22 * td) + '"/></pattern>' : "") +
+(rd.preenchimento === "cruzada" || rd.preenchimento === "concreto" || rd.preenchimento === "tijolo" ? h(rd.preenchimento, td) : "") +
+t(rd, td) +
+(P && P.chao.modelo === "pontos" ? '<pattern id="d2-hach-vp" patternUnits="userSpaceOnUse" width="' + ia(1.3 * td) + '" height="' + ia(1.3 * td) + '"><circle cx="' + ia(0.33 * td) + '" cy="' + ia(0.33 * td) + '" r="' + ia(0.13 * td) + '" fill="' + P.chao.cor + '"/><circle cx="' + ia(0.98 * td) + '" cy="' + ia(0.98 * td) + '" r="' + ia(0.13 * td) + '" fill="' + P.chao.cor + '"/></pattern>' : "") +
+(Ce ? Ce.defs : "") + "</defs>");
+Be.push('<rect x="' + ia(Fd.x) + '" y="' + ia(Fd.y) + '" width="' + ia(Fd.w) + '" height="' + ia(Fd.h) + '" class="d2-papel"/>');
+if (P) { if (od.chao && od.tipo === "corte") Be.push(Hb(od.chao, rd)); if (od.fundoImg) Be.push(Ib(od.fundoImg)); }
+if (Qd) Be.push('<g class="d2-cad"><path d="' + Qd + '" class="d2-cad-l" stroke-width="' + ia(sd.vista * 0.8) + '" ' + ka + "/>" + Rd + "</g>");
+if (Xd) Be.push(wb(Xd));
+if (Xd && Xd.paginacao) Be.push(Gb(Xd.paginacao, rd, sd));
+if (od.tipo === "planta" && od.subj) Be.push(mc(od.subj));
+if (od.tipo === "planta" && od.acima && od.acima.length) Be.push(ld(od.acima, rd, sd, od.acimaRotulo, qd && qd.p6 ? qd.p6 : null, hd(od.esquadrias, xd)));
+if (Ce) Be.push(Ce.corpo); else {
+var De = "", Ee = !!(qd && qd.porCategoria);
+if (Ee) {
+var Fe = {}, Ge = [];
+(od.linhas || []).forEach(function (Ze, _e) { var $e = (od.linhasK && od.linhasK[_e]) || "_"; if (!($e in Fe)) { Fe[$e] = ""; Ge.push($e); } Fe[$e] += "M" + ia(Ze[0]) + " " + ia(Ze[1]) + "L" + ia(Ze[2]) + " " + ia(Ze[3]); });
+Ge.forEach(function (Ze) { Be.push('<path d="' + Fe[Ze] + '" class="d2-vista" data-cat="' + ha(Ze) + '" stroke-width="' + sd.vista + '" ' + ka + "/>"); });
 } else {
-(ld.linhas || []).forEach(function (We) { Ae += "M" + ia(We[0]) + " " + ia(We[1]) + "L" + ia(We[2]) + " " + ia(We[3]); });
-if (Ae) ye.push('<path d="' + Ae + '" class="d2-vista" stroke-width="' + pd.vista + '" ' + ka + "/>");
+(od.linhas || []).forEach(function (Ze) { De += "M" + ia(Ze[0]) + " " + ia(Ze[1]) + "L" + ia(Ze[2]) + " " + ia(Ze[3]); });
+if (De) Be.push('<path d="' + De + '" class="d2-vista" stroke-width="' + sd.vista + '" ' + ka + "/>");
 }
-if (we && we.frente) ye.push(we.frente);
-var Ee = v(od.preenchimento), Fe = !zd && !od.corteForcado && !rd.cam ? q(od, "alvenaria") : null; if (Fe) Ee = s(Fe);
-var Ge = "", He = "", Ie = {}, Je = {}, Ke = "";
-(ld.cortes || []).forEach(function (We) {
-if (We.fase) { var Xe = Ie[We.fase] || (Ie[We.fase] = { f: "", a: "" }); if (We.fechado) { if (We.semContorno) Xe.s = (Xe.s || "") + ja(We.pts, true); else Xe.f += ja(We.pts, true); } else Xe.a += ja(We.pts, false); return; }
-if (We.fechado && We.semContorno && !Be) { Ke += ja(We.pts, true); return; }
-if (We.fechado) Ge += ja(We.pts, true, We.arcos); else He += ja(We.pts, false, We.arcos);
-if (Be) { var Ye = We.k || "_"; var Ze = Je[Ye] || (Je[Ye] = { f: "", a: "" }); if (We.fechado && We.semContorno) Ze.s = (Ze.s || "") + ja(We.pts, true); else if (We.fechado) Ze.f += ja(We.pts, true, We.arcos); else Ze.a += ja(We.pts, false, We.arcos); }
+if (ze && ze.frente) Be.push(ze.frente);
+var He = v(rd.preenchimento), Ie = !Cd && !rd.corteForcado && !ud.cam ? q(rd, "alvenaria") : null; if (Ie) He = s(Ie);
+var Je = "", Ke = "", Le = {}, Me = {}, Ne = "";
+(od.cortes || []).forEach(function (Ze) {
+if (Ze.fase) { var _e = Le[Ze.fase] || (Le[Ze.fase] = { f: "", a: "" }); if (Ze.fechado) { if (Ze.semContorno) _e.s = (_e.s || "") + ja(Ze.pts, true); else _e.f += ja(Ze.pts, true); } else _e.a += ja(Ze.pts, false); return; }
+if (Ze.fechado && Ze.semContorno && !Ee) { Ne += ja(Ze.pts, true); return; }
+if (Ze.fechado) Je += ja(Ze.pts, true, Ze.arcos); else Ke += ja(Ze.pts, false, Ze.arcos);
+if (Ee) { var $e = Ze.k || "_"; var af = Me[$e] || (Me[$e] = { f: "", a: "" }); if (Ze.fechado && Ze.semContorno) af.s = (af.s || "") + ja(Ze.pts, true); else if (Ze.fechado) af.f += ja(Ze.pts, true, Ze.arcos); else af.a += ja(Ze.pts, false, Ze.arcos); }
 });
-var Le = zd ? ' style="stroke:' + zd.novo.cor + '"' : "";
-if (Be) {
-Object.keys(Je).forEach(function (We) {
-var Xe = Je[We], Ye = ' data-cat="' + ha(We) + '"';
-if (Xe.s) ye.push('<path d="' + Xe.s + '" fill="' + (zd ? Bd : Ee) + '" fill-rule="evenodd" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '"' + Ye + ' stroke-opacity="0"' + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (Xe.f) ye.push('<path d="' + Xe.f + '" fill="' + (zd ? Bd : Ee) + '" fill-rule="evenodd" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '"' + Ye + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (Xe.a) ye.push('<path d="' + Xe.a + '" fill="none" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '"' + Ye + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
+var Oe = Cd ? ' style="stroke:' + Cd.novo.cor + '"' : "";
+if (Ee) {
+Object.keys(Me).forEach(function (Ze) {
+var _e = Me[Ze], $e = ' data-cat="' + ha(Ze) + '"';
+if (_e.s) Be.push('<path d="' + _e.s + '" fill="' + (Cd ? Ed : He) + '" fill-rule="evenodd" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '"' + $e + ' stroke-opacity="0"' + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (_e.f) Be.push('<path d="' + _e.f + '" fill="' + (Cd ? Ed : He) + '" fill-rule="evenodd" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '"' + $e + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (_e.a) Be.push('<path d="' + _e.a + '" fill="none" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '"' + $e + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
 });
 } else {
-if (Ke) ye.push('<path d="' + Ke + '" fill="' + (zd ? Bd : Ee) + '" fill-rule="evenodd" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '" stroke-opacity="0"' + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (Ge) ye.push('<path d="' + Ge + '" fill="' + (zd ? Bd : Ee) + '" fill-rule="evenodd" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '"' + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (He) ye.push('<path d="' + He + '" fill="none" class="d2-corte' + (zd ? " d2-corte-novo" : "") + '"' + Le + ' stroke-width="' + pd.corte + '" ' + ka + "/>");
+if (Ne) Be.push('<path d="' + Ne + '" fill="' + (Cd ? Ed : He) + '" fill-rule="evenodd" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '" stroke-opacity="0"' + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (Je) Be.push('<path d="' + Je + '" fill="' + (Cd ? Ed : He) + '" fill-rule="evenodd" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '"' + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (Ke) Be.push('<path d="' + Ke + '" fill="none" class="d2-corte' + (Cd ? " d2-corte-novo" : "") + '"' + Oe + ' stroke-width="' + sd.corte + '" ' + ka + "/>");
 }
 }
-if (zd && ze) {
-var Me = "", Ne = "", Oe = "";
-Ie = {};
-(ld.cortes || []).forEach(function (We) {
-var Xe = nd.p6.estilos && We.k ? nd.p6.estilos[We.k] : null; if (Xe && (Xe.visivel === false || Xe.oculto)) return;
-var Ye = T.test(String(We.t || We.ifc || "IFCWALL"));
-var Ze = We.fechado && We.semContorno;
-if (We.fase) { var _e = Ie[We.fase] || (Ie[We.fase] = { f: "", a: "" }); if (Ze) { if (Ye) _e.s = (_e.s || "") + ja(We.pts, true); } else if (We.fechado && Ye) _e.f += ja(We.pts, true, We.arcos); else _e.a += ja(We.pts, !!We.fechado, We.arcos); return; }
-if (!Ye) return; if (Ze) Oe += ja(We.pts, true); else if (We.fechado) Me += ja(We.pts, true, We.arcos); else Ne += ja(We.pts, false, We.arcos); });
-if (Oe) ye.push('<path d="' + Oe + '" fill="' + Bd + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" stroke-opacity="0" style="stroke:' + zd.novo.cor + '" stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (Me) ye.push('<path d="' + Me + '" fill="' + Bd + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + zd.novo.cor + '" stroke-width="' + pd.corte + '" ' + ka + "/>");
-if (Ne) ye.push('<path d="' + Ne + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + zd.novo.cor + '" stroke-width="' + pd.corte + '" ' + ka + "/>");
+if (Cd && Ce) {
+var Pe = "", Qe = "", Re = "";
+Le = {};
+(od.cortes || []).forEach(function (Ze) {
+var _e = qd.p6.estilos && Ze.k ? qd.p6.estilos[Ze.k] : null; if (_e && (_e.visivel === false || _e.oculto)) return;
+var $e = T.test(String(Ze.t || Ze.ifc || "IFCWALL"));
+var af = Ze.fechado && Ze.semContorno;
+if (Ze.fase) { var bf = Le[Ze.fase] || (Le[Ze.fase] = { f: "", a: "" }); if (af) { if ($e) bf.s = (bf.s || "") + ja(Ze.pts, true); } else if (Ze.fechado && $e) bf.f += ja(Ze.pts, true, Ze.arcos); else bf.a += ja(Ze.pts, !!Ze.fechado, Ze.arcos); return; }
+if (!$e) return; if (af) Re += ja(Ze.pts, true); else if (Ze.fechado) Pe += ja(Ze.pts, true, Ze.arcos); else Qe += ja(Ze.pts, false, Ze.arcos); });
+if (Re) Be.push('<path d="' + Re + '" fill="' + Ed + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" stroke-opacity="0" style="stroke:' + Cd.novo.cor + '" stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (Pe) Be.push('<path d="' + Pe + '" fill="' + Ed + '" fill-rule="evenodd" class="d2-corte d2-corte-novo" style="stroke:' + Cd.novo.cor + '" stroke-width="' + sd.corte + '" ' + ka + "/>");
+if (Qe) Be.push('<path d="' + Qe + '" fill="none" class="d2-corte d2-corte-novo" style="stroke:' + Cd.novo.cor + '" stroke-width="' + sd.corte + '" ' + ka + "/>");
 }
-ye.push(pb(Ie, ld.linhasFase, pd, qd, zd));
-if (zd && !Ad) ye.push(qb(zd, Cd, qd, pd, od));
-if (ld.portas && ld.portas.length) ye.push(tb(ld.portas, od, pd, nd && nd.p6 ? nd.p6 : null));
-if (!zd && ld.tipo === "planta" && ld.wf && ld.wf.length) ye.push((ld.wfFundo ? '<g opacity="0.32">' : "") + mb(ld.wf, od, pd, nd && nd.p6 && nd.p6.nivelDetalhe ? nd.p6.nivelDetalhe : "alto", nd && nd.p6 && nd.p6.penas) + (ld.wfFundo ? "</g>" : ""));
-if (pe) ye.push(pe.svg);
-if (qe) ye.push(Za(qe, pd) + (re != null ? Ya(td.x0, re, qd, pd, od) : ""));
-if (we && we.corte) ye.push(we.corte);
-if (xe) ye.push(xe.svg);
-if (ze && ze.cima) ye.push('<g class="d2-p6 d2-p6-cima">' + ze.cima + "</g>");
-if (!ze && ld.instImagens) ye.push(Pb(ld.instImagens, ld.instClip));
-if (ld.inst) ye.push(Rb(ld.inst, qd, pd, od));
-if (ld.eleRef && ld.eleRef.itens && ld.eleRef.itens.length) ye.push(Sb(ld.eleRef, qd, od));
-if (ld.detalhe) ye.push(nc(ld.detalhe, qd, nd && nd.p6 ? nd.p6.penas : null));
-if (ke) ye.push(ke.svg(ld.anotP7, od, pd, "fundo"));
-if (ld.chao && ld.tipo === "corte") ye.push(Kb(ld.chao, od, pd));
-if (ld.tipo === "corte" && od.niveis && !ld.detalhe) { var Pe = Dd ? Ra(ld, od, Dd) : Ua(ld, td, od, pd); if (Pe) ye.push(Pe); }
-if (P && ld.tipo === "corte" && !ld.detalhe) { if (P.secao.noCorte && ld.cortesCruzados && ld.cortesCruzados.length) ye.push(Sa(ld.cortesCruzados, td, od)); if (P.ambiente.noCorte && ld.comodosCorte && ld.comodosCorte.length) ye.push(Ta(ld.comodosCorte, od)); }
-if (ld.tipo === "planta" && od.marcasCorte) (ld.marcas || []).forEach(function (We) { ye.push(ua(We, od, pd, vd)); });
-if (ld.tipo === "planta" && ld.caimentos && ld.caimentos.length && od.caimentoTelha !== false) ye.push(va(ld.caimentos, od, pd));
-if (ud.length) ye.push(Ia(ld.esquadrias, od, pd, ud));
-if (ld.marcasP6 && ld.marcasP6.length) ye.push(sc(ld.marcasP6, od, pd));
-Rd.forEach(function (We) { ye.push(Ja(We, td, od, pd)); });
-var Qe = false; try { Qe = !!(a.BimPrevia && typeof a.BimPrevia.hidro === "function" && !a.BimPrevia.hidro()); } catch (We) { Qe = false; }
-var Re = Qe ? null : {};
-var Se = new Array(vd.length);
-vd.map(function (We, Xe) { return { c: We, i: Xe }; }).sort(function (We, Xe) { return Math.abs(Xe.c.b - Xe.c.a) - Math.abs(We.c.b - We.c.a) || We.i - Xe.i; })
-.forEach(function (We) { Se[We.i] = qa(We.c, od, pd, Re); });
-Se.forEach(function (We) { ye.push(We); });
-if (ld.tipo === "planta" && od.cotas) (ld.cotasModelo || []).forEach(function (We) { ye.push(ra(We, od, pd)); });
-yb = rd.etq ? ud.map(function (We, Xe) { return { L: We, texto: ld.esquadrias[Xe].texto }; }) : [];
-if (Ud) ye.push(Cb(Ud, od, pd, ld, ud));
-if (Ud && rd.etq && Ud.acab && Ud.acab.length) ye.push(Eb(Ud.acab, od, pd));
-if (Pd) ye.push(Lb(Pd, Zd, _d, Yd, qd, pd, od));
-if (Vd) ye.push(Nb(Vd, Wd, Xd, qd, pd, od));
-if (ee.length) ye.push(Mb(ee, fe, ge, qd, pd, od));
-if (ke) ye.push(ke.svg(ld.anotP7, od, pd, "frente"));
-if (ld.tipo === "planta" && ld.anotacao) {
-var Te = a.BimAnot || (typeof require === "function" ? (function () { try { return require("./bimanot.js"); } catch (We) { return null; } })() : null);
-if (Te && Te.svgPlanta) ye.push(Te.svgPlanta(ld.anotacao, od, pd));
+Be.push(pb(Le, od.linhasFase, sd, td, Cd));
+if (Cd && !Dd) Be.push(qb(Cd, Fd, td, sd, rd));
+if (od.portas && od.portas.length) Be.push(tb(od.portas, rd, sd, qd && qd.p6 ? qd.p6 : null));
+if (!Cd && od.tipo === "planta" && od.wf && od.wf.length) Be.push((od.wfFundo ? '<g opacity="0.32">' : "") + mb(od.wf, rd, sd, qd && qd.p6 && qd.p6.nivelDetalhe ? qd.p6.nivelDetalhe : "alto", qd && qd.p6 && qd.p6.penas) + (od.wfFundo ? "</g>" : ""));
+if (se) Be.push(se.svg);
+if (te) Be.push(Za(te, sd) + (ue != null ? Ya(wd.x0, ue, td, sd, rd) : ""));
+if (ze && ze.corte) Be.push(ze.corte);
+if (Ae) Be.push(Ae.svg);
+if (Ce && Ce.cima) Be.push('<g class="d2-p6 d2-p6-cima">' + Ce.cima + "</g>");
+if (!Ce && od.instImagens) Be.push(Pb(od.instImagens, od.instClip));
+if (od.inst) Be.push(Rb(od.inst, td, sd, rd));
+if (od.eleRef && od.eleRef.itens && od.eleRef.itens.length) Be.push(Sb(od.eleRef, td, rd));
+if (od.detalhe) Be.push(nc(od.detalhe, td, qd && qd.p6 ? qd.p6.penas : null));
+if (ne) Be.push(ne.svg(od.anotP7, rd, sd, "fundo"));
+if (od.chao && od.tipo === "corte") Be.push(Kb(od.chao, rd, sd));
+if (od.tipo === "corte" && rd.niveis && !od.detalhe) { var Se = Gd ? Ra(od, rd, Gd) : Ua(od, wd, rd, sd); if (Se) Be.push(Se); }
+if (P && od.tipo === "corte" && !od.detalhe) { if (P.secao.noCorte && od.cortesCruzados && od.cortesCruzados.length) Be.push(Sa(od.cortesCruzados, wd, rd)); if (P.ambiente.noCorte && od.comodosCorte && od.comodosCorte.length) Be.push(Ta(od.comodosCorte, rd)); }
+if (od.tipo === "planta" && rd.marcasCorte) (od.marcas || []).forEach(function (Ze) { Be.push(ua(Ze, rd, sd, yd)); });
+if (od.tipo === "planta" && od.caimentos && od.caimentos.length && rd.caimentoTelha !== false) Be.push(va(od.caimentos, rd, sd));
+if (xd.length) Be.push(Ia(od.esquadrias, rd, sd, xd));
+if (od.marcasP6 && od.marcasP6.length) Be.push(sc(od.marcasP6, rd, sd));
+Ud.forEach(function (Ze) { Be.push(Ja(Ze, wd, rd, sd)); });
+var Te = false; try { Te = !!(a.BimPrevia && typeof a.BimPrevia.hidro === "function" && !a.BimPrevia.hidro()); } catch (Ze) { Te = false; }
+var Ue = Te ? null : {};
+var Ve = new Array(yd.length);
+yd.map(function (Ze, _e) { return { c: Ze, i: _e }; }).sort(function (Ze, _e) { return Math.abs(_e.c.b - _e.c.a) - Math.abs(Ze.c.b - Ze.c.a) || Ze.i - _e.i; })
+.forEach(function (Ze) { Ve[Ze.i] = qa(Ze.c, rd, sd, Ue); });
+Ve.forEach(function (Ze) { Be.push(Ze); });
+if (od.tipo === "planta" && rd.cotas) (od.cotasModelo || []).forEach(function (Ze) { Be.push(ra(Ze, rd, sd)); });
+yb = ud.etq ? xd.map(function (Ze, _e) { return { L: Ze, texto: od.esquadrias[_e].texto }; }) : [];
+if (Xd) Be.push(Cb(Xd, rd, sd, od, xd));
+if (Xd && ud.etq && Xd.acab && Xd.acab.length) Be.push(Eb(Xd.acab, rd, sd));
+if (Sd) Be.push(Lb(Sd, ae, be, $d, td, sd, rd));
+if (Yd) Be.push(Nb(Yd, Zd, _d, td, sd, rd));
+if (he.length) Be.push(Mb(he, ie, je, td, sd, rd));
+if (ne) Be.push(ne.svg(od.anotP7, rd, sd, "frente"));
+if (od.tipo === "planta" && od.anotacao) {
+var We = a.BimAnot || (typeof require === "function" ? (function () { try { return require("./bimanot.js"); } catch (Ze) { return null; } })() : null);
+if (We && We.svgPlanta) Be.push(We.svgPlanta(od.anotacao, rd, sd));
 }
-if (od.titulo && nd && nd.titulo && P) {
-var Ue = R().titulo(P, nd.titulo, "ESC 1:" + od.escala, (td.x1 - td.x0) / qd);
-ye.push('<g class="d2-titulo">' + sa(Ue.pecas, function (We, Xe) { return [td.x0 + We * qd, oe + Xe * qd]; }, qd, { t: "d2-tit-tx", l: "d2-tit-l" }) + (qe ? Ya(td.x0 + 20 * qd, oe + 4.6 * qd, qd, pd, od) : "") + "</g>");
-} else if (od.titulo && nd && nd.titulo) {
-var Ve = oe;
-ye.push('<g class="d2-titulo">' + pa(td.x0, Ve, W(od, 3.4) * qd, ha(String(nd.titulo).toUpperCase()), "d2-tit-tx") +
-'<line x1="' + ia(td.x0) + '" y1="' + ia(Ve + 1.2 * qd) + '" x2="' + ia(td.x0 + Math.max(40 * qd, (td.x1 - td.x0) * 0.4)) + '" y2="' + ia(Ve + 1.2 * qd) + '" stroke-width="' + pd.corte + '" ' + ka + ' class="d2-tit-l"/>' +
-pa(td.x0, Ve + 4.6 * qd, W(od, 2.4) * qd, "ESC 1:" + od.escala, "d2-tit-esc") +
-(qe ? Ya(td.x0 + 20 * qd, Ve + 4.6 * qd, qd, pd, od) : "") + "</g>");
+if (rd.titulo && qd && qd.titulo && P) {
+var Xe = R().titulo(P, qd.titulo, "ESC 1:" + rd.escala, (wd.x1 - wd.x0) / td);
+Be.push('<g class="d2-titulo">' + sa(Xe.pecas, function (Ze, _e) { return [wd.x0 + Ze * td, re + _e * td]; }, td, { t: "d2-tit-tx", l: "d2-tit-l" }) + (te ? Ya(wd.x0 + 20 * td, re + 4.6 * td, td, sd, rd) : "") + "</g>");
+} else if (rd.titulo && qd && qd.titulo) {
+var Ye = re;
+Be.push('<g class="d2-titulo">' + pa(wd.x0, Ye, W(rd, 3.4) * td, ha(String(qd.titulo).toUpperCase()), "d2-tit-tx") +
+'<line x1="' + ia(wd.x0) + '" y1="' + ia(Ye + 1.2 * td) + '" x2="' + ia(wd.x0 + Math.max(40 * td, (wd.x1 - wd.x0) * 0.4)) + '" y2="' + ia(Ye + 1.2 * td) + '" stroke-width="' + sd.corte + '" ' + ka + ' class="d2-tit-l"/>' +
+pa(wd.x0, Ye + 4.6 * td, W(rd, 2.4) * td, "ESC 1:" + rd.escala, "d2-tit-esc") +
+(te ? Ya(wd.x0 + 20 * td, Ye + 4.6 * td, td, sd, rd) : "") + "</g>");
 }
-ye.push("</svg>");
-return { svg: ye.join(""), caixa: td, vb: Cd, cotas: vd, estilo: od };
+Be.push("</svg>");
+return { svg: Be.join(""), caixa: wd, vb: Fd, cotas: yd, estilo: rd };
 }
-function Xa(ld, md, nd, od) {
-var pd = a.AlvPlanta;
-if (!pd && typeof require === "function") { try { pd = require("./alvplanta.js"); } catch (td) {} }
-if (!pd) return { svg: "", caixa: null };
-var qd = md.escala / 1000, rd = od || {};
-var sd = pd.svgCorpo(ld, rd.graute, { k: qd, fina: ia(nd.vista * 0.6), pena: nd.vista, ns: ka, cotas: rd.cotas, legenda: rd.legenda,
-traco: function (td) { return oa(td, qd); } });
-return { svg: '<g class="d2-bloco-planta">' + sd.svg + "</g>", caixa: sd.caixa };
+function Xa(od, pd, qd, rd) {
+var sd = a.AlvPlanta;
+if (!sd && typeof require === "function") { try { sd = require("./alvplanta.js"); } catch (wd) {} }
+if (!sd) return { svg: "", caixa: null };
+var td = pd.escala / 1000, ud = rd || {};
+var vd = sd.svgCorpo(od, ud.graute, { k: td, fina: ia(qd.vista * 0.6), pena: qd.vista, ns: ka, cotas: ud.cotas, legenda: ud.legenda,
+traco: function (wd) { return oa(wd, td); } });
+return { svg: '<g class="d2-bloco-planta">' + vd.svg + "</g>", caixa: vd.caixa };
 }
-function Ya(ld, md, nd, od, pd) {
-return '<path class="d2-tela-leg" d="M' + ia(ld) + " " + ia(md - 1.7 * nd) + "h" + ia(6 * nd) + "v" + ia(1.6 * nd) + "h" + ia(-6 * nd) + 'z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + od.vista + '" ' + ka + "/>" +
-pa(ld + 7.5 * nd, md, W(pd, 2.4) * nd, "TELA DE AMARRAÇÃO NA JUNTA", "d2-tit-esc");
+function Ya(od, pd, qd, rd, sd) {
+return '<path class="d2-tela-leg" d="M' + ia(od) + " " + ia(pd - 1.7 * qd) + "h" + ia(6 * qd) + "v" + ia(1.6 * qd) + "h" + ia(-6 * qd) + 'z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + rd.vista + '" ' + ka + "/>" +
+pa(od + 7.5 * qd, pd, W(sd, 2.4) * qd, "TELA DE AMARRAÇÃO NA JUNTA", "d2-tit-esc");
 }
-function Za(ld, md) {
-return '<g class="d2-telas" style="pointer-events:none">' + ld.map(function (nd) {
-return '<path class="d2-tela" data-tela="' + ha(nd.id) + '" d="M' + nd.pts.map(function (od) { return ia(od[0]) + " " + ia(od[1]); }).join("L") + 'Z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + md.vista + '" ' + ka + "/>";
+function Za(od, pd) {
+return '<g class="d2-telas" style="pointer-events:none">' + od.map(function (qd) {
+return '<path class="d2-tela" data-tela="' + ha(qd.id) + '" d="M' + qd.pts.map(function (rd) { return ia(rd[0]) + " " + ia(rd[1]); }).join("L") + 'Z" fill="#B0127B" fill-opacity="0.45" stroke="#B0127B" stroke-width="' + pd.vista + '" ' + ka + "/>";
 }).join("") + "</g>";
 }
-function _a(ld) {
-function md(od) { return ia(od * ld); }
-var nd = '#1a1a1a';
+function _a(od) {
+function pd(rd) { return ia(rd * od); }
+var qd = '#1a1a1a';
 return '<defs>' +
-'<pattern id="d2-wf-osb" patternUnits="userSpaceOnUse" width="' + md(2.6) + '" height="' + md(2.6) + '"><rect width="' + md(2.6) + '" height="' + md(2.6) + '" fill="#fff"/><path d="M' + md(0.2) + ' ' + md(0.6) + 'L' + md(1.4) + ' ' + md(0.2) + 'M' + md(1.5) + ' ' + md(1.9) + 'L' + md(2.5) + ' ' + md(1.1) + 'M' + md(0.3) + ' ' + md(2.4) + 'L' + md(1.0) + ' ' + md(1.6) + '" stroke="' + nd + '" stroke-width="' + md(0.16) + '" fill="none"/></pattern>' +
-'<pattern id="d2-wf-la" patternUnits="userSpaceOnUse" width="' + md(3) + '" height="' + md(2.4) + '"><rect width="' + md(3) + '" height="' + md(2.4) + '" fill="#fff"/><path d="M0 ' + md(1.2) + 'Q' + md(0.75) + ' ' + md(0.1) + ' ' + md(1.5) + ' ' + md(1.2) + 'T' + md(3) + ' ' + md(1.2) + '" stroke="' + nd + '" stroke-width="' + md(0.14) + '" fill="none"/></pattern>' +
-'<pattern id="d2-wf-gesso" patternUnits="userSpaceOnUse" width="' + md(1.4) + '" height="' + md(1.4) + '"><rect width="' + md(1.4) + '" height="' + md(1.4) + '" fill="#fff"/><circle cx="' + md(0.35) + '" cy="' + md(0.35) + '" r="' + md(0.13) + '" fill="' + nd + '"/><circle cx="' + md(1.05) + '" cy="' + md(1.05) + '" r="' + md(0.13) + '" fill="' + nd + '"/></pattern>' +
-'<pattern id="d2-wf-cimenticia" patternUnits="userSpaceOnUse" width="' + md(1.1) + '" height="' + md(1.1) + '" patternTransform="rotate(45)"><rect width="' + md(1.1) + '" height="' + md(1.1) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + md(1.1) + '" stroke="' + nd + '" stroke-width="' + md(0.16) + '"/></pattern>' +
-'<pattern id="d2-wf-ripa" patternUnits="userSpaceOnUse" width="' + md(1.6) + '" height="' + md(1.6) + '"><rect width="' + md(1.6) + '" height="' + md(1.6) + '" fill="#fff"/><line x1="' + md(0.4) + '" y1="0" x2="' + md(0.4) + '" y2="' + md(1.6) + '" stroke="' + nd + '" stroke-width="' + md(0.14) + '"/></pattern>' +
-'<pattern id="d2-wf-madeira" patternUnits="userSpaceOnUse" width="' + md(2.2) + '" height="' + md(2.2) + '" patternTransform="rotate(45)"><rect width="' + md(2.2) + '" height="' + md(2.2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + md(2.2) + '" stroke="' + nd + '" stroke-width="' + md(0.16) + '"/><line x1="0" y1="' + md(1.1) + '" x2="' + md(2.2) + '" y2="' + md(1.1) + '" stroke="' + nd + '" stroke-width="' + md(0.16) + '"/></pattern>' +
-'<pattern id="d2-wf-alvenaria" patternUnits="userSpaceOnUse" width="' + md(1.5) + '" height="' + md(1.5) + '" patternTransform="rotate(45)"><rect width="' + md(1.5) + '" height="' + md(1.5) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + md(1.5) + '" stroke="' + nd + '" stroke-width="' + md(0.14) + '"/></pattern>' +
-'<pattern id="d2-wf-bloco" patternUnits="userSpaceOnUse" width="' + md(2) + '" height="' + md(2) + '" patternTransform="rotate(45)"><rect width="' + md(2) + '" height="' + md(2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + md(2) + '" stroke="' + nd + '" stroke-width="' + md(0.14) + '"/><circle cx="' + md(1) + '" cy="' + md(1) + '" r="' + md(0.12) + '" fill="' + nd + '"/></pattern>' +
-'<pattern id="d2-wf-concreto" patternUnits="userSpaceOnUse" width="' + md(3) + '" height="' + md(3) + '"><rect width="' + md(3) + '" height="' + md(3) + '" fill="#fff"/><circle cx="' + md(0.5) + '" cy="' + md(0.7) + '" r="' + md(0.12) + '" fill="' + nd + '"/><circle cx="' + md(2.2) + '" cy="' + md(2.4) + '" r="' + md(0.1) + '" fill="' + nd + '"/><path d="M' + md(1.6) + ' ' + md(0.4) + 'L' + md(2.3) + ' ' + md(1.1) + 'L' + md(1.4) + ' ' + md(1.2) + 'Z M' + md(0.4) + ' ' + md(1.9) + 'L' + md(1.0) + ' ' + md(2.6) + 'L' + md(0.2) + ' ' + md(2.7) + 'Z" stroke="' + nd + '" stroke-width="' + md(0.1) + '" fill="none"/></pattern>' +
-'<pattern id="d2-wf-argamassa" patternUnits="userSpaceOnUse" width="' + md(0.8) + '" height="' + md(0.8) + '"><rect width="' + md(0.8) + '" height="' + md(0.8) + '" fill="#fff"/><circle cx="' + md(0.2) + '" cy="' + md(0.2) + '" r="' + md(0.07) + '" fill="' + nd + '"/><circle cx="' + md(0.6) + '" cy="' + md(0.6) + '" r="' + md(0.07) + '" fill="' + nd + '"/></pattern>' +
-'<pattern id="d2-wf-eps" patternUnits="userSpaceOnUse" width="' + md(2.4) + '" height="' + md(2.4) + '"><rect width="' + md(2.4) + '" height="' + md(2.4) + '" fill="#fff"/><circle cx="' + md(0.6) + '" cy="' + md(0.6) + '" r="' + md(0.1) + '" fill="' + nd + '"/><circle cx="' + md(1.8) + '" cy="' + md(1.8) + '" r="' + md(0.1) + '" fill="' + nd + '"/></pattern>' +
-'<pattern id="d2-wf-celular" patternUnits="userSpaceOnUse" width="' + md(2) + '" height="' + md(2) + '"><rect width="' + md(2) + '" height="' + md(2) + '" fill="#fff"/><circle cx="' + md(0.6) + '" cy="' + md(0.6) + '" r="' + md(0.35) + '" stroke="' + nd + '" stroke-width="' + md(0.1) + '" fill="none"/><circle cx="' + md(1.5) + '" cy="' + md(1.4) + '" r="' + md(0.25) + '" stroke="' + nd + '" stroke-width="' + md(0.1) + '" fill="none"/></pattern>' +
+'<pattern id="d2-wf-osb" patternUnits="userSpaceOnUse" width="' + pd(2.6) + '" height="' + pd(2.6) + '"><rect width="' + pd(2.6) + '" height="' + pd(2.6) + '" fill="#fff"/><path d="M' + pd(0.2) + ' ' + pd(0.6) + 'L' + pd(1.4) + ' ' + pd(0.2) + 'M' + pd(1.5) + ' ' + pd(1.9) + 'L' + pd(2.5) + ' ' + pd(1.1) + 'M' + pd(0.3) + ' ' + pd(2.4) + 'L' + pd(1.0) + ' ' + pd(1.6) + '" stroke="' + qd + '" stroke-width="' + pd(0.16) + '" fill="none"/></pattern>' +
+'<pattern id="d2-wf-la" patternUnits="userSpaceOnUse" width="' + pd(3) + '" height="' + pd(2.4) + '"><rect width="' + pd(3) + '" height="' + pd(2.4) + '" fill="#fff"/><path d="M0 ' + pd(1.2) + 'Q' + pd(0.75) + ' ' + pd(0.1) + ' ' + pd(1.5) + ' ' + pd(1.2) + 'T' + pd(3) + ' ' + pd(1.2) + '" stroke="' + qd + '" stroke-width="' + pd(0.14) + '" fill="none"/></pattern>' +
+'<pattern id="d2-wf-gesso" patternUnits="userSpaceOnUse" width="' + pd(1.4) + '" height="' + pd(1.4) + '"><rect width="' + pd(1.4) + '" height="' + pd(1.4) + '" fill="#fff"/><circle cx="' + pd(0.35) + '" cy="' + pd(0.35) + '" r="' + pd(0.13) + '" fill="' + qd + '"/><circle cx="' + pd(1.05) + '" cy="' + pd(1.05) + '" r="' + pd(0.13) + '" fill="' + qd + '"/></pattern>' +
+'<pattern id="d2-wf-cimenticia" patternUnits="userSpaceOnUse" width="' + pd(1.1) + '" height="' + pd(1.1) + '" patternTransform="rotate(45)"><rect width="' + pd(1.1) + '" height="' + pd(1.1) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + pd(1.1) + '" stroke="' + qd + '" stroke-width="' + pd(0.16) + '"/></pattern>' +
+'<pattern id="d2-wf-ripa" patternUnits="userSpaceOnUse" width="' + pd(1.6) + '" height="' + pd(1.6) + '"><rect width="' + pd(1.6) + '" height="' + pd(1.6) + '" fill="#fff"/><line x1="' + pd(0.4) + '" y1="0" x2="' + pd(0.4) + '" y2="' + pd(1.6) + '" stroke="' + qd + '" stroke-width="' + pd(0.14) + '"/></pattern>' +
+'<pattern id="d2-wf-madeira" patternUnits="userSpaceOnUse" width="' + pd(2.2) + '" height="' + pd(2.2) + '" patternTransform="rotate(45)"><rect width="' + pd(2.2) + '" height="' + pd(2.2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + pd(2.2) + '" stroke="' + qd + '" stroke-width="' + pd(0.16) + '"/><line x1="0" y1="' + pd(1.1) + '" x2="' + pd(2.2) + '" y2="' + pd(1.1) + '" stroke="' + qd + '" stroke-width="' + pd(0.16) + '"/></pattern>' +
+'<pattern id="d2-wf-alvenaria" patternUnits="userSpaceOnUse" width="' + pd(1.5) + '" height="' + pd(1.5) + '" patternTransform="rotate(45)"><rect width="' + pd(1.5) + '" height="' + pd(1.5) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + pd(1.5) + '" stroke="' + qd + '" stroke-width="' + pd(0.14) + '"/></pattern>' +
+'<pattern id="d2-wf-bloco" patternUnits="userSpaceOnUse" width="' + pd(2) + '" height="' + pd(2) + '" patternTransform="rotate(45)"><rect width="' + pd(2) + '" height="' + pd(2) + '" fill="#fff"/><line x1="0" y1="0" x2="0" y2="' + pd(2) + '" stroke="' + qd + '" stroke-width="' + pd(0.14) + '"/><circle cx="' + pd(1) + '" cy="' + pd(1) + '" r="' + pd(0.12) + '" fill="' + qd + '"/></pattern>' +
+'<pattern id="d2-wf-concreto" patternUnits="userSpaceOnUse" width="' + pd(3) + '" height="' + pd(3) + '"><rect width="' + pd(3) + '" height="' + pd(3) + '" fill="#fff"/><circle cx="' + pd(0.5) + '" cy="' + pd(0.7) + '" r="' + pd(0.12) + '" fill="' + qd + '"/><circle cx="' + pd(2.2) + '" cy="' + pd(2.4) + '" r="' + pd(0.1) + '" fill="' + qd + '"/><path d="M' + pd(1.6) + ' ' + pd(0.4) + 'L' + pd(2.3) + ' ' + pd(1.1) + 'L' + pd(1.4) + ' ' + pd(1.2) + 'Z M' + pd(0.4) + ' ' + pd(1.9) + 'L' + pd(1.0) + ' ' + pd(2.6) + 'L' + pd(0.2) + ' ' + pd(2.7) + 'Z" stroke="' + qd + '" stroke-width="' + pd(0.1) + '" fill="none"/></pattern>' +
+'<pattern id="d2-wf-argamassa" patternUnits="userSpaceOnUse" width="' + pd(0.8) + '" height="' + pd(0.8) + '"><rect width="' + pd(0.8) + '" height="' + pd(0.8) + '" fill="#fff"/><circle cx="' + pd(0.2) + '" cy="' + pd(0.2) + '" r="' + pd(0.07) + '" fill="' + qd + '"/><circle cx="' + pd(0.6) + '" cy="' + pd(0.6) + '" r="' + pd(0.07) + '" fill="' + qd + '"/></pattern>' +
+'<pattern id="d2-wf-eps" patternUnits="userSpaceOnUse" width="' + pd(2.4) + '" height="' + pd(2.4) + '"><rect width="' + pd(2.4) + '" height="' + pd(2.4) + '" fill="#fff"/><circle cx="' + pd(0.6) + '" cy="' + pd(0.6) + '" r="' + pd(0.1) + '" fill="' + qd + '"/><circle cx="' + pd(1.8) + '" cy="' + pd(1.8) + '" r="' + pd(0.1) + '" fill="' + qd + '"/></pattern>' +
+'<pattern id="d2-wf-celular" patternUnits="userSpaceOnUse" width="' + pd(2) + '" height="' + pd(2) + '"><rect width="' + pd(2) + '" height="' + pd(2) + '" fill="#fff"/><circle cx="' + pd(0.6) + '" cy="' + pd(0.6) + '" r="' + pd(0.35) + '" stroke="' + qd + '" stroke-width="' + pd(0.1) + '" fill="none"/><circle cx="' + pd(1.5) + '" cy="' + pd(1.4) + '" r="' + pd(0.25) + '" stroke="' + qd + '" stroke-width="' + pd(0.1) + '" fill="none"/></pattern>' +
 '</defs>';
 }
-function $a(ld) {
-var md = 1e-3, nd = 4e-4, od = 2e-4, pd = {}, qd = [], rd = { ext: [], int: [] };
-(ld || []).forEach(function (Ad) {
-var Bd = Ad.pts || [], Cd = Bd.length, Dd, Ed = 0; if (Cd > 1 && Math.abs(Bd[0][0] - Bd[Cd - 1][0]) < 1e-9 && Math.abs(Bd[0][1] - Bd[Cd - 1][1]) < 1e-9) Cd--; if (Cd < 3) return;
-var Fd = [Infinity, Infinity, -Infinity, -Infinity];
-for (Dd = 0; Dd < Cd; Dd++) { var Gd = Bd[Dd], Hd = Bd[(Dd + 1) % Cd]; Ed += Gd[0] * Hd[1] - Hd[0] * Gd[1]; Fd[0] = Math.min(Fd[0], Gd[0]); Fd[1] = Math.min(Fd[1], Gd[1]); Fd[2] = Math.max(Fd[2], Gd[0]); Fd[3] = Math.max(Fd[3], Gd[1]); }
-if (!(Math.abs(Ed) > 1e-9)) return; qd.push({ P: Bd, n: Cd, bx: Fd, g: Ad.g, A: Ed, it: Ad });
+function $a(od) {
+var pd = 1e-3, qd = 4e-4, rd = 2e-4, sd = {}, td = [], ud = { ext: [], int: [] };
+(od || []).forEach(function (Dd) {
+var Ed = Dd.pts || [], Fd = Ed.length, Gd, Hd = 0; if (Fd > 1 && Math.abs(Ed[0][0] - Ed[Fd - 1][0]) < 1e-9 && Math.abs(Ed[0][1] - Ed[Fd - 1][1]) < 1e-9) Fd--; if (Fd < 3) return;
+var Id = [Infinity, Infinity, -Infinity, -Infinity];
+for (Gd = 0; Gd < Fd; Gd++) { var Jd = Ed[Gd], Kd = Ed[(Gd + 1) % Fd]; Hd += Jd[0] * Kd[1] - Kd[0] * Jd[1]; Id[0] = Math.min(Id[0], Jd[0]); Id[1] = Math.min(Id[1], Jd[1]); Id[2] = Math.max(Id[2], Jd[0]); Id[3] = Math.max(Id[3], Jd[1]); }
+if (!(Math.abs(Hd) > 1e-9)) return; td.push({ P: Ed, n: Fd, bx: Id, g: Dd.g, A: Hd, it: Dd });
 });
-var sd = {}; qd.forEach(function (Ad) { if (Ad.g != null) (sd[Ad.g] = sd[Ad.g] || []).push(Ad); });
-qd.forEach(function (Ad) {
-var Bd = Ad.P, Cd = Ad.n, Dd = Ad.A, Ed = Ad.it, Fd, Gd = false, Hd = Ad.g != null ? sd[Ad.g] : null; if (Ed.soCorpo) return;
-if (Hd && Hd.length > 1) {
-var Id = Bd[1][0] - Bd[0][0], Jd = Bd[1][1] - Bd[0][1], Kd = Math.sqrt(Id * Id + Jd * Jd) || 1, Ld = Dd > 0 ? 1e-3 : -1e-3, Md = (Bd[0][0] + Bd[1][0]) / 2 - Jd / Kd * Ld, Nd = (Bd[0][1] + Bd[1][1]) / 2 + Id / Kd * Ld;
-Hd.forEach(function (Zd) { if (Zd !== Ad && wd(Zd, Md, Nd)) Gd = !Gd; });
+var vd = {}; td.forEach(function (Dd) { if (Dd.g != null) (vd[Dd.g] = vd[Dd.g] || []).push(Dd); });
+td.forEach(function (Dd) {
+var Ed = Dd.P, Fd = Dd.n, Gd = Dd.A, Hd = Dd.it, Id, Jd = false, Kd = Dd.g != null ? vd[Dd.g] : null; if (Hd.soCorpo) return;
+if (Kd && Kd.length > 1) {
+var Ld = Ed[1][0] - Ed[0][0], Md = Ed[1][1] - Ed[0][1], Nd = Math.sqrt(Ld * Ld + Md * Md) || 1, Od = Gd > 0 ? 1e-3 : -1e-3, Pd = (Ed[0][0] + Ed[1][0]) / 2 - Md / Nd * Od, Qd = (Ed[0][1] + Ed[1][1]) / 2 + Ld / Nd * Od;
+Kd.forEach(function (ae) { if (ae !== Dd && zd(ae, Pd, Qd)) Jd = !Jd; });
 }
-if (Gd) Dd = -Dd;
-for (Fd = 0; Fd < Cd; Fd++) {
-var Od = Bd[Fd], Pd = Bd[(Fd + 1) % Cd], Qd = Pd[0] - Od[0], Rd = Pd[1] - Od[1], Sd = Math.sqrt(Qd * Qd + Rd * Rd), Td = Dd > 0 ? 1 : -1; if (!(Sd > od)) continue;
-Qd /= Sd; Rd /= Sd; if (Qd < -1e-6 || (Math.abs(Qd) <= 1e-6 && Rd < 0)) { Qd = -Qd; Rd = -Rd; Td = -Td; }
-var Ud = Math.atan2(Rd, Qd), Vd = Math.round(Math.PI / 2 / md), Wd;
-if (Ud < -Math.PI / 2 + md / 2) { Qd = -Qd; Rd = -Rd; Td = -Td; Wd = Vd; } else Wd = Ud > Math.PI / 2 - md / 2 ? Vd : Math.round(Ud / md);
-var Xd = Od[0] * Qd + Od[1] * Rd, Yd = Pd[0] * Qd + Pd[1] * Rd;
-(pd[Wd] = pd[Wd] || []).push({ o: Qd * Od[1] - Rd * Od[0], t0: Math.min(Xd, Yd), t1: Math.max(Xd, Yd), s: Td, dx: Qd, dy: Rd, h: String(Ed.camada || "") + "|" + String(Ed.hach || "") });
+if (Jd) Gd = -Gd;
+for (Id = 0; Id < Fd; Id++) {
+var Rd = Ed[Id], Sd = Ed[(Id + 1) % Fd], Td = Sd[0] - Rd[0], Ud = Sd[1] - Rd[1], Vd = Math.sqrt(Td * Td + Ud * Ud), Wd = Gd > 0 ? 1 : -1; if (!(Vd > rd)) continue;
+Td /= Vd; Ud /= Vd; if (Td < -1e-6 || (Math.abs(Td) <= 1e-6 && Ud < 0)) { Td = -Td; Ud = -Ud; Wd = -Wd; }
+var Xd = Math.atan2(Ud, Td), Yd = Math.round(Math.PI / 2 / pd), Zd;
+if (Xd < -Math.PI / 2 + pd / 2) { Td = -Td; Ud = -Ud; Wd = -Wd; Zd = Yd; } else Zd = Xd > Math.PI / 2 - pd / 2 ? Yd : Math.round(Xd / pd);
+var _d = Rd[0] * Td + Rd[1] * Ud, $d = Sd[0] * Td + Sd[1] * Ud;
+(sd[Zd] = sd[Zd] || []).push({ o: Td * Rd[1] - Ud * Rd[0], t0: Math.min(_d, $d), t1: Math.max(_d, $d), s: Wd, dx: Td, dy: Ud, h: String(Hd.camada || "") + "|" + String(Hd.hach || "") });
 }
 });
-var td = 2, ud = {};
-qd.forEach(function (Ad, Bd) { for (var Cd = Math.floor((Ad.bx[0] - 1e-3) / td); Cd <= Math.floor((Ad.bx[2] + 1e-3) / td); Cd++) for (var Dd = Math.floor((Ad.bx[1] - 1e-3) / td); Dd <= Math.floor((Ad.bx[3] + 1e-3) / td); Dd++) (ud[Cd + "," + Dd] = ud[Cd + "," + Dd] || []).push(Bd); });
-function vd(Ad, Bd, Cd, Dd) {
-var Ed = Math.floor(Ad / td), Fd = Math.floor(Cd / td), Gd = Math.floor(Bd / td), Hd = Math.floor(Dd / td); if (Ed === Fd && Gd === Hd) return ud[Ed + "," + Gd] || [];
-var Id = {}, Jd = []; for (var Kd = Ed; Kd <= Fd; Kd++) for (var Ld = Gd; Ld <= Hd; Ld++) (ud[Kd + "," + Ld] || []).forEach(function (Md) { if (!Id[Md]) { Id[Md] = 1; Jd.push(Md); } }); return Jd;
+var wd = 2, xd = {};
+td.forEach(function (Dd, Ed) { for (var Fd = Math.floor((Dd.bx[0] - 1e-3) / wd); Fd <= Math.floor((Dd.bx[2] + 1e-3) / wd); Fd++) for (var Gd = Math.floor((Dd.bx[1] - 1e-3) / wd); Gd <= Math.floor((Dd.bx[3] + 1e-3) / wd); Gd++) (xd[Fd + "," + Gd] = xd[Fd + "," + Gd] || []).push(Ed); });
+function yd(Dd, Ed, Fd, Gd) {
+var Hd = Math.floor(Dd / wd), Id = Math.floor(Fd / wd), Jd = Math.floor(Ed / wd), Kd = Math.floor(Gd / wd); if (Hd === Id && Jd === Kd) return xd[Hd + "," + Jd] || [];
+var Ld = {}, Md = []; for (var Nd = Hd; Nd <= Id; Nd++) for (var Od = Jd; Od <= Kd; Od++) (xd[Nd + "," + Od] || []).forEach(function (Pd) { if (!Ld[Pd]) { Ld[Pd] = 1; Md.push(Pd); } }); return Md;
 }
-function wd(Ad, Bd, Cd) {
-var Dd = Ad.bx, Ed = false; if (Bd < Dd[0] || Bd > Dd[2] || Cd < Dd[1] || Cd > Dd[3]) return false;
-for (var Fd = 0, Gd = Ad.n - 1; Fd < Ad.n; Gd = Fd++) { var Hd = Ad.P[Fd], Id = Ad.P[Gd]; if ((Hd[1] > Cd) !== (Id[1] > Cd) && Bd < (Id[0] - Hd[0]) * (Cd - Hd[1]) / (Id[1] - Hd[1]) + Hd[0]) Ed = !Ed; }
-return Ed;
+function zd(Dd, Ed, Fd) {
+var Gd = Dd.bx, Hd = false; if (Ed < Gd[0] || Ed > Gd[2] || Fd < Gd[1] || Fd > Gd[3]) return false;
+for (var Id = 0, Jd = Dd.n - 1; Id < Dd.n; Jd = Id++) { var Kd = Dd.P[Id], Ld = Dd.P[Jd]; if ((Kd[1] > Fd) !== (Ld[1] > Fd) && Ed < (Ld[0] - Kd[0]) * (Fd - Kd[1]) / (Ld[1] - Kd[1]) + Kd[0]) Hd = !Hd; }
+return Hd;
 }
-function xd(Ad, Bd) {
-var Cd = vd(Ad, Bd, Ad, Bd), Dd = null, Ed, Fd;
-for (Ed = 0; Ed < Cd.length; Ed++) {
-Fd = qd[Cd[Ed]]; if (!wd(Fd, Ad, Bd)) continue; if (Fd.g == null) return true;
-Dd = Dd || {}; Dd[Fd.g] = !Dd[Fd.g];
+function Ad(Dd, Ed) {
+var Fd = yd(Dd, Ed, Dd, Ed), Gd = null, Hd, Id;
+for (Hd = 0; Hd < Fd.length; Hd++) {
+Id = td[Fd[Hd]]; if (!zd(Id, Dd, Ed)) continue; if (Id.g == null) return true;
+Gd = Gd || {}; Gd[Id.g] = !Gd[Id.g];
 }
-if (Dd) for (Ed in Dd) if (Dd[Ed]) return true;
+if (Gd) for (Hd in Gd) if (Gd[Hd]) return true;
 return false;
 }
-function yd(Ad, Bd, Cd) {
-var Dd = Ad.g, Ed = function (Ld) { return -Dd.dy * Ad.o + Dd.dx * Ld; }, Fd = function (Ld) { return Dd.dx * Ad.o + Dd.dy * Ld; }, Gd = Math.min(Ed(Bd), Ed(Cd)) - 1e-3, Hd = Math.max(Ed(Bd), Ed(Cd)) + 1e-3, Id = Math.min(Fd(Bd), Fd(Cd)) - 1e-3, Jd = Math.max(Fd(Bd), Fd(Cd)) + 1e-3, Kd = [];
-vd(Gd, Id, Hd, Jd).forEach(function (Ld) {
-var Md = qd[Ld]; if (Md.bx[0] > Hd || Md.bx[2] < Gd || Md.bx[1] > Jd || Md.bx[3] < Id) return;
-for (var Nd = 0; Nd < Md.n; Nd++) {
-var Od = Md.P[Nd], Pd = Md.P[(Nd + 1) % Md.n], Qd = Dd.dx * Od[1] - Dd.dy * Od[0] - Ad.o, Rd = Dd.dx * Pd[1] - Dd.dy * Pd[0] - Ad.o; if (!(Qd > 6e-4 && Rd < -6e-4) && !(Qd < -6e-4 && Rd > 6e-4)) continue;
-var Sd = Qd / (Qd - Rd), Td = (Od[0] + (Pd[0] - Od[0]) * Sd) * Dd.dx + (Od[1] + (Pd[1] - Od[1]) * Sd) * Dd.dy; if (Td > Bd + od && Td < Cd - od) Kd.push(Td);
+function Bd(Dd, Ed, Fd) {
+var Gd = Dd.g, Hd = function (Od) { return -Gd.dy * Dd.o + Gd.dx * Od; }, Id = function (Od) { return Gd.dx * Dd.o + Gd.dy * Od; }, Jd = Math.min(Hd(Ed), Hd(Fd)) - 1e-3, Kd = Math.max(Hd(Ed), Hd(Fd)) + 1e-3, Ld = Math.min(Id(Ed), Id(Fd)) - 1e-3, Md = Math.max(Id(Ed), Id(Fd)) + 1e-3, Nd = [];
+yd(Jd, Ld, Kd, Md).forEach(function (Od) {
+var Pd = td[Od]; if (Pd.bx[0] > Kd || Pd.bx[2] < Jd || Pd.bx[1] > Md || Pd.bx[3] < Ld) return;
+for (var Qd = 0; Qd < Pd.n; Qd++) {
+var Rd = Pd.P[Qd], Sd = Pd.P[(Qd + 1) % Pd.n], Td = Gd.dx * Rd[1] - Gd.dy * Rd[0] - Dd.o, Ud = Gd.dx * Sd[1] - Gd.dy * Sd[0] - Dd.o; if (!(Td > 6e-4 && Ud < -6e-4) && !(Td < -6e-4 && Ud > 6e-4)) continue;
+var Vd = Td / (Td - Ud), Wd = (Rd[0] + (Sd[0] - Rd[0]) * Vd) * Gd.dx + (Rd[1] + (Sd[1] - Rd[1]) * Vd) * Gd.dy; if (Wd > Ed + rd && Wd < Fd - rd) Nd.push(Wd);
 }
 });
-return Kd;
+return Nd;
 }
-function zd(Ad, Bd, Cd, Dd) { var Ed = Bd.g, Fd = -Ed.dy * Bd.o, Gd = Ed.dx * Bd.o; Ad.push([Fd + Ed.dx * Cd, Gd + Ed.dy * Cd, Fd + Ed.dx * Dd, Gd + Ed.dy * Dd]); }
-Object.keys(pd).forEach(function (Ad) {
-var Bd = pd[Ad].sort(function (Ud, Vd) { return Ud.o - Vd.o; }), Cd = 0;
-while (Cd < Bd.length) {
-var Dd = Cd + 1; while (Dd < Bd.length && Bd[Dd].o - Bd[Dd - 1].o <= nd) Dd++;
-var Ed = Bd.slice(Cd, Dd), Fd = [], Gd = 0; Cd = Dd; Ed.forEach(function (Ud) { Fd.push(Ud.t0, Ud.t1); Gd += Ud.o; }); Gd /= Ed.length; Fd.sort(function (Ud, Vd) { return Ud - Vd; });
-var Hd = null, Id = { g: Ed[0], o: Gd }, Jd = [];
-for (var Kd = 0; Kd + 1 < Fd.length; Kd++) if (Fd[Kd + 1] - Fd[Kd] > od) Jd = Jd.concat(yd(Id, Fd[Kd], Fd[Kd + 1]));
-if (Jd.length) Fd = Fd.concat(Jd).sort(function (Ud, Vd) { return Ud - Vd; });
-for (Kd = 0; Kd + 1 < Fd.length; Kd++) {
-var Ld = Fd[Kd], Md = Fd[Kd + 1]; if (Md - Ld < od) continue;
-var Nd = (Ld + Md) / 2, Od = null, Pd = null; Ed.forEach(function (Ud) { if (Ud.t0 <= Nd && Ud.t1 >= Nd) { if (Ud.s > 0) Od = Ud; else Pd = Ud; } });
-var Qd = Od && Pd ? (Od.h === Pd.h ? null : "int") : (Od || Pd ? "ext" : null);
-if (Qd === "ext") { var Rd = -Id.g.dy * Gd + Id.g.dx * Nd, Sd = Id.g.dx * Gd + Id.g.dy * Nd, Td = Od ? -6e-4 : 6e-4; if (xd(Rd - Id.g.dy * Td, Sd + Id.g.dx * Td)) Qd = null; }
-if (Hd && Hd.tipo === Qd && Ld - Hd.t1 < od) { Hd.t1 = Md; continue; }
-if (Hd) zd(rd[Hd.tipo], Id, Hd.t0, Hd.t1); Hd = Qd ? { tipo: Qd, t0: Ld, t1: Md } : null;
+function Cd(Dd, Ed, Fd, Gd) { var Hd = Ed.g, Id = -Hd.dy * Ed.o, Jd = Hd.dx * Ed.o; Dd.push([Id + Hd.dx * Fd, Jd + Hd.dy * Fd, Id + Hd.dx * Gd, Jd + Hd.dy * Gd]); }
+Object.keys(sd).forEach(function (Dd) {
+var Ed = sd[Dd].sort(function (Xd, Yd) { return Xd.o - Yd.o; }), Fd = 0;
+while (Fd < Ed.length) {
+var Gd = Fd + 1; while (Gd < Ed.length && Ed[Gd].o - Ed[Gd - 1].o <= qd) Gd++;
+var Hd = Ed.slice(Fd, Gd), Id = [], Jd = 0; Fd = Gd; Hd.forEach(function (Xd) { Id.push(Xd.t0, Xd.t1); Jd += Xd.o; }); Jd /= Hd.length; Id.sort(function (Xd, Yd) { return Xd - Yd; });
+var Kd = null, Ld = { g: Hd[0], o: Jd }, Md = [];
+for (var Nd = 0; Nd + 1 < Id.length; Nd++) if (Id[Nd + 1] - Id[Nd] > rd) Md = Md.concat(Bd(Ld, Id[Nd], Id[Nd + 1]));
+if (Md.length) Id = Id.concat(Md).sort(function (Xd, Yd) { return Xd - Yd; });
+for (Nd = 0; Nd + 1 < Id.length; Nd++) {
+var Od = Id[Nd], Pd = Id[Nd + 1]; if (Pd - Od < rd) continue;
+var Qd = (Od + Pd) / 2, Rd = null, Sd = null; Hd.forEach(function (Xd) { if (Xd.t0 <= Qd && Xd.t1 >= Qd) { if (Xd.s > 0) Rd = Xd; else Sd = Xd; } });
+var Td = Rd && Sd ? (Rd.h === Sd.h ? null : "int") : (Rd || Sd ? "ext" : null);
+if (Td === "ext") { var Ud = -Ld.g.dy * Jd + Ld.g.dx * Qd, Vd = Ld.g.dx * Jd + Ld.g.dy * Qd, Wd = Rd ? -6e-4 : 6e-4; if (Ad(Ud - Ld.g.dy * Wd, Vd + Ld.g.dx * Wd)) Td = null; }
+if (Kd && Kd.tipo === Td && Od - Kd.t1 < rd) { Kd.t1 = Pd; continue; }
+if (Kd) Cd(ud[Kd.tipo], Ld, Kd.t0, Kd.t1); Kd = Td ? { tipo: Td, t0: Od, t1: Pd } : null;
 }
-if (Hd) zd(rd[Hd.tipo], Id, Hd.t0, Hd.t1);
+if (Kd) Cd(ud[Kd.tipo], Ld, Kd.t0, Kd.t1);
 }
 });
-return rd;
+return ud;
 }
 var ab = 0.045, bb = 6000;
-function cb(ld, md, nd) {
-if (!ld || !ld.length || ld.length > bb) return null;
-function od(td) {
-var ud = 1e-6; function vd(wd, xd) { return Math.abs(td[wd] - xd) < ud && Math.abs(td[wd + 2] - xd) < ud; }
-return vd(0, md.x0) || vd(0, md.x1) || vd(1, md.y0) || vd(1, md.y1);
+function cb(od, pd, qd) {
+if (!od || !od.length || od.length > bb) return null;
+function rd(wd) {
+var xd = 1e-6; function yd(zd, Ad) { return Math.abs(wd[zd] - Ad) < xd && Math.abs(wd[zd + 2] - Ad) < xd; }
+return yd(0, pd.x0) || yd(0, pd.x1) || yd(1, pd.y0) || yd(1, pd.y1);
 }
-var pd = "", qd = ld.map(function (td) {
-var ud = td.pts || [], vd = ud.length, wd = 0, xd = 0, yd, zd, Ad; for (yd = 0; yd < vd; yd++) { zd = ud[yd]; Ad = ud[(yd + 1) % vd]; wd += zd[0] * Ad[1] - Ad[0] * zd[1]; xd += Math.sqrt((Ad[0] - zd[0]) * (Ad[0] - zd[0]) + (Ad[1] - zd[1]) * (Ad[1] - zd[1])); }
-if (td.arcos) pd += ja(ud, true, td.arcos);
-return { pts: ud, camada: xd > 0 && Math.abs(wd) / xd <= ab ? "revest" : "corpo", hach: "", g: td.u != null ? String(td.u) : null, soCorpo: !!td.arcos };
-}), rd = $a(qd);
-if (nd) rd.ext = eb(rd.ext);
-if (md) { rd.ext = rd.ext.filter(function (td) { return !od(td); }); rd.int = rd.int.filter(function (td) { return !od(td); }); }
-function sd(td) { return td.map(function (ud) { return "M" + ia(ud[0]) + " " + ia(ud[1]) + "L" + ia(ud[2]) + " " + ia(ud[3]); }).join(""); }
-return { ext: sd(rd.ext) + pd, int: sd(rd.int), segs: rd };
+var sd = "", td = od.map(function (wd) {
+var xd = wd.pts || [], yd = xd.length, zd = 0, Ad = 0, Bd, Cd, Dd; for (Bd = 0; Bd < yd; Bd++) { Cd = xd[Bd]; Dd = xd[(Bd + 1) % yd]; zd += Cd[0] * Dd[1] - Dd[0] * Cd[1]; Ad += Math.sqrt((Dd[0] - Cd[0]) * (Dd[0] - Cd[0]) + (Dd[1] - Cd[1]) * (Dd[1] - Cd[1])); }
+if (wd.arcos) sd += ja(xd, true, wd.arcos);
+return { pts: xd, camada: Ad > 0 && Math.abs(zd) / Ad <= ab ? "revest" : "corpo", hach: "", g: wd.u != null ? String(wd.u) : null, soCorpo: !!wd.arcos };
+}), ud = $a(td);
+if (qd) ud.ext = eb(ud.ext);
+if (pd) { ud.ext = ud.ext.filter(function (wd) { return !rd(wd); }); ud.int = ud.int.filter(function (wd) { return !rd(wd); }); }
+function vd(wd) { return wd.map(function (xd) { return "M" + ia(xd[0]) + " " + ia(xd[1]) + "L" + ia(xd[2]) + " " + ia(xd[3]); }).join(""); }
+return { ext: vd(ud.ext) + sd, int: vd(ud.int), segs: ud };
 }
 var db = 0.004;
-function eb(ld) {
-var md = {}, nd = [];
-ld.forEach(function (od) {
-var pd = od[2] - od[0], qd = od[3] - od[1], rd = Math.sqrt(pd * pd + qd * qd); if (rd <= db) return; pd /= rd; qd /= rd; if (pd < -1e-3 || (pd <= 1e-3 && qd < 0)) { pd = -pd; qd = -qd; }
-var sd = Math.round(Math.atan2(qd, pd) / 2e-3), td = md[sd] || (md[sd] = { dx: pd, dy: qd, L: [] }), ud = od[0] * td.dx + od[1] * td.dy, vd = od[2] * td.dx + od[3] * td.dy;
-td.L.push({ o: td.dx * od[1] - td.dy * od[0], a: Math.min(ud, vd), b: Math.max(ud, vd), l: od, tira: [] });
+function eb(od) {
+var pd = {}, qd = [];
+od.forEach(function (rd) {
+var sd = rd[2] - rd[0], td = rd[3] - rd[1], ud = Math.sqrt(sd * sd + td * td); if (ud <= db) return; sd /= ud; td /= ud; if (sd < -1e-3 || (sd <= 1e-3 && td < 0)) { sd = -sd; td = -td; }
+var vd = Math.round(Math.atan2(td, sd) / 2e-3), wd = pd[vd] || (pd[vd] = { dx: sd, dy: td, L: [] }), xd = rd[0] * wd.dx + rd[1] * wd.dy, yd = rd[2] * wd.dx + rd[3] * wd.dy;
+wd.L.push({ o: wd.dx * rd[1] - wd.dy * rd[0], a: Math.min(xd, yd), b: Math.max(xd, yd), l: rd, tira: [] });
 });
-Object.keys(md).forEach(function (od) {
-var pd = md[od], qd = pd.L.sort(function (rd, sd) { return rd.o - sd.o; });
-qd.forEach(function (rd, sd) { for (var td = sd + 1; td < qd.length && qd[td].o - rd.o <= db; td++) { var ud = Math.max(rd.a, qd[td].a), vd = Math.min(rd.b, qd[td].b); if (vd - ud > 1e-4) { rd.tira.push([ud, vd]); qd[td].tira.push([ud, vd]); } } });
-qd.forEach(function (rd) {
-if (!rd.tira.length) { nd.push(rd.l); return; }
-var sd = rd.a; rd.tira.sort(function (td, ud) { return td[0] - ud[0]; }).concat([[rd.b, rd.b]]).forEach(function (td) {
-if (td[0] - sd > db) nd.push([sd * pd.dx - rd.o * pd.dy, sd * pd.dy + rd.o * pd.dx, td[0] * pd.dx - rd.o * pd.dy, td[0] * pd.dy + rd.o * pd.dx]); sd = Math.max(sd, td[1]);
-});
-});
-});
-return nd;
-}
-var fb = 0.03;
-function gb(ld) {
-var md = []; ld.uniao.forEach(function (qd) { (qd.itens || []).forEach(function (rd) { if (rd.k === "camada" && rd.hach !== "fino") md.push(rd); }); }); if (!md.length) return;
-var nd = eb($a(md).ext).map(function (qd) { var rd = qd[2] - qd[0], sd = qd[3] - qd[1], td = Math.sqrt(rd * rd + sd * sd); return { l: qd, ux: rd / td, uy: sd / td, c: td }; }), od = [];
-function pd(qd, rd) { return ld.corpos.some(function (sd) { var td = sd.pts, ud = false, vd, wd; for (vd = 0, wd = td.length - 1; vd < td.length; wd = vd++) if ((td[vd][1] > rd) !== (td[wd][1] > rd) && qd < (td[wd][0] - td[vd][0]) * (rd - td[vd][1]) / (td[wd][1] - td[vd][1]) + td[vd][0]) ud = !ud; return ud; }); }
-nd.forEach(function (qd, rd) {
-if (qd.c > 0.3) return;
-nd.forEach(function (sd, td) {
-if (rd === td || (sd.c <= 0.3 && td < rd)) return; if (Math.abs(qd.ux * sd.uy - qd.uy * sd.ux) > 1e-2) return;
-var ud = sd.l[0] - qd.l[0], vd = sd.l[1] - qd.l[1], wd = qd.ux * vd - qd.uy * ud; if (Math.abs(wd) <= db || Math.abs(wd) > fb) return;
-var xd = ud * qd.ux + vd * qd.uy, yd = (sd.l[2] - qd.l[0]) * qd.ux + (sd.l[3] - qd.l[1]) * qd.uy, zd = Math.max(0, Math.min(xd, yd)), Ad = Math.min(qd.c, Math.max(xd, yd)); if (Ad - zd < 0.02) return;
-var Bd = -qd.uy * wd, Cd = qd.ux * wd, Dd = function (Hd) { return qd.l[0] + qd.ux * Hd; }, Ed = function (Hd) { return qd.l[1] + qd.uy * Hd; }, Fd = (zd + Ad) / 2, Gd = 0.004;
-if (pd(Dd(Fd) + Bd / 2, Ed(Fd) + Cd / 2) || !pd(Dd(zd - Gd) + Bd / 2, Ed(zd - Gd) + Cd / 2) && !pd(Dd(Ad + Gd) + Bd / 2, Ed(Ad + Gd) + Cd / 2)) return;
-if (!pd(Dd(Fd) - Bd * 0.2, Ed(Fd) - Cd * 0.2) || !pd(Dd(Fd) + Bd * 1.2, Ed(Fd) + Cd * 1.2)) return;
-od.push([[Dd(zd), Ed(zd)], [Dd(Ad), Ed(Ad)], [Dd(Ad) + Bd, Ed(Ad) + Cd], [Dd(zd) + Bd, Ed(zd) + Cd]]);
+Object.keys(pd).forEach(function (rd) {
+var sd = pd[rd], td = sd.L.sort(function (ud, vd) { return ud.o - vd.o; });
+td.forEach(function (ud, vd) { for (var wd = vd + 1; wd < td.length && td[wd].o - ud.o <= db; wd++) { var xd = Math.max(ud.a, td[wd].a), yd = Math.min(ud.b, td[wd].b); if (yd - xd > 1e-4) { ud.tira.push([xd, yd]); td[wd].tira.push([xd, yd]); } } });
+td.forEach(function (ud) {
+if (!ud.tira.length) { qd.push(ud.l); return; }
+var vd = ud.a; ud.tira.sort(function (wd, xd) { return wd[0] - xd[0]; }).concat([[ud.b, ud.b]]).forEach(function (wd) {
+if (wd[0] - vd > db) qd.push([vd * sd.dx - ud.o * sd.dy, vd * sd.dy + ud.o * sd.dx, wd[0] * sd.dx - ud.o * sd.dy, wd[0] * sd.dy + ud.o * sd.dx]); vd = Math.max(vd, wd[1]);
 });
 });
-od.forEach(function (qd) { ld.corpos.push({ id: "", mat: "alvenaria", pts: qd }); ld.uniao.push({ itens: [{ k: "camada", camada: "corpo", hach: "alvenaria", pts: qd }] }); });
-}
-var hb = 0.5, ib = 0.18, jb = 4, kb = 1;
-function lb(ld, md, nd) {
-var od = [], pd, qd = "", rd = nd ? Yb(nd, jb, md) : hb, sd = nd ? Yb(nd, kb, md) : ib; ld.forEach(function (vd) { (vd.itens || []).forEach(function (wd) { if (wd.k === "camada" && wd.hach !== "fino") od.push(wd); }); }); if (!od.length) return "";
-pd = $a(od); if (i[md.parede]) pd.ext = eb(pd.ext);
-var td = P ? P.corte.contorno : "#000000"; if (P && P.inst && nd) rd = Yb(nd, P.corte.pena, md);
-function ud(vd) { return vd.map(function (wd) { return "M" + ia(wd[0]) + " " + ia(wd[1]) + "L" + ia(wd[2]) + " " + ia(wd[3]); }).join(""); }
-if (pd.int.length) qd += '<path d="' + ud(pd.int) + '" fill="none" class="d2-wf-divisa" data-mm="' + sd + '" stroke="' + td + '" stroke-width="' + ia(sd * 96 / 25.4) + '" ' + ka + "/>";
-if (pd.ext.length) qd += '<path d="' + ud(pd.ext) + '" fill="none" class="d2-wf-contorno" data-mm="' + rd + '" stroke="' + td + '" stroke-linecap="square" stroke-width="' + ia(rd * 96 / 25.4) + '" ' + ka + "/>";
+});
 return qd;
 }
-function mb(ld, md, nd, od, pd) {
-if (!ld || !ld.length || od === "baixo") return "";
-var qd = md.escala / 1000, rd = od !== "medio", sd = !!O(md).cam, td = '<g class="d2-wf' + (sd ? " d2-wf-cad" : "") + '" data-wf-nivel="' + (rd ? "alto" : "medio") + '">' + _a(qd);
-var ud = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1, madeira: 1, alvenaria: 1, bloco: 1, concreto: 1, argamassa: 1, eps: 1, celular: 1 };
-var vd = u(ld, md), wd = ld;
-if (vd) {
-var xd = {}; vd.corpos.forEach(function (zd) { xd[zd.mat] = (xd[zd.mat] || "") + ja(zd.pts, true); });
-Object.keys(xd).sort().forEach(function (zd) { td += '<path d="' + xd[zd] + '" fill="' + s(q(md, zd)) + '" class="d2-wf-corpo" data-hach="' + zd + '" stroke="none"/>'; });
-ld = vd.resto; wd = vd.uniao;
+var fb = 0.03;
+function gb(od) {
+var pd = []; od.uniao.forEach(function (td) { (td.itens || []).forEach(function (ud) { if (ud.k === "camada" && ud.hach !== "fino") pd.push(ud); }); }); if (!pd.length) return;
+var qd = eb($a(pd).ext).map(function (td) { var ud = td[2] - td[0], vd = td[3] - td[1], wd = Math.sqrt(ud * ud + vd * vd); return { l: td, ux: ud / wd, uy: vd / wd, c: wd }; }), rd = [];
+function sd(td, ud) { return od.corpos.some(function (vd) { var wd = vd.pts, xd = false, yd, zd; for (yd = 0, zd = wd.length - 1; yd < wd.length; zd = yd++) if ((wd[yd][1] > ud) !== (wd[zd][1] > ud) && td < (wd[zd][0] - wd[yd][0]) * (ud - wd[yd][1]) / (wd[zd][1] - wd[yd][1]) + wd[yd][0]) xd = !xd; return xd; }); }
+qd.forEach(function (td, ud) {
+if (td.c > 0.3) return;
+qd.forEach(function (vd, wd) {
+if (ud === wd || (vd.c <= 0.3 && wd < ud)) return; if (Math.abs(td.ux * vd.uy - td.uy * vd.ux) > 1e-2) return;
+var xd = vd.l[0] - td.l[0], yd = vd.l[1] - td.l[1], zd = td.ux * yd - td.uy * xd; if (Math.abs(zd) <= db || Math.abs(zd) > fb) return;
+var Ad = xd * td.ux + yd * td.uy, Bd = (vd.l[2] - td.l[0]) * td.ux + (vd.l[3] - td.l[1]) * td.uy, Cd = Math.max(0, Math.min(Ad, Bd)), Dd = Math.min(td.c, Math.max(Ad, Bd)); if (Dd - Cd < 0.02) return;
+var Ed = -td.uy * zd, Fd = td.ux * zd, Gd = function (Kd) { return td.l[0] + td.ux * Kd; }, Hd = function (Kd) { return td.l[1] + td.uy * Kd; }, Id = (Cd + Dd) / 2, Jd = 0.004;
+if (sd(Gd(Id) + Ed / 2, Hd(Id) + Fd / 2) || !sd(Gd(Cd - Jd) + Ed / 2, Hd(Cd - Jd) + Fd / 2) && !sd(Gd(Dd + Jd) + Ed / 2, Hd(Dd + Jd) + Fd / 2)) return;
+if (!sd(Gd(Id) - Ed * 0.2, Hd(Id) - Fd * 0.2) || !sd(Gd(Id) + Ed * 1.2, Hd(Id) + Fd * 1.2)) return;
+rd.push([[Gd(Cd), Hd(Cd)], [Gd(Dd), Hd(Dd)], [Gd(Dd) + Ed, Hd(Dd) + Fd], [Gd(Cd) + Ed, Hd(Cd) + Fd]]);
+});
+});
+rd.forEach(function (td) { od.corpos.push({ id: "", mat: "alvenaria", pts: td }); od.uniao.push({ itens: [{ k: "camada", camada: "corpo", hach: "alvenaria", pts: td }] }); });
 }
-var yd = { imper: "#222", aco: "#111", ceramica: "#8a8a8a", solido: "#e6e6e6", vazio: "#fff" };
-ld.forEach(function (zd) {
-var Ad = '<g class="d2-wf-parede" data-wf="' + ha(zd.id) + '"' + (zd.camadas ? ' data-camadas="1"' : "") + '>';
-(zd.itens || []).forEach(function (Gd) {
-if (Gd.k === "camada") {
-if (Gd.hach === "fino") return;
-var Hd = ud[Gd.hach] ? "url(#d2-wf-" + Gd.hach + ")" : (yd[Gd.hach] || "#e6e6e6");
-if (sd) {
-var Id = Gd.face === "nucleo";
-Ad += '<path d="' + ja(Gd.pts, true) + '" fill="' + (Id && zd.existente ? "url(#d2-hach-ex)" : "#ffffff") + '" class="d2-wf-camada d2-wf-linha-camada" data-camada="' + ha(Gd.camada) + '" data-hach="' + ha(Gd.hach) + '" data-face="' + ha(Gd.face || "") + '" data-mm="' + (Id ? "0.5" : "0.13") + '" stroke-width="' + ia(Id ? N : M) + '" ' + ka + ' style="stroke:#000000;fill:' + (Id && zd.existente ? "url(#d2-hach-ex)" : "#ffffff") + '"/>';
+var hb = 0.5, ib = 0.18, jb = 4, kb = 1;
+function lb(od, pd, qd) {
+var rd = [], sd, td = "", ud = qd ? Yb(qd, jb, pd) : hb, vd = qd ? Yb(qd, kb, pd) : ib; od.forEach(function (yd) { (yd.itens || []).forEach(function (zd) { if (zd.k === "camada" && zd.hach !== "fino") rd.push(zd); }); }); if (!rd.length) return "";
+sd = $a(rd); if (i[pd.parede]) sd.ext = eb(sd.ext);
+var wd = P ? P.corte.contorno : "#000000"; if (P && P.inst && qd) ud = Yb(qd, P.corte.pena, pd);
+function xd(yd) { return yd.map(function (zd) { return "M" + ia(zd[0]) + " " + ia(zd[1]) + "L" + ia(zd[2]) + " " + ia(zd[3]); }).join(""); }
+if (sd.int.length) td += '<path d="' + xd(sd.int) + '" fill="none" class="d2-wf-divisa" data-mm="' + vd + '" stroke="' + wd + '" stroke-width="' + ia(vd * 96 / 25.4) + '" ' + ka + "/>";
+if (sd.ext.length) td += '<path d="' + xd(sd.ext) + '" fill="none" class="d2-wf-contorno" data-mm="' + ud + '" stroke="' + wd + '" stroke-linecap="square" stroke-width="' + ia(ud * 96 / 25.4) + '" ' + ka + "/>";
+return td;
+}
+function mb(od, pd, qd, rd, sd) {
+if (!od || !od.length || rd === "baixo") return "";
+var td = pd.escala / 1000, ud = rd !== "medio", vd = !!O(pd).cam, wd = '<g class="d2-wf' + (vd ? " d2-wf-cad" : "") + '" data-wf-nivel="' + (ud ? "alto" : "medio") + '">' + _a(td);
+var xd = { osb: 1, la: 1, gesso: 1, cimenticia: 1, ripa: 1, madeira: 1, alvenaria: 1, bloco: 1, concreto: 1, argamassa: 1, eps: 1, celular: 1 };
+var yd = u(od, pd), zd = od;
+if (yd) {
+var Ad = {}; yd.corpos.forEach(function (Cd) { Ad[Cd.mat] = (Ad[Cd.mat] || "") + ja(Cd.pts, true); });
+Object.keys(Ad).sort().forEach(function (Cd) { wd += '<path d="' + Ad[Cd] + '" fill="' + s(q(pd, Cd)) + '" class="d2-wf-corpo" data-hach="' + Cd + '" stroke="none"/>'; });
+od = yd.resto; zd = yd.uniao;
+}
+var Bd = { imper: "#222", aco: "#111", ceramica: "#8a8a8a", solido: "#e6e6e6", vazio: "#fff" };
+od.forEach(function (Cd) {
+var Dd = '<g class="d2-wf-parede" data-wf="' + ha(Cd.id) + '"' + (Cd.camadas ? ' data-camadas="1"' : "") + '>';
+(Cd.itens || []).forEach(function (Jd) {
+if (Jd.k === "camada") {
+if (Jd.hach === "fino") return;
+var Kd = xd[Jd.hach] ? "url(#d2-wf-" + Jd.hach + ")" : (Bd[Jd.hach] || "#e6e6e6");
+if (vd) {
+var Ld = Jd.face === "nucleo";
+Dd += '<path d="' + ja(Jd.pts, true) + '" fill="' + (Ld && Cd.existente ? "url(#d2-hach-ex)" : "#ffffff") + '" class="d2-wf-camada d2-wf-linha-camada" data-camada="' + ha(Jd.camada) + '" data-hach="' + ha(Jd.hach) + '" data-face="' + ha(Jd.face || "") + '" data-mm="' + (Ld ? "0.5" : "0.13") + '" stroke-width="' + ia(Ld ? N : M) + '" ' + ka + ' style="stroke:#000000;fill:' + (Ld && Cd.existente ? "url(#d2-hach-ex)" : "#ffffff") + '"/>';
 return;
 }
-Ad += '<path d="' + ja(Gd.pts, true) + '" fill="' + Hd + '" class="d2-wf-camada" data-camada="' + ha(Gd.camada) + '" data-hach="' + ha(Gd.hach) + '" stroke="none"/>';
-} else if (Gd.k === "linha") {
-var Jd = Gd.hach === "vapor" ? oa([0.35, 0.7], qd) : oa([1.4, 0.8], qd);
-Ad += '<path d="M' + ia(Gd.a[0]) + " " + ia(Gd.a[1]) + "L" + ia(Gd.b[0]) + " " + ia(Gd.b[1]) + '" fill="none" class="d2-wf-linha" data-camada="' + ha(Gd.camada) + '" stroke="#1a1a1a" stroke-width="' + nd.corte * 0.7 + '" ' + ka + Jd + "/>";
+Dd += '<path d="' + ja(Jd.pts, true) + '" fill="' + Kd + '" class="d2-wf-camada" data-camada="' + ha(Jd.camada) + '" data-hach="' + ha(Jd.hach) + '" stroke="none"/>';
+} else if (Jd.k === "linha") {
+var Md = Jd.hach === "vapor" ? oa([0.35, 0.7], td) : oa([1.4, 0.8], td);
+Dd += '<path d="M' + ia(Jd.a[0]) + " " + ia(Jd.a[1]) + "L" + ia(Jd.b[0]) + " " + ia(Jd.b[1]) + '" fill="none" class="d2-wf-linha" data-camada="' + ha(Jd.camada) + '" stroke="#1a1a1a" stroke-width="' + qd.corte * 0.7 + '" ' + ka + Md + "/>";
 }
 });
-if (rd) {
-(zd.itens || []).forEach(function (Gd) {
-if (Gd.k !== "montante") return;
-if (Gd.aco) { Ad += '<path d="' + ja(Gd.pts, true) + '" fill="#111" class="d2-wf-montante d2-aco" data-tipo="' + ha(Gd.tipo) + '" stroke="#000" stroke-width="' + nd.vista + '" ' + ka + "/>"; return; }
-Ad += '<path d="' + ja(Gd.pts, true) + '" fill="url(#d2-wf-madeira)" class="d2-wf-montante" data-tipo="' + ha(Gd.tipo) + '" stroke="#000" stroke-width="' + nd.corte + '" ' + ka + "/>";
+if (ud) {
+(Cd.itens || []).forEach(function (Jd) {
+if (Jd.k !== "montante") return;
+if (Jd.aco) { Dd += '<path d="' + ja(Jd.pts, true) + '" fill="#111" class="d2-wf-montante d2-aco" data-tipo="' + ha(Jd.tipo) + '" stroke="#000" stroke-width="' + qd.vista + '" ' + ka + "/>"; return; }
+Dd += '<path d="' + ja(Jd.pts, true) + '" fill="url(#d2-wf-madeira)" class="d2-wf-montante" data-tipo="' + ha(Jd.tipo) + '" stroke="#000" stroke-width="' + qd.corte + '" ' + ka + "/>";
 });
-var Bd = 1.4 * qd, Cd = md.letraMin ? md.textoCota * qd : (md.textoCota || 2.5) * qd * 0.9, Dd = (zd.metade || 0.06) + 6 * qd, Ed = (zd.n || [0, 1])[0], Fd = (zd.n || [0, 1])[1];
-(zd.cotas || []).forEach(function (Gd) {
-var Hd = Gd.b[0] - Gd.a[0], Id = Gd.b[1] - Gd.a[1], Jd = Math.sqrt(Hd * Hd + Id * Id); if (!(Jd > 1e-6)) return;
-if (Jd < (md.letraMin ? 7 : 5.5) * qd) return;
-var Kd = Hd / Jd, Ld = Id / Jd, Md = [Gd.a[0] + Ed * Dd, Gd.a[1] + Fd * Dd], Nd = [Gd.b[0] + Ed * Dd, Gd.b[1] + Fd * Dd];
-function Od(Sd, Td, Ud, Vd) { return '<line x1="' + ia(Sd) + '" y1="' + ia(Td) + '" x2="' + ia(Ud) + '" y2="' + ia(Vd) + '" stroke="' + (md.corCotas || "#1a1a1a") + '" stroke-width="' + nd.cota + '" ' + ka + "/>"; }
-var Pd = Math.atan2(Ld, Kd) * 180 / Math.PI; if (Pd >= 89) Pd -= 180; else if (Pd < -91) Pd += 180;
-var Qd = (Md[0] + Nd[0]) / 2 + Ed * 0.9 * qd, Rd = (Md[1] + Nd[1]) / 2 + Fd * 0.9 * qd;
-Ad += '<g class="d2-wf-cota">' + Od(Gd.a[0] + Ed * (zd.metade || 0.06) * 1.0, Gd.a[1] + Fd * (zd.metade || 0.06) * 1.0, Md[0] + Ed * 1.2 * qd, Md[1] + Fd * 1.2 * qd) +
-Od(Gd.b[0] + Ed * (zd.metade || 0.06) * 1.0, Gd.b[1] + Fd * (zd.metade || 0.06) * 1.0, Nd[0] + Ed * 1.2 * qd, Nd[1] + Fd * 1.2 * qd) +
-Od(Md[0], Md[1], Nd[0], Nd[1]) + Od(Md[0] - (Kd + Ed) * Bd * 0.5, Md[1] - (Ld + Fd) * Bd * 0.5, Md[0] + (Kd + Ed) * Bd * 0.5, Md[1] + (Ld + Fd) * Bd * 0.5) +
-Od(Nd[0] - (Kd + Ed) * Bd * 0.5, Nd[1] - (Ld + Fd) * Bd * 0.5, Nd[0] + (Kd + Ed) * Bd * 0.5, Nd[1] + (Ld + Fd) * Bd * 0.5) +
-pa(Qd, Rd, Cd, ha(Gd.texto), "d2-cota-tx d2-wf-cota-tx", "middle", ia(Pd), md.corCotas ? ' style="fill:' + md.corCotas + '"' : "") + '</g>';
+var Ed = 1.4 * td, Fd = pd.letraMin ? pd.textoCota * td : (pd.textoCota || 2.5) * td * 0.9, Gd = (Cd.metade || 0.06) + 6 * td, Hd = (Cd.n || [0, 1])[0], Id = (Cd.n || [0, 1])[1];
+(Cd.cotas || []).forEach(function (Jd) {
+var Kd = Jd.b[0] - Jd.a[0], Ld = Jd.b[1] - Jd.a[1], Md = Math.sqrt(Kd * Kd + Ld * Ld); if (!(Md > 1e-6)) return;
+if (Md < (pd.letraMin ? 7 : 5.5) * td) return;
+var Nd = Kd / Md, Od = Ld / Md, Pd = [Jd.a[0] + Hd * Gd, Jd.a[1] + Id * Gd], Qd = [Jd.b[0] + Hd * Gd, Jd.b[1] + Id * Gd];
+function Rd(Vd, Wd, Xd, Yd) { return '<line x1="' + ia(Vd) + '" y1="' + ia(Wd) + '" x2="' + ia(Xd) + '" y2="' + ia(Yd) + '" stroke="' + (pd.corCotas || "#1a1a1a") + '" stroke-width="' + qd.cota + '" ' + ka + "/>"; }
+var Sd = Math.atan2(Od, Nd) * 180 / Math.PI; if (Sd >= 89) Sd -= 180; else if (Sd < -91) Sd += 180;
+var Td = (Pd[0] + Qd[0]) / 2 + Hd * 0.9 * td, Ud = (Pd[1] + Qd[1]) / 2 + Id * 0.9 * td;
+Dd += '<g class="d2-wf-cota">' + Rd(Jd.a[0] + Hd * (Cd.metade || 0.06) * 1.0, Jd.a[1] + Id * (Cd.metade || 0.06) * 1.0, Pd[0] + Hd * 1.2 * td, Pd[1] + Id * 1.2 * td) +
+Rd(Jd.b[0] + Hd * (Cd.metade || 0.06) * 1.0, Jd.b[1] + Id * (Cd.metade || 0.06) * 1.0, Qd[0] + Hd * 1.2 * td, Qd[1] + Id * 1.2 * td) +
+Rd(Pd[0], Pd[1], Qd[0], Qd[1]) + Rd(Pd[0] - (Nd + Hd) * Ed * 0.5, Pd[1] - (Od + Id) * Ed * 0.5, Pd[0] + (Nd + Hd) * Ed * 0.5, Pd[1] + (Od + Id) * Ed * 0.5) +
+Rd(Qd[0] - (Nd + Hd) * Ed * 0.5, Qd[1] - (Od + Id) * Ed * 0.5, Qd[0] + (Nd + Hd) * Ed * 0.5, Qd[1] + (Od + Id) * Ed * 0.5) +
+pa(Td, Ud, Fd, ha(Jd.texto), "d2-cota-tx d2-wf-cota-tx", "middle", ia(Sd), pd.corCotas ? ' style="fill:' + pd.corCotas + '"' : "") + '</g>';
 });
 }
-td += Ad + "</g>";
+wd += Dd + "</g>";
 });
-return td + (sd ? "" : lb(wd, md, pd)) + "</g>";
+return wd + (vd ? "" : lb(zd, pd, sd)) + "</g>";
 }
 var nb = {
 existente: { cor: "#8a8a8a", fill: "#e4e4e4", tr: "" },
 demolido: { cor: "#3a3a3a", fill: "none", px: "6 4", mm: [1.5, 1] },
 temporario: { cor: "#3a3a3a", fill: "none", px: "9 3 2 3", mm: [8, 1.5, 1, 1.5] }
 };
-function ob(ld, md) {
-if (ld.tr != null) return ld.tr;
-return ' stroke-dasharray="' + ld.px + '" data-traco="' + ld.mm.map(function (nd) { return ia(nd * (md > 0 ? md : 0.05)); }).join(" ") + '"';
+function ob(od, pd) {
+if (od.tr != null) return od.tr;
+return ' stroke-dasharray="' + od.px + '" data-traco="' + od.mm.map(function (qd) { return ia(qd * (pd > 0 ? pd : 0.05)); }).join(" ") + '"';
 }
-function pb(ld, md, nd, od, pd) {
-var qd = "";
-function rd(sd) {
-if (!pd) return nb[sd] || nb.existente;
-var td = pd[sd === "temporario" ? "demolido" : sd] || pd.existente;
-return td.tracejado ? { cor: td.cor, fill: td.fill, px: "6 4", mm: td.tracejado } : { cor: td.cor, fill: td.fill, tr: "" };
+function pb(od, pd, qd, rd, sd) {
+var td = "";
+function ud(vd) {
+if (!sd) return nb[vd] || nb.existente;
+var wd = sd[vd === "temporario" ? "demolido" : vd] || sd.existente;
+return wd.tracejado ? { cor: wd.cor, fill: wd.fill, px: "6 4", mm: wd.tracejado } : { cor: wd.cor, fill: wd.fill, tr: "" };
 }
-Object.keys(md || {}).forEach(function (sd) {
-var td = rd(sd), ud = "";
-(md[sd] || []).forEach(function (vd) { ud += "M" + ia(vd[0]) + " " + ia(vd[1]) + "L" + ia(vd[2]) + " " + ia(vd[3]); });
-if (ud) qd += '<path d="' + ud + '" fill="none" class="d2-fase d2-fase-' + sd + '" stroke="' + td.cor + '"' + (pd ? ' style="stroke:' + td.cor + '"' : "") + ob(td, od) + ' stroke-width="' + nd.vista + '" ' + ka + "/>";
+Object.keys(pd || {}).forEach(function (vd) {
+var wd = ud(vd), xd = "";
+(pd[vd] || []).forEach(function (yd) { xd += "M" + ia(yd[0]) + " " + ia(yd[1]) + "L" + ia(yd[2]) + " " + ia(yd[3]); });
+if (xd) td += '<path d="' + xd + '" fill="none" class="d2-fase d2-fase-' + vd + '" stroke="' + wd.cor + '"' + (sd ? ' style="stroke:' + wd.cor + '"' : "") + ob(wd, rd) + ' stroke-width="' + qd.vista + '" ' + ka + "/>";
 });
-Object.keys(ld || {}).forEach(function (sd) {
-var td = rd(sd), ud = ld[sd], vd = pd ? ' style="stroke:' + td.cor + '"' : "";
-if (ud.s && td.fill !== "none") qd += '<path d="' + ud.s + '" fill="' + td.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + sd + '" stroke="' + td.cor + '" stroke-opacity="0"' + vd + ' stroke-width="' + nd.corte + '" ' + ka + "/>";
-if (ud.f) qd += '<path d="' + ud.f + '" fill="' + td.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + sd + '" stroke="' + td.cor + '"' + vd + ob(td, od) + ' stroke-width="' + nd.corte + '" ' + ka + "/>";
-if (ud.a) qd += '<path d="' + ud.a + '" fill="none" class="d2-fase d2-fase-' + sd + '" stroke="' + td.cor + '"' + vd + ob(td, od) + ' stroke-width="' + nd.corte + '" ' + ka + "/>";
+Object.keys(od || {}).forEach(function (vd) {
+var wd = ud(vd), xd = od[vd], yd = sd ? ' style="stroke:' + wd.cor + '"' : "";
+if (xd.s && wd.fill !== "none") td += '<path d="' + xd.s + '" fill="' + wd.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + vd + '" stroke="' + wd.cor + '" stroke-opacity="0"' + yd + ' stroke-width="' + qd.corte + '" ' + ka + "/>";
+if (xd.f) td += '<path d="' + xd.f + '" fill="' + wd.fill + '" fill-rule="evenodd" class="d2-fase d2-fase-' + vd + '" stroke="' + wd.cor + '"' + yd + ob(wd, rd) + ' stroke-width="' + qd.corte + '" ' + ka + "/>";
+if (xd.a) td += '<path d="' + xd.a + '" fill="none" class="d2-fase d2-fase-' + vd + '" stroke="' + wd.cor + '"' + yd + ob(wd, rd) + ' stroke-width="' + qd.corte + '" ' + ka + "/>";
 });
-return qd;
+return td;
 }
-function qb(ld, md, nd, od, pd) {
-var qd = md.x + 4 * nd, rd = md.y + md.h - 19 * nd, sd = '<g class="d2-legenda-reforma" data-d2-conv="reforma">';
-sd += pa(qd, rd, W(pd, 2.6) * nd, "LEGENDA", "d2-leg-tit");
-[["novo", "A CONSTRUIR"], ["demolido", "A DEMOLIR"], ["existente", "EXISTENTE A MANTER"]].forEach(function (td, ud) {
-var vd = ld[td[0]], wd = rd + 3 * nd + ud * 5.4 * nd, xd = 14 * nd, yd = 3.6 * nd;
-sd += '<rect x="' + ia(qd) + '" y="' + ia(wd) + '" width="' + ia(xd) + '" height="' + ia(yd) + '" fill="' + (td[0] === "novo" ? "url(#d2-hach-n)" : vd.fill) + '" stroke="' + vd.cor + '" style="stroke:' + vd.cor + '"' +
-(vd.tracejado ? oa(vd.tracejado, nd) : "") + ' stroke-width="' + od.vista + '" ' + ka + ' data-d2-conv-item="' + td[0] + '"/>';
-sd += pa(qd + xd + 3 * nd, wd + yd * 0.75, W(pd, 2.4) * nd, ha(td[1]), "d2-leg-tx");
+function qb(od, pd, qd, rd, sd) {
+var td = pd.x + 4 * qd, ud = pd.y + pd.h - 19 * qd, vd = '<g class="d2-legenda-reforma" data-d2-conv="reforma">';
+vd += pa(td, ud, W(sd, 2.6) * qd, "LEGENDA", "d2-leg-tit");
+[["novo", "A CONSTRUIR"], ["demolido", "A DEMOLIR"], ["existente", "EXISTENTE A MANTER"]].forEach(function (wd, xd) {
+var yd = od[wd[0]], zd = ud + 3 * qd + xd * 5.4 * qd, Ad = 14 * qd, Bd = 3.6 * qd;
+vd += '<rect x="' + ia(td) + '" y="' + ia(zd) + '" width="' + ia(Ad) + '" height="' + ia(Bd) + '" fill="' + (wd[0] === "novo" ? "url(#d2-hach-n)" : yd.fill) + '" stroke="' + yd.cor + '" style="stroke:' + yd.cor + '"' +
+(yd.tracejado ? oa(yd.tracejado, qd) : "") + ' stroke-width="' + rd.vista + '" ' + ka + ' data-d2-conv-item="' + wd[0] + '"/>';
+vd += pa(td + Ad + 3 * qd, zd + Bd * 0.75, W(sd, 2.4) * qd, ha(wd[1]), "d2-leg-tx");
 });
-return sd + "</g>";
+return vd + "</g>";
 }
-function rb(ld) {
-var md = [];
-if (!ld) return md;
-(ld.folhas || []).forEach(function (nd) { (nd || []).forEach(function (od) { md.push(od); }); });
-(ld.arcos || []).forEach(function (nd) {
-if (!nd || !nd.c || !nd.de || !nd.ate) return;
-md.push(nd.de, nd.ate);
-var od = (nd.de[0] + nd.ate[0]) / 2 - nd.c[0], pd = (nd.de[1] + nd.ate[1]) / 2 - nd.c[1], qd = Math.sqrt(od * od + pd * pd) || 1;
-md.push([nd.c[0] + od / qd * nd.r, nd.c[1] + pd / qd * nd.r]);
+function rb(od) {
+var pd = [];
+if (!od) return pd;
+(od.folhas || []).forEach(function (qd) { (qd || []).forEach(function (rd) { pd.push(rd); }); });
+(od.arcos || []).forEach(function (qd) {
+if (!qd || !qd.c || !qd.de || !qd.ate) return;
+pd.push(qd.de, qd.ate);
+var rd = (qd.de[0] + qd.ate[0]) / 2 - qd.c[0], sd = (qd.de[1] + qd.ate[1]) / 2 - qd.c[1], td = Math.sqrt(rd * rd + sd * sd) || 1;
+pd.push([qd.c[0] + rd / td * qd.r, qd.c[1] + sd / td * qd.r]);
 });
-(ld.linhas || []).forEach(function (nd) { md.push([nd[0], nd[1]], [nd[2], nd[3]]); });
-(ld.detalhes || []).forEach(function (nd) { (nd || []).forEach(function (od) { md.push(od); }); });
-return md;
+(od.linhas || []).forEach(function (qd) { pd.push([qd[0], qd[1]], [qd[2], qd[3]]); });
+(od.detalhes || []).forEach(function (qd) { (qd || []).forEach(function (rd) { pd.push(rd); }); });
+return pd;
 }
-function sb(ld) {
-if (!ld || !(ld.r > 0) || !ld.c || !ld.de || !ld.ate) return "";
-var md = (ld.de[0] - ld.c[0]) * (ld.ate[1] - ld.c[1]) - (ld.de[1] - ld.c[1]) * (ld.ate[0] - ld.c[0]);
-return "M" + ia(ld.de[0]) + " " + ia(ld.de[1]) + "A" + ia(ld.r) + " " + ia(ld.r) + " 0 0 " + (md > 0 ? 1 : 0) + " " + ia(ld.ate[0]) + " " + ia(ld.ate[1]);
+function sb(od) {
+if (!od || !(od.r > 0) || !od.c || !od.de || !od.ate) return "";
+var pd = (od.de[0] - od.c[0]) * (od.ate[1] - od.c[1]) - (od.de[1] - od.c[1]) * (od.ate[0] - od.c[0]);
+return "M" + ia(od.de[0]) + " " + ia(od.de[1]) + "A" + ia(od.r) + " " + ia(od.r) + " 0 0 " + (pd > 0 ? 1 : 0) + " " + ia(od.ate[0]) + " " + ia(od.ate[1]);
 }
-function tb(ld, md, nd, od) {
-var pd = {}, qd = "";
-ld.forEach(function (rd) {
-if (!rd) return;
-var sd = od ? (rd.k || "_") : "_", td = pd[sd] || (pd[sd] = { f: "", g: "", d: "" });
-(rd.folhas || []).forEach(function (ud) { td.f += ja(ud, true); });
-(rd.arcos || []).forEach(function (ud) { td.g += sb(ud); });
-(rd.linhas || []).forEach(function (ud) { td.g += "M" + ia(ud[0]) + " " + ia(ud[1]) + "L" + ia(ud[2]) + " " + ia(ud[3]); });
-(rd.detalhes || []).forEach(function (ud) { td.d += ja(ud, true); });
+function tb(od, pd, qd, rd) {
+var sd = {}, td = "";
+od.forEach(function (ud) {
+if (!ud) return;
+var vd = rd ? (ud.k || "_") : "_", wd = sd[vd] || (sd[vd] = { f: "", g: "", d: "" });
+(ud.folhas || []).forEach(function (xd) { wd.f += ja(xd, true); });
+(ud.arcos || []).forEach(function (xd) { wd.g += sb(xd); });
+(ud.linhas || []).forEach(function (xd) { wd.g += "M" + ia(xd[0]) + " " + ia(xd[1]) + "L" + ia(xd[2]) + " " + ia(xd[3]); });
+(ud.detalhes || []).forEach(function (xd) { wd.d += ja(xd, true); });
 });
-Object.keys(pd).sort().forEach(function (rd) {
-var sd = pd[rd], td = nd.marca, ud = nd.vista, vd = "", wd = "";
-if (od) {
-var xd = od.estilos || {}, yd = xd[rd] || xd._ || { proj: 2, cor: "#000000" };
-if (yd.visivel === false) return;
-var zd = Math.max(1, Math.min(16, Math.round(+yd.proj) || 2)), Ad = Yb(od.penas, zd, md), Bd = Yb(od.penas, Math.min(16, zd + 1), md);
-ud = Zb(Ad, od.penas); td = Zb(Bd, od.penas);
-wd = ' data-cat="' + ha(rd) + '" data-mm="' + Ad + '" style="stroke:' + dc(yd) + '"';
-vd = ' data-cat="' + ha(rd) + '" data-mm="' + Bd + '" style="stroke:' + dc(yd) + '"';
+Object.keys(sd).sort().forEach(function (ud) {
+var vd = sd[ud], wd = qd.marca, xd = qd.vista, yd = "", zd = "";
+if (rd) {
+var Ad = rd.estilos || {}, Bd = Ad[ud] || Ad._ || { proj: 2, cor: "#000000" };
+if (Bd.visivel === false) return;
+var Cd = Math.max(1, Math.min(16, Math.round(+Bd.proj) || 2)), Dd = Yb(rd.penas, Cd, pd), Ed = Yb(rd.penas, Math.min(16, Cd + 1), pd);
+xd = Zb(Dd, rd.penas); wd = Zb(Ed, rd.penas);
+zd = ' data-cat="' + ha(ud) + '" data-mm="' + Dd + '" style="stroke:' + dc(Bd) + '"';
+yd = ' data-cat="' + ha(ud) + '" data-mm="' + Ed + '" style="stroke:' + dc(Bd) + '"';
 }
-if (sd.f) qd += '<path d="' + sd.f + '" fill="none" class="d2-vista d2-porta-folha"' + vd + ' stroke-width="' + td + '" ' + ka + "/>";
-if (sd.g) qd += '<path d="' + sd.g + '" fill="none" class="d2-vista d2-porta-giro"' + wd + ' stroke-width="' + ud + '" ' + ka + "/>";
-if (sd.d) qd += '<path d="' + sd.d + '" fill="none" class="d2-vista d2-porta-ferragem"' + wd + ' stroke-width="' + ud + '" ' + ka + "/>";
+if (vd.f) td += '<path d="' + vd.f + '" fill="none" class="d2-vista d2-porta-folha"' + yd + ' stroke-width="' + wd + '" ' + ka + "/>";
+if (vd.g) td += '<path d="' + vd.g + '" fill="none" class="d2-vista d2-porta-giro"' + zd + ' stroke-width="' + xd + '" ' + ka + "/>";
+if (vd.d) td += '<path d="' + vd.d + '" fill="none" class="d2-vista d2-porta-ferragem"' + zd + ' stroke-width="' + xd + '" ' + ka + "/>";
 });
-return qd ? '<g class="d2-porta">' + qd + "</g>" : "";
+return td ? '<g class="d2-porta">' + td + "</g>" : "";
 }
-function ub(ld) {
-var md = Ob(ld.cor);
-return 'fill="' + md + '"' + (/^--[\w-]+$/.test(String(ld.token || "")) ? ' style="fill:var(' + ld.token + "," + md + ')"' : "");
+function ub(od) {
+var pd = Ob(od.cor);
+return 'fill="' + pd + '"' + (/^--[\w-]+$/.test(String(od.token || "")) ? ' style="fill:var(' + od.token + "," + pd + ')"' : "");
 }
-function vb(ld) { var md = ja(ld.pts, true); (ld.furos || []).forEach(function (nd) { md += ja(nd, true); }); return md; }
-function wb(ld) {
-var md = "";
-(ld.itens || []).forEach(function (nd) {
-if (nd.hachura === "piso" && nd.pts && nd.pts.length >= 3) { md += '<path d="' + vb(nd) + '" fill="url(#d2-hach-piso)" fill-rule="evenodd" class="d2-amb-cor d2-piso-remover" data-d2-amb-cor="' + ha(nd.id) + '"/>'; return; }
-if (!nd.cor || !nd.pts || nd.pts.length < 3) return;
-md += '<path d="' + vb(nd) + '" ' + ub(nd) + ' fill-rule="evenodd" class="d2-amb-cor" data-d2-amb-cor="' + ha(nd.id) + '"/>';
+function vb(od) { var pd = ja(od.pts, true); (od.furos || []).forEach(function (qd) { pd += ja(qd, true); }); return pd; }
+function wb(od) {
+var pd = "";
+(od.itens || []).forEach(function (qd) {
+if (qd.hachura === "piso" && qd.pts && qd.pts.length >= 3) { pd += '<path d="' + vb(qd) + '" fill="url(#d2-hach-piso)" fill-rule="evenodd" class="d2-amb-cor d2-piso-remover" data-d2-amb-cor="' + ha(qd.id) + '"/>'; return; }
+if (!qd.cor || !qd.pts || qd.pts.length < 3) return;
+pd += '<path d="' + vb(qd) + '" ' + ub(qd) + ' fill-rule="evenodd" class="d2-amb-cor" data-d2-amb-cor="' + ha(qd.id) + '"/>';
 });
-return md ? '<g class="d2-amb-cores">' + md + "</g>" : "";
+return pd ? '<g class="d2-amb-cores">' + pd + "</g>" : "";
 }
 var xb = [], yb = [];
-function zb(ld, md, nd, od) {
-var pd, qd, rd, sd, td = ld && ld.length > 2 ? ld : null;
-function ud(Bd, Cd) { var Dd = false, Ed, Fd; for (var Gd = 0, Hd = td.length - 1; Gd < td.length; Hd = Gd++) { Ed = td[Gd]; Fd = td[Hd]; if ((Ed[1] > Cd) !== (Fd[1] > Cd) && Bd < (Fd[0] - Ed[0]) * (Cd - Ed[1]) / (Fd[1] - Ed[1]) + Ed[0]) Dd = !Dd; } return Dd; }
-function vd(Bd) {
-if (!td) return true; var Cd = (Bd[0] + Bd[2]) / 2; if (!ud(Cd, (Bd[1] + Bd[3]) / 2)) return false; Bd = [Math.max(Bd[0], Cd - nd), Bd[1], Math.min(Bd[2], Cd + nd), Bd[3]];
-for (var Dd = 0; Dd < td.length; Dd++) { var Ed = td[Dd], Fd = td[(Dd + 1) % td.length]; if (Ba([Ed[0], Ed[1], Fd[0], Fd[1]], Bd)) return false; }
+function zb(od, pd, qd, rd) {
+var sd, td, ud, vd, wd = od && od.length > 2 ? od : null;
+function xd(Ed, Fd) { var Gd = false, Hd, Id; for (var Jd = 0, Kd = wd.length - 1; Jd < wd.length; Kd = Jd++) { Hd = wd[Jd]; Id = wd[Kd]; if ((Hd[1] > Fd) !== (Id[1] > Fd) && Ed < (Id[0] - Hd[0]) * (Fd - Hd[1]) / (Id[1] - Hd[1]) + Hd[0]) Gd = !Gd; } return Gd; }
+function yd(Ed) {
+if (!wd) return true; var Fd = (Ed[0] + Ed[2]) / 2; if (!xd(Fd, (Ed[1] + Ed[3]) / 2)) return false; Ed = [Math.max(Ed[0], Fd - qd), Ed[1], Math.min(Ed[2], Fd + qd), Ed[3]];
+for (var Gd = 0; Gd < wd.length; Gd++) { var Hd = wd[Gd], Id = wd[(Gd + 1) % wd.length]; if (Ba([Hd[0], Hd[1], Id[0], Id[1]], Ed)) return false; }
 return true;
 }
-function wd(Bd, Cd) { return [md[0] + Bd, md[1] + Cd, md[2] + Bd, md[3] + Cd]; }
-if (!od(md, 0)) return null;
-for (var xd = 0; xd < 4; xd++) for (rd = xd ? 0 : 1; rd <= 22; rd++) for (sd = 0; sd < 16; sd++) {
-qd = sd % 2 ? (sd + 1) / 2 : -sd / 2; pd = -Math.PI / 2 + qd * Math.PI / 8;
-var yd = Math.cos(pd) * rd * 0.15, zd = Math.sin(pd) * rd * 0.15, Ad = wd(yd, zd);
-if (!od(Ad, xd) && vd(Ad)) return [yd, zd];
+function zd(Ed, Fd) { return [pd[0] + Ed, pd[1] + Fd, pd[2] + Ed, pd[3] + Fd]; }
+if (!rd(pd, 0)) return null;
+for (var Ad = 0; Ad < 4; Ad++) for (ud = Ad ? 0 : 1; ud <= 22; ud++) for (vd = 0; vd < 16; vd++) {
+td = vd % 2 ? (vd + 1) / 2 : -vd / 2; sd = -Math.PI / 2 + td * Math.PI / 8;
+var Bd = Math.cos(sd) * ud * 0.15, Cd = Math.sin(sd) * ud * 0.15, Dd = zd(Bd, Cd);
+if (!rd(Dd, Ad) && yd(Dd)) return [Bd, Cd];
 }
 return null;
 }
 var Ab = /^OST_(Furniture|FurnitureSystems|Casework|PlumbingFixtures|SpecialityEquipment|FoodServiceEquipment|Stairs|StairsRailing|StructuralColumns|Columns)(\||$)/, Bb = /^OST_GenericModel(\||$)/;
-function Cb(ld, md, nd, od, pd) {
-if (P && P.inst && P.inst.disc === "eletrica" && od && od.eleRef && (od.eleRef.itens || []).some(function (Ad) { return Ad.camada === "ambientes" && Ad.tipo === "texto"; })) return "";
-var qd = md.escala / 1000, rd = "", sd = "", td = [], ud = null, vd = null, wd = null, xd = null;
-function yd(Ad) {
-var Bd = Ea(1), Cd = od.linhas || [], Dd = od.linhasK || [], Ed;
-for (Ed = 0; Ed < Cd.length; Ed++) if (Ad.test(Dd[Ed] || "")) Bd.por(Fa(Cd[Ed]), Cd[Ed]);
-return Bd;
+function Cb(od, pd, qd, rd, sd) {
+if (P && P.inst && P.inst.disc === "eletrica" && rd && rd.eleRef && (rd.eleRef.itens || []).some(function (Dd) { return Dd.camada === "ambientes" && Dd.tipo === "texto"; })) return "";
+var td = pd.escala / 1000, ud = "", vd = "", wd = [], xd = null, yd = null, zd = null, Ad = null;
+function Bd(Dd) {
+var Ed = Ea(1), Fd = rd.linhas || [], Gd = rd.linhasK || [], Hd;
+for (Hd = 0; Hd < Fd.length; Hd++) if (Dd.test(Gd[Hd] || "")) Ed.por(Fa(Fd[Hd]), Fd[Hd]);
+return Ed;
 }
-function zd(Ad, Bd) {
-if (!ud) { ud = ed(od.esquadrias, pd); vd = Ea(1); Ca(od.portas).forEach(function (Ed) { vd.por(Fa(Ed), Ed); }); }
-function Cd(Ed) { return Ad[0] < Ed[2] && Ed[0] < Ad[2] && Ad[1] < Ed[3] && Ed[1] < Ad[3]; }
-function Dd(Ed) { return Ba(Ed, Ad); }
-if (ud.some(Cd) || td.some(Cd)) return true;
-if (Bd > 2) return false;
-if (vd.algum(Ad, Dd)) return true;
-if (Bd > 1) return false;
-if (!wd) wd = yd(Ab);
-if (wd.algum(Ad, Dd)) return true;
-if (Bd > 0) return false;
-if (!xd) xd = yd(Bb);
-return xd.algum(Ad, Dd);
+function Cd(Dd, Ed) {
+if (!xd) { xd = hd(rd.esquadrias, sd); yd = Ea(1); Ca(rd.portas).forEach(function (Hd) { yd.por(Fa(Hd), Hd); }); }
+function Fd(Hd) { return Dd[0] < Hd[2] && Hd[0] < Dd[2] && Dd[1] < Hd[3] && Hd[1] < Dd[3]; }
+function Gd(Hd) { return Ba(Hd, Dd); }
+if (xd.some(Fd) || wd.some(Fd)) return true;
+if (Ed > 2) return false;
+if (yd.algum(Dd, Gd)) return true;
+if (Ed > 1) return false;
+if (!zd) zd = Bd(Ab);
+if (zd.algum(Dd, Gd)) return true;
+if (Ed > 0) return false;
+if (!Ad) Ad = Bd(Bb);
+return Ad.algum(Dd, Gd);
 }
 xb = [];
-(ld.separadores || []).forEach(function (Ad) { sd += "M" + ia(Ad[0]) + " " + ia(Ad[1]) + "L" + ia(Ad[2]) + " " + ia(Ad[3]); });
-if (sd) rd += '<path d="' + sd + '" class="d2-amb-sep" fill="none" stroke-width="' + nd.vista + '" ' + ka + "/>";
-(ld.itens || []).forEach(function (Ad) {
-if (Ad.sel && Ad.pts && Ad.pts.length >= 3)
-rd += '<path d="' + vb(Ad) + '" fill="none" class="d2-amb-sel-l" stroke-width="' + ia(nd.marca * 1.6) + '" ' + ka + oa([3, 1.5], qd) + "/>";
-if (!md.identAmbiente || !isFinite(Ad.x) || !isFinite(Ad.y)) return;
-if (O(md).etq && Ad.cod) { rd += Db(Ad, md, nd); return; }
-var Bd = W(md, 3) * qd, Cd = W(md, 2.5) * qd, Dd = String(Ad.linha1 || ""), Ed = String(Ad.linha2 || "");
-var Fd = "", Gd = 0;
-if (md.letraMin && Ad.pts && Ad.pts.length > 2 && Dd.indexOf(" ") > 0) {
-var Hd = Infinity, Id = -Infinity; Ad.pts.forEach(function (Rd) { Hd = Math.min(Hd, Rd[0]); Id = Math.max(Id, Rd[0]); });
-if (Dd.length * Bd * 0.6 > Id - Hd - 2 * qd) {
-var Jd = -1; Dd.replace(/ /g, function (Rd, Sd) { if (Jd < 0 || Math.abs(Sd - Dd.length / 2) < Math.abs(Jd - Dd.length / 2)) Jd = Sd; return Rd; });
-Fd = Dd.slice(0, Jd); Dd = Dd.slice(Jd + 1); Gd = Bd * 1.02;
+(od.separadores || []).forEach(function (Dd) { vd += "M" + ia(Dd[0]) + " " + ia(Dd[1]) + "L" + ia(Dd[2]) + " " + ia(Dd[3]); });
+if (vd) ud += '<path d="' + vd + '" class="d2-amb-sep" fill="none" stroke-width="' + qd.vista + '" ' + ka + "/>";
+(od.itens || []).forEach(function (Dd) {
+if (Dd.sel && Dd.pts && Dd.pts.length >= 3)
+ud += '<path d="' + vb(Dd) + '" fill="none" class="d2-amb-sel-l" stroke-width="' + ia(qd.marca * 1.6) + '" ' + ka + oa([3, 1.5], td) + "/>";
+if (!pd.identAmbiente || !isFinite(Dd.x) || !isFinite(Dd.y)) return;
+if (O(pd).etq && Dd.cod) { ud += Db(Dd, pd, qd); return; }
+var Ed = W(pd, 3) * td, Fd = W(pd, 2.5) * td, Gd = String(Dd.linha1 || ""), Hd = String(Dd.linha2 || "");
+var Id = "", Jd = 0;
+if (pd.letraMin && Dd.pts && Dd.pts.length > 2 && Gd.indexOf(" ") > 0) {
+var Kd = Infinity, Ld = -Infinity; Dd.pts.forEach(function (Ud) { Kd = Math.min(Kd, Ud[0]); Ld = Math.max(Ld, Ud[0]); });
+if (Gd.length * Ed * 0.6 > Ld - Kd - 2 * td) {
+var Md = -1; Gd.replace(/ /g, function (Ud, Vd) { if (Md < 0 || Math.abs(Vd - Gd.length / 2) < Math.abs(Md - Gd.length / 2)) Md = Vd; return Ud; });
+Id = Gd.slice(0, Md); Gd = Gd.slice(Md + 1); Jd = Ed * 1.02;
 }
 }
-var Kd = Math.max(Fd.length * Bd * 0.6, Dd.length * Bd * 0.6, Ed.length * Cd * 0.58, 8 * qd);
-var Ld = wa(Ad.off), Md = Ad.x + Ld.dx, Nd = Ad.y + Ld.dz;
-var Od = "";
-if (md.grafico && !md.letraMin && od) {
-var Pd = [Md - Kd / 2, Nd - Bd, Md + Kd / 2, Nd + Cd + 0.8 * qd], Qd = Ld.dx || Ld.dz ? null : zb(Ad.pts, Pd, Dd.length * Bd * 0.29, zd);
-if (Qd) { Od = ' data-d2-auto="' + ia(Qd[0]) + " " + ia(Qd[1]) + '"'; Md += Qd[0]; Nd += Qd[1]; Pd = [Pd[0] + Qd[0], Pd[1] + Qd[1], Pd[2] + Qd[0], Pd[3] + Qd[1]]; }
-td.push(Pd);
+var Nd = Math.max(Id.length * Ed * 0.6, Gd.length * Ed * 0.6, Hd.length * Fd * 0.58, 8 * td);
+var Od = wa(Dd.off), Pd = Dd.x + Od.dx, Qd = Dd.y + Od.dz;
+var Rd = "";
+if (pd.grafico && !pd.letraMin && rd) {
+var Sd = [Pd - Nd / 2, Qd - Ed, Pd + Nd / 2, Qd + Fd + 0.8 * td], Td = Od.dx || Od.dz ? null : zb(Dd.pts, Sd, Gd.length * Ed * 0.29, Cd);
+if (Td) { Rd = ' data-d2-auto="' + ia(Td[0]) + " " + ia(Td[1]) + '"'; Pd += Td[0]; Qd += Td[1]; Sd = [Sd[0] + Td[0], Sd[1] + Td[1], Sd[2] + Td[0], Sd[3] + Td[1]]; }
+wd.push(Sd);
 }
-if (Ld.dx || Ld.dz) rd += xa(Ad.x, Ad.y, Md, Nd, 6 * qd, nd, qd);
-rd += '<g class="d2-amb-tag d2-rotulo' + (md.letraMin && (Ld.dx || Ld.dz) ? " d2-parado" : "") + (Ad.sel ? " d2-amb-sel" : "") + (Ad.aviso ? " d2-amb-aviso" : "") + '" data-d2-amb="' + ha(Ad.id) + '" data-d2-rotulo="amb:' + ha(Ad.id) + '"' + Od + '>' +
-'<rect x="' + ia(Md - Kd / 2 - qd) + '" y="' + ia(Nd - Bd - Gd - 1.2 * qd) + '" width="' + ia(Kd + 2 * qd) + '" height="' + ia(Bd + Gd + Cd + 3.4 * qd) + '" class="d2-amb-alvo"/>' +
-(P ? sa(R().ambiente(P, (Fd ? Fd + " " : "") + Dd, Ed, Bd / qd, Cd / qd), function (Rd, Sd) { return [Md + Rd * qd, Nd + Sd * qd]; }, qd, { t: "d2-amb-tx d2-amb-nome" }) + "</g>" : (Fd ? pa(Md, Nd - 0.4 * qd - Gd, Bd, ha(Fd), "d2-amb-tx d2-amb-nome", "middle") : "") +
-pa(Md, Nd - 0.4 * qd, Bd, ha(Dd), "d2-amb-tx d2-amb-nome", "middle") +
-pa(Md, Nd + Cd + 0.6 * qd, Cd, ha(Ed), "d2-amb-tx d2-amb-num" + (Ad.aviso ? " d2-amb-av" : ""), "middle") + "</g>");
+if (Od.dx || Od.dz) ud += xa(Dd.x, Dd.y, Pd, Qd, 6 * td, qd, td);
+ud += '<g class="d2-amb-tag d2-rotulo' + (pd.letraMin && (Od.dx || Od.dz) ? " d2-parado" : "") + (Dd.sel ? " d2-amb-sel" : "") + (Dd.aviso ? " d2-amb-aviso" : "") + '" data-d2-amb="' + ha(Dd.id) + '" data-d2-rotulo="amb:' + ha(Dd.id) + '"' + Rd + '>' +
+'<rect x="' + ia(Pd - Nd / 2 - td) + '" y="' + ia(Qd - Ed - Jd - 1.2 * td) + '" width="' + ia(Nd + 2 * td) + '" height="' + ia(Ed + Jd + Fd + 3.4 * td) + '" class="d2-amb-alvo"/>' +
+(P ? sa(R().ambiente(P, (Id ? Id + " " : "") + Gd, Hd, Ed / td, Fd / td), function (Ud, Vd) { return [Pd + Ud * td, Qd + Vd * td]; }, td, { t: "d2-amb-tx d2-amb-nome" }) + "</g>" : (Id ? pa(Pd, Qd - 0.4 * td - Jd, Ed, ha(Id), "d2-amb-tx d2-amb-nome", "middle") : "") +
+pa(Pd, Qd - 0.4 * td, Ed, ha(Gd), "d2-amb-tx d2-amb-nome", "middle") +
+pa(Pd, Qd + Fd + 0.6 * td, Fd, ha(Hd), "d2-amb-tx d2-amb-num" + (Dd.aviso ? " d2-amb-av" : ""), "middle") + "</g>");
 });
-return rd ? '<g class="d2-ambientes">' + rd + "</g>" : "";
+return ud ? '<g class="d2-ambientes">' + ud + "</g>" : "";
 }
-function Db(ld, md, nd) {
-var od = md.escala / 1000, pd = ld.cod, qd = wa(ld.off), rd = ld.x + qd.dx, sd = ld.y + qd.dz;
-var td = String(ld.linha1 || "").toUpperCase(), ud = W(md, 2.0) * od, vd = W(md, 1.8) * od, wd = (md.letraMin ? vd * 1.45 / od : 2.6) * od, xd = W(md, 1.4) * od, yd = (md.letraMin ? 4 * 0.6 * md.letraMin + 3 : 11) * od, zd = 'style="fill:#111111"';
-var Ad = "H = " + pd.h + "cm", Bd = "A = " + pd.a + " m\u00b2";
-var Cd = Math.max(12 * od, Ad.length * vd * 0.6 + 3 * od, Bd.length * vd * 0.6 + 3 * od), Dd = td.length * ud * 0.62, Ed = ia(M);
-var Fd = Math.min(-Cd / 2, -Dd / 2, -4 * od - 1.3 * od) - 0.4 * od, Gd = Math.max(Cd / 2, Dd / 2, -4 * od + 1.3 * od * 1.6 + yd) + 0.4 * od, Hd = -ud - 0.6 * od, Id = 1.0 * od + 3 * wd + 2.4 * od + 1.2 * od + 0.5 * od + (md.letraMin ? 1.5 * od : 0);
-function Jd(_d, $d) { return [rd + _d + Fd, sd + $d + Hd, rd + _d + Gd, sd + $d + Id]; }
-function Kd(_d, $d, ae, be) { var ce = Math.max(_d[0], Math.min($d, _d[2])), de = Math.max(_d[1], Math.min(ae, _d[3])); return ($d - ce) * ($d - ce) + (ae - de) * (ae - de) < be * be; }
-function Ld(_d, $d) { return _d[0] < $d[2] && $d[0] < _d[2] && _d[1] < $d[3] && $d[1] < _d[3]; }
-function Md(_d, $d) {
-var ae = Jd(_d, $d), be;
-for (be = 0; be < xb.length; be++) if (Ld(ae, xb[be])) return false;
-for (be = 0; be < yb.length; be++) {
-var ce = yb[be], de = ce.L.cx, ee = ce.L.cy;
-if (Kd(ae, de, ee, 3.4 * od)) return false;
-if (ce.texto && Ld(ae, [de - 5 * od, ee - 3.6 * od, de + 5 * od, ee + 6.6 * od])) return false;
+function Db(od, pd, qd) {
+var rd = pd.escala / 1000, sd = od.cod, td = wa(od.off), ud = od.x + td.dx, vd = od.y + td.dz;
+var wd = String(od.linha1 || "").toUpperCase(), xd = W(pd, 2.0) * rd, yd = W(pd, 1.8) * rd, zd = (pd.letraMin ? yd * 1.45 / rd : 2.6) * rd, Ad = W(pd, 1.4) * rd, Bd = (pd.letraMin ? 4 * 0.6 * pd.letraMin + 3 : 11) * rd, Cd = 'style="fill:#111111"';
+var Dd = "H = " + sd.h + "cm", Ed = "A = " + sd.a + " m\u00b2";
+var Fd = Math.max(12 * rd, Dd.length * yd * 0.6 + 3 * rd, Ed.length * yd * 0.6 + 3 * rd), Gd = wd.length * xd * 0.62, Hd = ia(M);
+var Id = Math.min(-Fd / 2, -Gd / 2, -4 * rd - 1.3 * rd) - 0.4 * rd, Jd = Math.max(Fd / 2, Gd / 2, -4 * rd + 1.3 * rd * 1.6 + Bd) + 0.4 * rd, Kd = -xd - 0.6 * rd, Ld = 1.0 * rd + 3 * zd + 2.4 * rd + 1.2 * rd + 0.5 * rd + (pd.letraMin ? 1.5 * rd : 0);
+function Md(be, ce) { return [ud + be + Id, vd + ce + Kd, ud + be + Jd, vd + ce + Ld]; }
+function Nd(be, ce, de, ee) { var fe = Math.max(be[0], Math.min(ce, be[2])), ge = Math.max(be[1], Math.min(de, be[3])); return (ce - fe) * (ce - fe) + (de - ge) * (de - ge) < ee * ee; }
+function Od(be, ce) { return be[0] < ce[2] && ce[0] < be[2] && be[1] < ce[3] && ce[1] < be[3]; }
+function Pd(be, ce) {
+var de = Md(be, ce), ee;
+for (ee = 0; ee < xb.length; ee++) if (Od(de, xb[ee])) return false;
+for (ee = 0; ee < yb.length; ee++) {
+var fe = yb[ee], ge = fe.L.cx, he = fe.L.cy;
+if (Nd(de, ge, he, 3.4 * rd)) return false;
+if (fe.texto && Od(de, [ge - 5 * rd, he - 3.6 * rd, ge + 5 * rd, he + 6.6 * rd])) return false;
 }
 return true;
 }
-var Nd = -(Hd + Id) / 2, Od = 0, Pd = Md(0, Nd);
-if (!Pd) {
-var Qd = [], Rd;
-for (var Sd = -16; Sd <= 16; Sd++) for (var Td = -16; Td <= 16; Td++) Qd.push([Td * 0.5 * od, Nd + Sd * 0.5 * od]);
-Qd.sort(function (_d, $d) { return (_d[0] * _d[0] + (_d[1] - Nd) * (_d[1] - Nd)) - ($d[0] * $d[0] + ($d[1] - Nd) * ($d[1] - Nd)); });
-for (Rd = 0; Rd < Qd.length; Rd++) if (Md(Qd[Rd][0], Qd[Rd][1])) { Od = Qd[Rd][0]; Nd = Qd[Rd][1]; Pd = true; break; }
+var Qd = -(Kd + Ld) / 2, Rd = 0, Sd = Pd(0, Qd);
+if (!Sd) {
+var Td = [], Ud;
+for (var Vd = -16; Vd <= 16; Vd++) for (var Wd = -16; Wd <= 16; Wd++) Td.push([Wd * 0.5 * rd, Qd + Vd * 0.5 * rd]);
+Td.sort(function (be, ce) { return (be[0] * be[0] + (be[1] - Qd) * (be[1] - Qd)) - (ce[0] * ce[0] + (ce[1] - Qd) * (ce[1] - Qd)); });
+for (Ud = 0; Ud < Td.length; Ud++) if (Pd(Td[Ud][0], Td[Ud][1])) { Rd = Td[Ud][0]; Qd = Td[Ud][1]; Sd = true; break; }
 }
-rd += Od; sd += Nd;
-var Ud = rd - Cd / 2, Vd = sd + 1.0 * od;
-function Wd(_d, $d, ae, be) { return '<line x1="' + ia(_d) + '" y1="' + ia($d) + '" x2="' + ia(ae) + '" y2="' + ia(be) + '" stroke-width="' + Ed + '" ' + ka + ' style="stroke:#111111"/>'; }
-var Rd = '<g class="d2-amb-tag d2-rotulo d2-amb-cad' + (ld.sel ? " d2-amb-sel" : "") + (ld.aviso ? " d2-amb-aviso" : "") + '" data-d2-amb="' + ha(ld.id) + '" data-d2-rotulo="amb:' + ha(ld.id) + '">' +
-'<rect x="' + ia(Math.min(Ud, rd - Dd / 2) - od) + '" y="' + ia(sd - ud - 1.4 * od) + '" width="' + ia(Math.max(Cd, Dd) + 2 * od) + '" height="' + ia(ud + 1.4 * od + 3 * wd + 10 * od) + '" class="d2-amb-alvo"/>';
-Rd += pa(rd, sd, ud, ha(td), "d2-amb-tx d2-amb-nome", "middle", 0, zd) + Wd(rd - Dd / 2, sd - ud * 0.98, rd + Dd / 2, sd - ud * 0.98);
-Rd += '<rect x="' + ia(Ud) + '" y="' + ia(Vd) + '" width="' + ia(Cd) + '" height="' + ia(3 * wd) + '" fill="none" stroke-width="' + Ed + '" ' + ka + ' style="stroke:#111111"/>' +
-Wd(Ud, Vd + wd, Ud + Cd, Vd + wd) + Wd(Ud, Vd + 2 * wd, Ud + Cd, Vd + 2 * wd) + Wd(rd, Vd, rd, Vd + wd);
-Rd += pa(rd - Cd / 4, Vd + wd * 0.72, vd, ha(pd.piso || "\u2014"), "d2-amb-tx", "middle", 0, zd) + pa(rd + Cd / 4, Vd + wd * 0.72, vd, ha(pd.teto || "\u2014"), "d2-amb-tx", "middle", 0, zd) +
-pa(rd, Vd + wd * 1.72, vd, ha(Ad), "d2-amb-tx", "middle", 0, zd) + pa(rd, Vd + wd * 2.72, vd, ha(Bd), "d2-amb-tx", "middle", 0, zd);
-var Xd = Vd + 3 * wd + (md.letraMin ? 3.6 : 2.4) * od, Yd = 1.2 * od, Zd = rd - 4 * od;
-xb.push(Jd(0, 0));
-Rd += '<g class="d2-amb-nivel"><circle cx="' + ia(Zd) + '" cy="' + ia(Xd) + '" r="' + ia(Yd) + '" fill="#ffffff" stroke-width="' + Ed + '" ' + ka + ' style="stroke:#111111"/>' +
-'<path d="M' + ia(Zd) + " " + ia(Xd) + "L" + ia(Zd + Yd) + " " + ia(Xd) + "A" + ia(Yd) + " " + ia(Yd) + " 0 0 0 " + ia(Zd) + " " + ia(Xd - Yd) + "ZM" + ia(Zd) + " " + ia(Xd) + "L" + ia(Zd - Yd) + " " + ia(Xd) + "A" + ia(Yd) + " " + ia(Yd) + " 0 0 0 " + ia(Zd) + " " + ia(Xd + Yd) + 'Z" style="fill:#111111;stroke:none"/>' +
-Wd(Zd + Yd * 1.2, Xd + Yd * 0.1, Zd + Yd * 1.2 + yd, Xd + Yd * 0.1) + pa(Zd + Yd * 1.6, Xd - 0.4 * od, xd, ha(pd.nivel || "0.00"), "d2-amb-tx", "start", 0, zd) + "</g>";
-return Rd + "</g>";
+ud += Rd; vd += Qd;
+var Xd = ud - Fd / 2, Yd = vd + 1.0 * rd;
+function Zd(be, ce, de, ee) { return '<line x1="' + ia(be) + '" y1="' + ia(ce) + '" x2="' + ia(de) + '" y2="' + ia(ee) + '" stroke-width="' + Hd + '" ' + ka + ' style="stroke:#111111"/>'; }
+var Ud = '<g class="d2-amb-tag d2-rotulo d2-amb-cad' + (od.sel ? " d2-amb-sel" : "") + (od.aviso ? " d2-amb-aviso" : "") + '" data-d2-amb="' + ha(od.id) + '" data-d2-rotulo="amb:' + ha(od.id) + '">' +
+'<rect x="' + ia(Math.min(Xd, ud - Gd / 2) - rd) + '" y="' + ia(vd - xd - 1.4 * rd) + '" width="' + ia(Math.max(Fd, Gd) + 2 * rd) + '" height="' + ia(xd + 1.4 * rd + 3 * zd + 10 * rd) + '" class="d2-amb-alvo"/>';
+Ud += pa(ud, vd, xd, ha(wd), "d2-amb-tx d2-amb-nome", "middle", 0, Cd) + Zd(ud - Gd / 2, vd - xd * 0.98, ud + Gd / 2, vd - xd * 0.98);
+Ud += '<rect x="' + ia(Xd) + '" y="' + ia(Yd) + '" width="' + ia(Fd) + '" height="' + ia(3 * zd) + '" fill="none" stroke-width="' + Hd + '" ' + ka + ' style="stroke:#111111"/>' +
+Zd(Xd, Yd + zd, Xd + Fd, Yd + zd) + Zd(Xd, Yd + 2 * zd, Xd + Fd, Yd + 2 * zd) + Zd(ud, Yd, ud, Yd + zd);
+Ud += pa(ud - Fd / 4, Yd + zd * 0.72, yd, ha(sd.piso || "\u2014"), "d2-amb-tx", "middle", 0, Cd) + pa(ud + Fd / 4, Yd + zd * 0.72, yd, ha(sd.teto || "\u2014"), "d2-amb-tx", "middle", 0, Cd) +
+pa(ud, Yd + zd * 1.72, yd, ha(Dd), "d2-amb-tx", "middle", 0, Cd) + pa(ud, Yd + zd * 2.72, yd, ha(Ed), "d2-amb-tx", "middle", 0, Cd);
+var _d = Yd + 3 * zd + (pd.letraMin ? 3.6 : 2.4) * rd, $d = 1.2 * rd, ae = ud - 4 * rd;
+xb.push(Md(0, 0));
+Ud += '<g class="d2-amb-nivel"><circle cx="' + ia(ae) + '" cy="' + ia(_d) + '" r="' + ia($d) + '" fill="#ffffff" stroke-width="' + Hd + '" ' + ka + ' style="stroke:#111111"/>' +
+'<path d="M' + ia(ae) + " " + ia(_d) + "L" + ia(ae + $d) + " " + ia(_d) + "A" + ia($d) + " " + ia($d) + " 0 0 0 " + ia(ae) + " " + ia(_d - $d) + "ZM" + ia(ae) + " " + ia(_d) + "L" + ia(ae - $d) + " " + ia(_d) + "A" + ia($d) + " " + ia($d) + " 0 0 0 " + ia(ae) + " " + ia(_d + $d) + 'Z" style="fill:#111111;stroke:none"/>' +
+Zd(ae + $d * 1.2, _d + $d * 0.1, ae + $d * 1.2 + Bd, _d + $d * 0.1) + pa(ae + $d * 1.6, _d - 0.4 * rd, Ad, ha(sd.nivel || "0.00"), "d2-amb-tx", "start", 0, Cd) + "</g>";
+return Ud + "</g>";
 }
-function Eb(ld, md, nd) {
-var od = md.escala / 1000, pd = "", qd = W(md, 1.6) / 1.6, rd = 5 * od * qd, sd = 4.4 * od * qd, td = Math.max(rd, sd) / 2 + 0.5 * od, ud = [];
-function vd(wd, xd) {
-var yd;
-for (yd = 0; yd < xb.length; yd++) { var zd = xb[yd], Ad = Math.max(zd[0], Math.min(wd, zd[2])), Bd = Math.max(zd[1], Math.min(xd, zd[3])); if ((wd - Ad) * (wd - Ad) + (xd - Bd) * (xd - Bd) < td * td) return false; }
-for (yd = 0; yd < ud.length; yd++) if (Math.pow(wd - ud[yd][0], 2) + Math.pow(xd - ud[yd][1], 2) < 4 * td * td) return false;
+function Eb(od, pd, qd) {
+var rd = pd.escala / 1000, sd = "", td = W(pd, 1.6) / 1.6, ud = 5 * rd * td, vd = 4.4 * rd * td, wd = Math.max(ud, vd) / 2 + 0.5 * rd, xd = [];
+function yd(zd, Ad) {
+var Bd;
+for (Bd = 0; Bd < xb.length; Bd++) { var Cd = xb[Bd], Dd = Math.max(Cd[0], Math.min(zd, Cd[2])), Ed = Math.max(Cd[1], Math.min(Ad, Cd[3])); if ((zd - Dd) * (zd - Dd) + (Ad - Ed) * (Ad - Ed) < wd * wd) return false; }
+for (Bd = 0; Bd < xd.length; Bd++) if (Math.pow(zd - xd[Bd][0], 2) + Math.pow(Ad - xd[Bd][1], 2) < 4 * wd * wd) return false;
 return true;
 }
-ld.forEach(function (wd) {
-if (!wd || !isFinite(wd.x) || !isFinite(wd.y)) return;
-var xd = +wd.ang || 0, yd = Math.abs(xd) > 90 ? 180 : 0, zd = sd / 2 + 0.8 * od, Ad = +wd.nx || 0, Bd = +wd.ny || 0, Cd = wd.x + Ad * zd, Dd = wd.y + Bd * zd;
-if (!vd(Cd, Dd)) {
-var Ed = isFinite(wd.len) ? Math.max(0, wd.len / 2 - rd / 2) : 0, Fd = 0.75 * od, Gd = false;
-for (var Hd = 1; Hd * Fd <= Ed && !Gd; Hd++) [1, -1].some(function (Id) {
-var Jd = wd.x + Ad * zd - Bd * Id * Hd * Fd, Kd = wd.y + Bd * zd + Ad * Id * Hd * Fd;
-if (vd(Jd, Kd)) { Cd = Jd; Dd = Kd; Gd = true; return true; } return false;
+od.forEach(function (zd) {
+if (!zd || !isFinite(zd.x) || !isFinite(zd.y)) return;
+var Ad = +zd.ang || 0, Bd = Math.abs(Ad) > 90 ? 180 : 0, Cd = vd / 2 + 0.8 * rd, Dd = +zd.nx || 0, Ed = +zd.ny || 0, Fd = zd.x + Dd * Cd, Gd = zd.y + Ed * Cd;
+if (!yd(Fd, Gd)) {
+var Hd = isFinite(zd.len) ? Math.max(0, zd.len / 2 - ud / 2) : 0, Id = 0.75 * rd, Jd = false;
+for (var Kd = 1; Kd * Id <= Hd && !Jd; Kd++) [1, -1].some(function (Ld) {
+var Md = zd.x + Dd * Cd - Ed * Ld * Kd * Id, Nd = zd.y + Ed * Cd + Dd * Ld * Kd * Id;
+if (yd(Md, Nd)) { Fd = Md; Gd = Nd; Jd = true; return true; } return false;
 });
 }
-ud.push([Cd, Dd]);
-pd += '<g class="d2-acab-tri" data-cod="' + ha(wd.cod) + '" transform="translate(' + ia(Cd) + " " + ia(Dd) + ") rotate(" + ia(xd) + ')">' +
-'<path d="M' + ia(-rd / 2) + " " + ia(-sd / 2) + "L" + ia(rd / 2) + " " + ia(-sd / 2) + "L0 " + ia(sd / 2) + 'Z" fill="#ffffff" stroke-width="' + ia(M) + '" ' + ka + ' style="stroke:#111111"/>' +
-pa(0, -sd * 0.12, W(md, 1.6) * od, ha(wd.cod), "d2-amb-tx", "middle", yd, 'style="fill:#111111"') + "</g>";
+xd.push([Fd, Gd]);
+sd += '<g class="d2-acab-tri" data-cod="' + ha(zd.cod) + '" transform="translate(' + ia(Fd) + " " + ia(Gd) + ") rotate(" + ia(Ad) + ')">' +
+'<path d="M' + ia(-ud / 2) + " " + ia(-vd / 2) + "L" + ia(ud / 2) + " " + ia(-vd / 2) + "L0 " + ia(vd / 2) + 'Z" fill="#ffffff" stroke-width="' + ia(M) + '" ' + ka + ' style="stroke:#111111"/>' +
+pa(0, -vd * 0.12, W(pd, 1.6) * rd, ha(zd.cod), "d2-amb-tx", "middle", Bd, 'style="fill:#111111"') + "</g>";
 });
-return pd ? '<g class="d2-acab">' + pd + "</g>" : "";
+return sd ? '<g class="d2-acab">' + sd + "</g>" : "";
 }
-function Fb(ld, md) {
-var nd = "", od = ld.length, pd = 0, qd;
-for (qd = 0; qd < od; qd++) { var rd = ld[qd], sd = ld[(qd + 1) % od]; pd += rd[0] * sd[1] - sd[0] * rd[1]; }
-var td = pd >= 0 ? 1 : -1, ud = 0.045;
-for (var vd = 0; vd < od; vd++) {
-var wd = ld[vd], xd = ld[(vd + 1) % od], yd = xd[0] - wd[0], zd = xd[1] - wd[1], Ad = Math.sqrt(yd * yd + zd * zd); if (!(Ad > 1e-6)) continue;
-var Bd = yd / Ad, Cd = zd / Ad, Dd = [], Ed = -Cd * td * ud, Fd = Bd * td * ud;
-(md || []).forEach(function (Hd) {
-var Id = (Hd[0] - wd[0]) * Bd + (Hd[1] - wd[1]) * Cd, Jd = (Hd[2] - wd[0]) * Bd + (Hd[3] - wd[1]) * Cd;
-var Kd = Math.abs((Hd[0] - wd[0]) * Cd - (Hd[1] - wd[1]) * Bd), Ld = Math.abs((Hd[2] - wd[0]) * Cd - (Hd[3] - wd[1]) * Bd);
-if (Kd > 0.02 || Ld > 0.02) return;
-var Md = Math.max(0, Math.min(Id, Jd)), Nd = Math.min(Ad, Math.max(Id, Jd)); if (Nd - Md > 1e-4) Dd.push([Md, Nd]);
+function Fb(od, pd) {
+var qd = "", rd = od.length, sd = 0, td;
+for (td = 0; td < rd; td++) { var ud = od[td], vd = od[(td + 1) % rd]; sd += ud[0] * vd[1] - vd[0] * ud[1]; }
+var wd = sd >= 0 ? 1 : -1, xd = 0.045;
+for (var yd = 0; yd < rd; yd++) {
+var zd = od[yd], Ad = od[(yd + 1) % rd], Bd = Ad[0] - zd[0], Cd = Ad[1] - zd[1], Dd = Math.sqrt(Bd * Bd + Cd * Cd); if (!(Dd > 1e-6)) continue;
+var Ed = Bd / Dd, Fd = Cd / Dd, Gd = [], Hd = -Fd * wd * xd, Id = Ed * wd * xd;
+(pd || []).forEach(function (Kd) {
+var Ld = (Kd[0] - zd[0]) * Ed + (Kd[1] - zd[1]) * Fd, Md = (Kd[2] - zd[0]) * Ed + (Kd[3] - zd[1]) * Fd;
+var Nd = Math.abs((Kd[0] - zd[0]) * Fd - (Kd[1] - zd[1]) * Ed), Od = Math.abs((Kd[2] - zd[0]) * Fd - (Kd[3] - zd[1]) * Ed);
+if (Nd > 0.02 || Od > 0.02) return;
+var Pd = Math.max(0, Math.min(Ld, Md)), Qd = Math.min(Dd, Math.max(Ld, Md)); if (Qd - Pd > 1e-4) Gd.push([Pd, Qd]);
 });
-Dd.sort(function (Hd, Id) { return Hd[0] - Id[0]; });
-var Gd = 0;
-Dd.concat([[Ad, Ad]]).forEach(function (Hd) {
-if (Hd[0] - Gd > 1e-4) nd += "M" + ia(wd[0] + Ed + Bd * Gd) + " " + ia(wd[1] + Fd + Cd * Gd) + "L" + ia(wd[0] + Ed + Bd * Hd[0]) + " " + ia(wd[1] + Fd + Cd * Hd[0]);
-Gd = Math.max(Gd, Hd[1]);
+Gd.sort(function (Kd, Ld) { return Kd[0] - Ld[0]; });
+var Jd = 0;
+Gd.concat([[Dd, Dd]]).forEach(function (Kd) {
+if (Kd[0] - Jd > 1e-4) qd += "M" + ia(zd[0] + Hd + Ed * Jd) + " " + ia(zd[1] + Id + Fd * Jd) + "L" + ia(zd[0] + Hd + Ed * Kd[0]) + " " + ia(zd[1] + Id + Fd * Kd[0]);
+Jd = Math.max(Jd, Kd[1]);
 });
 }
-return nd;
+return qd;
 }
-function Gb(ld, md, nd) {
-var od = md.escala / 1000, pd = "", qd = ia(nd.vista * 0.7);
-(ld.pisos || []).forEach(function (rd) {
-var sd = "", td = "", ud = "";
-(rd.pecas || []).forEach(function (Dd) {
-if (!Dd || !Dd.pts || Dd.pts.length < 3) return;
-var Ed = ja(Dd.pts, true);
-if (Dd.t === "b") ud += Ed; else if (Dd.t === "r") td += Ed; else sd += Ed;
+function Gb(od, pd, qd) {
+var rd = pd.escala / 1000, sd = "", td = ia(qd.vista * 0.7);
+(od.pisos || []).forEach(function (ud) {
+var vd = "", wd = "", xd = "";
+(ud.pecas || []).forEach(function (Gd) {
+if (!Gd || !Gd.pts || Gd.pts.length < 3) return;
+var Hd = ja(Gd.pts, true);
+if (Gd.t === "b") xd += Hd; else if (Gd.t === "r") wd += Hd; else vd += Hd;
 });
-var vd = '<g class="d2-pag' + (rd.velha ? " d2-pag-velha" : "") + '" data-d2-pag="' + ha(rd.id) + '" data-d2-pag-n="' + (rd.pecas || []).length + '"><title>Duplo clique para alterar a paginação</title>';
-if (O(md).piso) {
-var wd = 0, xd = "";
-(rd.pecas || []).forEach(function (Dd) { if (!Dd || !Dd.pts || Dd.pts.length < 3 || Dd.t === "r" || Dd.t === "b") return; xd += '<path d="' + ja(Dd.pts, true) + '" fill="' + I[(wd * 7 + (wd >> 2) * 5) % 3] + '" stroke="none" class="d2-pag-cinza"/>'; wd++; });
-vd += xd;
-if (rd.contorno && rd.contorno.length >= 3) vd += '<path d="' + Fb(rd.contorno, rd.portas) + '" fill="none" class="d2-pag-rodape" data-mm="1.1" stroke-width="4.2" ' + ka + ' style="stroke:' + J + '"/>';
+var yd = '<g class="d2-pag' + (ud.velha ? " d2-pag-velha" : "") + '" data-d2-pag="' + ha(ud.id) + '" data-d2-pag-n="' + (ud.pecas || []).length + '"><title>Duplo clique para alterar a paginação</title>';
+if (O(pd).piso) {
+var zd = 0, Ad = "";
+(ud.pecas || []).forEach(function (Gd) { if (!Gd || !Gd.pts || Gd.pts.length < 3 || Gd.t === "r" || Gd.t === "b") return; Ad += '<path d="' + ja(Gd.pts, true) + '" fill="' + I[(zd * 7 + (zd >> 2) * 5) % 3] + '" stroke="none" class="d2-pag-cinza"/>'; zd++; });
+yd += Ad;
+if (ud.contorno && ud.contorno.length >= 3) yd += '<path d="' + Fb(ud.contorno, ud.portas) + '" fill="none" class="d2-pag-rodape" data-mm="1.1" stroke-width="4.2" ' + ka + ' style="stroke:' + J + '"/>';
 }
-if (td) vd += '<path d="' + td + '" fill="none" class="d2-pag-rec"/>';
-if (ud) vd += '<path d="' + ud + '" fill="none" class="d2-pag-bol"/>';
-if (sd + td + ud) vd += '<path d="' + sd + td + ud + '" fill="none" class="d2-pag-pc" stroke-width="' + qd + '" ' + ka + (rd.velha ? oa([1.2, 0.8], od) : "") + "/>";
-if (rd.partida && isFinite(rd.partida[0]) && isFinite(rd.partida[1])) {
-var yd = rd.partida[0], zd = rd.partida[1], Ad = 1.4 * od;
-if (O(md).piso) {
-var Bd = 8 * od, Cd = 1.6 * od;
-vd += '<g class="d2-pag-setas"><path d="M' + ia(yd) + " " + ia(zd) + "L" + ia(yd + Bd) + " " + ia(zd) + "M" + ia(yd + Bd - Cd) + " " + ia(zd - Cd * 0.6) + "L" + ia(yd + Bd) + " " + ia(zd) + "L" + ia(yd + Bd - Cd) + " " + ia(zd + Cd * 0.6) +
-"M" + ia(yd) + " " + ia(zd) + "L" + ia(yd) + " " + ia(zd + Bd) + "M" + ia(yd - Cd * 0.6) + " " + ia(zd + Bd - Cd) + "L" + ia(yd) + " " + ia(zd + Bd) + "L" + ia(yd + Cd * 0.6) + " " + ia(zd + Bd - Cd) +
-'" fill="none" stroke-width="' + ia(N) + '" ' + ka + ' style="stroke:#111111"/><circle cx="' + ia(yd) + '" cy="' + ia(zd) + '" r="' + ia(0.7 * od) + '" style="fill:#111111;stroke:none"/></g>';
+if (wd) yd += '<path d="' + wd + '" fill="none" class="d2-pag-rec"/>';
+if (xd) yd += '<path d="' + xd + '" fill="none" class="d2-pag-bol"/>';
+if (vd + wd + xd) yd += '<path d="' + vd + wd + xd + '" fill="none" class="d2-pag-pc" stroke-width="' + td + '" ' + ka + (ud.velha ? oa([1.2, 0.8], rd) : "") + "/>";
+if (ud.partida && isFinite(ud.partida[0]) && isFinite(ud.partida[1])) {
+var Bd = ud.partida[0], Cd = ud.partida[1], Dd = 1.4 * rd;
+if (O(pd).piso) {
+var Ed = 8 * rd, Fd = 1.6 * rd;
+yd += '<g class="d2-pag-setas"><path d="M' + ia(Bd) + " " + ia(Cd) + "L" + ia(Bd + Ed) + " " + ia(Cd) + "M" + ia(Bd + Ed - Fd) + " " + ia(Cd - Fd * 0.6) + "L" + ia(Bd + Ed) + " " + ia(Cd) + "L" + ia(Bd + Ed - Fd) + " " + ia(Cd + Fd * 0.6) +
+"M" + ia(Bd) + " " + ia(Cd) + "L" + ia(Bd) + " " + ia(Cd + Ed) + "M" + ia(Bd - Fd * 0.6) + " " + ia(Cd + Ed - Fd) + "L" + ia(Bd) + " " + ia(Cd + Ed) + "L" + ia(Bd + Fd * 0.6) + " " + ia(Cd + Ed - Fd) +
+'" fill="none" stroke-width="' + ia(N) + '" ' + ka + ' style="stroke:#111111"/><circle cx="' + ia(Bd) + '" cy="' + ia(Cd) + '" r="' + ia(0.7 * rd) + '" style="fill:#111111;stroke:none"/></g>';
 }
-vd += '<g class="d2-pag-part" data-d2-pag-part="1"><circle cx="' + ia(yd) + '" cy="' + ia(zd) + '" r="' + ia(Ad) + '" fill="none" stroke-width="' + ia(nd.marca || nd.vista) + '" ' + ka + "/>" +
-'<path d="M' + ia(yd - 2 * Ad) + " " + ia(zd) + "L" + ia(yd + 2 * Ad) + " " + ia(zd) + "M" + ia(yd) + " " + ia(zd - 2 * Ad) + "L" + ia(yd) + " " + ia(zd + 2 * Ad) + '" fill="none" stroke-width="' + ia(nd.vista) + '" ' + ka + "/></g>";
+yd += '<g class="d2-pag-part" data-d2-pag-part="1"><circle cx="' + ia(Bd) + '" cy="' + ia(Cd) + '" r="' + ia(Dd) + '" fill="none" stroke-width="' + ia(qd.marca || qd.vista) + '" ' + ka + "/>" +
+'<path d="M' + ia(Bd - 2 * Dd) + " " + ia(Cd) + "L" + ia(Bd + 2 * Dd) + " " + ia(Cd) + "M" + ia(Bd) + " " + ia(Cd - 2 * Dd) + "L" + ia(Bd) + " " + ia(Cd + 2 * Dd) + '" fill="none" stroke-width="' + ia(qd.vista) + '" ' + ka + "/></g>";
 }
-if (rd.velha && rd.aviso && isFinite(rd.aviso[0]) && isFinite(rd.aviso[1]) && ((!md.estiloVista && !md.estiloEscolhido) || O(md).piso))
-vd += pa(rd.aviso[0], rd.aviso[1] + 7.5 * od, W(md, 2.2) * od, ha("PAGINAÇÃO DESATUALIZADA"), "d2-pag-aviso", "middle") +
-pa(rd.aviso[0], rd.aviso[1] + (md.letraMin ? 12 : 10.5) * od, W(md, 2.2) * od, ha("— REPAGINAR"), "d2-pag-aviso", "middle");
-pd += vd + "</g>";
+if (ud.velha && ud.aviso && isFinite(ud.aviso[0]) && isFinite(ud.aviso[1]) && ((!pd.estiloVista && !pd.estiloEscolhido) || O(pd).piso))
+yd += pa(ud.aviso[0], ud.aviso[1] + 7.5 * rd, W(pd, 2.2) * rd, ha("PAGINAÇÃO DESATUALIZADA"), "d2-pag-aviso", "middle") +
+pa(ud.aviso[0], ud.aviso[1] + (pd.letraMin ? 12 : 10.5) * rd, W(pd, 2.2) * rd, ha("— REPAGINAR"), "d2-pag-aviso", "middle");
+sd += yd + "</g>";
 });
-(ld.paredes || []).forEach(function (rd) {
-if (!rd || !rd.a || !rd.b) return;
-var sd = "M" + ia(rd.a[0]) + " " + ia(rd.a[1]) + "L" + ia(rd.b[0]) + " " + ia(rd.b[1]);
-(rd.marcas || []).forEach(function (td) { sd += "M" + ia(td[0]) + " " + ia(td[1]) + "L" + ia(td[2]) + " " + ia(td[3]); });
-pd += '<g class="d2-pag-par' + (rd.velha ? " d2-pag-velha" : "") + '" data-d2-pag-par="' + ha(rd.id) + '"><path d="' + sd + '" fill="none" class="d2-pag-rev" stroke-width="' + ia(nd.vista) + '" ' + ka + (rd.velha ? oa([1.2, 0.8], od) : "") + "/></g>";
+(od.paredes || []).forEach(function (ud) {
+if (!ud || !ud.a || !ud.b) return;
+var vd = "M" + ia(ud.a[0]) + " " + ia(ud.a[1]) + "L" + ia(ud.b[0]) + " " + ia(ud.b[1]);
+(ud.marcas || []).forEach(function (wd) { vd += "M" + ia(wd[0]) + " " + ia(wd[1]) + "L" + ia(wd[2]) + " " + ia(wd[3]); });
+sd += '<g class="d2-pag-par' + (ud.velha ? " d2-pag-velha" : "") + '" data-d2-pag-par="' + ha(ud.id) + '"><path d="' + vd + '" fill="none" class="d2-pag-rev" stroke-width="' + ia(qd.vista) + '" ' + ka + (ud.velha ? oa([1.2, 0.8], rd) : "") + "/></g>";
 });
-return pd ? '<g class="d2-paginacao">' + pd + "</g>" : "";
+return sd ? '<g class="d2-paginacao">' + sd + "</g>" : "";
 }
-function Hb(ld, md) {
-var nd = md.escala / 1000, od = R(), pd = P.chao;
-return od.chao(P, (ld.segs || []).filter(function (qd) { return !qd[4]; }).map(function (qd) { return [qd[0] / nd, qd[1] / nd, qd[2] / nd, qd[3] / nd]; })).corpos.map(function (qd) {
-var rd = "M" + qd.map(function (sd) { return ia(sd[0] * nd) + " " + ia(sd[1] * nd); }).join("L") + "Z";
-return (pd.fundo ? '<path d="' + rd + '" fill="' + pd.fundo + '" class="d2-vs-chao" style="stroke:none"/>' : "") + (pd.modelo === "pontos" ? '<path d="' + rd + '" fill="url(#d2-hach-vp)" class="d2-vs-chao" style="stroke:none"/>' : "");
+function Hb(od, pd) {
+var qd = pd.escala / 1000, rd = R(), sd = P.chao;
+return rd.chao(P, (od.segs || []).filter(function (td) { return !td[4]; }).map(function (td) { return [td[0] / qd, td[1] / qd, td[2] / qd, td[3] / qd]; })).corpos.map(function (td) {
+var ud = "M" + td.map(function (vd) { return ia(vd[0] * qd) + " " + ia(vd[1] * qd); }).join("L") + "Z";
+return (sd.fundo ? '<path d="' + ud + '" fill="' + sd.fundo + '" class="d2-vs-chao" style="stroke:none"/>' : "") + (sd.modelo === "pontos" ? '<path d="' + ud + '" fill="url(#d2-hach-vp)" class="d2-vs-chao" style="stroke:none"/>' : "");
 }).join("");
 }
-function Ib(ld) {
-return '<image class="d2-fundo-img" x="' + ia(ld.x) + '" y="' + ia(ld.y) + '" width="' + ia(ld.w) + '" height="' + ia(ld.h) + '" preserveAspectRatio="none"' + (ld.chave ? ' data-im="' + ha(ld.chave) + '"' : "") + ' style="pointer-events:none" href="' + ld.url + '"/>';
+function Ib(od) {
+return '<image class="d2-fundo-img" x="' + ia(od.x) + '" y="' + ia(od.y) + '" width="' + ia(od.w) + '" height="' + ia(od.h) + '" preserveAspectRatio="none"' + (od.chave ? ' data-im="' + ha(od.chave) + '"' : "") + ' style="pointer-events:none" href="' + od.url + '"/>';
 }
-function Jb(ld, md) {
-if (ld.tipo === "corte" && ld.chao && ld.chao.segs && ld.chao.segs.length && ld.linhasK && ld.linhasK.length === (ld.linhas || []).length) {
-var nd = Math.min.apply(null, ld.chao.segs.map(function (wd) { return Math.min(wd[1], wd[3]); })) - 0.005, od = {}, pd; for (pd in ld) od[pd] = ld[pd]; od.linhas = []; od.linhasK = [];
-ld.linhas.forEach(function (wd, xd) { if ((md.visualTipo === "elevacao" || /^OST_Structural(Foundation|Columns|Framing)\b/.test(ld.linhasK[xd] || "")) && wd[1] > nd && wd[3] > nd) return; od.linhas.push(wd); od.linhasK.push(ld.linhasK[xd]); });
-if (P.chao.modelo === "linha") od.cortes = (ld.cortes || []).filter(function (wd) { return !/^IFC(FOOTING|PILE)/i.test(String(wd.ifc || wd.t || "")) || !wd.pts.every(function (xd) { return xd[1] > nd; }); });
-ld = od;
+function Jb(od, pd) {
+if (od.tipo === "corte" && od.chao && od.chao.segs && od.chao.segs.length && od.linhasK && od.linhasK.length === (od.linhas || []).length) {
+var qd = Math.min.apply(null, od.chao.segs.map(function (zd) { return Math.min(zd[1], zd[3]); })) - 0.005, rd = {}, sd; for (sd in od) rd[sd] = od[sd]; rd.linhas = []; rd.linhasK = [];
+od.linhas.forEach(function (zd, Ad) { if ((pd.visualTipo === "elevacao" || /^OST_Structural(Foundation|Columns|Framing)\b/.test(od.linhasK[Ad] || "")) && zd[1] > qd && zd[3] > qd) return; rd.linhas.push(zd); rd.linhasK.push(od.linhasK[Ad]); });
+if (P.chao.modelo === "linha") rd.cortes = (od.cortes || []).filter(function (zd) { return !/^IFC(FOOTING|PILE)/i.test(String(zd.ifc || zd.t || "")) || !zd.pts.every(function (Ad) { return Ad[1] > qd; }); });
+od = rd;
 }
-var qd = ld.anotP7; if (!qd || !qd.itens) return ld;
-var rd = {}, sd = {}, td, ud = P.cota, vd = md.cotas !== false || (md.visualCotas != null ? md.visualCotas : ud.ver); for (td in ld) rd[td] = ld[td]; for (td in qd) sd[td] = qd[td];
-sd.itens = qd.itens.filter(function (wd) { return vd || !wd || !wd.it || wd.it.tipo !== "cota"; }).map(function (wd) {
-if (!wd || !wd.it || wd.it.tipo !== "cota" || !wd.t) return wd; var xd = {}, yd = {}, zd; for (zd in wd) xd[zd] = wd[zd]; for (zd in wd.t) yd[zd] = wd.t[zd];
-if (yd.marca !== "nenhuma") yd.marca = ud.marca; yd.texto = Math.max(ud.texto, md.letraMin || 0); if (ud.unidade && yd.unidade && /^(linear|alinhada|radial|diametro|arco)?$/.test(wd.it.cota || "")) { yd.unidade = ud.unidade; yd.casas = ud.casas != null ? ud.casas : yd.casas; } delete yd.cor; xd.t = yd; return xd;
+var td = od.anotP7; if (!td || !td.itens) return od;
+var ud = {}, vd = {}, wd, xd = P.cota, yd = pd.cotas !== false || (pd.visualCotas != null ? pd.visualCotas : xd.ver); for (wd in od) ud[wd] = od[wd]; for (wd in td) vd[wd] = td[wd];
+vd.itens = td.itens.filter(function (zd) { return yd || !zd || !zd.it || zd.it.tipo !== "cota"; }).map(function (zd) {
+if (!zd || !zd.it || zd.it.tipo !== "cota" || !zd.t) return zd; var Ad = {}, Bd = {}, Cd; for (Cd in zd) Ad[Cd] = zd[Cd]; for (Cd in zd.t) Bd[Cd] = zd.t[Cd];
+if (Bd.marca !== "nenhuma") Bd.marca = xd.marca; Bd.texto = Math.max(xd.texto, pd.letraMin || 0); if (xd.unidade && Bd.unidade && /^(linear|alinhada|radial|diametro|arco)?$/.test(zd.it.cota || "")) { Bd.unidade = xd.unidade; Bd.casas = xd.casas != null ? xd.casas : Bd.casas; } delete Bd.cor; Ad.t = Bd; return Ad;
 });
-rd.anotP7 = sd; return rd;
+ud.anotP7 = vd; return ud;
 }
-function Kb(ld, md, nd) {
-var od = md.escala / 1000, pd = "", qd = "", rd = "", sd = 2 * od, td = 9 * od, ud = ld.tira || [];
-function vd(wd, xd) { return !ud.some(function (yd) { return wd + sd * 0.5 > yd[0] && wd - sd * 1.5 < yd[1] && xd < yd[3] && xd + sd > yd[2]; }); }
-(ld.segs || []).forEach(function (wd) {
-if (wd[4]) { rd += "M" + ia(wd[0]) + " " + ia(wd[1]) + "L" + ia(wd[2]) + " " + ia(wd[3]); return; }
-pd += "M" + ia(wd[0]) + " " + ia(wd[1]) + "L" + ia(wd[2]) + " " + ia(wd[3]);
-var xd = wd[2] - wd[0], yd, zd, Ad, Bd;
-for (yd = Math.ceil(wd[0] / td); yd * td <= wd[2]; yd++) for (Bd = 0; Bd < 3; Bd++) {
-zd = yd * td + Bd * 1.1 * od; if (zd < wd[0] + sd || zd > wd[2]) continue; Ad = wd[1] + (wd[3] - wd[1]) * (zd - wd[0]) / xd;
-if (vd(zd, Ad)) qd += "M" + ia(zd) + " " + ia(Ad) + "L" + ia(zd - sd) + " " + ia(Ad + sd);
+function Kb(od, pd, qd) {
+var rd = pd.escala / 1000, sd = "", td = "", ud = "", vd = 2 * rd, wd = 9 * rd, xd = od.tira || [];
+function yd(zd, Ad) { return !xd.some(function (Bd) { return zd + vd * 0.5 > Bd[0] && zd - vd * 1.5 < Bd[1] && Ad < Bd[3] && Ad + vd > Bd[2]; }); }
+(od.segs || []).forEach(function (zd) {
+if (zd[4]) { ud += "M" + ia(zd[0]) + " " + ia(zd[1]) + "L" + ia(zd[2]) + " " + ia(zd[3]); return; }
+sd += "M" + ia(zd[0]) + " " + ia(zd[1]) + "L" + ia(zd[2]) + " " + ia(zd[3]);
+var Ad = zd[2] - zd[0], Bd, Cd, Dd, Ed;
+for (Bd = Math.ceil(zd[0] / wd); Bd * wd <= zd[2]; Bd++) for (Ed = 0; Ed < 3; Ed++) {
+Cd = Bd * wd + Ed * 1.1 * rd; if (Cd < zd[0] + vd || Cd > zd[2]) continue; Dd = zd[1] + (zd[3] - zd[1]) * (Cd - zd[0]) / Ad;
+if (yd(Cd, Dd)) td += "M" + ia(Cd) + " " + ia(Dd) + "L" + ia(Cd - vd) + " " + ia(Dd + vd);
 }
 });
-rd = rd ? '<path d="' + rd + '" fill="none" class="d2-vista" data-mm="0.13" stroke-width="' + (P ? M : nd.vista) + '" ' + ka + "/>" : "";
-if (P) return '<g class="d2-chao">' + rd + (qd && P.chao.modelo === "tracinhos" ? '<path d="' + qd + '" fill="none" class="d2-chao-t" stroke-width="' + M + '" ' + ka + "/>" : "") + '<path d="' + pd + '" fill="none" class="d2-chao-l" data-mm="' + P.chao.pena + '" stroke-width="' + ia(P.chao.pena * L) + '" ' + ka + "/></g>";
-return '<g class="d2-chao">' + rd + (qd ? '<path d="' + qd + '" fill="none" class="d2-chao-t" stroke-width="' + nd.vista + '" ' + ka + "/>" : "") + '<path d="' + pd + '" fill="none" class="d2-chao-l" stroke-width="' + ia(nd.corte * 1.4) + '" ' + ka + "/></g>";
+ud = ud ? '<path d="' + ud + '" fill="none" class="d2-vista" data-mm="0.13" stroke-width="' + (P ? M : qd.vista) + '" ' + ka + "/>" : "";
+if (P) return '<g class="d2-chao">' + ud + (td && P.chao.modelo === "tracinhos" ? '<path d="' + td + '" fill="none" class="d2-chao-t" stroke-width="' + M + '" ' + ka + "/>" : "") + '<path d="' + sd + '" fill="none" class="d2-chao-l" data-mm="' + P.chao.pena + '" stroke-width="' + ia(P.chao.pena * L) + '" ' + ka + "/></g>";
+return '<g class="d2-chao">' + ud + (td ? '<path d="' + td + '" fill="none" class="d2-chao-t" stroke-width="' + qd.vista + '" ' + ka + "/>" : "") + '<path d="' + sd + '" fill="none" class="d2-chao-l" stroke-width="' + ia(qd.corte * 1.4) + '" ' + ka + "/></g>";
 }
-function Lb(ld, md, nd, od, pd, qd, rd) {
-var sd = Math.sqrt(ld.dx * ld.dx + ld.dz * ld.dz) || 1, td = ld.dx / sd, ud = ld.dz / sd, vd = W(rd, 3) * pd;
-function wd(Bd, Cd) { return ia(md + td * Bd * od - ud * Cd * od) + " " + ia(nd + ud * Bd * od + td * Cd * od); }
-var xd = wd(0.9, 0), yd = wd(-0.35, 0), zd = ia(qd.marca || qd.cota), Ad = od + vd * 0.95;
-return '<g class="d2-norte"><circle cx="' + ia(md) + '" cy="' + ia(nd) + '" r="' + ia(od) + '" class="d2-norte-c" stroke-width="' + zd + '" ' + ka + "/>" +
-'<path d="M' + xd + "L" + wd(-0.7, -0.5) + "L" + yd + 'Z" class="d2-norte-p" stroke-width="' + zd + '" ' + ka + "/>" +
-'<path d="M' + xd + "L" + wd(-0.7, 0.5) + "L" + yd + 'Z" class="d2-norte-c" stroke-width="' + zd + '" ' + ka + "/>" +
-pa(md + td * Ad, nd + ud * Ad + vd * 0.36, vd, "N", "d2-norte-tx", "middle") + "</g>";
+function Lb(od, pd, qd, rd, sd, td, ud) {
+var vd = Math.sqrt(od.dx * od.dx + od.dz * od.dz) || 1, wd = od.dx / vd, xd = od.dz / vd, yd = W(ud, 3) * sd;
+function zd(Ed, Fd) { return ia(pd + wd * Ed * rd - xd * Fd * rd) + " " + ia(qd + xd * Ed * rd + wd * Fd * rd); }
+var Ad = zd(0.9, 0), Bd = zd(-0.35, 0), Cd = ia(td.marca || td.cota), Dd = rd + yd * 0.95;
+return '<g class="d2-norte"><circle cx="' + ia(pd) + '" cy="' + ia(qd) + '" r="' + ia(rd) + '" class="d2-norte-c" stroke-width="' + Cd + '" ' + ka + "/>" +
+'<path d="M' + Ad + "L" + zd(-0.7, -0.5) + "L" + Bd + 'Z" class="d2-norte-p" stroke-width="' + Cd + '" ' + ka + "/>" +
+'<path d="M' + Ad + "L" + zd(-0.7, 0.5) + "L" + Bd + 'Z" class="d2-norte-c" stroke-width="' + Cd + '" ' + ka + "/>" +
+pa(pd + wd * Dd, qd + xd * Dd + yd * 0.36, yd, "N", "d2-norte-tx", "middle") + "</g>";
 }
-function Mb(ld, md, nd, od, pd, qd) {
-var rd = pa(md, nd + 3 * od, W(qd, 2.8) * od, "PROJEÇÕES", "d2-amb-leg-tit"), sd = Math.round(pd.vista * 1.25 * 1000) / 1000;
-(ld || []).forEach(function (td, ud) {
-var vd = Gc[td]; if (!vd) return;
-var wd = nd + 7 * od + ud * 6 * od + 2.1 * od;
-rd += '<path d="M' + ia(md) + " " + ia(wd) + "L" + ia(md + 8 * od) + " " + ia(wd) + '" fill="none" stroke="' + vd.cor + '" style="stroke:' + (P ? P.meio : Bc) + '" stroke-width="' + sd + '" ' + ka + oa(vd.traco, od) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + td + '"/>';
-rd += pa(md + 10 * od, wd + 1.2 * od, W(qd, 2.4) * od, ha(vd.rotulo), "d2-amb-leg-tx");
+function Mb(od, pd, qd, rd, sd, td) {
+var ud = pa(pd, qd + 3 * rd, W(td, 2.8) * rd, "PROJEÇÕES", "d2-amb-leg-tit"), vd = Math.round(sd.vista * 1.25 * 1000) / 1000;
+(od || []).forEach(function (wd, xd) {
+var yd = Gc[wd]; if (!yd) return;
+var zd = qd + 7 * rd + xd * 6 * rd + 2.1 * rd;
+ud += '<path d="M' + ia(pd) + " " + ia(zd) + "L" + ia(pd + 8 * rd) + " " + ia(zd) + '" fill="none" stroke="' + yd.cor + '" style="stroke:' + (P ? P.meio : Bc) + '" stroke-width="' + vd + '" ' + ka + oa(yd.traco, rd) + ' class="d2-proj-leg-l" data-d2-proj-leg="' + wd + '"/>';
+ud += pa(pd + 10 * rd, zd + 1.2 * rd, W(td, 2.4) * rd, ha(yd.rotulo), "d2-amb-leg-tx");
 });
-return '<g class="d2-proj-legenda">' + rd + "</g>";
+return '<g class="d2-proj-legenda">' + ud + "</g>";
 }
-function Nb(ld, md, nd, od, pd, qd) {
-var rd = pa(md, nd + 3 * od, W(qd, 2.8) * od, ha(String(ld.titulo || "").toUpperCase()), "d2-amb-leg-tit");
-ld.itens.forEach(function (sd, td) {
-var ud = nd + 7 * od + td * 6 * od;
-rd += '<rect x="' + ia(md) + '" y="' + ia(ud) + '" width="' + ia(8 * od) + '" height="' + ia(4.2 * od) + '" ' + ub(sd) + ' stroke-width="' + pd.cota + '" ' + ka + ' class="d2-amb-leg-cor"/>';
-rd += pa(md + 10 * od, ud + 3.3 * od, W(qd, 2.4) * od, ha(sd.rotulo), "d2-amb-leg-tx");
+function Nb(od, pd, qd, rd, sd, td) {
+var ud = pa(pd, qd + 3 * rd, W(td, 2.8) * rd, ha(String(od.titulo || "").toUpperCase()), "d2-amb-leg-tit");
+od.itens.forEach(function (vd, wd) {
+var xd = qd + 7 * rd + wd * 6 * rd;
+ud += '<rect x="' + ia(pd) + '" y="' + ia(xd) + '" width="' + ia(8 * rd) + '" height="' + ia(4.2 * rd) + '" ' + ub(vd) + ' stroke-width="' + sd.cota + '" ' + ka + ' class="d2-amb-leg-cor"/>';
+ud += pa(pd + 10 * rd, xd + 3.3 * rd, W(td, 2.4) * rd, ha(vd.rotulo), "d2-amb-leg-tx");
 });
-return '<g class="d2-amb-legenda">' + rd + "</g>";
+return '<g class="d2-amb-legenda">' + ud + "</g>";
 }
-function Ob(ld) { return /^#[0-9a-fA-F]{3,8}$/.test(String(ld || "")) ? ld : "#333333"; }
-function Pb(ld, md) {
-var nd = "";
-(ld || []).forEach(function (pd) {
-if (!pd || !pd.href) return;
-nd += '<image href="' + ha(pd.href) + '" x="' + ia(pd.x) + '" y="' + ia(pd.y) + '" width="' + ia(pd.w) + '" height="' + ia(pd.h) + '" preserveAspectRatio="none"' + (pd.fundo ? ' opacity="0.35" style="filter:grayscale(1)" data-d2-fundo="1"' : "") +
-(Math.abs(+pd.ang || 0) > 1e-6 ? ' transform="rotate(' + ia(+pd.ang) + ')"' : "") + (pd.u ? ' data-d2-inst-img="' + ha(pd.u) + '"' : "") + "/>";
+function Ob(od) { return /^#[0-9a-fA-F]{3,8}$/.test(String(od || "")) ? od : "#333333"; }
+function Pb(od, pd) {
+var qd = "";
+(od || []).forEach(function (sd) {
+if (!sd || !sd.href) return;
+qd += '<image href="' + ha(sd.href) + '" x="' + ia(sd.x) + '" y="' + ia(sd.y) + '" width="' + ia(sd.w) + '" height="' + ia(sd.h) + '" preserveAspectRatio="none"' + (sd.fundo ? ' opacity="0.35" style="filter:grayscale(1)" data-d2-fundo="1"' : "") +
+(Math.abs(+sd.ang || 0) > 1e-6 ? ' transform="rotate(' + ia(+sd.ang) + ')"' : "") + (sd.u ? ' data-d2-inst-img="' + ha(sd.u) + '"' : "") + "/>";
 });
-if (!nd) return "";
-if (md) {
-var od = "d2ic" + (++Pb.n);
-return '<defs><clipPath id="' + od + '"><rect x="' + ia(md[0]) + '" y="' + ia(md[1]) + '" width="' + ia(md[2] - md[0]) + '" height="' + ia(md[3] - md[1]) + '"/></clipPath></defs>' +
-'<g class="d2-inst-img" clip-path="url(#' + od + ')">' + nd + "</g>";
+if (!qd) return "";
+if (pd) {
+var rd = "d2ic" + (++Pb.n);
+return '<defs><clipPath id="' + rd + '"><rect x="' + ia(pd[0]) + '" y="' + ia(pd[1]) + '" width="' + ia(pd[2] - pd[0]) + '" height="' + ia(pd[3] - pd[1]) + '"/></clipPath></defs>' +
+'<g class="d2-inst-img" clip-path="url(#' + rd + ')">' + qd + "</g>";
 }
-return '<g class="d2-inst-img">' + nd + "</g>";
+return '<g class="d2-inst-img">' + qd + "</g>";
 }
 Pb.n = 0;
-function Qb(ld) { var md = ld && ld.visual ? R() : null, nd = md && md.existe(ld.visual) ? md.ler(ld.visual, ld.visualTipo, ld.visualTudo) : null, od = nd && nd.inst ? a.BimVisualInst || null : null; return od ? { V: nd, I: od } : null; }
-function Rb(ld, md, nd, od) {
-var pd = '<g class="d2-inst">', qd = Qb(od);
-if (qd) { var rd = ld; ld = {}; ["linhas", "simbolos", "setas", "textos"].forEach(function (sd) { ld[sd] = (rd[sd] || []).filter(function (td) { return td.sistema ? !qd.I.esconde(qd.V, td.sistema) : qd.V.tudo || qd.V.inst.disc !== "eletrica"; }).map(function (td) { if (td.aviso) return td; var ud = td.sistema ? (sd === "textos" ? qd.I.corRotulo : qd.I.corTubo)(qd.V, td.sistema, td.cor) : qd.V.inst.rotulo || td.cor, vd; if (ud === td.cor) return td; vd = {}; for (var wd in td) vd[wd] = td[wd]; vd.cor = ud; return vd; }); }); }
-(ld.linhas || []).forEach(function (sd) {
-var td = sd.seg || [];
-pd += '<line x1="' + ia(td[0]) + '" y1="' + ia(td[1]) + '" x2="' + ia(td[2]) + '" y2="' + ia(td[3]) + '" stroke="' + Ob(sd.cor) + '"' + (sd.fundo ? ' style="stroke:var(--d2-meiotom,#9aa0a6)" data-d2-fundo="1"' : "") + ' stroke-width="' + ia(sd.chamada || sd.fina ? nd.vista * 0.7 : nd.corte * 0.8) + '" ' + ka +
-(sd.tracejado ? oa([3, 1.5], md) : "") + (sd.chamada ? ' data-d2-chamada="1"' : "") + ' data-d2-inst="' + ha(sd.id) + '"/>';
+function Qb(od) { var pd = od && od.visual ? R() : null, qd = pd && pd.existe(od.visual) ? pd.ler(od.visual, od.visualTipo, od.visualTudo) : null, rd = qd && qd.inst ? a.BimVisualInst || null : null; return rd ? { V: qd, I: rd } : null; }
+function Rb(od, pd, qd, rd) {
+var sd = '<g class="d2-inst">', td = Qb(rd);
+if (td) { var ud = od; od = {}; ["linhas", "simbolos", "setas", "textos"].forEach(function (vd) { od[vd] = (ud[vd] || []).filter(function (wd) { return wd.sistema ? !td.I.esconde(td.V, wd.sistema) : td.V.tudo || td.V.inst.disc !== "eletrica"; }).map(function (wd) { if (wd.aviso) return wd; var xd = wd.sistema ? (vd === "textos" ? td.I.corRotulo : td.I.corTubo)(td.V, wd.sistema, wd.cor) : td.V.inst.rotulo || wd.cor, yd; if (xd === wd.cor) return wd; yd = {}; for (var zd in wd) yd[zd] = wd[zd]; yd.cor = xd; return yd; }); }); }
+(od.linhas || []).forEach(function (vd) {
+var wd = vd.seg || [];
+sd += '<line x1="' + ia(wd[0]) + '" y1="' + ia(wd[1]) + '" x2="' + ia(wd[2]) + '" y2="' + ia(wd[3]) + '" stroke="' + Ob(vd.cor) + '"' + (vd.fundo ? ' style="stroke:var(--d2-meiotom,#9aa0a6)" data-d2-fundo="1"' : "") + ' stroke-width="' + ia(vd.chamada || vd.fina ? qd.vista * 0.7 : qd.corte * 0.8) + '" ' + ka +
+(vd.tracejado ? oa([3, 1.5], pd) : "") + (vd.chamada ? ' data-d2-chamada="1"' : "") + ' data-d2-inst="' + ha(vd.id) + '"/>';
 });
-(ld.simbolos || []).forEach(function (sd) {
-var td = sd.fundo ? "#9aa0a6" : Ob(sd.cor), ud = Math.max(+sd.r || 0, 0.6 * md);
-if (sd.tipo === "caixa") pd += '<rect x="' + ia(sd.x - ud) + '" y="' + ia(sd.y - ud) + '" width="' + ia(2 * ud) + '" height="' + ia(2 * ud) + '" fill="none" stroke="' + td + '" stroke-width="' + nd.vista + '" ' + ka + ' data-d2-inst="' + ha(sd.id) + '"/>';
-else pd += '<circle cx="' + ia(sd.x) + '" cy="' + ia(sd.y) + '" r="' + ia(ud) + '" fill="' + (sd.tipo === "conexao" ? td : "none") + '" stroke="' + td + '" stroke-width="' + nd.vista + '" ' + ka + ' data-d2-inst="' + ha(sd.id) + '"/>';
+(od.simbolos || []).forEach(function (vd) {
+var wd = vd.fundo ? "#9aa0a6" : Ob(vd.cor), xd = Math.max(+vd.r || 0, 0.6 * pd);
+if (vd.tipo === "caixa") sd += '<rect x="' + ia(vd.x - xd) + '" y="' + ia(vd.y - xd) + '" width="' + ia(2 * xd) + '" height="' + ia(2 * xd) + '" fill="none" stroke="' + wd + '" stroke-width="' + qd.vista + '" ' + ka + ' data-d2-inst="' + ha(vd.id) + '"/>';
+else sd += '<circle cx="' + ia(vd.x) + '" cy="' + ia(vd.y) + '" r="' + ia(xd) + '" fill="' + (vd.tipo === "conexao" ? wd : "none") + '" stroke="' + wd + '" stroke-width="' + qd.vista + '" ' + ka + ' data-d2-inst="' + ha(vd.id) + '"/>';
 });
-(ld.setas || []).forEach(function (sd) {
-var td = sd.fundo ? "#9aa0a6" : Ob(sd.cor);
-pd += '<polygon points="' + (sd.pts || []).map(function (ud) { return ia(ud[0]) + "," + ia(ud[1]); }).join(" ") + '" fill="' + td + '" stroke="' + td + '" stroke-width="' + nd.vista + '" ' + ka + ' class="d2-seta-esc" data-d2-inst="' + ha(sd.id) + '"/>';
+(od.setas || []).forEach(function (vd) {
+var wd = vd.fundo ? "#9aa0a6" : Ob(vd.cor);
+sd += '<polygon points="' + (vd.pts || []).map(function (xd) { return ia(xd[0]) + "," + ia(xd[1]); }).join(" ") + '" fill="' + wd + '" stroke="' + wd + '" stroke-width="' + qd.vista + '" ' + ka + ' class="d2-seta-esc" data-d2-inst="' + ha(vd.id) + '"/>';
 });
-(ld.textos || []).forEach(function (sd) {
-var td = W(od, 1.8) * md, ud = td / 100;
-pd += '<text x="0" y="0" font-size="100" text-anchor="middle" fill="' + Ob(sd.cor) + '" class="d2-inst-tx" transform="translate(' + ia(sd.x) + " " + ia(sd.y - 0.6 * md) + ") rotate(" + ia(+sd.rot || 0) + ") scale(" + ia(ud) + ')">' + ha(sd.t) + "</text>";
+(od.textos || []).forEach(function (vd) {
+var wd = W(rd, 1.8) * pd, xd = wd / 100;
+sd += '<text x="0" y="0" font-size="100" text-anchor="middle" fill="' + Ob(vd.cor) + '" class="d2-inst-tx" transform="translate(' + ia(vd.x) + " " + ia(vd.y - 0.6 * pd) + ") rotate(" + ia(+vd.rot || 0) + ") scale(" + ia(xd) + ')">' + ha(vd.t) + "</text>";
 });
-return pd + "</g>";
+return sd + "</g>";
 }
-function Sb(ld, md, nd) {
-var od = '<g class="d2-eleref">', pd = Qb(nd);
-function qd(rd) { return (rd || []).map(function (sd) { return ia(sd[0]) + "," + ia(sd[1]); }).join(" "); }
-(ld.itens || []).forEach(function (rd) {
-var sd = ' data-d2-eleref="' + ha(rd.camada || "") + '"' + (rd.peca != null ? ' data-d2-peca="edit:' + ha(rd.peca) + '"' : ""), td = Ob(pd ? pd.I.corEle(pd.V, rd.camada, rd.cor) : rd.cor), ud = Zb(pd ? pd.I.penaEle(pd.V, rd.camada, +rd.peso || 0.18) : +rd.peso || 0.18);
-if (rd.tipo === "linha" || rd.tipo === "arco") od += "<" + (rd.fechado ? "polygon" : "polyline") + ' points="' + qd(rd.pts) + '" fill="none" stroke="' + td + '" stroke-width="' + ud + '" ' + ka + (rd.traco && rd.traco.length ? oa(rd.traco, md) : "") + (rd.tipo === "arco" ? ' data-d2-arco="1"' : "") + sd + "/>";
-else if (rd.tipo === "poligono") od += '<polygon points="' + qd(rd.pts) + '" fill="' + td + '" stroke="none"' + sd + "/>";
-else if (rd.tipo === "circulo" && rd.c) od += '<circle cx="' + ia(rd.c[0]) + '" cy="' + ia(rd.c[1]) + '" r="' + ia(+rd.r || 0) + '" fill="' + (rd.cheio ? td : "none") + '" stroke="' + td + '" stroke-width="' + ud + '" ' + ka + sd + "/>";
-else if (rd.tipo === "texto") {
-var vd = rd.al === "C" ? "middle" : (rd.al === "D" ? "end" : "start");
-od += '<text x="0" y="0" font-size="100" text-anchor="' + vd + '" fill="' + td + '" class="d2-eleref-tx"' + sd + ' transform="translate(' + ia(rd.x) + " " + ia(rd.z) + ")" + (rd.rot ? " rotate(" + ia(+rd.rot) + ")" : "") + " scale(" + ia((nd && nd.letraMin ? Math.max(+rd.altura || 0.1, nd.letraMin * md) : (+rd.altura || 0.1)) / 100) + ')">' + ha(rd.texto) + "</text>";
+function Sb(od, pd, qd) {
+var rd = '<g class="d2-eleref">', sd = Qb(qd);
+function td(ud) { return (ud || []).map(function (vd) { return ia(vd[0]) + "," + ia(vd[1]); }).join(" "); }
+(od.itens || []).forEach(function (ud) {
+var vd = ' data-d2-eleref="' + ha(ud.camada || "") + '"' + (ud.peca != null ? ' data-d2-peca="edit:' + ha(ud.peca) + '"' : ""), wd = Ob(sd ? sd.I.corEle(sd.V, ud.camada, ud.cor) : ud.cor), xd = Zb(sd ? sd.I.penaEle(sd.V, ud.camada, +ud.peso || 0.18) : +ud.peso || 0.18);
+if (ud.tipo === "linha" || ud.tipo === "arco") rd += "<" + (ud.fechado ? "polygon" : "polyline") + ' points="' + td(ud.pts) + '" fill="none" stroke="' + wd + '" stroke-width="' + xd + '" ' + ka + (ud.traco && ud.traco.length ? oa(ud.traco, pd) : "") + (ud.tipo === "arco" ? ' data-d2-arco="1"' : "") + vd + "/>";
+else if (ud.tipo === "poligono") rd += '<polygon points="' + td(ud.pts) + '" fill="' + wd + '" stroke="none"' + vd + "/>";
+else if (ud.tipo === "circulo" && ud.c) rd += '<circle cx="' + ia(ud.c[0]) + '" cy="' + ia(ud.c[1]) + '" r="' + ia(+ud.r || 0) + '" fill="' + (ud.cheio ? wd : "none") + '" stroke="' + wd + '" stroke-width="' + xd + '" ' + ka + vd + "/>";
+else if (ud.tipo === "texto") {
+var yd = ud.al === "C" ? "middle" : (ud.al === "D" ? "end" : "start");
+rd += '<text x="0" y="0" font-size="100" text-anchor="' + yd + '" fill="' + wd + '" class="d2-eleref-tx"' + vd + ' transform="translate(' + ia(ud.x) + " " + ia(ud.z) + ")" + (ud.rot ? " rotate(" + ia(+ud.rot) + ")" : "") + " scale(" + ia((qd && qd.letraMin ? Math.max(+ud.altura || 0.1, qd.letraMin * pd) : (+ud.altura || 0.1)) / 100) + ')">' + ha(ud.texto) + "</text>";
 }
 });
-return od + "</g>";
+return rd + "</g>";
 }
-function Tb(ld, md) {
-var nd = Math.max(ld * 1000 / 800, md * 1000 / 560);
-for (var od = 0; od < B.length; od++) if (B[od] >= 50 && B[od] >= nd) return B[od];
+function Tb(od, pd) {
+var qd = Math.max(od * 1000 / 800, pd * 1000 / 560);
+for (var rd = 0; rd < B.length; rd++) if (B[rd] >= 50 && B[rd] >= qd) return B[rd];
 return B[B.length - 1];
 }
-function Ub(ld) {
-var md = {}; (ld || []).forEach(function (pd) { md[String(pd).toUpperCase()] = 1; });
-for (var nd = 0; nd < 702; nd++) {
-var od = nd < 26 ? String.fromCharCode(65 + nd) : String.fromCharCode(64 + Math.floor(nd / 26)) + String.fromCharCode(65 + (nd % 26));
-if (!md[od]) return od;
+function Ub(od) {
+var pd = {}; (od || []).forEach(function (sd) { pd[String(sd).toUpperCase()] = 1; });
+for (var qd = 0; qd < 702; qd++) {
+var rd = qd < 26 ? String.fromCharCode(65 + qd) : String.fromCharCode(64 + Math.floor(qd / 26)) + String.fromCharCode(65 + (qd % 26));
+if (!pd[rd]) return rd;
 }
 return "?";
 }
 var Vb = 96 / 25.4;
-function Wb(ld, md) {
-var nd = (ld && ld.escalas) || [], od = null, pd = Infinity;
-nd.forEach(function (qd) { var rd = Math.abs(Math.log(qd) - Math.log(md)); if (rd < pd - 1e-12) { pd = rd; od = qd; } });
-return od;
+function Wb(od, pd) {
+var qd = (od && od.escalas) || [], rd = null, sd = Infinity;
+qd.forEach(function (td) { var ud = Math.abs(Math.log(td) - Math.log(pd)); if (ud < sd - 1e-12) { sd = ud; rd = td; } });
+return rd;
 }
-function Xb(ld, md, nd) {
-var od = Wb(ld, nd), pd = ld && ld.tabela && ld.tabela[String(od)];
-md = Math.max(1, Math.min(16, Math.round(+md) || 1));
-return pd && pd[md - 1] != null ? pd[md - 1] : 0.25;
+function Xb(od, pd, qd) {
+var rd = Wb(od, qd), sd = od && od.tabela && od.tabela[String(rd)];
+pd = Math.max(1, Math.min(16, Math.round(+pd) || 1));
+return sd && sd[pd - 1] != null ? sd[pd - 1] : 0.25;
 }
-function Yb(ld, md, nd) {
-var od = Xb(ld, md, nd.escala), pd = d(nd.pena);
-return pd === 1 ? od : Math.round(od * pd * 10000) / 10000;
+function Yb(od, pd, qd) {
+var rd = Xb(od, pd, qd.escala), sd = d(qd.pena);
+return sd === 1 ? rd : Math.round(rd * sd * 10000) / 10000;
 }
-function Zb(ld, md) {
-var nd = ld * ((md && md.pxPorMm) || Vb), od = (md && md.pxMinimo) || 0.5;
-return Math.round(Math.max(od, nd) * 1000) / 1000;
+function Zb(od, pd) {
+var qd = od * ((pd && pd.pxPorMm) || Vb), rd = (pd && pd.pxMinimo) || 0.5;
+return Math.round(Math.max(rd, qd) * 1000) / 1000;
 }
-function _b(ld, md, nd) {
-var od = ld && ld[md]; if (!od || !od.mm || !od.mm.length) return "";
-var pd = nd / 1000;
-return od.mm.map(function (qd) { return ia(Math.max(0.0001, Math.abs(+qd) * pd)); }).join(" ");
+function _b(od, pd, qd) {
+var rd = od && od[pd]; if (!rd || !rd.mm || !rd.mm.length) return "";
+var sd = qd / 1000;
+return rd.mm.map(function (td) { return ia(Math.max(0.0001, Math.abs(+td) * sd)); }).join(" ");
 }
 var $b = "var(--d2-tinta,#111111)", ac = "var(--d2-meiotom,#9aa0a6)";
-function bc(ld) { var md = Math.round(+ld.transp || 0); return md > 0 && md <= 100 ? ' opacity="' + ia(Math.max(0, 1 - md / 100)) + '"' : ""; }
+function bc(od) { var pd = Math.round(+od.transp || 0); return pd > 0 && pd <= 100 ? ' opacity="' + ia(Math.max(0, 1 - pd / 100)) + '"' : ""; }
 var cc = { "#2f3338": "esq", "#3d4248": "cob", "#4a4f55": "esc", "#5f656c": "lou", "#6b7178": "piso" };
-function dc(ld) {
-if (ld.meioTom) return ld.corMeio || ac; var md = ld.cor && String(ld.cor).toLowerCase(); if (!md || md === "#000000") return $b;
-return cc[md] ? "var(--d2-t-" + cc[md] + "," + md + ")" : Ob(ld.cor);
+function dc(od) {
+if (od.meioTom) return od.corMeio || ac; var pd = od.cor && String(od.cor).toLowerCase(); if (!pd || pd === "#000000") return $b;
+return cc[pd] ? "var(--d2-t-" + cc[pd] + "," + pd + ")" : Ob(od.cor);
 }
-function ec(ld) { return ld && ld.corCorte && !ld.meioTom && ld.cor === ld.corBase ? ld.corCorte : ld && ld.cor; }
-function fc(ld) { return ld.meioTom ? ld.corMeio || ac : dc({ cor: ec(ld) }); }
-function gc(ld) {
-if (ld.meioTom) return 255; var md = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(ld.cor || ""));
-return md ? Math.round((parseInt(md[1], 16) * 299 + parseInt(md[2], 16) * 587 + parseInt(md[3], 16) * 114) / 1000) : 0;
+function ec(od) { return od && od.corCorte && !od.meioTom && od.cor === od.corBase ? od.corCorte : od && od.cor; }
+function fc(od) { return od.meioTom ? od.corMeio || ac : dc({ cor: ec(od) }); }
+function gc(od) {
+if (od.meioTom) return 255; var pd = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(od.cor || ""));
+return pd ? Math.round((parseInt(pd[1], 16) * 299 + parseInt(pd[2], 16) * 587 + parseInt(pd[3], 16) * 114) / 1000) : 0;
 }
-function hc(ld, md, nd, od, pd) {
-if (!md || md.tipo !== "padrao" || !(md.w > 0) || !(md.h > 0)) return "";
-var qd = od ? ac : (pd ? Ob(pd) : $b), rd = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$/;
-var sd = rd.test(md.traco || "") ? md.traco : "", td = rd.test(md.cheio || "") ? md.cheio : "";
-return '<pattern id="d2p6-' + ha(ld) + (od ? "-mt" : "") + (pd && !od ? "-c" + ha(String(pd).replace("#", "")) : "") + '" patternUnits="userSpaceOnUse" width="' + ia(md.w * nd) + '" height="' + ia(md.h * nd) + '"' +
-(md.rot ? ' patternTransform="rotate(' + (+md.rot || 0) + ')"' : "") + '><g transform="scale(' + (Math.round(nd * 1e7) / 1e7) + ')">' +
-(sd ? '<path d="' + sd + '" fill="none" stroke-width="' + (+md.espessura || 0.09) + '" style="stroke:' + qd + '"/>' : "") +
-(td ? '<path d="' + td + '" style="fill:' + qd + '"/>' : "") + "</g></pattern>";
+function hc(od, pd, qd, rd, sd) {
+if (!pd || pd.tipo !== "padrao" || !(pd.w > 0) || !(pd.h > 0)) return "";
+var td = rd ? ac : (sd ? Ob(sd) : $b), ud = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$/;
+var vd = ud.test(pd.traco || "") ? pd.traco : "", wd = ud.test(pd.cheio || "") ? pd.cheio : "";
+return '<pattern id="d2p6-' + ha(od) + (rd ? "-mt" : "") + (sd && !rd ? "-c" + ha(String(sd).replace("#", "")) : "") + '" patternUnits="userSpaceOnUse" width="' + ia(pd.w * qd) + '" height="' + ia(pd.h * qd) + '"' +
+(pd.rot ? ' patternTransform="rotate(' + (+pd.rot || 0) + ')"' : "") + '><g transform="scale(' + (Math.round(qd * 1e7) / 1e7) + ')">' +
+(vd ? '<path d="' + vd + '" fill="none" stroke-width="' + (+pd.espessura || 0.09) + '" style="stroke:' + td + '"/>' : "") +
+(wd ? '<path d="' + wd + '" style="fill:' + td + '"/>' : "") + "</g></pattern>";
 }
 var ic = "M1.2 1.9L1.8 1.5L2 2.1L1.5 2.4Z M6.7 .9L7.5 1.2L6.9 1.6Z M11.9 3.1L12.3 3.7L11.6 3.6Z M3.9 5.8L4.6 5.3L4.7 5.9Z M9.6 6.8L10.1 6.7L10.3 7.2L9.8 7.3Z M.9 8.9L1.4 9.5L.7 9.6Z M7.3 9.5L8 9.4L7.8 10Z M13.3 8.5L13.7 8.3L14 8.9L13.5 9.2Z";
 var jc = "M4.3 1.2L4.6 1.4 M9.3 2.3L9.4 2.7 M13.9 1.1L14.3 .9 M2.1 4.3L2.5 4.2 M7.4 4.1L7.7 4.4 M14.2 5.4L14.3 5.8 M6.3 7.3L6.7 7.2 M2.9 7.4L3.1 7.7 M12.1 6.2L12.4 6.5 M4.5 9.1L4.8 9.3 M10.8 9.8L11.2 9.7 M.6 6.1L.8 5.8 M5.4 2.9L5.5 3 M10.3 4.9L10.4 5";
 var kc = "M3.2 .6L3.8 .8L3.2 1.1Z M11.3 1.1L11.9 .8L11.9 1.4Z M7.2 1.3L7.5 1.4 M14.3 .6L14.6 .8 M.8 1.5L1.1 1.3";
-function lc(ld, md, nd, od, pd, qd, rd) {
-return '<pattern id="' + ld + '" patternUnits="userSpaceOnUse" width="' + ia(nd * md) + '" height="' + ia(od * md) + '">' + (rd ? "" : '<rect width="' + ia(nd * md) + '" height="' + ia(od * md) + '" fill="#e8e8e8"/>') +
-'<g transform="scale(' + (Math.round(md * 1e7) / 1e7) + ')"><path d="' + pd + (qd ? " " + qd : "") + '" fill="none" stroke="#7d7d7d" stroke-width="0.07" style="stroke:#7d7d7d;fill:none"/></g></pattern>';
+function lc(od, pd, qd, rd, sd, td, ud) {
+return '<pattern id="' + od + '" patternUnits="userSpaceOnUse" width="' + ia(qd * pd) + '" height="' + ia(rd * pd) + '">' + (ud ? "" : '<rect width="' + ia(qd * pd) + '" height="' + ia(rd * pd) + '" fill="#e8e8e8"/>') +
+'<g transform="scale(' + (Math.round(pd * 1e7) / 1e7) + ')"><path d="' + sd + (td ? " " + td : "") + '" fill="none" stroke="#7d7d7d" stroke-width="0.07" style="stroke:#7d7d7d;fill:none"/></g></pattern>';
 }
-function mc(ld) {
-var md = "", nd = "";
-((ld && ld.linhas) || []).forEach(function (od) { md += "M" + ia(od[0]) + " " + ia(od[1]) + "L" + ia(od[2]) + " " + ia(od[3]); });
-((ld && ld.cortes) || []).forEach(function (od) { nd += ja(od.pts, !!od.fechado, od.arcos); });
-if (!md && !nd) return "";
+function mc(od) {
+var pd = "", qd = "";
+((od && od.linhas) || []).forEach(function (rd) { pd += "M" + ia(rd[0]) + " " + ia(rd[1]) + "L" + ia(rd[2]) + " " + ia(rd[3]); });
+((od && od.cortes) || []).forEach(function (rd) { qd += ja(rd.pts, !!rd.fechado, rd.arcos); });
+if (!pd && !qd) return "";
 return '<g class="d2-subj" opacity="0.5" style="pointer-events:none">' +
-(md ? '<path d="' + md + '" fill="none" stroke-width="0.7" ' + ka + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") +
-(nd ? '<path d="' + nd + '" fill="none" stroke-width="1" ' + ka + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") + "</g>";
+(pd ? '<path d="' + pd + '" fill="none" stroke-width="0.7" ' + ka + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") +
+(qd ? '<path d="' + qd + '" fill="none" stroke-width="1" ' + ka + ' style="stroke:var(--d2-meiotom,#9aa0a6)"/>' : "") + "</g>";
 }
-function nc(ld, md, nd) {
-var od = a.DetalheCorte; if (!ld || !od) return "";
-function pd(sd) { return ' stroke-width="' + Zb(sd, nd) + '" ' + ka; }
-function qd(sd, td, ud, vd, wd, xd, yd) {
-return '<rect x="' + ia(sd) + '" y="' + ia(ud) + '" width="' + ia(td - sd) + '" height="' + ia(vd - ud) + '" fill="' + wd + '" class="' + yd + '"' + pd(xd) + ' style="stroke:' + $b + '"/>';
+function nc(od, pd, qd) {
+var rd = a.DetalheCorte; if (!od || !rd) return "";
+function sd(vd) { return ' stroke-width="' + Zb(vd, qd) + '" ' + ka; }
+function td(vd, wd, xd, yd, zd, Ad, Bd) {
+return '<rect x="' + ia(vd) + '" y="' + ia(xd) + '" width="' + ia(wd - vd) + '" height="' + ia(yd - xd) + '" fill="' + zd + '" class="' + Bd + '"' + sd(Ad) + ' style="stroke:' + $b + '"/>';
 }
-var rd = "";
-(ld.camadas || []).forEach(function (sd) { rd += qd(sd.x0, sd.x1, sd.y0, sd.y1, sd.nucleo ? "none" : "#ffffff", 0.18, sd.nucleo ? "d2-det-nucleo" : "d2-det-camada"); });
-if ((ld.faixa || []).length) rd += "<defs>" + lc("d2p6-det-piso", md, 15, 2.2, kc, "") + "</defs>";
-(ld.faixa || []).forEach(function (sd) {
-rd += '<rect x="' + ia(sd.x0) + '" y="' + ia(sd.y0) + '" width="' + ia(sd.x1 - sd.x0) + '" height="' + ia(sd.y1 - sd.y0) + '" fill="url(#d2p6-det-piso)" class="d2-det-piso"' + pd(0.18) + ' style="stroke:#8c8c8c"/>';
+var ud = "";
+(od.camadas || []).forEach(function (vd) { ud += td(vd.x0, vd.x1, vd.y0, vd.y1, vd.nucleo ? "none" : "#ffffff", 0.18, vd.nucleo ? "d2-det-nucleo" : "d2-det-camada"); });
+if ((od.faixa || []).length) ud += "<defs>" + lc("d2p6-det-piso", pd, 15, 2.2, kc, "") + "</defs>";
+(od.faixa || []).forEach(function (vd) {
+ud += '<rect x="' + ia(vd.x0) + '" y="' + ia(vd.y0) + '" width="' + ia(vd.x1 - vd.x0) + '" height="' + ia(vd.y1 - vd.y0) + '" fill="url(#d2p6-det-piso)" class="d2-det-piso"' + sd(0.18) + ' style="stroke:#8c8c8c"/>';
 });
-(ld.pontas || []).forEach(function (sd) {
-var td = od.pontaSVG(sd), ud = Ob(sd.cor);
-rd += '<path d="' + td.recuo + '" fill="#ffffff" stroke="none" class="d2-det-recuo"/>' +
-'<path d="' + td.lobo + '" fill="' + ud + '" stroke="none" class="d2-det-lobo"/>' +
-'<path d="' + td.boca + '" fill="#ffffff" class="d2-det-boca"' + pd(0.25) + ' style="stroke:' + $b + '"/>' +
-'<path d="' + td.contorno + '" fill="none" class="d2-det-s"' + pd(0.25) + ' style="stroke:' + $b + '"/>';
+(od.pontas || []).forEach(function (vd) {
+var wd = rd.pontaSVG(vd), xd = Ob(vd.cor);
+ud += '<path d="' + wd.recuo + '" fill="#ffffff" stroke="none" class="d2-det-recuo"/>' +
+'<path d="' + wd.lobo + '" fill="' + xd + '" stroke="none" class="d2-det-lobo"/>' +
+'<path d="' + wd.boca + '" fill="#ffffff" class="d2-det-boca"' + sd(0.25) + ' style="stroke:' + $b + '"/>' +
+'<path d="' + wd.contorno + '" fill="none" class="d2-det-s"' + sd(0.25) + ' style="stroke:' + $b + '"/>';
 });
-(ld.quebras || []).forEach(function (sd) {
-rd += '<path d="' + ja(sd, false) + '" fill="none" class="d2-det-quebra" stroke-linejoin="miter"' + pd(0.5) + ' style="stroke:' + $b + '"/>';
+(od.quebras || []).forEach(function (vd) {
+ud += '<path d="' + ja(vd, false) + '" fill="none" class="d2-det-quebra" stroke-linejoin="miter"' + sd(0.5) + ' style="stroke:' + $b + '"/>';
 });
-return '<g class="d2-detalhe" style="pointer-events:none">' + rd + "</g>";
+return '<g class="d2-detalhe" style="pointer-events:none">' + ud + "</g>";
 }
-function oc(ld, md) {
-var nd = {}, od = {}; if (O(md).cam) return od;
-(ld.cortes || []).forEach(function (pd) {
-if (!pd.fechado || (md.convencao && pd.fase)) return;
-var qd = pd.k || "_"; if (/^OST_Walls/.test(qd) && qd.indexOf("|inst:") < 0) (nd[qd] = nd[qd] || []).push(pd);
+function oc(od, pd) {
+var qd = {}, rd = {}; if (O(pd).cam) return rd;
+(od.cortes || []).forEach(function (sd) {
+if (!sd.fechado || (pd.convencao && sd.fase)) return;
+var td = sd.k || "_"; if (/^OST_Walls/.test(td) && td.indexOf("|inst:") < 0) (qd[td] = qd[td] || []).push(sd);
 });
-if (md && i[md.parede]) Object.keys(nd).forEach(function (pd) {
-nd[pd] = nd[pd].filter(function (qd) {
-if (qd.pts.length > 5 || qd.arcos) return true; var rd = qd.pts.map(function (vd) { return vd[0]; }), sd = qd.pts.map(function (vd) { return vd[1]; }), td = Math.max.apply(null, rd) - Math.min.apply(null, rd), ud = Math.max.apply(null, sd) - Math.min.apply(null, sd);
-return Math.min(td, ud) > fb || Math.max(td, ud) > 0.3 || !nd[pd].some(function (vd) { return vd !== qd && vd.u === qd.u && vd.pts.length > 4; });
+if (pd && i[pd.parede]) Object.keys(qd).forEach(function (sd) {
+qd[sd] = qd[sd].filter(function (td) {
+if (td.pts.length > 5 || td.arcos) return true; var ud = td.pts.map(function (yd) { return yd[0]; }), vd = td.pts.map(function (yd) { return yd[1]; }), wd = Math.max.apply(null, ud) - Math.min.apply(null, ud), xd = Math.max.apply(null, vd) - Math.min.apply(null, vd);
+return Math.min(wd, xd) > fb || Math.max(wd, xd) > 0.3 || !qd[sd].some(function (yd) { return yd !== td && yd.u === td.u && yd.pts.length > 4; });
 });
 });
-Object.keys(nd).forEach(function (pd) { var qd = cb(nd[pd], ld.p6Recorte, !!(md && i[md.parede])); if (qd) od[pd] = qd; });
-return od;
+Object.keys(qd).forEach(function (sd) { var td = cb(qd[sd], od.p6Recorte, !!(pd && i[pd.parede])); if (td) rd[sd] = td; });
+return rd;
 }
-function pc(ld, md, nd, od) {
-var pd = md.escala / 1000, qd = nd.estilos || {}, rd = nd.penas, sd = {}, td = {}, ud = {}, vd = {}, wd = "", xd = oc(ld, md), yd = {}, zd = {}, Ad = {};
-function Bd(Sd) { return qd[Sd] || qd._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
-(ld.linhas || []).forEach(function (Sd, Td) {
-var Ud = (ld.linhasK && ld.linhasK[Td]) || "_";
-sd[Ud] = (sd[Ud] || "") + "M" + ia(Sd[0]) + " " + ia(Sd[1]) + "L" + ia(Sd[2]) + " " + ia(Sd[3]);
+function pc(od, pd, qd, rd) {
+var sd = pd.escala / 1000, td = qd.estilos || {}, ud = qd.penas, vd = {}, wd = {}, xd = {}, yd = {}, zd = "", Ad = oc(od, pd), Bd = {}, Cd = {}, Dd = {};
+function Ed(Vd) { return td[Vd] || td._ || { proj: 2, corte: 3, cor: "#000000", padrao: "continua", preench: "vazio" }; }
+(od.linhas || []).forEach(function (Vd, Wd) {
+var Xd = (od.linhasK && od.linhasK[Wd]) || "_";
+vd[Xd] = (vd[Xd] || "") + "M" + ia(Vd[0]) + " " + ia(Vd[1]) + "L" + ia(Vd[2]) + " " + ia(Vd[3]);
 });
-(ld.cortes || []).forEach(function (Sd) {
-if (md.convencao && Sd.fase) return;
-var Td = Sd.k || "_";
-var Ud = /^OST_Walls/.test(Td) && Td.indexOf("|inst:") < 0, Vd = ja(Sd.pts, !!Sd.fechado, Sd.arcos);
-if (Sd.fechado) { td[Td] = (td[Td] || "") + Vd; if (Sd.semContorno) Ad[Td] = 1; else yd[Td] = (yd[Td] || "") + Vd; }
-else if (Sd.doRecorte && Ud) zd[Td] = (zd[Td] || "") + Vd;
-else ud[Td] = (ud[Td] || "") + Vd;
+(od.cortes || []).forEach(function (Vd) {
+if (pd.convencao && Vd.fase) return;
+var Wd = Vd.k || "_";
+var Xd = /^OST_Walls/.test(Wd) && Wd.indexOf("|inst:") < 0, Yd = ja(Vd.pts, !!Vd.fechado, Vd.arcos);
+if (Vd.fechado) { wd[Wd] = (wd[Wd] || "") + Yd; if (Vd.semContorno) Dd[Wd] = 1; else Bd[Wd] = (Bd[Wd] || "") + Yd; }
+else if (Vd.doRecorte && Xd) Cd[Wd] = (Cd[Wd] || "") + Yd;
+else xd[Wd] = (xd[Wd] || "") + Yd;
 });
-Object.keys(zd).forEach(function (Sd) { if (!xd[Sd]) ud[Sd] = (ud[Sd] || "") + zd[Sd]; });
-function Cd(Sd, Td, Ud, Vd, Wd, Xd, Yd) {
-var Zd = xd[Sd], _d = "", $d = Math.min(Td, Yb(rd, kb, md));
-if (Zd.int && !(i[md.parede] && md.escala > p)) _d += '<path d="' + Zd.int + '" fill="none" class="d2-p6-divisa' + Xd + '" data-cat="' + ha(Sd) + '" data-mm="' + $d + '" stroke-width="' + Zb($d, rd) + '" ' + ka + Wd + ' style="stroke:' + Vd + Yd + '"/>';
-if (Zd.ext) _d += '<path d="' + Zd.ext + '" fill="none" class="d2-p6-contorno' + Xd + '" data-cat="' + ha(Sd) + '" data-mm="' + Td + '" stroke-linecap="square" stroke-width="' + Ud + '" ' + ka + Wd + ' style="stroke:' + Vd + Yd + '"/>';
-return _d;
+Object.keys(Cd).forEach(function (Vd) { if (!Ad[Vd]) xd[Vd] = (xd[Vd] || "") + Cd[Vd]; });
+function Fd(Vd, Wd, Xd, Yd, Zd, _d, $d) {
+var ae = Ad[Vd], be = "", ce = Math.min(Wd, Yb(ud, kb, pd));
+if (ae.int && !(i[pd.parede] && pd.escala > p)) be += '<path d="' + ae.int + '" fill="none" class="d2-p6-divisa' + _d + '" data-cat="' + ha(Vd) + '" data-mm="' + ce + '" stroke-width="' + Zb(ce, ud) + '" ' + ka + Zd + ' style="stroke:' + Yd + $d + '"/>';
+if (ae.ext) be += '<path d="' + ae.ext + '" fill="none" class="d2-p6-contorno' + _d + '" data-cat="' + ha(Vd) + '" data-mm="' + Wd + '" stroke-linecap="square" stroke-width="' + Xd + '" ' + ka + Zd + ' style="stroke:' + Yd + $d + '"/>';
+return be;
 }
-var Dd = "", Ed = -1;
-function Fd() { if (Ed < 0) Ed = Dd.length; }
-function Gd(Sd) {
-var Td = Bd(Sd); if (Td.visivel === false || !sd[Sd]) return;
-var Ud = Yb(rd, Td.proj, md), Vd = _b(nd.padroes, Td.padrao, md.escala), Wd = nd.padroes && nd.padroes[Td.padrao];
-Dd += '<path d="' + sd[Sd] + '" class="d2-vista d2-p6-l" data-cat="' + ha(Sd) + '" data-mm="' + Ud + '" stroke-width="' + Zb(Ud, rd) + '" ' + ka +
-(Vd ? na(Wd.mm, Vd) : "") + bc(Td) + ' style="stroke:' + dc(Td) + '"/>';
+var Gd = "", Hd = -1;
+function Id() { if (Hd < 0) Hd = Gd.length; }
+function Jd(Vd) {
+var Wd = Ed(Vd); if (Wd.visivel === false || !vd[Vd]) return;
+var Xd = Yb(ud, Wd.proj, pd), Yd = _b(qd.padroes, Wd.padrao, pd.escala), Zd = qd.padroes && qd.padroes[Wd.padrao];
+Gd += '<path d="' + vd[Vd] + '" class="d2-vista d2-p6-l" data-cat="' + ha(Vd) + '" data-mm="' + Xd + '" stroke-width="' + Zb(Xd, ud) + '" ' + ka +
+(Yd ? na(Zd.mm, Yd) : "") + bc(Wd) + ' style="stroke:' + dc(Wd) + '"/>';
 }
-var Hd = function (Sd) { return Sd.indexOf("|inst:") >= 0; };
-Object.keys(sd).sort(function (Sd, Td) { return gc(Bd(Td)) - gc(Bd(Sd)) || (Sd < Td ? -1 : Sd > Td ? 1 : 0); }).forEach(function (Sd) { if (!Hd(Sd)) Gd(Sd); });
-if (od) Dd += od;
-var Id = {}, Jd = !(ld.instImagens && ld.instImagens.length); Object.keys(td).concat(Object.keys(ud)).forEach(function (Sd) { Id[Sd] = 1; });
-var Kd = function (Sd) { var Td = Sd.indexOf("|inst:"); return Td >= 0 ? Sd.slice(Td + 6) : Sd; };
-Object.keys(Id).sort(function (Sd, Td) { var Ud = Hd(Sd) ? 1 : 0, Vd = Hd(Td) ? 1 : 0; if (Ud !== Vd) return Ud - Vd; var Wd = Kd(Sd), Xd = Kd(Td); return Wd < Xd ? -1 : Wd > Xd ? 1 : (Sd < Td ? -1 : Sd > Td ? 1 : 0); }).forEach(function (Sd) {
-if (Hd(Sd)) Fd();
-if (!Jd && Hd(Sd)) { Jd = true; Dd += Pb(ld.instImagens, ld.instClip); }
-var Td = Bd(Sd); if (Td.visivel === false) return;
-if (Td.oculto) {
-if (td[Sd]) Dd += '<path d="' + td[Sd] + '" fill="#000" fill-opacity="0" stroke="none" class="d2-p6-alvo" data-cat="' + ha(Sd) + '"/>';
+var Kd = function (Vd) { return Vd.indexOf("|inst:") >= 0; };
+Object.keys(vd).sort(function (Vd, Wd) { return gc(Ed(Wd)) - gc(Ed(Vd)) || (Vd < Wd ? -1 : Vd > Wd ? 1 : 0); }).forEach(function (Vd) { if (!Kd(Vd)) Jd(Vd); });
+if (rd) Gd += rd;
+var Ld = {}, Md = !(od.instImagens && od.instImagens.length); Object.keys(wd).concat(Object.keys(xd)).forEach(function (Vd) { Ld[Vd] = 1; });
+var Nd = function (Vd) { var Wd = Vd.indexOf("|inst:"); return Wd >= 0 ? Vd.slice(Wd + 6) : Vd; };
+Object.keys(Ld).sort(function (Vd, Wd) { var Xd = Kd(Vd) ? 1 : 0, Yd = Kd(Wd) ? 1 : 0; if (Xd !== Yd) return Xd - Yd; var Zd = Nd(Vd), _d = Nd(Wd); return Zd < _d ? -1 : Zd > _d ? 1 : (Vd < Wd ? -1 : Vd > Wd ? 1 : 0); }).forEach(function (Vd) {
+if (Kd(Vd)) Id();
+if (!Md && Kd(Vd)) { Md = true; Gd += Pb(od.instImagens, od.instClip); }
+var Wd = Ed(Vd); if (Wd.visivel === false) return;
+if (Wd.oculto) {
+if (wd[Vd]) Gd += '<path d="' + wd[Vd] + '" fill="#000" fill-opacity="0" stroke="none" class="d2-p6-alvo" data-cat="' + ha(Vd) + '"/>';
 return;
 }
-var Ud = Yb(rd, Td.corte, md), Vd = Zb(Ud, rd), Wd = fc(Td);
-var Xd = (nd.preenchimentos || {})[Td.preench], Yd = "none";
-var Zd = !!ld.detalhe && Td.preench === "concreto";
-if (Zd) { Wd = "#8c8c8c"; Ud = 0.18; Vd = Zb(Ud, rd); }
-if ((nd.nivelDetalhe !== "baixo" || Td.corCat) && Xd && !(ld.detalhe && Td.preench === "concreto")) {
-if (Xd.tipo === "solido") Yd = Td.meioTom ? "#cfd3d8" : Ob(Td.corPreench || Xd.cor);
-else if (Xd.tipo === "padrao") {
-var _d = String(Td.preench) + (Td.meioTom ? "-mt" : (Td.corPreench ? "-c" + String(Td.corPreench).replace("#", "") : ""));
-if (!vd[_d]) { vd[_d] = 1; wd += hc(Td.preench, Xd, pd, !!Td.meioTom, Td.corPreench); }
-Yd = "url(#d2p6-" + ha(_d) + ")";
+var Xd = Yb(ud, Wd.corte, pd), Yd = Zb(Xd, ud), Zd = fc(Wd);
+var _d = (qd.preenchimentos || {})[Wd.preench], $d = "none";
+var ae = !!od.detalhe && Wd.preench === "concreto";
+if (ae) { Zd = "#8c8c8c"; Xd = 0.18; Yd = Zb(Xd, ud); }
+if ((qd.nivelDetalhe !== "baixo" || Wd.corCat) && _d && !(od.detalhe && Wd.preench === "concreto")) {
+if (_d.tipo === "solido") $d = Wd.meioTom ? "#cfd3d8" : Ob(Wd.corPreench || _d.cor);
+else if (_d.tipo === "padrao") {
+var be = String(Wd.preench) + (Wd.meioTom ? "-mt" : (Wd.corPreench ? "-c" + String(Wd.corPreench).replace("#", "") : ""));
+if (!yd[be]) { yd[be] = 1; zd += hc(Wd.preench, _d, sd, !!Wd.meioTom, Wd.corPreench); }
+$d = "url(#d2p6-" + ha(be) + ")";
 }
 }
-if (Zd) { if (!vd._detConc) { vd._detConc = 1; wd += lc("d2p6-det-concreto", pd, 15, 10.6, ic, jc) + lc("d2p6-det-concreto-s", pd, 15, 10.6, ic, jc, true); } Yd = "url(#d2p6-det-concreto)"; }
-var $d = !Zd ? r(ld, md, Td, Sd) : null;
-if ($d) Yd = s($d);
-if (O(md).cam && /wall|parede/i.test(Sd)) Yd = /\|fmt/.test(Sd) ? "url(#d2-hach-ex)" : "#ffffff";
-if (md.corteForcado && !O(md).cam && /wall|parede/i.test(Sd)) {
-Yd = v(md.preenchimento);
-if (g[md.preenchimento] && md.preenchimento !== "hachura" && !vd["_corte"]) { vd["_corte"] = 1; wd += h(md.preenchimento, pd); }
+if (ae) { if (!yd._detConc) { yd._detConc = 1; zd += lc("d2p6-det-concreto", sd, 15, 10.6, ic, jc) + lc("d2p6-det-concreto-s", sd, 15, 10.6, ic, jc, true); } $d = "url(#d2p6-det-concreto)"; }
+var ce = !ae ? r(od, pd, Wd, Vd) : null;
+if (ce) $d = s(ce);
+if (O(pd).cam && /wall|parede/i.test(Vd)) $d = /\|fmt/.test(Vd) ? "url(#d2-hach-ex)" : "#ffffff";
+if (pd.corteForcado && !O(pd).cam && /wall|parede/i.test(Vd)) {
+$d = v(pd.preenchimento);
+if (g[pd.preenchimento] && pd.preenchimento !== "hachura" && !yd["_corte"]) { yd["_corte"] = 1; zd += h(pd.preenchimento, sd); }
 }
-if (td[Sd]) Dd += '<path d="' + td[Sd] + '" fill="' + Yd + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + ha(Sd) + '" data-mm="' + Ud + '" stroke-width="' + Vd + '" ' + ka + bc(Td) + (xd[Sd] || Ad[Sd] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + Wd + '"/>' + (xd[Sd] ? Cd(Sd, Ud, Vd, Wd, bc(Td), "", "") :
-(Ad[Sd] && yd[Sd] ? '<path d="' + yd[Sd] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + ha(Sd) + '" data-mm="' + Ud + '" stroke-width="' + Vd + '" ' + ka + bc(Td) + ' style="stroke:' + Wd + '"/>' : ""));
-if (ud[Sd]) Dd += '<path d="' + ud[Sd] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + ha(Sd) + '" data-mm="' + Ud + '" stroke-width="' + Vd + '" ' + ka + bc(Td) + ' style="stroke:' + Wd + '"/>';
+if (wd[Vd]) Gd += '<path d="' + wd[Vd] + '" fill="' + $d + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + ha(Vd) + '" data-mm="' + Xd + '" stroke-width="' + Yd + '" ' + ka + bc(Wd) + (Ad[Vd] || Dd[Vd] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + Zd + '"/>' + (Ad[Vd] ? Fd(Vd, Xd, Yd, Zd, bc(Wd), "", "") :
+(Dd[Vd] && Bd[Vd] ? '<path d="' + Bd[Vd] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + ha(Vd) + '" data-mm="' + Xd + '" stroke-width="' + Yd + '" ' + ka + bc(Wd) + ' style="stroke:' + Zd + '"/>' : ""));
+if (xd[Vd]) Gd += '<path d="' + xd[Vd] + '" fill="none" class="d2-corte d2-p6-c" data-cat="' + ha(Vd) + '" data-mm="' + Xd + '" stroke-width="' + Yd + '" ' + ka + bc(Wd) + ' style="stroke:' + Zd + '"/>';
 });
-Fd();
-if (!Jd) { Jd = true; Dd += Pb(ld.instImagens, ld.instClip); }
-Object.keys(sd).sort(function (Sd, Td) { var Ud = Kd(Sd), Vd = Kd(Td); return Ud < Vd ? -1 : Ud > Vd ? 1 : 0; }).forEach(function (Sd) { if (Hd(Sd)) Gd(Sd); });
-if (Object.keys(td).some(Hd)) Object.keys(td).sort().forEach(function (Sd) {
-if (Hd(Sd)) return; var Td = Bd(Sd); if (Td.visivel === false || Td.oculto) return;
-var Ud = Yb(rd, Td.corte, md), Vd = Zb(Ud, rd), Wd = fc(Td), Xd = (nd.preenchimentos || {})[Td.preench], Yd = "none";
-if (ld.detalhe && Td.preench === "concreto") { Wd = "#8c8c8c"; Ud = 0.18; Vd = Zb(Ud, rd); }
-if (nd.nivelDetalhe !== "baixo" && Xd && Xd.tipo === "padrao") { var Zd = String(Td.preench) + (Td.meioTom ? "-mt" : (Td.corPreench ? "-c" + String(Td.corPreench).replace("#", "") : "")); if (vd[Zd]) Yd = "url(#d2p6-" + ha(Zd) + ")"; }
-if (ld.detalhe && Td.preench === "concreto" && vd._detConc) Yd = "url(#d2p6-det-concreto-s)";
-var _d = !ld.detalhe ? r(ld, md, Td, Sd) : null; if (_d) Yd = _d.risco ? "url(#d2-nm-alv-s)" : "none";
-Dd += '<path d="' + td[Sd] + '" fill="' + Yd + '" fill-opacity="' + (Yd === "none" ? 0 : _d ? 1 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + ha(Sd) + '" stroke-width="' + Vd + '" ' + ka + (xd[Sd] || Ad[Sd] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + Wd + ';pointer-events:none"/>' + (xd[Sd] ? Cd(Sd, Ud, Vd, Wd, "", " d2-p6-sobre", ";pointer-events:none") :
-(Ad[Sd] ? '<path d="' + (yd[Sd] || "") + (ud[Sd] || "") + '" fill="none" class="d2-corte d2-p6-sobre" data-cat="' + ha(Sd) + '" stroke-width="' + Vd + '" ' + ka + ' style="stroke:' + Wd + ';pointer-events:none"/>' : ""));
+Id();
+if (!Md) { Md = true; Gd += Pb(od.instImagens, od.instClip); }
+Object.keys(vd).sort(function (Vd, Wd) { var Xd = Nd(Vd), Yd = Nd(Wd); return Xd < Yd ? -1 : Xd > Yd ? 1 : 0; }).forEach(function (Vd) { if (Kd(Vd)) Jd(Vd); });
+if (Object.keys(wd).some(Kd)) Object.keys(wd).sort().forEach(function (Vd) {
+if (Kd(Vd)) return; var Wd = Ed(Vd); if (Wd.visivel === false || Wd.oculto) return;
+var Xd = Yb(ud, Wd.corte, pd), Yd = Zb(Xd, ud), Zd = fc(Wd), _d = (qd.preenchimentos || {})[Wd.preench], $d = "none";
+if (od.detalhe && Wd.preench === "concreto") { Zd = "#8c8c8c"; Xd = 0.18; Yd = Zb(Xd, ud); }
+if (qd.nivelDetalhe !== "baixo" && _d && _d.tipo === "padrao") { var ae = String(Wd.preench) + (Wd.meioTom ? "-mt" : (Wd.corPreench ? "-c" + String(Wd.corPreench).replace("#", "") : "")); if (yd[ae]) $d = "url(#d2p6-" + ha(ae) + ")"; }
+if (od.detalhe && Wd.preench === "concreto" && yd._detConc) $d = "url(#d2p6-det-concreto-s)";
+var be = !od.detalhe ? r(od, pd, Wd, Vd) : null; if (be) $d = be.risco ? "url(#d2-nm-alv-s)" : "none";
+Gd += '<path d="' + wd[Vd] + '" fill="' + $d + '" fill-opacity="' + ($d === "none" ? 0 : be ? 1 : 0.35) + '" fill-rule="evenodd" class="d2-corte d2-p6-sobre" data-cat="' + ha(Vd) + '" stroke-width="' + Yd + '" ' + ka + (Ad[Vd] || Dd[Vd] ? ' stroke-opacity="0"' : "") + ' style="stroke:' + Zd + ';pointer-events:none"/>' + (Ad[Vd] ? Fd(Vd, Xd, Yd, Zd, "", " d2-p6-sobre", ";pointer-events:none") :
+(Dd[Vd] ? '<path d="' + (Bd[Vd] || "") + (xd[Vd] || "") + '" fill="none" class="d2-corte d2-p6-sobre" data-cat="' + ha(Vd) + '" stroke-width="' + Yd + '" ' + ka + ' style="stroke:' + Zd + ';pointer-events:none"/>' : ""));
 });
-var Ld = function (Sd) { var Td = Bd(Sd); return Sd.indexOf("|fundo:") >= 0 && !(Td && Td.visivel === false); };
-var Md = "stroke-dasharray:" + ia(1.2 * md.escala / 1000 * 2) + " " + ia(0.8 * md.escala / 1000 * 2);
-var Nd = !ld.detalhe && Object.keys(td).concat(Object.keys(sd)).some(function (Sd) { return Hd(Sd) && Bd(Sd).visivel !== false; });
-if (Nd) Object.keys(td).concat(Object.keys(ud)).filter(function (Sd, Td, Ud) { return Ud.indexOf(Sd) === Td && Ld(Sd); }).forEach(function (Sd) {
-var Td = Zb(Yb(rd, Bd(Sd).corte, md), rd);
-if (td[Sd]) Dd += '<path d="' + td[Sd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Sd) + '" stroke-width="' + Td + '" ' + ka + ' style="stroke:#6b7280;' + Md + ';pointer-events:none"/>';
-if (ud[Sd]) Dd += '<path d="' + ud[Sd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Sd) + '" stroke-width="' + Td + '" ' + ka + ' style="stroke:#6b7280;' + Md + ';pointer-events:none"/>';
+var Od = function (Vd) { var Wd = Ed(Vd); return Vd.indexOf("|fundo:") >= 0 && !(Wd && Wd.visivel === false); };
+var Pd = "stroke-dasharray:" + ia(1.2 * pd.escala / 1000 * 2) + " " + ia(0.8 * pd.escala / 1000 * 2);
+var Qd = !od.detalhe && Object.keys(wd).concat(Object.keys(vd)).some(function (Vd) { return Kd(Vd) && Ed(Vd).visivel !== false; });
+if (Qd) Object.keys(wd).concat(Object.keys(xd)).filter(function (Vd, Wd, Xd) { return Xd.indexOf(Vd) === Wd && Od(Vd); }).forEach(function (Vd) {
+var Wd = Zb(Yb(ud, Ed(Vd).corte, pd), ud);
+if (wd[Vd]) Gd += '<path d="' + wd[Vd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Vd) + '" stroke-width="' + Wd + '" ' + ka + ' style="stroke:#6b7280;' + Pd + ';pointer-events:none"/>';
+if (xd[Vd]) Gd += '<path d="' + xd[Vd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Vd) + '" stroke-width="' + Wd + '" ' + ka + ' style="stroke:#6b7280;' + Pd + ';pointer-events:none"/>';
 });
-if (Nd) Object.keys(sd).filter(Ld).forEach(function (Sd) {
-var Td = Bd(Sd), Ud = Zb(Yb(rd, Td.proj, md), rd);
-Dd += '<path d="' + sd[Sd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Sd) + '" stroke-width="' + Ud + '" ' + ka + ' style="stroke:#6b7280;' + Md + ';pointer-events:none"/>';
+if (Qd) Object.keys(vd).filter(Od).forEach(function (Vd) {
+var Wd = Ed(Vd), Xd = Zb(Yb(ud, Wd.proj, pd), ud);
+Gd += '<path d="' + vd[Vd] + '" fill="none" class="d2-p6-sobre-louca" data-cat="' + ha(Vd) + '" stroke-width="' + Xd + '" ' + ka + ' style="stroke:#6b7280;' + Pd + ';pointer-events:none"/>';
 });
-var Od = "";
-var Pd = !!(ld.blocos && ld.blocos.length), Qd = !!(ld.wf && ld.wf.length);
-var Rd = ld.tipo === "corte" && !!(ld.alvMontagem && ld.alvMontagem.corte && ld.alvMontagem.corte.length);
-if ((((Pd || Qd) && ld.tipo === "planta") || Rd) && !md.convencao) {
-Od = Dd.slice(Ed); Dd = Dd.slice(0, Ed);
-if (Pd || i[md.parede]) Object.keys(td).sort().forEach(function (Sd) {
-var Td = Bd(Sd); if (Hd(Sd) || Td.visivel === false || Td.oculto || !/column|pilar/i.test(Sd)) return;
-var Ud = q(md, "concreto", Td.meioTom);
-var Vd = Yb(rd, Td.corte, md); if (Ud) Vd = Math.min(0.25, Vd);
-Od += '<path d="' + td[Sd] + '" fill="' + (Ud && Td.preench === "concreto" ? Ud.cor : "#8d8d8d") + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + ha(Sd) + '" ' + (Ud ? 'data-mm="' + Vd + '" ' : "") + 'stroke-width="' + Zb(Vd, rd) + '" ' + ka + ' style="stroke:' + fc(Td) + '"/>';
+var Rd = "";
+var Sd = !!(od.blocos && od.blocos.length), Td = !!(od.wf && od.wf.length);
+var Ud = od.tipo === "corte" && !!(od.alvMontagem && od.alvMontagem.corte && od.alvMontagem.corte.length);
+if ((((Sd || Td) && od.tipo === "planta") || Ud) && !pd.convencao) {
+Rd = Gd.slice(Hd); Gd = Gd.slice(0, Hd);
+if (Sd || i[pd.parede]) Object.keys(wd).sort().forEach(function (Vd) {
+var Wd = Ed(Vd); if (Kd(Vd) || Wd.visivel === false || Wd.oculto || !/column|pilar/i.test(Vd)) return;
+var Xd = q(pd, "concreto", Wd.meioTom);
+var Yd = Yb(ud, Wd.corte, pd); if (Xd) Yd = Math.min(0.25, Yd);
+Rd += '<path d="' + wd[Vd] + '" fill="' + (Xd && Wd.preench === "concreto" ? Xd.cor : "#8d8d8d") + '" fill-rule="evenodd" class="d2-corte d2-p6-c" data-cat="' + ha(Vd) + '" ' + (Xd ? 'data-mm="' + Yd + '" ' : "") + 'stroke-width="' + Zb(Yd, ud) + '" ' + ka + ' style="stroke:' + fc(Wd) + '"/>';
 });
 }
-return { defs: wd, corpo: '<g class="d2-p6">' + Dd + "</g>", cima: Od };
+return { defs: zd, corpo: '<g class="d2-p6">' + Gd + "</g>", cima: Rd };
 }
-function qc(ld, md, nd, od) {
-var pd = 4 * md, qd = +ld.x, rd = +ld.y, sd = +(ld.dir && ld.dir[0]) || 0, td = +(ld.dir && ld.dir[1]) || 1, ud = Math.sqrt(sd * sd + td * td) || 1; sd /= ud; td /= ud;
-var vd = -td, wd = sd, xd = [qd + sd * pd * 1.75, rd + td * pd * 1.75], yd = [qd + vd * pd * 0.98 + sd * pd * 0.2, rd + wd * pd * 0.98 + td * pd * 0.2], zd = [qd - vd * pd * 0.98 + sd * pd * 0.2, rd - wd * pd * 0.98 + td * pd * 0.2];
-return '<g class="d2-p6-elev" data-d2-vista="' + ha(ld.id) + '">' +
-'<path d="M' + ia(yd[0]) + " " + ia(yd[1]) + "L" + ia(xd[0]) + " " + ia(xd[1]) + "L" + ia(zd[0]) + " " + ia(zd[1]) + 'Z" class="d2-marca-seta"/>' +
-'<circle cx="' + ia(qd) + '" cy="' + ia(rd) + '" r="' + ia(pd) + '" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-marca-circ"/>' +
-pa(qd, rd + X(od, 1.1, 3) * md, W(od, 3) * md, ha(ld.rotulo || ""), "d2-marca-tx", "middle") + "</g>";
+function qc(od, pd, qd, rd) {
+var sd = 4 * pd, td = +od.x, ud = +od.y, vd = +(od.dir && od.dir[0]) || 0, wd = +(od.dir && od.dir[1]) || 1, xd = Math.sqrt(vd * vd + wd * wd) || 1; vd /= xd; wd /= xd;
+var yd = -wd, zd = vd, Ad = [td + vd * sd * 1.75, ud + wd * sd * 1.75], Bd = [td + yd * sd * 0.98 + vd * sd * 0.2, ud + zd * sd * 0.98 + wd * sd * 0.2], Cd = [td - yd * sd * 0.98 + vd * sd * 0.2, ud - zd * sd * 0.98 + wd * sd * 0.2];
+return '<g class="d2-p6-elev" data-d2-vista="' + ha(od.id) + '">' +
+'<path d="M' + ia(Bd[0]) + " " + ia(Bd[1]) + "L" + ia(Ad[0]) + " " + ia(Ad[1]) + "L" + ia(Cd[0]) + " " + ia(Cd[1]) + 'Z" class="d2-marca-seta"/>' +
+'<circle cx="' + ia(td) + '" cy="' + ia(ud) + '" r="' + ia(sd) + '" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-marca-circ"/>' +
+pa(td, ud + X(rd, 1.1, 3) * pd, W(rd, 3) * pd, ha(od.rotulo || ""), "d2-marca-tx", "middle") + "</g>";
 }
-function rc(ld, md, nd, od) {
-var pd = Math.min(ld.x0, ld.x1), qd = Math.max(ld.x0, ld.x1), rd = Math.min(ld.y0, ld.y1), sd = Math.max(ld.y0, ld.y1), td = Math.min(2.5 * md, (qd - pd) / 4, (sd - rd) / 4), ud = (od && od.letraMin ? 5 : 3.5) * md;
-var vd = qd + 7 * md, wd = rd - 7 * md, xd = ld.forma === "circulo" && ld.circ && ld.circ.r > 0 ? ld.circ : null, yd = "";
-if (xd) {
-var zd = 0.7071, Ad = xd.cx + xd.r * zd, Bd = xd.cy - xd.r * zd;
-vd = Ad + 7 * md * zd; wd = Bd - 7 * md * zd;
-yd += '<circle cx="' + ia(xd.cx) + '" cy="' + ia(xd.cy) + '" r="' + ia(xd.r) + '" fill="none" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
-'<line x1="' + ia(Ad) + '" y1="' + ia(Bd) + '" x2="' + ia(vd - ud * zd) + '" y2="' + ia(wd + ud * zd) + '" stroke-width="' + nd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>';
+function rc(od, pd, qd, rd) {
+var sd = Math.min(od.x0, od.x1), td = Math.max(od.x0, od.x1), ud = Math.min(od.y0, od.y1), vd = Math.max(od.y0, od.y1), wd = Math.min(2.5 * pd, (td - sd) / 4, (vd - ud) / 4), xd = (rd && rd.letraMin ? 5 : 3.5) * pd;
+var yd = td + 7 * pd, zd = ud - 7 * pd, Ad = od.forma === "circulo" && od.circ && od.circ.r > 0 ? od.circ : null, Bd = "";
+if (Ad) {
+var Cd = 0.7071, Dd = Ad.cx + Ad.r * Cd, Ed = Ad.cy - Ad.r * Cd;
+yd = Dd + 7 * pd * Cd; zd = Ed - 7 * pd * Cd;
+Bd += '<circle cx="' + ia(Ad.cx) + '" cy="' + ia(Ad.cy) + '" r="' + ia(Ad.r) + '" fill="none" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
+'<line x1="' + ia(Dd) + '" y1="' + ia(Ed) + '" x2="' + ia(yd - xd * Cd) + '" y2="' + ia(zd + xd * Cd) + '" stroke-width="' + qd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>';
 } else {
-yd += '<rect x="' + ia(pd) + '" y="' + ia(rd) + '" width="' + ia(qd - pd) + '" height="' + ia(sd - rd) + '" rx="' + ia(td) + '" ry="' + ia(td) + '" fill="none" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
-'<line x1="' + ia(qd) + '" y1="' + ia(rd) + '" x2="' + ia(vd - ud * 0.7071) + '" y2="' + ia(wd + ud * 0.7071) + '" stroke-width="' + nd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>';
+Bd += '<rect x="' + ia(sd) + '" y="' + ia(ud) + '" width="' + ia(td - sd) + '" height="' + ia(vd - ud) + '" rx="' + ia(wd) + '" ry="' + ia(wd) + '" fill="none" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
+'<line x1="' + ia(td) + '" y1="' + ia(ud) + '" x2="' + ia(yd - xd * 0.7071) + '" y2="' + ia(zd + xd * 0.7071) + '" stroke-width="' + qd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>';
 }
-yd += '<circle cx="' + ia(vd) + '" cy="' + ia(wd) + '" r="' + ia(ud) + '" stroke-width="' + nd.marca + '" ' + ka + ' class="d2-marca-circ"/>';
-if (ld.folha) {
-yd += '<line x1="' + ia(vd - ud) + '" y1="' + ia(wd) + '" x2="' + ia(vd + ud) + '" y2="' + ia(wd) + '" stroke-width="' + nd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
-pa(vd, wd - (od && od.letraMin ? 0.8 : 0.5) * md, W(od, 2.2) * md, ha(ld.rotulo || ""), "d2-marca-tx", "middle") + pa(vd, wd + (od && od.letraMin ? 0.8 + od.letraMin * 0.716 : 2.4) * md, W(od, 1.8) * md, ha(ld.folha), "d2-marca-tx", "middle");
-} else yd += pa(vd, wd + X(od, 1.0, 2.8) * md, W(od, 2.8) * md, ha(ld.rotulo || ""), "d2-marca-tx", "middle");
-return '<g class="d2-p6-chamada' + (xd ? " d2-p6-chamada-circ" : "") + '" data-d2-vista="' + ha(ld.id) + '">' + yd + "</g>";
+Bd += '<circle cx="' + ia(yd) + '" cy="' + ia(zd) + '" r="' + ia(xd) + '" stroke-width="' + qd.marca + '" ' + ka + ' class="d2-marca-circ"/>';
+if (od.folha) {
+Bd += '<line x1="' + ia(yd - xd) + '" y1="' + ia(zd) + '" x2="' + ia(yd + xd) + '" y2="' + ia(zd) + '" stroke-width="' + qd.cota + '" ' + ka + ' class="d2-p6-chamada-l"/>' +
+pa(yd, zd - (rd && rd.letraMin ? 0.8 : 0.5) * pd, W(rd, 2.2) * pd, ha(od.rotulo || ""), "d2-marca-tx", "middle") + pa(yd, zd + (rd && rd.letraMin ? 0.8 + rd.letraMin * 0.716 : 2.4) * pd, W(rd, 1.8) * pd, ha(od.folha), "d2-marca-tx", "middle");
+} else Bd += pa(yd, zd + X(rd, 1.0, 2.8) * pd, W(rd, 2.8) * pd, ha(od.rotulo || ""), "d2-marca-tx", "middle");
+return '<g class="d2-p6-chamada' + (Ad ? " d2-p6-chamada-circ" : "") + '" data-d2-vista="' + ha(od.id) + '">' + Bd + "</g>";
 }
-function sc(ld, md, nd) {
-var od = md.escala / 1000, pd = "";
-(ld || []).forEach(function (qd) {
-if (!qd) return;
-if (qd.tipo === "elevacao") pd += qc(qd, od, nd, md);
-else if (qd.tipo === "chamada") pd += rc(qd, od, nd, md);
-else if (qd.tipo === "corte" && qd.a && qd.b) pd += ua(qd, md, nd).replace('data-d2-corte="', 'data-d2-vista="');
-else if (qd.tipo === "recorte") pd += '<rect x="' + ia(Math.min(qd.x0, qd.x1)) + '" y="' + ia(Math.min(qd.y0, qd.y1)) + '" width="' + ia(Math.abs(qd.x1 - qd.x0)) + '" height="' + ia(Math.abs(qd.y1 - qd.y0)) +
-'" fill="none" stroke-width="' + nd.cota + '" ' + ka + oa([4, 1.5], od) + ' class="d2-p6-recorte"/>';
+function sc(od, pd, qd) {
+var rd = pd.escala / 1000, sd = "";
+(od || []).forEach(function (td) {
+if (!td) return;
+if (td.tipo === "elevacao") sd += qc(td, rd, qd, pd);
+else if (td.tipo === "chamada") sd += rc(td, rd, qd, pd);
+else if (td.tipo === "corte" && td.a && td.b) sd += ua(td, pd, qd).replace('data-d2-corte="', 'data-d2-vista="');
+else if (td.tipo === "recorte") sd += '<rect x="' + ia(Math.min(td.x0, td.x1)) + '" y="' + ia(Math.min(td.y0, td.y1)) + '" width="' + ia(Math.abs(td.x1 - td.x0)) + '" height="' + ia(Math.abs(td.y1 - td.y0)) +
+'" fill="none" stroke-width="' + qd.cota + '" ' + ka + oa([4, 1.5], rd) + ' class="d2-p6-recorte"/>';
 });
-return '<g class="d2-p6-marcas">' + pd + "</g>";
+return '<g class="d2-p6-marcas">' + sd + "</g>";
 }
-function tc(ld, md, nd) {
-var od = { x0: md.x, y0: md.y, x1: md.x + md.w, y1: md.y + md.h }, pd = 9 * nd;
-function qd(rd, sd, td) { if (!isFinite(rd) || !isFinite(sd)) return; if (rd - td < od.x0) od.x0 = rd - td; if (rd + td > od.x1) od.x1 = rd + td; if (sd - td < od.y0) od.y0 = sd - td; if (sd + td > od.y1) od.y1 = sd + td; }
-(ld || []).forEach(function (rd) {
-if (!rd) return;
-if (rd.tipo === "elevacao") qd(+rd.x, +rd.y, pd);
-else if (rd.tipo === "chamada") { if (rd.forma === "circulo" && rd.circ) qd(rd.circ.cx + rd.circ.r * 0.7071 + 5 * nd, rd.circ.cy - rd.circ.r * 0.7071 - 5 * nd, 5 * nd); else qd(Math.max(rd.x0, rd.x1) + 7 * nd, Math.min(rd.y0, rd.y1) - 7 * nd, 5 * nd); qd(rd.x0, rd.y0, 0); qd(rd.x1, rd.y1, 0); }
-else if (rd.tipo === "corte" && rd.a && rd.b) { qd(rd.a[0], rd.a[1], pd); qd(rd.b[0], rd.b[1], pd); }
-else if (rd.tipo === "recorte") { qd(rd.x0, rd.y0, nd); qd(rd.x1, rd.y1, nd); }
+function tc(od, pd, qd) {
+var rd = { x0: pd.x, y0: pd.y, x1: pd.x + pd.w, y1: pd.y + pd.h }, sd = 9 * qd;
+function td(ud, vd, wd) { if (!isFinite(ud) || !isFinite(vd)) return; if (ud - wd < rd.x0) rd.x0 = ud - wd; if (ud + wd > rd.x1) rd.x1 = ud + wd; if (vd - wd < rd.y0) rd.y0 = vd - wd; if (vd + wd > rd.y1) rd.y1 = vd + wd; }
+(od || []).forEach(function (ud) {
+if (!ud) return;
+if (ud.tipo === "elevacao") td(+ud.x, +ud.y, sd);
+else if (ud.tipo === "chamada") { if (ud.forma === "circulo" && ud.circ) td(ud.circ.cx + ud.circ.r * 0.7071 + 5 * qd, ud.circ.cy - ud.circ.r * 0.7071 - 5 * qd, 5 * qd); else td(Math.max(ud.x0, ud.x1) + 7 * qd, Math.min(ud.y0, ud.y1) - 7 * qd, 5 * qd); td(ud.x0, ud.y0, 0); td(ud.x1, ud.y1, 0); }
+else if (ud.tipo === "corte" && ud.a && ud.b) { td(ud.a[0], ud.a[1], sd); td(ud.b[0], ud.b[1], sd); }
+else if (ud.tipo === "recorte") { td(ud.x0, ud.y0, qd); td(ud.x1, ud.y1, qd); }
 });
-return { x: od.x0, y: od.y0, w: od.x1 - od.x0, h: od.y1 - od.y0 };
+return { x: rd.x0, y: rd.y0, w: rd.x1 - rd.x0, h: rd.y1 - rd.y0 };
 }
 var uc = { IFCBEAM: 1, IFCMEMBER: 1, IFCCOLUMN: 1, IFCSTAIR: 1, IFCSTAIRFLIGHT: 1, IFCRAMP: 1, IFCRAMPFLIGHT: 1, IFCRAILING: 1 };
 var vc = { IFCPLATE: 1, IFCBUILDINGELEMENTPROXY: 1, IFCELEMENTASSEMBLY: 1, "": 1 };
@@ -1860,296 +1868,316 @@ var Ec = 3;
 var Fc = { IFCSLAB: "laje", IFCROOF: "cobertura", IFCWINDOW: "janela" };
 var Gc = {
 laje: { cor: "#000000", traco: [2.38, 1.59], dxf: "PROJECAO", rotulo: "Projeção da laje superior" },
-cobertura: { cor: "#000000", traco: [6, 2.5, 1, 2.5], dxf: "TRACO-PONTO", rotulo: "Projeção da cobertura", seta: "PROJEÇÃO DA COBERTURA" },
-janela: { cor: "#000000", traco: [2, 1.2], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true }
+cobertura: { cor: "#000000", traco: [2.38, 1.59], dxf: "PROJECAO", rotulo: "Projeção da cobertura", seta: "PROJEÇÃO DA COBERTURA" },
+janela: { cor: "#000000", traco: [2.38, 1.59], dxf: "PROJECAO", rotulo: "Projeção da janela", texto: "PROJEÇÃO DA JANELA", retangulo: true },
+bancada: { cor: "#000000", traco: [2.38, 1.59], dxf: "PROJECAO", rotulo: "Projeção da bancada", texto: "BANCADA" }
 };
-var Hc = 0.6;
-function Ic(ld) { return Fc[String(ld || "").toUpperCase()] || null; }
-function Jc(ld, md, nd, od) {
-var pd = Lc(ld), qd = null; if (!pd.on) return null;
-md = +md || 0;
-(od || []).forEach(function (rd) { var sd = rd ? +rd.y : NaN; if (isFinite(sd) && sd > md + 0.05 && (qd == null || sd < qd)) qd = sd; });
-if (qd == null) return 1e6;
-qd += Hc;
-return qd > nd + 0.01 ? Math.round(qd * 10000) / 10000 : null;
+var Hc = { so: "Só cobertura e bancada", todas: "Todas (viga, laje, janela)" };
+function Ic(od, pd, qd) {
+if (qd === "todas" || /^estrutur|^metal/.test(String(pd || ""))) return od || [];
+return (od || []).filter(function (rd) { return rd && (rd.cat === "cobertura" || rd.cat === "bancada"); });
 }
-function Kc(ld) {
-var md = {}; (ld || []).forEach(function (nd) { if (nd && nd.cat && Gc[nd.cat]) md[nd.cat] = 1; });
-return ["laje", "cobertura", "janela"].filter(function (nd) { return md[nd]; });
+function Jc(od, pd) {
+var qd = []; (pd || []).forEach(function (ud) { qd.push([ud[0], ud[1]], [ud[2], ud[3]]); });
+var rd = qd.length > 2 ? Wc({ u: od, t: "IFCFURNISHINGELEMENT", pts: qd, cat: "bancada" }) : null; if (!rd || !rd.pts || rd.pts.length < 3) return null;
+function sd(ud, vd) {
+for (var wd = 0; wd < rd.pts.length; wd++) {
+var xd = rd.pts[wd], yd = rd.pts[(wd + 1) % rd.pts.length], zd = yd[0] - xd[0], Ad = yd[1] - xd[1], Bd = zd * zd + Ad * Ad || 1e-9, Cd = Math.max(0, Math.min(1, ((ud - xd[0]) * zd + (vd - xd[1]) * Ad) / Bd)), Dd = xd[0] + Cd * zd - ud, Ed = xd[1] + Cd * Ad - vd;
+if (Dd * Dd + Ed * Ed < 0.03 * 0.03) return true;
 }
-function Lc(ld) {
-ld = ld || {};
-var md = +ld.altura;
-return { on: ld.on !== false && ld.on !== "false" && ld.on !== 0,
-modo: wc[ld.modo] ? ld.modo : "nivel",
-altura: isFinite(md) && md > 0 ? Math.max(0.2, Math.min(50, Math.round(md * 1000) / 1000)) : Ec,
-rotulo: xc[ld.rotulo] ? ld.rotulo : "fundo" };
-}
-function Mc(ld, md, nd, od) {
-var pd = Lc(ld), qd = null; if (!pd.on) return null;
-md = +md || 0;
-if (pd.modo === "altura") qd = md + pd.altura;
-else {
-(od || []).forEach(function (rd) { var sd = rd ? +rd.y : NaN; if (isFinite(sd) && sd > md + 0.05 && (qd == null || sd < qd)) qd = sd; });
-if (qd == null) qd = md + Ec;
-}
-return qd > nd + 0.01 ? Math.round(qd * 10000) / 10000 : null;
-}
-function Nc(ld, md, nd, od) {
-var pd = 0.005;
-if (ld <= nd + pd && md >= nd - pd) return "cortado";
-if (md < nd) return "abaixo";
-if (od != null && ld < od - pd) return "acima";
-return "fora";
-}
-function Oc(ld, md, nd) {
-var od = String(ld || "").toUpperCase();
-md = +md || 0; nd = +nd || 0;
-if (Math.max(md, nd) < 0.05) return false;
-if (uc[od]) return true;
-if (vc[od]) return od === "IFCPLATE" ? md >= 1.0 : (md >= 1.0 && md >= 3 * nd);
 return false;
 }
-function Pc(ld) { var md = String(ld || "").toUpperCase(); return !!(uc[md] || vc[md]); }
-function Qc(ld) {
-var md = (ld || []).filter(function (td) { return td && isFinite(td[0]) && isFinite(td[1]); }).map(function (td) { return [td[0], td[1]]; });
-md.sort(function (td, ud) { return td[0] - ud[0] || td[1] - ud[1]; });
-var nd = [];
-md.forEach(function (td) { if (!nd.length || Math.abs(nd[nd.length - 1][0] - td[0]) > 1e-9 || Math.abs(nd[nd.length - 1][1] - td[1]) > 1e-9) nd.push(td); });
-if (nd.length < 3) return nd;
-function od(td, ud, vd) { return (ud[0] - td[0]) * (vd[1] - td[1]) - (ud[1] - td[1]) * (vd[0] - td[0]); }
-var pd = [], qd = [];
-nd.forEach(function (td) { while (pd.length >= 2 && od(pd[pd.length - 2], pd[pd.length - 1], td) <= 1e-12) pd.pop(); pd.push(td); });
-for (var rd = nd.length - 1; rd >= 0; rd--) { var sd = nd[rd]; while (qd.length >= 2 && od(qd[qd.length - 2], qd[qd.length - 1], sd) <= 1e-12) qd.pop(); qd.push(sd); }
-pd.pop(); qd.pop();
-return pd.concat(qd);
+var td = []; pd.forEach(function (ud, vd) { if (sd(ud[0], ud[1]) && sd(ud[2], ud[3]) && sd((ud[0] + ud[2]) / 2, (ud[1] + ud[3]) / 2)) td.push(vd); });
+return { item: rd, tira: td };
 }
-function Rc(ld) { var md = 0, nd = (ld || []).length; for (var od = 0, pd = nd - 1; od < nd; pd = od++) md += (ld[pd][0] + ld[od][0]) * (ld[pd][1] - ld[od][1]); return Math.abs(md / 2); }
-function Sc(ld) {
-if (!ld || !ld.length) return null;
-if (ld.length < 3) {
-var md = ld[0], nd = ld[ld.length - 1], od = nd[0] - md[0], pd = nd[1] - md[1], qd = Math.sqrt(od * od + pd * pd);
-return { cx: (md[0] + nd[0]) / 2, cy: (md[1] + nd[1]) / 2, ux: qd > 1e-9 ? od / qd : 1, uy: qd > 1e-9 ? pd / qd : 0, L: qd, W: 0 };
+var Kc = 0.6;
+function Lc(od) { return Fc[String(od || "").toUpperCase()] || null; }
+function Mc(od, pd, qd, rd) {
+var sd = Oc(od), td = null; if (!sd.on) return null;
+pd = +pd || 0;
+(rd || []).forEach(function (ud) { var vd = ud ? +ud.y : NaN; if (isFinite(vd) && vd > pd + 0.05 && (td == null || vd < td)) td = vd; });
+if (td == null) return 1e6;
+td += Kc;
+return td > qd + 0.01 ? Math.round(td * 10000) / 10000 : null;
 }
-var rd = null;
-for (var sd = 0; sd < ld.length; sd++) {
-var td = ld[sd], ud = ld[(sd + 1) % ld.length], vd = ud[0] - td[0], wd = ud[1] - td[1], xd = Math.sqrt(vd * vd + wd * wd);
-if (xd < 1e-9) continue;
-var yd = vd / xd, zd = wd / xd, Ad = Infinity, Bd = -Infinity, Cd = Infinity, Dd = -Infinity;
-ld.forEach(function (Hd) { var Id = Hd[0] * yd + Hd[1] * zd, Jd = -Hd[0] * zd + Hd[1] * yd; if (Id < Ad) Ad = Id; if (Id > Bd) Bd = Id; if (Jd < Cd) Cd = Jd; if (Jd > Dd) Dd = Jd; });
-var Ed = (Bd - Ad) * (Dd - Cd);
-if (!rd || Ed < rd.A - 1e-12) rd = { A: Ed, ux: yd, uy: zd, s: (Ad + Bd) / 2, t: (Cd + Dd) / 2, Ls: Bd - Ad, Lt: Dd - Cd };
+function Nc(od) {
+var pd = {}; (od || []).forEach(function (qd) { if (qd && qd.cat && Gc[qd.cat]) pd[qd.cat] = 1; });
+return ["laje", "cobertura", "janela", "bancada"].filter(function (qd) { return pd[qd]; });
 }
-if (!rd) return null;
-var Fd = rd.s * rd.ux - rd.t * rd.uy, Gd = rd.s * rd.uy + rd.t * rd.ux;
-if (rd.Lt > rd.Ls) return { cx: Fd, cy: Gd, ux: -rd.uy, uy: rd.ux, L: rd.Lt, W: rd.Ls };
-return { cx: Fd, cy: Gd, ux: rd.ux, uy: rd.uy, L: rd.Ls, W: rd.Lt };
+function Oc(od) {
+od = od || {};
+var pd = +od.altura, qd = { on: od.on !== false && od.on !== "false" && od.on !== 0,
+modo: wc[od.modo] ? od.modo : "nivel",
+altura: isFinite(pd) && pd > 0 ? Math.max(0.2, Math.min(50, Math.round(pd * 1000) / 1000)) : Ec,
+rotulo: xc[od.rotulo] ? od.rotulo : "fundo" };
+if (od.quais === "todas") qd.quais = "todas";
+return qd;
 }
-function Tc(ld) {
-if (!ld) return null;
-var md = Qc(ld.pts), nd = Sc(md); if (!nd) return null;
-var od = ld.cat && Gc[ld.cat] ? ld.cat : null;
-if ((ld.forcar || od) ? Math.max(nd.L, nd.W) < 0.05 : !Oc(ld.t, nd.L, nd.W)) return null;
-var pd = { u: String(ld.u || ""), t: String(ld.t || ""), eixo: { cx: ia(nd.cx), cy: ia(nd.cy), ux: ia(nd.ux), uy: ia(nd.uy), L: ia(nd.L), W: ia(nd.W) },
-fundo: Math.round((+ld.fundo || 0) * 1000) / 1000, topo: Math.round((+ld.topo || 0) * 1000) / 1000, marca: String(ld.marca || "").slice(0, 24) };
-if (od) {
-pd.cat = od; pd.marca = "";
-if (ld.segs && ld.segs.length && !Gc[od].retangulo) pd.segs = ld.segs.map(function (sd) { return [ia(sd[0]), ia(sd[1]), ia(sd[2]), ia(sd[3])]; });
-else pd.pts = md.map(function (sd) { return [ia(sd[0]), ia(sd[1])]; });
-return pd;
+function Pc(od, pd, qd, rd) {
+var sd = Oc(od), td = null; if (!sd.on) return null;
+pd = +pd || 0;
+if (sd.modo === "altura") td = pd + sd.altura;
+else {
+(rd || []).forEach(function (ud) { var vd = ud ? +ud.y : NaN; if (isFinite(vd) && vd > pd + 0.05 && (td == null || vd < td)) td = vd; });
+if (td == null) td = pd + Ec;
 }
-var qd = Rc(md), rd = +ld.areaBaixo || 0;
-if (ld.segs && ld.segs.length && rd > 1e-6 && qd > rd * 1.15) pd.segs = ld.segs.map(function (sd) { return [ia(sd[0]), ia(sd[1]), ia(sd[2]), ia(sd[3])]; });
-else pd.pts = md.map(function (sd) { return [ia(sd[0]), ia(sd[1])]; });
-return pd;
+return td > qd + 0.01 ? Math.round(td * 10000) / 10000 : null;
 }
-function Uc(ld, md) {
-md = md || {}; var nd = Math.floor((ld || []).length / 6); if (!nd) return [];
-var od = Infinity, pd = Infinity, qd = -Infinity, rd = -Infinity, sd;
-for (sd = 0; sd < nd * 6; sd += 2) { var td = ld[sd], ud = ld[sd + 1]; if (td < od) od = td; if (td > qd) qd = td; if (ud < pd) pd = ud; if (ud > rd) rd = ud; }
-var vd = Math.max(qd - od, rd - pd); if (!(vd > 1e-6)) return [];
-var wd = Math.max(+md.celula || 0.02, vd / (+md.maxCelulas || 1200));
-var xd = Math.max(0, Math.round((md.abrir != null ? +md.abrir : 0) / wd)), yd = xd + 2;
-od -= wd * yd; pd -= wd * yd; var zd = Math.ceil((qd - od) / wd) + yd + 2, Ad = Math.ceil((rd - pd) / wd) + yd + 2, Bd = new Uint8Array(zd * Ad);
-for (var Cd = 0; Cd < nd; Cd++) {
-var Dd = Cd * 6, Ed = [[ld[Dd], ld[Dd + 1]], [ld[Dd + 2], ld[Dd + 3]], [ld[Dd + 4], ld[Dd + 5]]];
-var Fd = Math.min(Ed[0][1], Ed[1][1], Ed[2][1]), Gd = Math.max(Ed[0][1], Ed[1][1], Ed[2][1]);
-var Hd = Math.max(0, Math.ceil((Fd - pd) / wd - 0.5)), Id = Math.min(Ad - 1, Math.floor((Gd - pd) / wd - 0.5));
-for (var Jd = Hd; Jd <= Id; Jd++) {
-var Kd = pd + (Jd + 0.5) * wd, Ld = Infinity, Md = -Infinity;
-for (var Nd = 0; Nd < 3; Nd++) {
-var Od = Ed[Nd], Pd = Ed[(Nd + 1) % 3];
-if ((Od[1] <= Kd && Pd[1] >= Kd) || (Pd[1] <= Kd && Od[1] >= Kd)) {
-if (Math.abs(Pd[1] - Od[1]) < 1e-12) { Ld = Math.min(Ld, Od[0], Pd[0]); Md = Math.max(Md, Od[0], Pd[0]); }
-else { var Qd = Od[0] + (Kd - Od[1]) * (Pd[0] - Od[0]) / (Pd[1] - Od[1]); if (Qd < Ld) Ld = Qd; if (Qd > Md) Md = Qd; }
+function Qc(od, pd, qd, rd) {
+var sd = 0.005;
+if (od <= qd + sd && pd >= qd - sd) return "cortado";
+if (pd < qd) return "abaixo";
+if (rd != null && od < rd - sd) return "acima";
+return "fora";
 }
+function Rc(od, pd, qd) {
+var rd = String(od || "").toUpperCase();
+pd = +pd || 0; qd = +qd || 0;
+if (Math.max(pd, qd) < 0.05) return false;
+if (uc[rd]) return true;
+if (vc[rd]) return rd === "IFCPLATE" ? pd >= 1.0 : (pd >= 1.0 && pd >= 3 * qd);
+return false;
 }
-if (Md < Ld) continue;
-var Rd = Math.max(0, Math.ceil((Ld - od) / wd - 0.5)), Sd = Math.min(zd - 1, Math.floor((Md - od) / wd - 0.5));
-for (var Td = Rd; Td <= Sd; Td++) Bd[Jd * zd + Td] = 1;
+function Sc(od) { var pd = String(od || "").toUpperCase(); return !!(uc[pd] || vc[pd]); }
+function Tc(od) {
+var pd = (od || []).filter(function (wd) { return wd && isFinite(wd[0]) && isFinite(wd[1]); }).map(function (wd) { return [wd[0], wd[1]]; });
+pd.sort(function (wd, xd) { return wd[0] - xd[0] || wd[1] - xd[1]; });
+var qd = [];
+pd.forEach(function (wd) { if (!qd.length || Math.abs(qd[qd.length - 1][0] - wd[0]) > 1e-9 || Math.abs(qd[qd.length - 1][1] - wd[1]) > 1e-9) qd.push(wd); });
+if (qd.length < 3) return qd;
+function rd(wd, xd, yd) { return (xd[0] - wd[0]) * (yd[1] - wd[1]) - (xd[1] - wd[1]) * (yd[0] - wd[0]); }
+var sd = [], td = [];
+qd.forEach(function (wd) { while (sd.length >= 2 && rd(sd[sd.length - 2], sd[sd.length - 1], wd) <= 1e-12) sd.pop(); sd.push(wd); });
+for (var ud = qd.length - 1; ud >= 0; ud--) { var vd = qd[ud]; while (td.length >= 2 && rd(td[td.length - 2], td[td.length - 1], vd) <= 1e-12) td.pop(); td.push(vd); }
+sd.pop(); td.pop();
+return sd.concat(td);
 }
+function Uc(od) { var pd = 0, qd = (od || []).length; for (var rd = 0, sd = qd - 1; rd < qd; sd = rd++) pd += (od[sd][0] + od[rd][0]) * (od[sd][1] - od[rd][1]); return Math.abs(pd / 2); }
+function Vc(od) {
+if (!od || !od.length) return null;
+if (od.length < 3) {
+var pd = od[0], qd = od[od.length - 1], rd = qd[0] - pd[0], sd = qd[1] - pd[1], td = Math.sqrt(rd * rd + sd * sd);
+return { cx: (pd[0] + qd[0]) / 2, cy: (pd[1] + qd[1]) / 2, ux: td > 1e-9 ? rd / td : 1, uy: td > 1e-9 ? sd / td : 0, L: td, W: 0 };
 }
-if (xd > 0) {
-var Ud = new Uint8Array(zd * Ad), Vd, Wd, Xd, Yd, Zd = xd;
-var _d = function (he, ie, je, ke) {
-for (Xd = 0; Xd < Ad; Xd++) for (Wd = 0; Wd < zd; Wd++) {
-Yd = ke ? 1 : 0;
-for (Vd = -Zd; Vd <= Zd; Vd++) {
-var le = je ? Wd + Vd : Wd, me = je ? Xd : Xd + Vd, ne = (le < 0 || me < 0 || le >= zd || me >= Ad) ? 0 : he[me * zd + le];
-if (ke) { if (!ne) { Yd = 0; break; } } else if (ne) { Yd = 1; break; }
+var ud = null;
+for (var vd = 0; vd < od.length; vd++) {
+var wd = od[vd], xd = od[(vd + 1) % od.length], yd = xd[0] - wd[0], zd = xd[1] - wd[1], Ad = Math.sqrt(yd * yd + zd * zd);
+if (Ad < 1e-9) continue;
+var Bd = yd / Ad, Cd = zd / Ad, Dd = Infinity, Ed = -Infinity, Fd = Infinity, Gd = -Infinity;
+od.forEach(function (Kd) { var Ld = Kd[0] * Bd + Kd[1] * Cd, Md = -Kd[0] * Cd + Kd[1] * Bd; if (Ld < Dd) Dd = Ld; if (Ld > Ed) Ed = Ld; if (Md < Fd) Fd = Md; if (Md > Gd) Gd = Md; });
+var Hd = (Ed - Dd) * (Gd - Fd);
+if (!ud || Hd < ud.A - 1e-12) ud = { A: Hd, ux: Bd, uy: Cd, s: (Dd + Ed) / 2, t: (Fd + Gd) / 2, Ls: Ed - Dd, Lt: Gd - Fd };
 }
-ie[Xd * zd + Wd] = Yd;
+if (!ud) return null;
+var Id = ud.s * ud.ux - ud.t * ud.uy, Jd = ud.s * ud.uy + ud.t * ud.ux;
+if (ud.Lt > ud.Ls) return { cx: Id, cy: Jd, ux: -ud.uy, uy: ud.ux, L: ud.Lt, W: ud.Ls };
+return { cx: Id, cy: Jd, ux: ud.ux, uy: ud.uy, L: ud.Ls, W: ud.Lt };
 }
-};
-Zd = 1; _d(Bd, Ud, true, false); _d(Ud, Bd, false, false); _d(Bd, Ud, true, true); _d(Ud, Bd, false, true);
-Zd = xd;
-_d(Bd, Ud, true, true); _d(Ud, Bd, false, true);
-_d(Bd, Ud, true, false); _d(Ud, Bd, false, false);
-}
-function $d(he, ie) { return he >= 0 && ie >= 0 && he < zd && ie < Ad && Bd[ie * zd + he] === 1; }
-var ae = {}, be = function (he, ie) { return he + "," + ie; };
-function ce(he, ie, je, ke) { var le = be(he, ie); (ae[le] = ae[le] || []).push([je, ke]); }
-for (var de = 0; de < Ad; de++) for (var ee = 0; ee < zd; ee++) {
-if (!$d(ee, de)) continue;
-if (!$d(ee, de - 1)) ce(ee, de, ee + 1, de);
-if (!$d(ee + 1, de)) ce(ee + 1, de, ee + 1, de + 1);
-if (!$d(ee, de + 1)) ce(ee + 1, de + 1, ee, de + 1);
-if (!$d(ee - 1, de)) ce(ee, de + 1, ee, de);
-}
-var fe = [], ge = wd * (+md.tolCelulas || 1.5);
-Object.keys(ae).forEach(function (he) {
-while (ae[he] && ae[he].length) {
-var ie = he.split(",").map(Number), je = ie, ke = [], le = 0;
-do {
-ke.push([od + je[0] * wd, pd + je[1] * wd]);
-var me = ae[be(je[0], je[1])]; if (!me || !me.length) break;
-je = me.pop();
-} while ((je[0] !== ie[0] || je[1] !== ie[1]) && ++le < 2e6);
-Object.keys(ae).forEach(function (oe) { if (ae[oe] && !ae[oe].length) delete ae[oe]; });
-if (ke.length >= 4) { var ne = Vc(ke, ge); if (ne.length >= 3 && Math.abs(Rc(ne)) > wd * wd * 4) fe.push(ne); }
-}
-});
-fe.sort(function (he, ie) { return Math.abs(Rc(ie)) - Math.abs(Rc(he)); });
-return fe;
-}
-function Vc(ld, md) {
-var nd = ld.length, od = 0, pd = 0, qd = -1, rd;
-for (rd = 1; rd < nd; rd++) { var sd = Math.pow(ld[rd][0] - ld[0][0], 2) + Math.pow(ld[rd][1] - ld[0][1], 2); if (sd > qd) { qd = sd; pd = rd; } }
-function td(vd, wd, xd) {
-var yd = ld[vd], zd = ld[wd % nd], Ad = zd[0] - yd[0], Bd = zd[1] - yd[1], Cd = Math.sqrt(Ad * Ad + Bd * Bd) || 1e-12, Dd = -1, Ed = -1;
-for (var Fd = vd + 1; Fd < wd; Fd++) { var Gd = ld[Fd % nd], Hd = Math.abs((Gd[0] - yd[0]) * Bd - (Gd[1] - yd[1]) * Ad) / Cd; if (Hd > Ed) { Ed = Hd; Dd = Fd; } }
-if (Ed > md && Dd > 0) { td(vd, Dd, xd); td(Dd, wd, xd); } else xd.push(yd);
-}
-var ud = []; td(od, pd, ud); td(pd, nd, ud);
-return ud.map(function (vd) { return [ia(vd[0]), ia(vd[1])]; });
-}
-var Wc = [], Xc = { acertos: 0, erros: 0 };
-function Yc(ld, md, nd, od) {
-var pd = ld.length, qd = 5381, rd = 7919, sd, td;
-for (sd = 0; sd < pd; sd++) {
-td = Math.round(ld[sd] * 1e6) | 0;
-qd = (qd * 31 + td) | 0;
-rd = (rd * 1000003 + td + sd) | 0;
-}
-return pd + "|" + qd + "|" + rd + "|" + String(md) + "|" + (+nd) + "|" + (+od);
-}
-function Zc(ld, md) {
-if (!ld || !md || ld.length !== md.length) return false;
-for (var nd = 0; nd < ld.length; nd++) if (ld[nd] !== md[nd]) return false;
-return true;
-}
-function _c(ld, md, nd, od) {
-var pd = Yc(ld, md, nd, od), qd;
-for (qd = 0; qd < Wc.length; qd++) if (Wc[qd].ch === pd && Zc(Wc[qd].t, ld)) { Xc.acertos++; return Wc[qd].js === null ? null : JSON.parse(Wc[qd].js); }
-Xc.erros++;
-var rd = $c(ld, md, nd, od);
-Wc.push({ ch: pd, t: Array.prototype.slice.call(ld), js: rd ? JSON.stringify(rd) : null }); if (Wc.length > 4) Wc.shift();
-return rd;
-}
-function $c(ld, md, nd, od) {
-var pd = Uc(ld, { abrir: 0.10 }); if (!pd.length) return null;
-var qd = [], rd = [];
-pd.forEach(function (td) { for (var ud = 0; ud < td.length; ud++) { var vd = td[ud], wd = td[(ud + 1) % td.length]; qd.push([vd[0], vd[1], wd[0], wd[1]]); rd.push(vd); } });
-var sd = Tc({ u: md || "cobertura", t: "IFCROOF", pts: rd, segs: qd, fundo: nd, topo: od, cat: "cobertura" });
-if (sd) sd.lacos = pd.length;
+function Wc(od) {
+if (!od) return null;
+var pd = Tc(od.pts), qd = Vc(pd); if (!qd) return null;
+var rd = od.cat && Gc[od.cat] ? od.cat : null;
+if ((od.forcar || rd) ? Math.max(qd.L, qd.W) < 0.05 : !Rc(od.t, qd.L, qd.W)) return null;
+var sd = { u: String(od.u || ""), t: String(od.t || ""), eixo: { cx: ia(qd.cx), cy: ia(qd.cy), ux: ia(qd.ux), uy: ia(qd.uy), L: ia(qd.L), W: ia(qd.W) },
+fundo: Math.round((+od.fundo || 0) * 1000) / 1000, topo: Math.round((+od.topo || 0) * 1000) / 1000, marca: String(od.marca || "").slice(0, 24) };
+if (rd) {
+sd.cat = rd; sd.marca = "";
+if (od.segs && od.segs.length && !Gc[rd].retangulo) sd.segs = od.segs.map(function (vd) { return [ia(vd[0]), ia(vd[1]), ia(vd[2]), ia(vd[3])]; });
+else sd.pts = pd.map(function (vd) { return [ia(vd[0]), ia(vd[1])]; });
 return sd;
 }
-function ad(ld, md, nd, od, pd, qd) {
-var rd = ld.segs || [], sd = null, td = 0, ud = -1e9, vd = 0, wd = 0, xd = 0;
-rd.forEach(function (Vd) { vd += Vd[0]; wd += Vd[1]; xd++; });
-if (!xd) return ""; vd /= xd; wd /= xd;
-var yd = 0, zd = 0;
-rd.forEach(function (Vd) {
-var Wd = Math.sqrt(Math.pow(Vd[2] - Vd[0], 2) + Math.pow(Vd[3] - Vd[1], 2)); if (Wd < 6 * nd) return;
-var Xd = -(Vd[3] - Vd[1]) / Wd, Yd = (Vd[2] - Vd[0]) / Wd, Zd = (Vd[0] + Vd[2]) / 2, _d = (Vd[1] + Vd[3]) / 2;
-if ((Zd - vd) * Xd + (_d - wd) * Yd < 0) { Xd = -Xd; Yd = -Yd; }
-var $d = (Yd > 0.5 ? 2 : Xd > 0.5 ? 1 : 0) * 1e6 + Wd;
-if ($d > ud) { ud = $d; sd = Vd; td = Wd; yd = Xd; zd = Yd; }
+var td = Uc(pd), ud = +od.areaBaixo || 0;
+if (od.segs && od.segs.length && ud > 1e-6 && td > ud * 1.15) sd.segs = od.segs.map(function (vd) { return [ia(vd[0]), ia(vd[1]), ia(vd[2]), ia(vd[3])]; });
+else sd.pts = pd.map(function (vd) { return [ia(vd[0]), ia(vd[1])]; });
+return sd;
+}
+function Xc(od, pd) {
+pd = pd || {}; var qd = Math.floor((od || []).length / 6); if (!qd) return [];
+var rd = Infinity, sd = Infinity, td = -Infinity, ud = -Infinity, vd;
+for (vd = 0; vd < qd * 6; vd += 2) { var wd = od[vd], xd = od[vd + 1]; if (wd < rd) rd = wd; if (wd > td) td = wd; if (xd < sd) sd = xd; if (xd > ud) ud = xd; }
+var yd = Math.max(td - rd, ud - sd); if (!(yd > 1e-6)) return [];
+var zd = Math.max(+pd.celula || 0.02, yd / (+pd.maxCelulas || 1200));
+var Ad = Math.max(0, Math.round((pd.abrir != null ? +pd.abrir : 0) / zd)), Bd = Ad + 2;
+rd -= zd * Bd; sd -= zd * Bd; var Cd = Math.ceil((td - rd) / zd) + Bd + 2, Dd = Math.ceil((ud - sd) / zd) + Bd + 2, Ed = new Uint8Array(Cd * Dd);
+for (var Fd = 0; Fd < qd; Fd++) {
+var Gd = Fd * 6, Hd = [[od[Gd], od[Gd + 1]], [od[Gd + 2], od[Gd + 3]], [od[Gd + 4], od[Gd + 5]]];
+var Id = Math.min(Hd[0][1], Hd[1][1], Hd[2][1]), Jd = Math.max(Hd[0][1], Hd[1][1], Hd[2][1]);
+var Kd = Math.max(0, Math.ceil((Id - sd) / zd - 0.5)), Ld = Math.min(Dd - 1, Math.floor((Jd - sd) / zd - 0.5));
+for (var Md = Kd; Md <= Ld; Md++) {
+var Nd = sd + (Md + 0.5) * zd, Od = Infinity, Pd = -Infinity;
+for (var Qd = 0; Qd < 3; Qd++) {
+var Rd = Hd[Qd], Sd = Hd[(Qd + 1) % 3];
+if ((Rd[1] <= Nd && Sd[1] >= Nd) || (Sd[1] <= Nd && Rd[1] >= Nd)) {
+if (Math.abs(Sd[1] - Rd[1]) < 1e-12) { Od = Math.min(Od, Rd[0], Sd[0]); Pd = Math.max(Pd, Rd[0], Sd[0]); }
+else { var Td = Rd[0] + (Nd - Rd[1]) * (Sd[0] - Rd[0]) / (Sd[1] - Rd[1]); if (Td < Od) Od = Td; if (Td > Pd) Pd = Td; }
+}
+}
+if (Pd < Od) continue;
+var Ud = Math.max(0, Math.ceil((Od - rd) / zd - 0.5)), Vd = Math.min(Cd - 1, Math.floor((Pd - rd) / zd - 0.5));
+for (var Wd = Ud; Wd <= Vd; Wd++) Ed[Md * Cd + Wd] = 1;
+}
+}
+if (Ad > 0) {
+var Xd = new Uint8Array(Cd * Dd), Yd, Zd, _d, $d, ae = Ad;
+var be = function (ke, le, me, ne) {
+for (_d = 0; _d < Dd; _d++) for (Zd = 0; Zd < Cd; Zd++) {
+$d = ne ? 1 : 0;
+for (Yd = -ae; Yd <= ae; Yd++) {
+var oe = me ? Zd + Yd : Zd, pe = me ? _d : _d + Yd, qe = (oe < 0 || pe < 0 || oe >= Cd || pe >= Dd) ? 0 : ke[pe * Cd + oe];
+if (ne) { if (!qe) { $d = 0; break; } } else if (qe) { $d = 1; break; }
+}
+le[_d * Cd + Zd] = $d;
+}
+};
+ae = 1; be(Ed, Xd, true, false); be(Xd, Ed, false, false); be(Ed, Xd, true, true); be(Xd, Ed, false, true);
+ae = Ad;
+be(Ed, Xd, true, true); be(Xd, Ed, false, true);
+be(Ed, Xd, true, false); be(Xd, Ed, false, false);
+}
+function ce(ke, le) { return ke >= 0 && le >= 0 && ke < Cd && le < Dd && Ed[le * Cd + ke] === 1; }
+var de = {}, ee = function (ke, le) { return ke + "," + le; };
+function fe(ke, le, me, ne) { var oe = ee(ke, le); (de[oe] = de[oe] || []).push([me, ne]); }
+for (var ge = 0; ge < Dd; ge++) for (var he = 0; he < Cd; he++) {
+if (!ce(he, ge)) continue;
+if (!ce(he, ge - 1)) fe(he, ge, he + 1, ge);
+if (!ce(he + 1, ge)) fe(he + 1, ge, he + 1, ge + 1);
+if (!ce(he, ge + 1)) fe(he + 1, ge + 1, he, ge + 1);
+if (!ce(he - 1, ge)) fe(he, ge + 1, he, ge);
+}
+var ie = [], je = zd * (+pd.tolCelulas || 1.5);
+Object.keys(de).forEach(function (ke) {
+while (de[ke] && de[ke].length) {
+var le = ke.split(",").map(Number), me = le, ne = [], oe = 0;
+do {
+ne.push([rd + me[0] * zd, sd + me[1] * zd]);
+var pe = de[ee(me[0], me[1])]; if (!pe || !pe.length) break;
+me = pe.pop();
+} while ((me[0] !== le[0] || me[1] !== le[1]) && ++oe < 2e6);
+Object.keys(de).forEach(function (re) { if (de[re] && !de[re].length) delete de[re]; });
+if (ne.length >= 4) { var qe = Yc(ne, je); if (qe.length >= 3 && Math.abs(Uc(qe)) > zd * zd * 4) ie.push(qe); }
+}
 });
-if (!sd) return "";
-var Ad = (sd[2] - sd[0]) / td, Bd = (sd[3] - sd[1]) / td, Cd = yd, Dd = zd;
-var Ed = sd[0] + (sd[2] - sd[0]) * 0.3, Fd = sd[1] + (sd[3] - sd[1]) * 0.3;
-if (Ad < 0) { Ad = -Ad; Bd = -Bd; }
-var Gd = 7 * nd, Hd = Ed + Cd * Gd + Ad * Gd * 0.6, Id = Fd + Dd * Gd + Bd * Gd * 0.6;
-var Jd = Hd >= Ed ? 1 : -1, Kd = String(md.seta).length * od * 0.62, Ld = Hd + Jd * (Kd + 1.5 * nd);
-var Md = 2.2 * nd, Nd = 0.8 * nd, Od = Ed - Hd, Pd = Fd - Id, Qd = Math.sqrt(Od * Od + Pd * Pd) || 1; Od /= Qd; Pd /= Qd;
-var Rd = Ed - Od * Md - Pd * Nd, Sd = Fd - Pd * Md + Od * Nd, Td = Ed - Od * Md + Pd * Nd, Ud = Fd - Pd * Md - Od * Nd;
-return '<g class="d2-acima-seta" data-d2-proj-seta="' + ld.cat + '"><path d="M' + ia(Ed) + " " + ia(Fd) + "L" + ia(Hd) + " " + ia(Id) + "L" + ia(Ld) + " " + ia(Id) + '" fill="none" stroke="' + pd + '" stroke-width="' + (+qd || 1) + '" ' + ka + "/>" +
-'<path d="M' + ia(Ed) + " " + ia(Fd) + "L" + ia(Rd) + " " + ia(Sd) + "L" + ia(Td) + " " + ia(Ud) + 'Z" fill="' + pd + '" stroke="none"/>' +
-pa(Jd > 0 ? Hd + 0.8 * nd : Hd - 0.8 * nd, Id - 0.8 * nd, od, ha(md.seta), "d2-acima-tx d2-proj-seta-tx", Jd > 0 ? "start" : "end", 0, ' style="fill:' + pd + '"') + "</g>";
+ie.sort(function (ke, le) { return Math.abs(Uc(le)) - Math.abs(Uc(ke)); });
+return ie;
 }
-function bd(ld, md) {
-var nd = xc[md] ? md : "fundo"; if (nd === "nenhum") return "";
-var od = [];
-if (ld.marca) od.push(ld.marca);
-if (nd === "fundo" || nd === "ambos") od.push("fundo " + _(+ld.fundo || 0));
-if (nd === "topo" || nd === "ambos") od.push("topo " + _(+ld.topo || 0));
-return od.join(" · ");
+function Yc(od, pd) {
+var qd = od.length, rd = 0, sd = 0, td = -1, ud;
+for (ud = 1; ud < qd; ud++) { var vd = Math.pow(od[ud][0] - od[0][0], 2) + Math.pow(od[ud][1] - od[0][1], 2); if (vd > td) { td = vd; sd = ud; } }
+function wd(yd, zd, Ad) {
+var Bd = od[yd], Cd = od[zd % qd], Dd = Cd[0] - Bd[0], Ed = Cd[1] - Bd[1], Fd = Math.sqrt(Dd * Dd + Ed * Ed) || 1e-12, Gd = -1, Hd = -1;
+for (var Id = yd + 1; Id < zd; Id++) { var Jd = od[Id % qd], Kd = Math.abs((Jd[0] - Bd[0]) * Ed - (Jd[1] - Bd[1]) * Dd) / Fd; if (Kd > Hd) { Hd = Kd; Gd = Id; } }
+if (Hd > pd && Gd > 0) { wd(yd, Gd, Ad); wd(Gd, zd, Ad); } else Ad.push(Bd);
 }
-var cd = { fina: 0.13, media: 0.18, grossa: 0.25 };
-function dd(ld, md, nd, od, pd) {
-var qd = nd * 0.62 * od / 2, rd = Math.abs(Math.cos(pd)), sd = Math.abs(Math.sin(pd)), td = qd * rd + od * 0.45 * sd, ud = qd * sd + od * 0.45 * rd, vd = ld + Math.sin(pd) * od * 0.36, wd = md - Math.cos(pd) * od * 0.36;
-return [vd - td, wd - ud, vd + td, wd + ud];
+var xd = []; wd(rd, sd, xd); wd(sd, qd, xd);
+return xd.map(function (yd) { return [ia(yd[0]), ia(yd[1])]; });
 }
-function ed(ld, md) {
-var nd = [];
-(md || []).forEach(function (od, pd) { var qd = wa(ld[pd].off); od.caixas.forEach(function (rd) { nd.push([rd[0] + qd.dx, rd[1] + qd.dz, rd[2] + qd.dx, rd[3] + qd.dz]); }); });
-return nd;
+var Zc = [], _c = { acertos: 0, erros: 0 };
+function $c(od, pd, qd, rd) {
+var sd = od.length, td = 5381, ud = 7919, vd, wd;
+for (vd = 0; vd < sd; vd++) {
+wd = Math.round(od[vd] * 1e6) | 0;
+td = (td * 31 + wd) | 0;
+ud = (ud * 1000003 + wd + vd) | 0;
 }
-var fd = 50, gd = "#6b7178", hd = "var(--d2-t-piso,#6b7178)";
-function id(ld, md, nd, od, pd, qd) {
-var rd = md.escala / 1000, sd = oa(yc, rd), td = nd.vista, ud = ' data-mm="' + (cd[md.pena] || 0.18) + '"';
-if (pd && pd.penas) { var vd = Yb(pd.penas, Cc, md); td = Zb(vd, pd.penas); ud = ' data-mm="' + vd + '"'; }
-var wd = md.grafico ? gd : Ac, xd = md.grafico ? hd : Bc;
-var yd = "", zd = "", Ad = W(md, zc) * rd, Bd = md.letraMin ? W(md, 2.5) * rd : Ad * 1.25;
-(ld || []).forEach(function (Cd) {
-if (!Cd) return;
-var Dd = "";
-if (Cd.segs && Cd.segs.length) Cd.segs.forEach(function (Rd) { Dd += "M" + ia(Rd[0]) + " " + ia(Rd[1]) + "L" + ia(Rd[2]) + " " + ia(Rd[3]); });
-else if (Cd.pts && Cd.pts.length >= 2) Dd = ja(Cd.pts, Cd.pts.length > 2);
-if (!Dd) return;
-var Ed = Cd.cat ? Gc[Cd.cat] : null, Fd = Ed ? (md.grafico ? wd : Ed.cor) : (Cd.cor && /^#[0-9a-fA-F]{6}$/.test(Cd.cor) ? Cd.cor : (md.grafico ? wd : null));
-yd += '<path d="' + Dd + '" fill="none" stroke="' + (Fd || wd) + '" class="d2-acima-l' + (Ed ? " d2-acima-" + Cd.cat : "") + '" data-d2-acima="' + ha(Cd.u) + '"' + (Ed ? ' data-d2-proj="' + Cd.cat + '"' : "") + ud + ' stroke-width="' + td + '" ' + ka + (Ed ? oa(Ed.traco, rd) : sd) + (Fd ? ' style="stroke:' + (Ed || Fd === wd ? xd : Fd) + '"' : "") + "/>";
-if (Ed && Ed.seta && Cd.segs && Cd.lacos) { zd += ad(Cd, Ed, rd, Bd, xd, td); return; }
-if (Ed && !Ed.texto) return;
-var Gd = Ed ? Ed.texto : bd(Cd, od), Hd = Cd.eixo; if (!Gd || !Hd) return;
-if (!Ed && (md.letraMin || md.grafico) && md.escala > fd) return;
-if (Ed && md.grafico && Gd.length * Ad * 0.56 > (+Hd.L || 0) + 2 * rd) return;
-var Id = Math.atan2(Hd.uy, Hd.ux) * 180 / Math.PI; if (Id > 90.001) Id -= 180; if (Id <= -89.999) Id += 180;
-var Jd = Id * Math.PI / 180, Kd = Math.cos(Jd), Ld = Math.sin(Jd), Md = -Ld, Nd = Kd, Od = (+Hd.W || 0) / 2 + 1.0 * rd + Ad * 0.8;
-var Pd = function (Rd) { var Sd = dd(Hd.cx + Md * Rd, Hd.cy + Nd * Rd, Gd.length, Ad, Jd); return (qd || []).some(function (Td) { return Sd[0] < Td[2] && Td[0] < Sd[2] && Sd[1] < Td[3] && Td[1] < Sd[3]; }); };
-if (Pd(Od)) { var Qd = -((+Hd.W || 0) / 2 + 1.0 * rd + Ad * 0.1); if (!Pd(Qd)) Od = Qd; }
-zd += pa(Hd.cx + Md * Od, Hd.cy + Nd * Od, Ad, ha(Gd), "d2-acima-tx", "middle", Math.abs(Id) > 1e-6 ? ia(Id) : 0,
-md.letraMin ? ' data-d2-peca="' + [Hd.cx, Hd.cy, Hd.ux, Hd.uy, Hd.L, Hd.W].map(function (Rd) { return ia(+Rd || 0); }).join(" ") + '"' : "");
+return sd + "|" + td + "|" + ud + "|" + String(pd) + "|" + (+qd) + "|" + (+rd);
+}
+function ad(od, pd) {
+if (!od || !pd || od.length !== pd.length) return false;
+for (var qd = 0; qd < od.length; qd++) if (od[qd] !== pd[qd]) return false;
+return true;
+}
+function bd(od, pd, qd, rd) {
+var sd = $c(od, pd, qd, rd), td;
+for (td = 0; td < Zc.length; td++) if (Zc[td].ch === sd && ad(Zc[td].t, od)) { _c.acertos++; return Zc[td].js === null ? null : JSON.parse(Zc[td].js); }
+_c.erros++;
+var ud = cd(od, pd, qd, rd);
+Zc.push({ ch: sd, t: Array.prototype.slice.call(od), js: ud ? JSON.stringify(ud) : null }); if (Zc.length > 4) Zc.shift();
+return ud;
+}
+function cd(od, pd, qd, rd) {
+var sd = Xc(od, { abrir: 0.10 }); if (!sd.length) return null;
+var td = [], ud = [];
+sd.forEach(function (wd) { for (var xd = 0; xd < wd.length; xd++) { var yd = wd[xd], zd = wd[(xd + 1) % wd.length]; td.push([yd[0], yd[1], zd[0], zd[1]]); ud.push(yd); } });
+var vd = Wc({ u: pd || "cobertura", t: "IFCROOF", pts: ud, segs: td, fundo: qd, topo: rd, cat: "cobertura" });
+if (vd) vd.lacos = sd.length;
+return vd;
+}
+function dd(od, pd, qd, rd, sd, td) {
+var ud = od.segs || [], vd = null, wd = 0, xd = -1e9, yd = 0, zd = 0, Ad = 0;
+ud.forEach(function (Yd) { yd += Yd[0]; zd += Yd[1]; Ad++; });
+if (!Ad) return ""; yd /= Ad; zd /= Ad;
+var Bd = 0, Cd = 0;
+ud.forEach(function (Yd) {
+var Zd = Math.sqrt(Math.pow(Yd[2] - Yd[0], 2) + Math.pow(Yd[3] - Yd[1], 2)); if (Zd < 6 * qd) return;
+var _d = -(Yd[3] - Yd[1]) / Zd, $d = (Yd[2] - Yd[0]) / Zd, ae = (Yd[0] + Yd[2]) / 2, be = (Yd[1] + Yd[3]) / 2;
+if ((ae - yd) * _d + (be - zd) * $d < 0) { _d = -_d; $d = -$d; }
+var ce = ($d > 0.5 ? 2 : _d > 0.5 ? 1 : 0) * 1e6 + Zd;
+if (ce > xd) { xd = ce; vd = Yd; wd = Zd; Bd = _d; Cd = $d; }
 });
-if (!yd) return "";
-return '<g class="d2-acima' + (md.grafico ? " d2-acima-cz" : "") + '">' + yd + (zd ? '<g class="d2-acima-rot" fill="' + wd + '">' + zd + "</g>" : "") + "</g>";
+if (!vd) return "";
+var Dd = (vd[2] - vd[0]) / wd, Ed = (vd[3] - vd[1]) / wd, Fd = Bd, Gd = Cd;
+var Hd = vd[0] + (vd[2] - vd[0]) * 0.3, Id = vd[1] + (vd[3] - vd[1]) * 0.3;
+if (Dd < 0) { Dd = -Dd; Ed = -Ed; }
+var Jd = 7 * qd, Kd = Hd + Fd * Jd + Dd * Jd * 0.6, Ld = Id + Gd * Jd + Ed * Jd * 0.6;
+var Md = Kd >= Hd ? 1 : -1, Nd = String(pd.seta).length * rd * 0.62, Od = Kd + Md * (Nd + 1.5 * qd);
+var Pd = 2.2 * qd, Qd = 0.8 * qd, Rd = Hd - Kd, Sd = Id - Ld, Td = Math.sqrt(Rd * Rd + Sd * Sd) || 1; Rd /= Td; Sd /= Td;
+var Ud = Hd - Rd * Pd - Sd * Qd, Vd = Id - Sd * Pd + Rd * Qd, Wd = Hd - Rd * Pd + Sd * Qd, Xd = Id - Sd * Pd - Rd * Qd;
+return '<g class="d2-acima-seta" data-d2-proj-seta="' + od.cat + '"><path d="M' + ia(Hd) + " " + ia(Id) + "L" + ia(Kd) + " " + ia(Ld) + "L" + ia(Od) + " " + ia(Ld) + '" fill="none" stroke="' + sd + '" stroke-width="' + (+td || 1) + '" ' + ka + "/>" +
+'<path d="M' + ia(Hd) + " " + ia(Id) + "L" + ia(Ud) + " " + ia(Vd) + "L" + ia(Wd) + " " + ia(Xd) + 'Z" fill="' + sd + '" stroke="none"/>' +
+pa(Md > 0 ? Kd + 0.8 * qd : Kd - 0.8 * qd, Ld - 0.8 * qd, rd, ha(pd.seta), "d2-acima-tx d2-proj-seta-tx", Md > 0 ? "start" : "end", 0, ' style="fill:' + sd + '"') + "</g>";
 }
-var jd = { TIPOS: uc, MODOS: wc, ROTULOS: xc, TRACO_MM: yc, TRACO_PX: Dc, TEXTO_MM: zc, PENA_RA: Cc, COR: Ac, PAPEL_MM: cd,
-PROJ: Fc, PROJ_ESTILO: Gc, projCat: Ic, topoCob: Jc, projPresentes: Kc, svgLegenda: Mb,
-cfg: Lc, topo: Mc, classificar: Nc, elegivel: Oc, tipoPode: Pc, casco: Qc, area: Rc, retMin: Sc, peca: Tc, cobertura: _c, coberturaStat: function () { return Xc; }, coberturaMemoLimpar: function () { Wc.length = 0; Xc.acertos = 0; Xc.erros = 0; }, contornoDeTriangulos: Uc, texto: bd, svg: id };
-var kd = {
-ESTILOS_VISTA: G, FASE_SVG: nb, Acima: jd, TRACO_PX_POR_MM: la, tracoPx: ma, tracoAttr: na, tracoK: oa,
+function ed(od, pd) {
+var qd = xc[pd] ? pd : "fundo"; if (qd === "nenhum") return "";
+var rd = [];
+if (od.marca) rd.push(od.marca);
+if (qd === "fundo" || qd === "ambos") rd.push("fundo " + _(+od.fundo || 0));
+if (qd === "topo" || qd === "ambos") rd.push("topo " + _(+od.topo || 0));
+return rd.join(" · ");
+}
+var fd = { fina: 0.13, media: 0.18, grossa: 0.25 };
+function gd(od, pd, qd, rd, sd) {
+var td = qd * 0.62 * rd / 2, ud = Math.abs(Math.cos(sd)), vd = Math.abs(Math.sin(sd)), wd = td * ud + rd * 0.45 * vd, xd = td * vd + rd * 0.45 * ud, yd = od + Math.sin(sd) * rd * 0.36, zd = pd - Math.cos(sd) * rd * 0.36;
+return [yd - wd, zd - xd, yd + wd, zd + xd];
+}
+function hd(od, pd) {
+var qd = [];
+(pd || []).forEach(function (rd, sd) { var td = wa(od[sd].off); rd.caixas.forEach(function (ud) { qd.push([ud[0] + td.dx, ud[1] + td.dz, ud[2] + td.dx, ud[3] + td.dz]); }); });
+return qd;
+}
+var id = 50, jd = "#6b7178", kd = "var(--d2-t-piso,#6b7178)";
+function ld(od, pd, qd, rd, sd, td) {
+var ud = pd.escala / 1000, vd = oa(yc, ud), wd = qd.vista, xd = ' data-mm="' + (fd[pd.pena] || 0.18) + '"';
+if (sd && sd.penas) { var yd = Yb(sd.penas, Cc, pd); wd = Zb(yd, sd.penas); xd = ' data-mm="' + yd + '"'; }
+var zd = pd.grafico ? jd : Ac, Ad = pd.grafico ? kd : Bc;
+var Bd = "", Cd = "", Dd = W(pd, zc) * ud, Ed = pd.letraMin ? W(pd, 2.5) * ud : Dd * 1.25;
+(od || []).forEach(function (Fd) {
+if (!Fd) return;
+var Gd = "";
+if (Fd.segs && Fd.segs.length) Fd.segs.forEach(function (Ud) { Gd += "M" + ia(Ud[0]) + " " + ia(Ud[1]) + "L" + ia(Ud[2]) + " " + ia(Ud[3]); });
+else if (Fd.pts && Fd.pts.length >= 2) Gd = ja(Fd.pts, Fd.pts.length > 2);
+if (!Gd) return;
+var Hd = Fd.cat ? Gc[Fd.cat] : null, Id = Hd ? (pd.grafico ? zd : Hd.cor) : (Fd.cor && /^#[0-9a-fA-F]{6}$/.test(Fd.cor) ? Fd.cor : (pd.grafico ? zd : null));
+Bd += '<path d="' + Gd + '" fill="none" stroke="' + (Id || zd) + '" class="d2-acima-l' + (Hd ? " d2-acima-" + Fd.cat : "") + '" data-d2-acima="' + ha(Fd.u) + '"' + (Hd ? ' data-d2-proj="' + Fd.cat + '"' : "") + xd + ' stroke-width="' + wd + '" ' + ka + (Hd ? oa(Hd.traco, ud) : vd) + (Id ? ' style="stroke:' + (Hd || Id === zd ? Ad : Id) + '"' : "") + "/>";
+if (Hd && Hd.seta && Fd.segs && Fd.lacos) { Cd += dd(Fd, Hd, ud, Ed, Ad, wd); return; }
+if (Hd && !Hd.texto) return;
+var Jd = Hd ? Hd.texto : ed(Fd, rd), Kd = Fd.eixo; if (!Jd || !Kd) return;
+if (!Hd && (pd.letraMin || pd.grafico) && pd.escala > id) return;
+if (Hd && pd.grafico && Jd.length * Dd * 0.56 > (+Kd.L || 0) + 2 * ud) return;
+var Ld = Math.atan2(Kd.uy, Kd.ux) * 180 / Math.PI; if (Ld > 90.001) Ld -= 180; if (Ld <= -89.999) Ld += 180;
+var Md = Ld * Math.PI / 180, Nd = Math.cos(Md), Od = Math.sin(Md), Pd = -Od, Qd = Nd, Rd = (+Kd.W || 0) / 2 + 1.0 * ud + Dd * 0.8;
+var Sd = function (Ud) { var Vd = gd(Kd.cx + Pd * Ud, Kd.cy + Qd * Ud, Jd.length, Dd, Md); return (td || []).some(function (Wd) { return Vd[0] < Wd[2] && Wd[0] < Vd[2] && Vd[1] < Wd[3] && Wd[1] < Vd[3]; }); };
+if (Sd(Rd)) { var Td = -((+Kd.W || 0) / 2 + 1.0 * ud + Dd * 0.1); if (!Sd(Td)) Rd = Td; }
+Cd += pa(Kd.cx + Pd * Rd, Kd.cy + Qd * Rd, Dd, ha(Jd), "d2-acima-tx", "middle", Math.abs(Ld) > 1e-6 ? ia(Ld) : 0,
+pd.letraMin ? ' data-d2-peca="' + [Kd.cx, Kd.cy, Kd.ux, Kd.uy, Kd.L, Kd.W].map(function (Ud) { return ia(+Ud || 0); }).join(" ") + '"' : "");
+});
+if (!Bd) return "";
+return '<g class="d2-acima' + (pd.grafico ? " d2-acima-cz" : "") + '">' + Bd + (Cd ? '<g class="d2-acima-rot" fill="' + zd + '">' + Cd + "</g>" : "") + "</g>";
+}
+var md = { TIPOS: uc, MODOS: wc, ROTULOS: xc, TRACO_MM: yc, TRACO_PX: Dc, TEXTO_MM: zc, PENA_RA: Cc, COR: Ac, PAPEL_MM: fd,
+PROJ: Fc, PROJ_ESTILO: Gc, projCat: Lc, soPedidas: Ic, QUAIS: Hc, bancada: Jc, topoCob: Mc, projPresentes: Nc, svgLegenda: Mb,
+cfg: Oc, topo: Pc, classificar: Qc, elegivel: Rc, tipoPode: Sc, casco: Tc, area: Uc, retMin: Vc, peca: Wc, cobertura: bd, coberturaStat: function () { return _c; }, coberturaMemoLimpar: function () { Zc.length = 0; _c.acertos = 0; _c.erros = 0; }, contornoDeTriangulos: Xc, texto: ed, svg: ld };
+var nd = {
+ESTILOS_VISTA: G, FASE_SVG: nb, Acima: md, TRACO_PX_POR_MM: la, tracoPx: ma, tracoAttr: na, tracoK: oa,
 PENAS: b, FATOR_PENA: c, fatorPena: d, CONVENCOES: D, CONV_REFORMA: E, CONV_CD: F, PREENCHIMENTOS: e, MARCAS_COTA: z, UNIDADES: A, ESCALAS: B, ESQUEMAS: C,
 estiloPadrao: U, normEstilo: V, svgEleRef: Sb,
 fmtNum: Y, fmtMedida: Z, fmtCota: _, agrupar: $,
@@ -2157,6 +2185,6 @@ caixa: ba, PALETA_COTA: w, opcoesCor: x, escolherCor: y, cotas: ga, niveisDaVist
 DENTRO_DO_COMODO: Ab,
 P6: { corDeCorte: ec, colunaEscala: Wb, penaMm: Xb, penaEf: Yb, px: Zb, traco: _b, corpo: pc, marcas: sc, caixa: tc, padrao: hc, paredes: oc }
 };
-a.Desenho2D = kd;
-if (typeof module !== "undefined" && module.exports) module.exports = kd;
+a.Desenho2D = nd;
+if (typeof module !== "undefined" && module.exports) module.exports = nd;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,4 +1,4 @@
-/*RA:c99c35c8ab1a04cd4031f47fdedd1b22:99fbf8222270855b5f1fdb60684168c6*/
+/*RA:4a3b71cae7ed9fca905c1f6e9ffcb09d:475bf6d96bfea6273e2558117bab1690*/
 (function (a) {
 "use strict";
 function b(v) { return Array.isArray(v) ? v : []; }
@@ -81,14 +81,14 @@ if (j[w.dado]) B.tipo = "numero";
 else if (w.dado === "simnao") B.tipo = "simnao";
 else if (w.dado === "lista" || w.dado === "fase") { B.tipo = "lista"; B.opcoes = b(w.opcoes).map(function (S) { return { id: String(S), rotulo: String(S) }; }); }
 if (w.dado === "fase" && a.BimFases && a.BimFases.opcoesProps && v && v.estado) B.opcoes = a.BimFases.opcoesProps(v.estado, w.id);
-else if (w.dado === "material" && w.fonte === "familia") {
+else if (w.dado === "material" && (w.fonte === "familia" || /^ajustarTipo\.valores\.fam:/.test(A))) {
 B.tipo = "lista"; var C = {}, D = a.FamiliasMob, E = [];
 if (D && D.MAT) Object.keys(D.MAT).forEach(function (S) { E.push(D.MAT[S]); });
 if (D && D.TECIDOS) E = E.concat(D.TECIDOS);
 var F = b(x)[0] && b(x)[0].porId && b(x)[0].porId[w.id] ? c(b(x)[0].porId[w.id].valor) : "";
 if (F) E.unshift(F);
 var G = a.EsquadriaReal, H = b(x)[0] ? b(x)[0].categoria : "";
-if ((H === "porta" || H === "janela") && G && G.materiais) E = (F ? [F] : []).concat(G.materiais(w.campo || w.id, F));
+if ((H === "porta" || H === "janela" || /vidro/i.test(c(w.campo || w.id) + " " + c(w.rotulo))) && G && G.materiais) E = (F ? [F] : []).concat(G.materiais(w.campo || w.id, F));
 B.opcoes = E.filter(function (S) { var T = c(S).toLowerCase(); if (!S || C[T]) return false; C[T] = 1; return true; }).map(function (S) { return { id: S, rotulo: S }; });
 } else if (w.dado === "material") {
 var I = h(); B.tipo = "lista";
