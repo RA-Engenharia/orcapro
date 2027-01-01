@@ -1,4 +1,4 @@
-/*RA:7bdfc3bd9329dbd5f9731fa76e42717f:b2236d63e7cf01acd2ecc202ecfa6bdc*/
+/*RA:3d6e84142babd2922a229f3416744005:f2db9293f883968e37575feab321e010*/
 (function (a) {
 "use strict";
 function b(y) { return Array.isArray(y) ? y : []; }
@@ -8,7 +8,7 @@ var e = ["tipo", "desc", "pronta", "cat", "dn"];
 var f = { tipo: "Do mesmo tipo", desc: "Com a mesma descrição", pronta: "Da mesma peça pronta", cat: "Da mesma categoria", dn: "Do mesmo sistema e DN" };
 var g = { tipo: "mesmo tipo", desc: "mesma descrição", pronta: "mesma peça pronta", cat: "mesma categoria", dn: "mesmo sistema e DN" };
 var h = {
-IFCWALL: "Paredes", IFCWALLSTANDARDCASE: "Paredes", IFCCURTAINWALL: "Fachadas-cortina", IFCSLAB: "Lajes e pisos", IFCCOLUMN: "Pilares",
+IFCWALL: "Paredes", IFCWALLSTANDARDCASE: "Paredes", IFCCURTAINWALL: "Fechamentos de fachada", IFCSLAB: "Lajes e pisos", IFCCOLUMN: "Pilares",
 IFCBEAM: "Vigas", IFCMEMBER: "Barras", IFCPLATE: "Chapas", IFCRAILING: "Guarda-corpos e corrimãos", IFCMECHANICALFASTENER: "Parafusos e chumbadores",
 IFCFASTENER: "Fixadores", IFCDOOR: "Portas", IFCWINDOW: "Janelas", IFCSTAIR: "Escadas", IFCSTAIRFLIGHT: "Lances de escada", IFCRAMP: "Rampas",
 IFCRAMPFLIGHT: "Lances de rampa", IFCROOF: "Coberturas", IFCCOVERING: "Revestimentos e forros", IFCFOOTING: "Fundações", IFCPILE: "Estacas",

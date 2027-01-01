@@ -1,4 +1,4 @@
-/*RA:3f5573eb442d2a0e2e806ded75cdae66:019539d37245e1e60cca6e54857ed12e*/
+/*RA:b13115ef9562dd2ca1a3a0fc124a8505:36b1439acc441142d052660ad0a21ac3*/
 (function (a) {
 "use strict";
 var b = 300, c = 150000, d = 12000;
@@ -140,35 +140,39 @@ var ha = { materiais: [ga], ifc: "IFCFURNISHINGELEMENT", alfa: 1, cor: null, n: 
 if (!ja) { X[ga] = -1; } else { X[ga] = W.length; W.push(ja); }
 }
 if (X[ga] < 0) return;
-var ka = U[ga]; if (!ka) { ka = U[ga] = { mat: X[ga], pos: [], nor: [], uv: [], idx: [] }; V.push(ga); }
-var la = null;
+var ka = e("BimVeio", "bimveio.js"), la = W[X[ga]].textura, ma = ka && la && la.slug ? ka.tipoDe(la.slug) : null, na = [], oa = [], pa;
+var qa = U[ga]; if (!qa) { qa = U[ga] = { mat: X[ga], pos: [], nor: [], uv: [], idx: [] }; V.push(ga); }
+var ra = null;
 if (aa.suave) {
-la = new Array(ba * 3); for (ea = 0; ea < la.length; ea++) la[ea] = 0;
+ra = new Array(ba * 3); for (ea = 0; ea < ra.length; ea++) ra[ea] = 0;
 for (fa = 0; fa < ca; fa++) {
-var ma = aa.f[fa * 3], na = aa.f[fa * 3 + 1], oa = aa.f[fa * 3 + 2], pa = D(da, ma, na, oa);
-for (var qa = 0; qa < 3; qa++) { var ra = aa.f[fa * 3 + qa]; la[ra * 3] += pa[0]; la[ra * 3 + 1] += pa[1]; la[ra * 3 + 2] += pa[2]; }
+var sa = aa.f[fa * 3], ta = aa.f[fa * 3 + 1], ua = aa.f[fa * 3 + 2], va = D(da, sa, ta, ua);
+for (var wa = 0; wa < 3; wa++) { var xa = aa.f[fa * 3 + wa]; ra[xa * 3] += va[0]; ra[xa * 3 + 1] += va[1]; ra[xa * 3 + 2] += va[2]; }
 }
 }
+pa = qa.uv.length;
 for (fa = 0; fa < ca; fa++) {
-var sa = aa.f[fa * 3], ta = aa.f[fa * 3 + 1], ua = aa.f[fa * 3 + 2];
-if (!(sa < ba && ta < ba && ua < ba)) continue;
-var va = D(da, sa, ta, ua), wa = Math.sqrt(va[0] * va[0] + va[1] * va[1] + va[2] * va[2]);
-if (!(wa > 1e-12)) continue;
-var xa = ka.pos.length / 3, ya = [va[0] / wa, va[1] / wa, va[2] / wa];
-[sa, ta, ua].forEach(function (za) {
-var Aa = da[za * 3] * R, Ba = da[za * 3 + 1] * R, Ca = da[za * 3 + 2] * R;
-var Da = Aa * P + Ca * Q + T[0] - S[0], Ea = Ba + T[1] - S[1], Fa = -Aa * Q + Ca * P + T[2] - S[2];
-ka.pos.push(Da, Ea, Fa);
-if (Da < Z[0]) Z[0] = Da; if (Ea < Z[1]) Z[1] = Ea; if (Fa < Z[2]) Z[2] = Fa;
-if (Da > _[0]) _[0] = Da; if (Ea > _[1]) _[1] = Ea; if (Fa > _[2]) _[2] = Fa;
-var Ga = ya;
-if (la) { var Ha = Math.sqrt(la[za * 3] * la[za * 3] + la[za * 3 + 1] * la[za * 3 + 1] + la[za * 3 + 2] * la[za * 3 + 2]); if (Ha > 1e-12) Ga = [la[za * 3] / Ha, la[za * 3 + 1] / Ha, la[za * 3 + 2] / Ha]; }
-ka.nor.push(Ga[0] * P + Ga[2] * Q, Ga[1], -Ga[0] * Q + Ga[2] * P);
-var Ia = Math.abs(ya[0]), Ja = Math.abs(ya[1]), Ka = Math.abs(ya[2]);
-if (Ja >= Ia && Ja >= Ka) ka.uv.push(Aa, Ca); else if (Ia >= Ka) ka.uv.push(Ca, Ba); else ka.uv.push(Aa, Ba);
+var ya = aa.f[fa * 3], za = aa.f[fa * 3 + 1], Aa = aa.f[fa * 3 + 2];
+if (!(ya < ba && za < ba && Aa < ba)) continue;
+var Ba = D(da, ya, za, Aa), Ca = Math.sqrt(Ba[0] * Ba[0] + Ba[1] * Ba[1] + Ba[2] * Ba[2]);
+if (!(Ca > 1e-12)) continue;
+var Da = qa.pos.length / 3, Ea = [Ba[0] / Ca, Ba[1] / Ca, Ba[2] / Ca];
+[ya, za, Aa].forEach(function (Ga) {
+var Ha = da[Ga * 3] * R, Ia = da[Ga * 3 + 1] * R, Ja = da[Ga * 3 + 2] * R;
+var Ka = Ha * P + Ja * Q + T[0] - S[0], La = Ia + T[1] - S[1], Ma = -Ha * Q + Ja * P + T[2] - S[2];
+qa.pos.push(Ka, La, Ma);
+if (Ka < Z[0]) Z[0] = Ka; if (La < Z[1]) Z[1] = La; if (Ma < Z[2]) Z[2] = Ma;
+if (Ka > _[0]) _[0] = Ka; if (La > _[1]) _[1] = La; if (Ma > _[2]) _[2] = Ma;
+var Na = Ea;
+if (ra) { var Oa = Math.sqrt(ra[Ga * 3] * ra[Ga * 3] + ra[Ga * 3 + 1] * ra[Ga * 3 + 1] + ra[Ga * 3 + 2] * ra[Ga * 3 + 2]); if (Oa > 1e-12) Na = [ra[Ga * 3] / Oa, ra[Ga * 3 + 1] / Oa, ra[Ga * 3 + 2] / Oa]; }
+na.push(Ha, Ia, Ja); oa.push(Na[0], Na[1], Na[2]);
+qa.nor.push(Na[0] * P + Na[2] * Q, Na[1], -Na[0] * Q + Na[2] * P);
+var Pa = Math.abs(Ea[0]), Qa = Math.abs(Ea[1]), Ra = Math.abs(Ea[2]);
+if (Qa >= Pa && Qa >= Ra) qa.uv.push(Ha, Ja); else if (Pa >= Ra) qa.uv.push(Ja, Ia); else qa.uv.push(Ha, Ia);
 });
-ka.idx.push(xa, xa + 1, xa + 2); Y++;
+qa.idx.push(Da, Da + 1, Da + 2); Y++;
 }
+if (ma && ma.fibra && na.length) { var Fa = ka.uv(na, oa, null, null, { tipo: ma, escala: 1, asp: 1 }, [0, 0, 0], { superficie: false }); for (fa = 0; fa < Fa.length; fa++) qa.uv[pa + fa] = Fa[fa]; }
 });
 var $ = V.map(function (aa) { var ba = U[aa]; return { mat: ba.mat, pos: new Float32Array(ba.pos), nor: new Float32Array(ba.nor), uv: new Float32Array(ba.uv), idx: new Uint32Array(ba.idx) }; });
 return { grupos: $, materiais: W, triangulos: Y, caixa: Y ? { min: Z, max: _ } : null, erros: [] };

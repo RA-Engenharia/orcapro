@@ -1,4 +1,4 @@
-/*RA:2d5910c4fc6ae57a45ab2972b8b7fa1e:2f53e54d6ca41234a2086898f17ca6f8*/
+/*RA:1230f1fb532ede8f375584d75137ddde:d02a5ab469a7357938b8bc6c8e6895eb*/
 (function (a) {
 "use strict";
 function b(N, O) { if (N == null || N === "") return O; var P = Number(N); return isFinite(P) ? P : O; }
@@ -23,6 +23,7 @@ var P = i(N); return !!(P && /^blocok_/.test(String(P.id || "")));
 }
 function k(N, O) {
 if (!N || N.tipo !== "parede" || j(N)) return null;
+if (N.tipoParede && N.tipoParede.fech) return null;
 if (N.alvFamilia && d() && d().familia(N.alvFamilia)) return String(N.alvFamilia);
 var P = N.tipoParede && N.tipoParede.alv;
 if (P && P.familia && d() && d().familia(P.familia)) return String(P.familia);

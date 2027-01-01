@@ -1,215 +1,231 @@
-/*RA:0100799242123b40740f85bbb622355e:9ef5792a665b17805d1f4b065381c3ec*/
+/*RA:6fa9c6cee11882302878c334dfd98f98:29970d9c47bb16e8de7f9a665bf1ed33*/
 (function (a) {
 "use strict";
-function b(Da, Ea) { if (Da == null || Da === "") return Ea; var Fa = Number(Da); return isFinite(Fa) ? Fa : Ea; }
+function b(Ka, La) { if (Ka == null || Ka === "") return La; var Ma = Number(Ka); return isFinite(Ma) ? Ma : La; }
 function c() {
 if (a.BimEstrut) return a.BimEstrut;
-if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (Da) {} }
+if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (Ka) {} }
 return null;
 }
 function d() {
 if (a.BimCurva) return a.BimCurva;
-if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (Da) {} }
+if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (Ka) {} }
 return null;
 }
 function e() {
 if (a.BimUniao) return a.BimUniao;
-if (typeof require === "function") { try { return require("./bimuniao.js"); } catch (Da) {} }
+if (typeof require === "function") { try { return require("./bimuniao.js"); } catch (Ka) {} }
 return null;
 }
-function f(Da) { return typeof Da === "number" && isFinite(Da); }
-function g(Da) { return Math.round(Da * 10000) / 10000; }
-function h(Da) { return Math.round(Da * 1e6) / 1e6; }
-function i(Da, Ea) { try { Object.defineProperty(Da, "_exato", { value: Ea, enumerable: false, configurable: true, writable: true }); } catch (Fa) {} return Da; }
-function j(Da) { return Array.isArray(Da) ? Da : []; }
-function k(Da) { return Da == null ? Da : JSON.parse(JSON.stringify(Da)); }
-function l(Da) { return Array.isArray(Da) ? [Number(Da[0]), Number(Da[1])] : (Da ? [Number(Da.x), Number(Da.z)] : [NaN, NaN]); }
-function m(Da) { return { x: h(Da[0]), z: h(Da[1]) }; }
-function n(Da, Ea) {
-var Fa = j(Ea);
-if (Da.length === Fa.length) Da.forEach(function (Ga, Ha) {
-var Ia = Fa[Ha];
-if (Ia && Ia.pr != null && Ia.pr !== "") { Ga.pr = Ia.pr; if (Ia.pf) Ga.pf = Ia.pf; if (Ia.po != null) Ga.po = Ia.po; }
+function f() {
+if (a.BimFechamento) return a.BimFechamento;
+if (typeof require === "function") { try { return require("./bimfechamento.js"); } catch (Ka) {} }
+return null;
+}
+function g(Ka) { return !!(Ka && Ka.tipo === "parede" && Ka.tipoParede && Ka.tipoParede.fech && f()); }
+function h(Ka) { return g(Ka) && Ka.tipoParede.fech.topo !== "altura"; }
+var i = ["graute", "pinturas", "revests", "divFaces", "servicos"];
+function j(Ka) { i.forEach(function (La) { if (Ka[La]) { Ka.paredeAntes[La] = r(Ka[La]); delete Ka[La]; } }); }
+function k(Ka) { var La = Ka.paredeAntes || {}; i.forEach(function (Ma) { delete Ka[Ma]; if (La[Ma]) Ka[Ma] = r(La[Ma]); }); delete Ka.paredeAntes; }
+function l(Ka, La) {
+if (!q(Ka.servicos).length || !f()) return;
+var Ma = f().codigo(La), Na = "Composição do tipo";
+Ka.servicos = Ka.servicos.filter(function (Oa) { if (!Oa || Oa.rotulo !== Na) return true; if (!Ma) return false; Oa.codigo = Ma.cod; Oa.medida = "area"; return true; });
+if (!Ka.servicos.length) delete Ka.servicos;
+}
+function m(Ka) { return typeof Ka === "number" && isFinite(Ka); }
+function n(Ka) { return Math.round(Ka * 10000) / 10000; }
+function o(Ka) { return Math.round(Ka * 1e6) / 1e6; }
+function p(Ka, La) { try { Object.defineProperty(Ka, "_exato", { value: La, enumerable: false, configurable: true, writable: true }); } catch (Ma) {} return Ka; }
+function q(Ka) { return Array.isArray(Ka) ? Ka : []; }
+function r(Ka) { return Ka == null ? Ka : JSON.parse(JSON.stringify(Ka)); }
+function s(Ka) { return Array.isArray(Ka) ? [Number(Ka[0]), Number(Ka[1])] : (Ka ? [Number(Ka.x), Number(Ka.z)] : [NaN, NaN]); }
+function t(Ka) { return { x: o(Ka[0]), z: o(Ka[1]) }; }
+function u(Ka, La) {
+var Ma = q(La);
+if (Ka.length === Ma.length) Ka.forEach(function (Na, Oa) {
+var Pa = Ma[Oa];
+if (Pa && Pa.pr != null && Pa.pr !== "") { Na.pr = Pa.pr; if (Pa.pf) Na.pf = Pa.pf; if (Pa.po != null) Na.po = Pa.po; }
 });
-return Da;
+return Ka;
 }
-function o(Da) {
-var Ea = 0;
-for (var Fa = 0, Ga = Da.length; Fa < Ga; Fa++) { var Ha = Da[Fa], Ia = Da[(Fa + 1) % Ga]; Ea += Ha[0] * Ia[1] - Ia[0] * Ha[1]; }
-return Ea / 2;
+function v(Ka) {
+var La = 0;
+for (var Ma = 0, Na = Ka.length; Ma < Na; Ma++) { var Oa = Ka[Ma], Pa = Ka[(Ma + 1) % Na]; La += Oa[0] * Pa[1] - Pa[0] * Oa[1]; }
+return La / 2;
 }
-function p(Da) {
-var Ea = 0;
-for (var Fa = 0, Ga = Da.length; Fa < Ga; Fa++) { var Ha = Da[Fa], Ia = Da[(Fa + 1) % Ga]; Ea += Math.sqrt((Ia[0] - Ha[0]) * (Ia[0] - Ha[0]) + (Ia[1] - Ha[1]) * (Ia[1] - Ha[1])); }
-return Ea;
+function w(Ka) {
+var La = 0;
+for (var Ma = 0, Na = Ka.length; Ma < Na; Ma++) { var Oa = Ka[Ma], Pa = Ka[(Ma + 1) % Na]; La += Math.sqrt((Pa[0] - Oa[0]) * (Pa[0] - Oa[0]) + (Pa[1] - Oa[1]) * (Pa[1] - Oa[1])); }
+return La;
 }
-function q(Da) {
-var Ea = o(Da), Fa = 0, Ga = 0;
-if (Math.abs(Ea) < 1e-14) { Da.forEach(function (Ma) { Fa += Ma[0]; Ga += Ma[1]; }); return [Fa / Da.length, Ga / Da.length]; }
-for (var Ha = 0, Ia = Da.length; Ha < Ia; Ha++) {
-var Ja = Da[Ha], Ka = Da[(Ha + 1) % Ia], La = Ja[0] * Ka[1] - Ka[0] * Ja[1];
-Fa += (Ja[0] + Ka[0]) * La; Ga += (Ja[1] + Ka[1]) * La;
+function x(Ka) {
+var La = v(Ka), Ma = 0, Na = 0;
+if (Math.abs(La) < 1e-14) { Ka.forEach(function (Ta) { Ma += Ta[0]; Na += Ta[1]; }); return [Ma / Ka.length, Na / Ka.length]; }
+for (var Oa = 0, Pa = Ka.length; Oa < Pa; Oa++) {
+var Qa = Ka[Oa], Ra = Ka[(Oa + 1) % Pa], Sa = Qa[0] * Ra[1] - Ra[0] * Qa[1];
+Ma += (Qa[0] + Ra[0]) * Sa; Na += (Qa[1] + Ra[1]) * Sa;
 }
-return [Fa / (6 * Ea), Ga / (6 * Ea)];
+return [Ma / (6 * La), Na / (6 * La)];
 }
-function r(Da, Ea) {
-var Fa = Da[0], Ga = Da[1], Ha = false;
-for (var Ia = 0, Ja = Ea.length - 1; Ia < Ea.length; Ja = Ia++) {
-var Ka = Ea[Ia], La = Ea[Ja];
-if (s(Da, Ka, La) < 1e-7) return true;
-if (((Ka[1] > Ga) !== (La[1] > Ga)) && (Fa < (La[0] - Ka[0]) * (Ga - Ka[1]) / (La[1] - Ka[1]) + Ka[0])) Ha = !Ha;
+function y(Ka, La) {
+var Ma = Ka[0], Na = Ka[1], Oa = false;
+for (var Pa = 0, Qa = La.length - 1; Pa < La.length; Qa = Pa++) {
+var Ra = La[Pa], Sa = La[Qa];
+if (z(Ka, Ra, Sa) < 1e-7) return true;
+if (((Ra[1] > Na) !== (Sa[1] > Na)) && (Ma < (Sa[0] - Ra[0]) * (Na - Ra[1]) / (Sa[1] - Ra[1]) + Ra[0])) Oa = !Oa;
 }
-return Ha;
+return Oa;
 }
-function s(Da, Ea, Fa) {
-var Ga = Fa[0] - Ea[0], Ha = Fa[1] - Ea[1], Ia = Ga * Ga + Ha * Ha, Ja = Ia > 0 ? ((Da[0] - Ea[0]) * Ga + (Da[1] - Ea[1]) * Ha) / Ia : 0;
-Ja = Math.max(0, Math.min(1, Ja));
-var Ka = Ea[0] + Ja * Ga - Da[0], La = Ea[1] + Ja * Ha - Da[1];
-return Math.sqrt(Ka * Ka + La * La);
+function z(Ka, La, Ma) {
+var Na = Ma[0] - La[0], Oa = Ma[1] - La[1], Pa = Na * Na + Oa * Oa, Qa = Pa > 0 ? ((Ka[0] - La[0]) * Na + (Ka[1] - La[1]) * Oa) / Pa : 0;
+Qa = Math.max(0, Math.min(1, Qa));
+var Ra = La[0] + Qa * Na - Ka[0], Sa = La[1] + Qa * Oa - Ka[1];
+return Math.sqrt(Ra * Ra + Sa * Sa);
 }
-function t(Da, Ea, Fa) { var Ga = (Ea[0] - Da[0]) * (Fa[1] - Da[1]) - (Ea[1] - Da[1]) * (Fa[0] - Da[0]); return Math.abs(Ga) < 1e-12 ? 0 : (Ga > 0 ? 1 : -1); }
-function u(Da, Ea, Fa, Ga) {
-var Ha = t(Da, Ea, Fa), Ia = t(Da, Ea, Ga), Ja = t(Fa, Ga, Da), Ka = t(Fa, Ga, Ea);
-return Ha * Ia < 0 && Ja * Ka < 0;
+function A(Ka, La, Ma) { var Na = (La[0] - Ka[0]) * (Ma[1] - Ka[1]) - (La[1] - Ka[1]) * (Ma[0] - Ka[0]); return Math.abs(Na) < 1e-12 ? 0 : (Na > 0 ? 1 : -1); }
+function B(Ka, La, Ma, Na) {
+var Oa = A(Ka, La, Ma), Pa = A(Ka, La, Na), Qa = A(Ma, Na, Ka), Ra = A(Ma, Na, La);
+return Oa * Pa < 0 && Qa * Ra < 0;
 }
-function v(Da) {
-var Ea = [];
-j(Da).forEach(function (Ha) {
-var Ia = l(Ha); if (!f(Ia[0]) || !f(Ia[1])) { Ea.push([NaN, NaN]); return; }
-var Ja = Ea[Ea.length - 1];
-if (Ja && Math.abs(Ja[0] - Ia[0]) < 0.005 && Math.abs(Ja[1] - Ia[1]) < 0.005) return;
-Ea.push(Ia);
+function C(Ka) {
+var La = [];
+q(Ka).forEach(function (Oa) {
+var Pa = s(Oa); if (!m(Pa[0]) || !m(Pa[1])) { La.push([NaN, NaN]); return; }
+var Qa = La[La.length - 1];
+if (Qa && Math.abs(Qa[0] - Pa[0]) < 0.005 && Math.abs(Qa[1] - Pa[1]) < 0.005) return;
+La.push(Pa);
 });
-if (Ea.length > 2) { var Fa = Ea[0], Ga = Ea[Ea.length - 1]; if (Math.abs(Fa[0] - Ga[0]) < 0.005 && Math.abs(Fa[1] - Ga[1]) < 0.005) Ea.pop(); }
-return Ea;
+if (La.length > 2) { var Ma = La[0], Na = La[La.length - 1]; if (Math.abs(Ma[0] - Na[0]) < 0.005 && Math.abs(Ma[1] - Na[1]) < 0.005) La.pop(); }
+return La;
 }
-function w(Da) {
-var Ea = Da.length;
-for (var Fa = 0; Fa < Ea; Fa++) for (var Ga = Fa + 1; Ga < Ea; Ga++) {
-if (Ga === Fa + 1 || (Fa === 0 && Ga === Ea - 1)) continue;
-if (u(Da[Fa], Da[(Fa + 1) % Ea], Da[Ga], Da[(Ga + 1) % Ea])) return false;
+function D(Ka) {
+var La = Ka.length;
+for (var Ma = 0; Ma < La; Ma++) for (var Na = Ma + 1; Na < La; Na++) {
+if (Na === Ma + 1 || (Ma === 0 && Na === La - 1)) continue;
+if (B(Ka[Ma], Ka[(Ma + 1) % La], Ka[Na], Ka[(Na + 1) % La])) return false;
 }
 return true;
 }
-function x(Da, Ea) {
-for (var Fa = 0; Fa < Da.length; Fa++) for (var Ga = 0; Ga < Ea.length; Ga++)
-if (u(Da[Fa], Da[(Fa + 1) % Da.length], Ea[Ga], Ea[(Ga + 1) % Ea.length])) return true;
+function E(Ka, La) {
+for (var Ma = 0; Ma < Ka.length; Ma++) for (var Na = 0; Na < La.length; Na++)
+if (B(Ka[Ma], Ka[(Ma + 1) % Ka.length], La[Na], La[(Na + 1) % La.length])) return true;
 return false;
 }
-function y(Da) {
-var Ea = Math.cos(b(Da.rotY, 0)), Fa = Math.sin(b(Da.rotY, 0));
-return { cx: b(Da.cx, 0), cz: b(Da.cz, 0), co: Ea, si: Fa, L: b(Da.comprimento, 0), t: b(Da.espessura, 0), H: b(Da.altura, 0),
-y0: b(Da.cy, 0) - b(Da.altura, 0) / 2, y1: b(Da.cy, 0) + b(Da.altura, 0) / 2 };
+function F(Ka) {
+var La = Math.cos(b(Ka.rotY, 0)), Ma = Math.sin(b(Ka.rotY, 0));
+return { cx: b(Ka.cx, 0), cz: b(Ka.cz, 0), co: La, si: Ma, L: b(Ka.comprimento, 0), t: b(Ka.espessura, 0), H: b(Ka.altura, 0),
+y0: b(Ka.cy, 0) - b(Ka.altura, 0) / 2, y1: b(Ka.cy, 0) + b(Ka.altura, 0) / 2 };
 }
-function z(Da, Ea, Fa) { return [Da.cx + Ea * Da.co + Fa * Da.si, Da.cz - Ea * Da.si + Fa * Da.co]; }
-function A(Da, Ea, Fa) { var Ga = Ea - Da.cx, Ha = Fa - Da.cz; return [Ga * Da.co - Ha * Da.si, Ga * Da.si + Ha * Da.co]; }
-function B(Da, Ea, Fa) {
-var Ga = A(Da, Ea[0], Ea[1]), Ha = A(Da, Fa[0], Fa[1]), Ia = Ha[1] - Ga[1];
-if (Math.abs(Ia) < 1e-9) return null;
-var Ja = (Ha[0] - Ga[0]) / Ia;
-return { c0: Ga[0] - Ja * Ga[1], c1: Ja };
+function G(Ka, La, Ma) { return [Ka.cx + La * Ka.co + Ma * Ka.si, Ka.cz - La * Ka.si + Ma * Ka.co]; }
+function H(Ka, La, Ma) { var Na = La - Ka.cx, Oa = Ma - Ka.cz; return [Na * Ka.co - Oa * Ka.si, Na * Ka.si + Oa * Ka.co]; }
+function I(Ka, La, Ma) {
+var Na = H(Ka, La[0], La[1]), Oa = H(Ka, Ma[0], Ma[1]), Pa = Oa[1] - Na[1];
+if (Math.abs(Pa) < 1e-9) return null;
+var Qa = (Oa[0] - Na[0]) / Pa;
+return { c0: Na[0] - Qa * Na[1], c1: Qa };
 }
-function C(Da, Ea) { return Da.c0 + Da.c1 * Ea; }
-function D(Da, Ea, Fa, Ga) {
-var Ha = Ea[0] * Ga[1] - Ea[1] * Ga[0];
-if (Math.abs(Ha) < 1e-12) return null;
-var Ia = ((Fa[0] - Da[0]) * Ga[1] - (Fa[1] - Da[1]) * Ga[0]) / Ha;
-return [Da[0] + Ia * Ea[0], Da[1] + Ia * Ea[1]];
+function J(Ka, La) { return Ka.c0 + Ka.c1 * La; }
+function K(Ka, La, Ma, Na) {
+var Oa = La[0] * Na[1] - La[1] * Na[0];
+if (Math.abs(Oa) < 1e-12) return null;
+var Pa = ((Ma[0] - Ka[0]) * Na[1] - (Ma[1] - Ka[1]) * Na[0]) / Oa;
+return [Ka[0] + Pa * La[0], Ka[1] + Pa * La[1]];
 }
-function E(Da, Ea, Fa, Ga) {
-var Ha = [Ga[0] - Fa[0], Ga[1] - Fa[1]], Ia = Ea[0] * Ha[1] - Ea[1] * Ha[0];
-if (Math.abs(Ia) < 1e-12) return null;
-var Ja = ((Fa[0] - Da[0]) * Ha[1] - (Fa[1] - Da[1]) * Ha[0]) / Ia;
-var Ka = ((Fa[0] - Da[0]) * Ea[1] - (Fa[1] - Da[1]) * Ea[0]) / Ia;
-return (Ka >= -1e-9 && Ka <= 1 + 1e-9) ? Ja : null;
+function L(Ka, La, Ma, Na) {
+var Oa = [Na[0] - Ma[0], Na[1] - Ma[1]], Pa = La[0] * Oa[1] - La[1] * Oa[0];
+if (Math.abs(Pa) < 1e-12) return null;
+var Qa = ((Ma[0] - Ka[0]) * Oa[1] - (Ma[1] - Ka[1]) * Oa[0]) / Pa;
+var Ra = ((Ma[0] - Ka[0]) * La[1] - (Ma[1] - Ka[1]) * La[0]) / Pa;
+return (Ra >= -1e-9 && Ra <= 1 + 1e-9) ? Qa : null;
 }
-function F(Da) {
-var Ea = 0;
-for (var Fa = 0, Ga = Da.length; Fa < Ga; Fa++) {
-var Ha = t(Da[Fa], Da[(Fa + 1) % Ga], Da[(Fa + 2) % Ga]);
-if (Ha === 0) continue;
-if (Ea === 0) Ea = Ha; else if (Ha !== Ea) return false;
+function M(Ka) {
+var La = 0;
+for (var Ma = 0, Na = Ka.length; Ma < Na; Ma++) {
+var Oa = A(Ka[Ma], Ka[(Ma + 1) % Na], Ka[(Ma + 2) % Na]);
+if (Oa === 0) continue;
+if (La === 0) La = Oa; else if (Oa !== La) return false;
 }
 return true;
 }
-function G(Da, Ea) {
-var Fa = Da.slice(), Ga = o(Ea) >= 0 ? 1 : -1;
-for (var Ha = 0; Ha < Ea.length && Fa.length; Ha++) {
-var Ia = Ea[Ha], Ja = Ea[(Ha + 1) % Ea.length], Ka = Fa;
-var La = function (Sa) { return Ga * ((Ja[0] - Ia[0]) * (Sa[1] - Ia[1]) - (Ja[1] - Ia[1]) * (Sa[0] - Ia[0])); };
-Fa = [];
-for (var Ma = 0; Ma < Ka.length; Ma++) {
-var Na = Ka[Ma], Oa = Ka[(Ma + 1) % Ka.length], Pa = La(Na), Qa = La(Oa);
-if (Pa >= 0) Fa.push(Na);
-if ((Pa >= 0) !== (Qa >= 0)) { var Ra = Pa / (Pa - Qa); Fa.push([Na[0] + Ra * (Oa[0] - Na[0]), Na[1] + Ra * (Oa[1] - Na[1])]); }
+function N(Ka, La) {
+var Ma = Ka.slice(), Na = v(La) >= 0 ? 1 : -1;
+for (var Oa = 0; Oa < La.length && Ma.length; Oa++) {
+var Pa = La[Oa], Qa = La[(Oa + 1) % La.length], Ra = Ma;
+var Sa = function (Za) { return Na * ((Qa[0] - Pa[0]) * (Za[1] - Pa[1]) - (Qa[1] - Pa[1]) * (Za[0] - Pa[0])); };
+Ma = [];
+for (var Ta = 0; Ta < Ra.length; Ta++) {
+var Ua = Ra[Ta], Va = Ra[(Ta + 1) % Ra.length], Wa = Sa(Ua), Xa = Sa(Va);
+if (Wa >= 0) Ma.push(Ua);
+if ((Wa >= 0) !== (Xa >= 0)) { var Ya = Wa / (Wa - Xa); Ma.push([Ua[0] + Ya * (Va[0] - Ua[0]), Ua[1] + Ya * (Va[1] - Ua[1])]); }
 }
 }
-return Fa.length >= 3 ? Fa : [];
+return Ma.length >= 3 ? Ma : [];
 }
-function H(Da, Ea, Fa) {
-var Ga = [];
-for (var Ha = 0; Ha < Da.length; Ha++) {
-var Ia = Da[Ha], Ja = Da[(Ha + 1) % Da.length], Ka = Ea[0] * Ia[0] + Ea[1] * Ia[1] - Fa, La = Ea[0] * Ja[0] + Ea[1] * Ja[1] - Fa;
-if (Ka <= 0) Ga.push(Ia);
-if ((Ka <= 0) !== (La <= 0)) { var Ma = Ka / (Ka - La); Ga.push([Ia[0] + Ma * (Ja[0] - Ia[0]), Ia[1] + Ma * (Ja[1] - Ia[1])]); }
+function O(Ka, La, Ma) {
+var Na = [];
+for (var Oa = 0; Oa < Ka.length; Oa++) {
+var Pa = Ka[Oa], Qa = Ka[(Oa + 1) % Ka.length], Ra = La[0] * Pa[0] + La[1] * Pa[1] - Ma, Sa = La[0] * Qa[0] + La[1] * Qa[1] - Ma;
+if (Ra <= 0) Na.push(Pa);
+if ((Ra <= 0) !== (Sa <= 0)) { var Ta = Ra / (Ra - Sa); Na.push([Pa[0] + Ta * (Qa[0] - Pa[0]), Pa[1] + Ta * (Qa[1] - Pa[1])]); }
 }
-return Ga.length >= 3 ? Ga : [];
+return Na.length >= 3 ? Na : [];
 }
-function I(Da) {
-var Ea = Da.slice(); if (o(Ea) < 0) Ea.reverse();
-var Fa = [], Ga = 0;
-while (Ea.length > 3 && Ga++ < 5000) {
-var Ha = false;
-for (var Ia = 0; Ia < Ea.length; Ia++) {
-var Ja = Ea[(Ia - 1 + Ea.length) % Ea.length], Ka = Ea[Ia], La = Ea[(Ia + 1) % Ea.length];
-if (t(Ja, Ka, La) <= 0) continue;
-var Ma = true;
-for (var Na = 0; Na < Ea.length && Ma; Na++) {
-var Oa = Ea[Na]; if (Oa === Ja || Oa === Ka || Oa === La) continue;
-if (t(Ja, Ka, Oa) >= 0 && t(Ka, La, Oa) >= 0 && t(La, Ja, Oa) >= 0) Ma = false;
+function P(Ka) {
+var La = Ka.slice(); if (v(La) < 0) La.reverse();
+var Ma = [], Na = 0;
+while (La.length > 3 && Na++ < 5000) {
+var Oa = false;
+for (var Pa = 0; Pa < La.length; Pa++) {
+var Qa = La[(Pa - 1 + La.length) % La.length], Ra = La[Pa], Sa = La[(Pa + 1) % La.length];
+if (A(Qa, Ra, Sa) <= 0) continue;
+var Ta = true;
+for (var Ua = 0; Ua < La.length && Ta; Ua++) {
+var Va = La[Ua]; if (Va === Qa || Va === Ra || Va === Sa) continue;
+if (A(Qa, Ra, Va) >= 0 && A(Ra, Sa, Va) >= 0 && A(Sa, Qa, Va) >= 0) Ta = false;
 }
-if (!Ma) continue;
-Fa.push([Ja, Ka, La]); Ea.splice(Ia, 1); Ha = true; break;
+if (!Ta) continue;
+Ma.push([Qa, Ra, Sa]); La.splice(Pa, 1); Oa = true; break;
 }
-if (!Ha) break;
+if (!Oa) break;
 }
-if (Ea.length >= 3) Fa.push(Ea);
-return Fa;
+if (La.length >= 3) Ma.push(La);
+return Ma;
 }
-function J(Da, Ea) {
-if (Da.length < 3 || Ea.length < 3) return [];
-if (F(Ea)) { var Fa = G(Da, Ea); return Fa.length ? [Fa] : []; }
-if (F(Da)) { var Ga = G(Ea, Da); return Ga.length ? [Ga] : []; }
-var Ha = [];
-I(Ea).forEach(function (Ia) { var Ja = G(Da, Ia); if (Ja.length) Ha.push(Ja); });
-return Ha;
+function Q(Ka, La) {
+if (Ka.length < 3 || La.length < 3) return [];
+if (M(La)) { var Ma = N(Ka, La); return Ma.length ? [Ma] : []; }
+if (M(Ka)) { var Na = N(La, Ka); return Na.length ? [Na] : []; }
+var Oa = [];
+P(La).forEach(function (Pa) { var Qa = N(Ka, Pa); if (Qa.length) Oa.push(Qa); });
+return Oa;
 }
-function K(Da) {
-var Ea = 0, Fa = 0, Ga = 0;
-Da.forEach(function (Ha) { var Ia = Math.abs(o(Ha)); if (Ia < 1e-14) return; var Ja = q(Ha); Ea += Ia; Fa += Ia * Ja[0]; Ga += Ia * Ja[1]; });
-return { A: Ea, cx: Ea > 0 ? Fa / Ea : 0, cz: Ea > 0 ? Ga / Ea : 0 };
+function R(Ka) {
+var La = 0, Ma = 0, Na = 0;
+Ka.forEach(function (Oa) { var Pa = Math.abs(v(Oa)); if (Pa < 1e-14) return; var Qa = x(Oa); La += Pa; Ma += Pa * Qa[0]; Na += Pa * Qa[1]; });
+return { A: La, cx: La > 0 ? Ma / La : 0, cz: La > 0 ? Na / La : 0 };
 }
-var L = [
+var S = [
 { id: "macica-8", rotulo: "Laje maciça 8 cm", espessura: 0.08 },
 { id: "macica-10", rotulo: "Laje maciça 10 cm", espessura: 0.10 },
 { id: "macica-12", rotulo: "Laje maciça 12 cm", espessura: 0.12 },
 { id: "macica-15", rotulo: "Laje maciça 15 cm", espessura: 0.15 },
 { id: "macica-20", rotulo: "Laje maciça 20 cm", espessura: 0.20 }
 ];
-var M = [
+var T = [
 { id: "revit-180-275", rotulo: "Espelho máximo de 180 mm, piso de 275 mm (padrão)", emax: 0.18, pmin: 0.275, larguraMin: 1.0, piso: null, guarda: "dois" }
 ];
-var N = { dois: "Nos dois lados", um: "Só de um lado", nenhum: "Nenhum" };
-var O = { revit: "Regras do tipo: piso mínimo do tipo", blondel: "Blondel RA: 2e + p entre 63 e 64 cm" };
-function P(Da) { return /blondel/i.test(String(Da == null ? "" : Da)) ? "blondel" : "revit"; }
-var Q = { reta: "Reta", L: "Em L (patamar de canto)", U: "Em U (patamar de meia-volta)",
+var U = { dois: "Nos dois lados", um: "Só de um lado", nenhum: "Nenhum" };
+var V = { revit: "Regras do tipo: piso mínimo do tipo", blondel: "Blondel RA: 2e + p entre 63 e 64 cm" };
+function W(Ka) { return /blondel/i.test(String(Ka == null ? "" : Ka)) ? "blondel" : "revit"; }
+var X = { reta: "Reta", L: "Em L (patamar de canto)", U: "Em U (patamar de meia-volta)",
 retaP: "Reta com patamar", tres: "Três lances (dois patamares)", leque: "Em L com degraus em leque", caracol: "Caracol (coluna no centro)", helicoidal: "Helicoidal (vazio no centro)" };
-function R() {
+function Y() {
 if (a.EscadaFormas) return a.EscadaFormas;
-if (typeof require === "function") { try { return require("./escadaformas.js"); } catch (Da) {} }
+if (typeof require === "function") { try { return require("./escadaformas.js"); } catch (Ka) {} }
 return null;
 }
-var S = {
+var Z = {
 "ret": { rotulo: "Retangular", campos: [["b", "Largura b", 0.20], ["h", "Altura h", 0.40]], materiais: ["concreto", "madeira", "aco"] },
 "circ": { rotulo: "Circular", campos: [["d", "Diâmetro", 0.30]], materiais: ["concreto", "madeira"] },
 "I": { rotulo: "I / H", campos: [["d", "Altura d", 0.20], ["bf", "Mesa bf", 0.10], ["tw", "Alma tw", 0.006], ["tf", "Mesa tf", 0.008]], materiais: ["aco"] },
@@ -218,94 +234,94 @@ var S = {
 "tubo-ret": { rotulo: "Tubo retangular", campos: [["b", "Largura b", 0.10], ["h", "Altura h", 0.10], ["t", "Parede t", 0.005]], materiais: ["aco"] },
 "tubo-circ": { rotulo: "Tubo circular", campos: [["D", "Diâmetro D", 0.10], ["t", "Parede t", 0.005]], materiais: ["aco"] }
 };
-var T = {
+var _ = {
 concreto: { rotulo: "Concreto armado", forma: true },
 madeira: { rotulo: "Madeira serrada", forma: false },
 aco: { rotulo: "Aço", forma: false, rho: 7850, fonte: "NBR 8800:2008 — massa específica do aço 7850 kg/m³" }
 };
-function U(Da, Ea) { var Fa = []; for (var Ga = 0; Ga < Ea; Ga++) { var Ha = 2 * Math.PI * Ga / Ea; Fa.push([Da * Math.cos(Ha), Da * Math.sin(Ha)]); } return Fa; }
-var V = 1 - Math.PI / 4;
-function W(Da, Ea, Fa, Ga) {
-if (!(Fa > 1e-9)) return Da;
-var Ha = [], Ia = Da.length;
-Da.forEach(function (Ja, Ka) {
-if (Ea.indexOf(Ka) < 0) { Ha.push(Ja); return; }
-var La = Da[(Ka - 1 + Ia) % Ia], Ma = Da[(Ka + 1) % Ia];
-var Na = Math.sqrt((Ja[0] - La[0]) * (Ja[0] - La[0]) + (Ja[1] - La[1]) * (Ja[1] - La[1])), Oa = Math.sqrt((Ma[0] - Ja[0]) * (Ma[0] - Ja[0]) + (Ma[1] - Ja[1]) * (Ma[1] - Ja[1]));
-var Pa = [(Ja[0] - La[0]) / Na, (Ja[1] - La[1]) / Na], Qa = [(Ma[0] - Ja[0]) / Oa, (Ma[1] - Ja[1]) / Oa];
-var Ra = [Ja[0] - Pa[0] * Fa + Qa[0] * Fa, Ja[1] - Pa[1] * Fa + Qa[1] * Fa];
-for (var Sa = 0; Sa <= Ga; Sa++) { var Ta = Math.PI / 2 * Sa / Ga, Ua = Math.cos(Ta), Va = Math.sin(Ta); Ha.push([Ra[0] + Fa * (-Qa[0] * Ua + Pa[0] * Va), Ra[1] + Fa * (-Qa[1] * Ua + Pa[1] * Va)]); }
+function $(Ka, La) { var Ma = []; for (var Na = 0; Na < La; Na++) { var Oa = 2 * Math.PI * Na / La; Ma.push([Ka * Math.cos(Oa), Ka * Math.sin(Oa)]); } return Ma; }
+var aa = 1 - Math.PI / 4;
+function ba(Ka, La, Ma, Na) {
+if (!(Ma > 1e-9)) return Ka;
+var Oa = [], Pa = Ka.length;
+Ka.forEach(function (Qa, Ra) {
+if (La.indexOf(Ra) < 0) { Oa.push(Qa); return; }
+var Sa = Ka[(Ra - 1 + Pa) % Pa], Ta = Ka[(Ra + 1) % Pa];
+var Ua = Math.sqrt((Qa[0] - Sa[0]) * (Qa[0] - Sa[0]) + (Qa[1] - Sa[1]) * (Qa[1] - Sa[1])), Va = Math.sqrt((Ta[0] - Qa[0]) * (Ta[0] - Qa[0]) + (Ta[1] - Qa[1]) * (Ta[1] - Qa[1]));
+var Wa = [(Qa[0] - Sa[0]) / Ua, (Qa[1] - Sa[1]) / Ua], Xa = [(Ta[0] - Qa[0]) / Va, (Ta[1] - Qa[1]) / Va];
+var Ya = [Qa[0] - Wa[0] * Ma + Xa[0] * Ma, Qa[1] - Wa[1] * Ma + Xa[1] * Ma];
+for (var Za = 0; Za <= Na; Za++) { var _a = Math.PI / 2 * Za / Na, $a = Math.cos(_a), ab = Math.sin(_a); Oa.push([Ya[0] + Ma * (-Xa[0] * $a + Wa[0] * ab), Ya[1] + Ma * (-Xa[1] * $a + Wa[1] * ab)]); }
 });
-return Ha;
+return Oa;
 }
-function X(Da) {
-var Ea = Da || {}, Fa = Ea.forma, Ga = function (nb) { return b(Ea[nb], NaN); };
-function Ha(nb) { return { ok: false, motivo: nb }; }
-if (!S[Fa]) return Ha("Perfil desconhecido: " + Fa + ".");
-var Ia = [], Ja = [], Ka, La, Ma, Na, Oa = 6;
-var Pa = b(Ea.r, 0), Qa = b(Ea.ro, 0), Ra = b(Ea.ri, 0);
-if (!(Pa >= 0 && Qa >= 0 && Ra >= 0)) return Ha("Raio de concordância negativo.");
-if (Fa === "ret") {
-var Sa = Ga("b"), Ta = Ga("h"); if (!(Sa > 0.01 && Ta > 0.01) || Sa > 3 || Ta > 3) return Ha("Seção retangular: b e h entre 1 cm e 3 m.");
-Ia = [[-Sa / 2, -Ta / 2], [Sa / 2, -Ta / 2], [Sa / 2, Ta / 2], [-Sa / 2, Ta / 2]]; Ka = Sa * Ta; La = 2 * (Sa + Ta); Ma = Sa; Na = Ta;
-} else if (Fa === "circ") {
-var Ua = Ga("d"); if (!(Ua > 0.02) || Ua > 3) return Ha("Diâmetro entre 2 cm e 3 m.");
-Ia = U(Ua / 2, 32); Ka = Math.PI * Ua * Ua / 4; La = Math.PI * Ua; Ma = Na = Ua;
-} else if (Fa === "I" || Fa === "U") {
-var Va = Ga("d"), Wa = Ga("bf"), Xa = Ga("tw"), Ya = Ga("tf");
-if (!(Va > 0 && Wa > 0 && Xa > 0 && Ya > 0)) return Ha("Perfil " + Fa + ": d, bf, tw e tf maiores que zero.");
-if (!(2 * Ya < Va)) return Ha("Perfil " + Fa + ": as duas mesas (2 × tf) não cabem na altura d.");
-if (!(Xa < Wa)) return Ha("Perfil " + Fa + ": a alma (tw) tem de ser mais fina que a mesa (bf).");
-var Za = -Va / 2, _a = Va / 2, $a = -Wa / 2, ab = Wa / 2, bb = Fa === "I" ? 4 : 2;
-if (Pa > 0 && !(Pa <= Math.min(Fa === "I" ? (Wa - Xa) / 2 : Wa - Xa, Va / 2 - Ya) + 1e-9)) return Ha("Perfil " + Fa + ": o raio de concordância não cabe entre a alma e a ponta da mesa.");
-var cb = Fa === "I" ? [[$a, Za], [ab, Za], [ab, Za + Ya], [Xa / 2, Za + Ya], [Xa / 2, _a - Ya], [ab, _a - Ya], [ab, _a], [$a, _a], [$a, _a - Ya], [-Xa / 2, _a - Ya], [-Xa / 2, Za + Ya], [$a, Za + Ya]]
-: [[$a, Za], [ab, Za], [ab, Za + Ya], [$a + Xa, Za + Ya], [$a + Xa, _a - Ya], [ab, _a - Ya], [ab, _a], [$a, _a]];
-Ia = W(cb, Fa === "I" ? [3, 4, 9, 10] : [3, 4], Pa, Oa);
-Ka = 2 * Wa * Ya + (Va - 2 * Ya) * Xa + bb * V * Pa * Pa;
-La = p(cb) - bb * (2 - Math.PI / 2) * Pa;
-Ma = Wa; Na = Va;
-} else if (Fa === "L") {
-var db = Ga("a"), eb = Ga("b"), fb = Ga("t");
-if (!(db > 0 && eb > 0 && fb > 0)) return Ha("Cantoneira: a, b e t maiores que zero.");
-if (!(fb < Math.min(db, eb))) return Ha("Cantoneira: a espessura t tem de ser menor que as abas.");
-if (Pa > 0 && !(Pa <= Math.min(db, eb) - fb + 1e-9)) return Ha("Cantoneira: o raio da raiz não cabe nas abas.");
-Ia = W([[0, 0], [eb, 0], [eb, fb], [fb, fb], [fb, db], [0, db]], [3], Pa, Oa).map(function (nb) { return [nb[0] - eb / 2, nb[1] - db / 2]; });
-Ka = fb * (db + eb - fb) + V * Pa * Pa; La = 2 * (db + eb) - (2 - Math.PI / 2) * Pa; Ma = eb; Na = db;
-} else if (Fa === "tubo-ret") {
-var gb = Ga("b"), hb = Ga("h"), ib = Ga("t");
-if (!(gb > 0 && hb > 0 && ib > 0)) return Ha("Tubo: b, h e t maiores que zero.");
-if (!(2 * ib < Math.min(gb, hb))) return Ha("Tubo: a parede (2 × t) não cabe na seção.");
-var jb = gb / 2 - ib, kb = hb / 2 - ib;
-if (!(Qa <= Math.min(gb, hb) / 2 + 1e-9) || !(Ra <= Math.min(jb, kb) + 1e-9)) return Ha("Tubo: os raios dos cantos não cabem na seção.");
-Ia = W([[-gb / 2, -hb / 2], [gb / 2, -hb / 2], [gb / 2, hb / 2], [-gb / 2, hb / 2]], [0, 1, 2, 3], Qa, Oa);
-Ja = [W([[-jb, -kb], [-jb, kb], [jb, kb], [jb, -kb]], [0, 1, 2, 3], Ra, Oa)];
-Ka = (gb * hb - 4 * V * Qa * Qa) - ((gb - 2 * ib) * (hb - 2 * ib) - 4 * V * Ra * Ra);
-La = 2 * (gb + hb) - 4 * (2 - Math.PI / 2) * Qa; Ma = gb; Na = hb;
-} else if (Fa === "tubo-circ") {
-var lb = Ga("D"), mb = Ga("t");
-if (!(lb > 0 && mb > 0)) return Ha("Tubo: D e t maiores que zero.");
-if (!(2 * mb < lb)) return Ha("Tubo: a parede (2 × t) não cabe no diâmetro.");
-Ia = U(lb / 2, 32); Ja = [U(lb / 2 - mb, 32).reverse()];
-Ka = Math.PI / 4 * (lb * lb - (lb - 2 * mb) * (lb - 2 * mb)); La = Math.PI * lb; Ma = Na = lb;
+function ca(Ka) {
+var La = Ka || {}, Ma = La.forma, Na = function (ub) { return b(La[ub], NaN); };
+function Oa(ub) { return { ok: false, motivo: ub }; }
+if (!Z[Ma]) return Oa("Perfil desconhecido: " + Ma + ".");
+var Pa = [], Qa = [], Ra, Sa, Ta, Ua, Va = 6;
+var Wa = b(La.r, 0), Xa = b(La.ro, 0), Ya = b(La.ri, 0);
+if (!(Wa >= 0 && Xa >= 0 && Ya >= 0)) return Oa("Raio de concordância negativo.");
+if (Ma === "ret") {
+var Za = Na("b"), _a = Na("h"); if (!(Za > 0.01 && _a > 0.01) || Za > 3 || _a > 3) return Oa("Seção retangular: b e h entre 1 cm e 3 m.");
+Pa = [[-Za / 2, -_a / 2], [Za / 2, -_a / 2], [Za / 2, _a / 2], [-Za / 2, _a / 2]]; Ra = Za * _a; Sa = 2 * (Za + _a); Ta = Za; Ua = _a;
+} else if (Ma === "circ") {
+var $a = Na("d"); if (!($a > 0.02) || $a > 3) return Oa("Diâmetro entre 2 cm e 3 m.");
+Pa = $($a / 2, 32); Ra = Math.PI * $a * $a / 4; Sa = Math.PI * $a; Ta = Ua = $a;
+} else if (Ma === "I" || Ma === "U") {
+var ab = Na("d"), bb = Na("bf"), cb = Na("tw"), db = Na("tf");
+if (!(ab > 0 && bb > 0 && cb > 0 && db > 0)) return Oa("Perfil " + Ma + ": d, bf, tw e tf maiores que zero.");
+if (!(2 * db < ab)) return Oa("Perfil " + Ma + ": as duas mesas (2 × tf) não cabem na altura d.");
+if (!(cb < bb)) return Oa("Perfil " + Ma + ": a alma (tw) tem de ser mais fina que a mesa (bf).");
+var eb = -ab / 2, fb = ab / 2, gb = -bb / 2, hb = bb / 2, ib = Ma === "I" ? 4 : 2;
+if (Wa > 0 && !(Wa <= Math.min(Ma === "I" ? (bb - cb) / 2 : bb - cb, ab / 2 - db) + 1e-9)) return Oa("Perfil " + Ma + ": o raio de concordância não cabe entre a alma e a ponta da mesa.");
+var jb = Ma === "I" ? [[gb, eb], [hb, eb], [hb, eb + db], [cb / 2, eb + db], [cb / 2, fb - db], [hb, fb - db], [hb, fb], [gb, fb], [gb, fb - db], [-cb / 2, fb - db], [-cb / 2, eb + db], [gb, eb + db]]
+: [[gb, eb], [hb, eb], [hb, eb + db], [gb + cb, eb + db], [gb + cb, fb - db], [hb, fb - db], [hb, fb], [gb, fb]];
+Pa = ba(jb, Ma === "I" ? [3, 4, 9, 10] : [3, 4], Wa, Va);
+Ra = 2 * bb * db + (ab - 2 * db) * cb + ib * aa * Wa * Wa;
+Sa = w(jb) - ib * (2 - Math.PI / 2) * Wa;
+Ta = bb; Ua = ab;
+} else if (Ma === "L") {
+var kb = Na("a"), lb = Na("b"), mb = Na("t");
+if (!(kb > 0 && lb > 0 && mb > 0)) return Oa("Cantoneira: a, b e t maiores que zero.");
+if (!(mb < Math.min(kb, lb))) return Oa("Cantoneira: a espessura t tem de ser menor que as abas.");
+if (Wa > 0 && !(Wa <= Math.min(kb, lb) - mb + 1e-9)) return Oa("Cantoneira: o raio da raiz não cabe nas abas.");
+Pa = ba([[0, 0], [lb, 0], [lb, mb], [mb, mb], [mb, kb], [0, kb]], [3], Wa, Va).map(function (ub) { return [ub[0] - lb / 2, ub[1] - kb / 2]; });
+Ra = mb * (kb + lb - mb) + aa * Wa * Wa; Sa = 2 * (kb + lb) - (2 - Math.PI / 2) * Wa; Ta = lb; Ua = kb;
+} else if (Ma === "tubo-ret") {
+var nb = Na("b"), ob = Na("h"), pb = Na("t");
+if (!(nb > 0 && ob > 0 && pb > 0)) return Oa("Tubo: b, h e t maiores que zero.");
+if (!(2 * pb < Math.min(nb, ob))) return Oa("Tubo: a parede (2 × t) não cabe na seção.");
+var qb = nb / 2 - pb, rb = ob / 2 - pb;
+if (!(Xa <= Math.min(nb, ob) / 2 + 1e-9) || !(Ya <= Math.min(qb, rb) + 1e-9)) return Oa("Tubo: os raios dos cantos não cabem na seção.");
+Pa = ba([[-nb / 2, -ob / 2], [nb / 2, -ob / 2], [nb / 2, ob / 2], [-nb / 2, ob / 2]], [0, 1, 2, 3], Xa, Va);
+Qa = [ba([[-qb, -rb], [-qb, rb], [qb, rb], [qb, -rb]], [0, 1, 2, 3], Ya, Va)];
+Ra = (nb * ob - 4 * aa * Xa * Xa) - ((nb - 2 * pb) * (ob - 2 * pb) - 4 * aa * Ya * Ya);
+Sa = 2 * (nb + ob) - 4 * (2 - Math.PI / 2) * Xa; Ta = nb; Ua = ob;
+} else if (Ma === "tubo-circ") {
+var sb = Na("D"), tb = Na("t");
+if (!(sb > 0 && tb > 0)) return Oa("Tubo: D e t maiores que zero.");
+if (!(2 * tb < sb)) return Oa("Tubo: a parede (2 × t) não cabe no diâmetro.");
+Pa = $(sb / 2, 32); Qa = [$(sb / 2 - tb, 32).reverse()];
+Ra = Math.PI / 4 * (sb * sb - (sb - 2 * tb) * (sb - 2 * tb)); Sa = Math.PI * sb; Ta = Ua = sb;
 }
-return { ok: true, forma: Fa, contorno: Ia, furos: Ja, area: Ka, perimetro: La, larg: Ma, alt: Na, rotulo: _(Ea) };
+return { ok: true, forma: Ma, contorno: Pa, furos: Qa, area: Ra, perimetro: Sa, larg: Ta, alt: Ua, rotulo: fa(La) };
 }
-function Y(Da) { return String(Math.round(Da * 1000) / 10).replace(".", ","); }
-function Z(Da) { return String(Math.round(Da * 10000) / 10).replace(".", ","); }
-function _(Da) {
-var Ea = Da.forma;
-if (Da.cat) return String(Da.cat);
-if (Ea === "ret") return Y(Da.b) + " × " + Y(Da.h) + " cm";
-if (Ea === "circ") return "Ø " + Y(Da.d) + " cm";
-if (Ea === "I" || Ea === "U") return Ea + " " + Z(Da.d) + " × " + Z(Da.bf) + " (tw " + Z(Da.tw) + ", tf " + Z(Da.tf) + ") mm";
-if (Ea === "L") return "L " + Z(Da.a) + " × " + Z(Da.b) + " × " + Z(Da.t) + " mm";
-if (Ea === "tubo-ret") return "Tubo " + Z(Da.b) + " × " + Z(Da.h) + " × " + Z(Da.t) + " mm";
-if (Ea === "tubo-circ") return "Tubo Ø " + Z(Da.D) + " × " + Z(Da.t) + " mm";
-return String(Ea || "");
+function da(Ka) { return String(Math.round(Ka * 1000) / 10).replace(".", ","); }
+function ea(Ka) { return String(Math.round(Ka * 10000) / 10).replace(".", ","); }
+function fa(Ka) {
+var La = Ka.forma;
+if (Ka.cat) return String(Ka.cat);
+if (La === "ret") return da(Ka.b) + " × " + da(Ka.h) + " cm";
+if (La === "circ") return "Ø " + da(Ka.d) + " cm";
+if (La === "I" || La === "U") return La + " " + ea(Ka.d) + " × " + ea(Ka.bf) + " (tw " + ea(Ka.tw) + ", tf " + ea(Ka.tf) + ") mm";
+if (La === "L") return "L " + ea(Ka.a) + " × " + ea(Ka.b) + " × " + ea(Ka.t) + " mm";
+if (La === "tubo-ret") return "Tubo " + ea(Ka.b) + " × " + ea(Ka.h) + " × " + ea(Ka.t) + " mm";
+if (La === "tubo-circ") return "Tubo Ø " + ea(Ka.D) + " × " + ea(Ka.t) + " mm";
+return String(La || "");
 }
-var $ = { parede: "vertical", pilar: "vertical", escada: "vertical", laje: "nivel", viga: "nivel", cobertura: "nivel" };
-var aa = ["nivelBase", "deslocBase", "restricaoSuperior", "deslocSuperior", "alturaNaoConectada"];
-var ba = {
+var ga = { parede: "vertical", pilar: "vertical", escada: "vertical", laje: "nivel", viga: "nivel", cobertura: "nivel" };
+var ha = ["nivelBase", "deslocBase", "restricaoSuperior", "deslocSuperior", "alturaNaoConectada"];
+var ia = {
 parede: { nivelBase: "Restrição da base", deslocBase: "Deslocamento da base", restricaoSuperior: "Restrição superior", deslocSuperior: "Deslocamento superior", alturaNaoConectada: "Altura não conectada" },
 pilar: { nivelBase: "Nível base", deslocBase: "Deslocamento da base", restricaoSuperior: "Nível superior", deslocSuperior: "Deslocamento superior", alturaNaoConectada: "Altura não conectada" },
 escada: { nivelBase: "Nível base", deslocBase: "Deslocamento da base", restricaoSuperior: "Nível superior", deslocSuperior: "Deslocamento superior", alturaNaoConectada: "Altura desejada da escada" },
@@ -313,49 +329,49 @@ laje: { nivelBase: "Nível", deslocBase: "Altura do deslocamento do nível" },
 viga: { nivelBase: "Nível de referência", deslocBase: "Deslocamento do nível" },
 cobertura: { nivelBase: "Nível da base", deslocBase: "Deslocamento da base" }
 };
-function ca(Da) {
-var Ea = {};
-j(Da).forEach(function (Fa) { if (Fa && Fa.id != null && Fa.elevacao != null && Fa.elevacao !== "" && f(Number(Fa.elevacao))) Ea[String(Fa.id)] = Number(Fa.elevacao); });
-return Ea;
+function ja(Ka) {
+var La = {};
+q(Ka).forEach(function (Ma) { if (Ma && Ma.id != null && Ma.elevacao != null && Ma.elevacao !== "" && m(Number(Ma.elevacao))) La[String(Ma.id)] = Number(Ma.elevacao); });
+return La;
 }
-function da(Da) {
-if (Da.tipo === "parede") return b(Da.cy, 0) - b(Da.altura, 0) / 2;
-if (Da.tipo === "pilar") return Da.basePilar != null ? b(Da.basePilar, 0) : b(Da.cy, 0) - b(Da.altura, 0) / 2;
-if (Da.tipo === "escada") return b(Da.escada && Da.escada.par && Da.escada.par.base, 0);
-if (Da.tipo === "laje") return b(Da.cy, 0) + b(Da.altura, 0) / 2;
-if (Da.tipo === "viga") return Da.topoViga != null ? b(Da.topoViga, 0) : b(Da.cy, 0) + b(Da.altura, 0) / 2;
-if (Da.tipo === "cobertura") return b(Da.base, 0);
+function ka(Ka) {
+if (Ka.tipo === "parede") return b(Ka.cy, 0) - b(Ka.altura, 0) / 2;
+if (Ka.tipo === "pilar") return Ka.basePilar != null ? b(Ka.basePilar, 0) : b(Ka.cy, 0) - b(Ka.altura, 0) / 2;
+if (Ka.tipo === "escada") return b(Ka.escada && Ka.escada.par && Ka.escada.par.base, 0);
+if (Ka.tipo === "laje") return b(Ka.cy, 0) + b(Ka.altura, 0) / 2;
+if (Ka.tipo === "viga") return Ka.topoViga != null ? b(Ka.topoViga, 0) : b(Ka.cy, 0) + b(Ka.altura, 0) / 2;
+if (Ka.tipo === "cobertura") return b(Ka.base, 0);
 return 0;
 }
-function ea(Da) {
-if (Da.tipo === "escada") return b(Da.escada && Da.escada.par && Da.escada.par.desnivel, 0);
-return b(Da.altura, 0);
+function la(Ka) {
+if (Ka.tipo === "escada") return b(Ka.escada && Ka.escada.par && Ka.escada.par.desnivel, 0);
+return b(Ka.altura, 0);
 }
-function fa(Da, Ea) {
-var Fa = $[Ea], Ga = {};
-if (!Fa || !Da || typeof Da !== "object" || Array.isArray(Da)) return Ga;
-aa.forEach(function (Ha) {
-if (Da[Ha] === undefined) return;
-if (Fa === "nivel" && (Ha === "restricaoSuperior" || Ha === "deslocSuperior" || Ha === "alturaNaoConectada")) return;
-if (Ha === "nivelBase" || Ha === "restricaoSuperior") { Ga[Ha] = Da[Ha] == null || Da[Ha] === "" ? null : String(Da[Ha]).slice(0, 120); return; }
-if (Da[Ha] === null || Da[Ha] === "") { Ga[Ha] = null; return; }
-var Ia = Number(Da[Ha]);
-if (!isFinite(Ia)) return;
-if (Ha === "alturaNaoConectada" && !(Ia >= 0.1 && Ia <= 60)) return;
-if ((Ha === "deslocBase" || Ha === "deslocSuperior") && Math.abs(Ia) > 200) return;
-Ga[Ha] = h(Ia);
+function ma(Ka, La) {
+var Ma = ga[La], Na = {};
+if (!Ma || !Ka || typeof Ka !== "object" || Array.isArray(Ka)) return Na;
+ha.forEach(function (Oa) {
+if (Ka[Oa] === undefined) return;
+if (Ma === "nivel" && (Oa === "restricaoSuperior" || Oa === "deslocSuperior" || Oa === "alturaNaoConectada")) return;
+if (Oa === "nivelBase" || Oa === "restricaoSuperior") { Na[Oa] = Ka[Oa] == null || Ka[Oa] === "" ? null : String(Ka[Oa]).slice(0, 120); return; }
+if (Ka[Oa] === null || Ka[Oa] === "") { Na[Oa] = null; return; }
+var Pa = Number(Ka[Oa]);
+if (!isFinite(Pa)) return;
+if (Oa === "alturaNaoConectada" && !(Pa >= 0.1 && Pa <= 60)) return;
+if ((Oa === "deslocBase" || Oa === "deslocSuperior") && Math.abs(Pa) > 200) return;
+Na[Oa] = o(Pa);
 });
-return Ga;
+return Na;
 }
-function ga(Da, Ea) {
-Object.keys(Ea).forEach(function (Fa) {
-if (Ea[Fa] === null && Fa !== "restricaoSuperior" && Fa !== "nivelBase") delete Da[Fa];
-else Da[Fa] = Ea[Fa];
+function na(Ka, La) {
+Object.keys(La).forEach(function (Ma) {
+if (La[Ma] === null && Ma !== "restricaoSuperior" && Ma !== "nivelBase") delete Ka[Ma];
+else Ka[Ma] = La[Ma];
 });
-if (Ea.nivelBase !== undefined) { if (Ea.nivelBase == null) { delete Da.nivelBase; delete Da.nivelId; } else Da.nivelId = Ea.nivelBase; }
-Da.v = 2;
+if (La.nivelBase !== undefined) { if (La.nivelBase == null) { delete Ka.nivelBase; delete Ka.nivelId; } else Ka.nivelId = La.nivelBase; }
+Ka.v = 2;
 }
-var ha = [
+var oa = [
 { v: 0, id: "eixo", nome: "Linha central da parede" },
 { v: 1, id: "nucleo", nome: "Linha central do núcleo" },
 { v: 2, id: "acabExt", nome: "Face de acabamento: Externa", antigo: "Face de acabamento: exterior" },
@@ -363,1390 +379,1413 @@ var ha = [
 { v: 4, id: "nucleoExt", nome: "Face do núcleo: externa", antigo: "Face do núcleo: exterior" },
 { v: 5, id: "nucleoInt", nome: "Face do núcleo: interna", antigo: "Face do núcleo: interior" }
 ];
-function ia(Da) {
-if (Da == null || Da === "" || typeof Da === "boolean") return null;
-if (typeof Da === "number" || /^\d+$/.test(String(Da))) { var Ea = Number(Da); return Ea >= 0 && Ea <= 5 && Ea === Math.floor(Ea) ? Ea : null; }
-var Fa = String(Da);
-for (var Ga = 0; Ga < ha.length; Ga++) if (ha[Ga].id === Fa || ha[Ga].nome === Fa || (ha[Ga].antigo && ha[Ga].antigo === Fa)) return ha[Ga].v;
+function pa(Ka) {
+if (Ka == null || Ka === "" || typeof Ka === "boolean") return null;
+if (typeof Ka === "number" || /^\d+$/.test(String(Ka))) { var La = Number(Ka); return La >= 0 && La <= 5 && La === Math.floor(La) ? La : null; }
+var Ma = String(Ka);
+for (var Na = 0; Na < oa.length; Na++) if (oa[Na].id === Ma || oa[Na].nome === Ma || (oa[Na].antigo && oa[Na].antigo === Ma)) return oa[Na].v;
 return null;
 }
-function ja(Da) {
-var Ea = b(Da.espessura, 0), Fa = Da.tipoParede, Ga = 0, Ha = 0, Ia = false;
-j(Fa && Fa.camadas).forEach(function (Ja) { Ia = true; if (Ja.face === "fora") Ga += b(Ja.e, 0); else if (Ja.face === "dentro") Ha += b(Ja.e, 0); });
-if (!Ia || Ga + Ha > Ea) return { fora: 0, nucleo: Ea, dentro: 0, t: Ea };
-return { fora: Ga, nucleo: Ea - Ga - Ha, dentro: Ha, t: Ea };
+function qa(Ka) {
+var La = b(Ka.espessura, 0), Ma = Ka.tipoParede, Na = 0, Oa = 0, Pa = false;
+q(Ma && Ma.camadas).forEach(function (Qa) { Pa = true; if (Qa.face === "fora") Na += b(Qa.e, 0); else if (Qa.face === "dentro") Oa += b(Qa.e, 0); });
+if (!Pa || Na + Oa > La) return { fora: 0, nucleo: La, dentro: 0, t: La };
+return { fora: Na, nucleo: La - Na - Oa, dentro: Oa, t: La };
 }
-function ka(Da, Ea) {
-var Fa = ja(Da), Ga = Fa.t / 2, Ha = 0;
-if (Ea === 1) Ha = -Ga + Fa.fora + Fa.nucleo / 2;
-else if (Ea === 2) Ha = -Ga;
-else if (Ea === 3) Ha = Ga;
-else if (Ea === 4) Ha = -Ga + Fa.fora;
-else if (Ea === 5) Ha = Ga - Fa.dentro;
-return Da.inverterFaces ? -Ha : Ha;
+function ra(Ka, La) {
+var Ma = qa(Ka), Na = Ma.t / 2, Oa = 0;
+if (La === 1) Oa = -Na + Ma.fora + Ma.nucleo / 2;
+else if (La === 2) Oa = -Na;
+else if (La === 3) Oa = Na;
+else if (La === 4) Oa = -Na + Ma.fora;
+else if (La === 5) Oa = Na - Ma.dentro;
+return Ka.inverterFaces ? -Oa : Oa;
 }
-var la = { eixo: "nucleoInt", nucleo: "nucleoInt", nucleoInt: "nucleoExt", nucleoExt: "nucleo", acabInt: "nucleo", acabExt: "nucleo" };
-var ma = { eixo: "pelo meio da parede", nucleo: "pelo meio do núcleo", nucleoInt: "pela face interna do núcleo", nucleoExt: "pela face externa do núcleo",
+var sa = { eixo: "nucleoInt", nucleo: "nucleoInt", nucleoInt: "nucleoExt", nucleoExt: "nucleo", acabInt: "nucleo", acabExt: "nucleo" };
+var ta = { eixo: "pelo meio da parede", nucleo: "pelo meio do núcleo", nucleoInt: "pela face interna do núcleo", nucleoExt: "pela face externa do núcleo",
 acabInt: "pela face de acabamento interna", acabExt: "pela face de acabamento externa" };
-function na(Da) { var Ea = ia(Da); return la[ha[Ea == null ? 0 : Ea].id]; }
-function oa(Da) { var Ea = ia(Da); return ma[ha[Ea == null ? 0 : Ea].id]; }
-function pa(Da, Ea) {
-if (Da.arco && d()) { d().deslocarPorLinha(Da, Ea); return; }
-var Fa = b(Da.rotY, 0);
-Da.cx = h(b(Da.cx, 0) - Ea * Math.sin(Fa)); Da.cz = h(b(Da.cz, 0) - Ea * Math.cos(Fa));
+function ua(Ka) { var La = pa(Ka); return sa[oa[La == null ? 0 : La].id]; }
+function va(Ka) { var La = pa(Ka); return ta[oa[La == null ? 0 : La].id]; }
+function wa(Ka, La) {
+if (Ka.arco && d()) { d().deslocarPorLinha(Ka, La); return; }
+var Ma = b(Ka.rotY, 0);
+Ka.cx = o(b(Ka.cx, 0) - La * Math.sin(Ma)); Ka.cz = o(b(Ka.cz, 0) - La * Math.cos(Ma));
 }
-var qa = { "Nenhum": null, "Exterior": "fora", "Interior": "dentro" };
-var ra = { "Não virar": null, "Exterior": "fora", "Interior": "dentro", "Ambos": "ambos" };
-function sa(Da, Ea) {
-if (Da == null || Da === "") return null;
-var Fa = String(Da);
-if (Object.prototype.hasOwnProperty.call(Ea, Fa)) return Ea[Fa];
-if (Fa === "fora" || Fa === "dentro" || (Fa === "ambos" && Ea === ra)) return Fa;
-if (Fa === "nenhum" || Fa === "nao") return null;
+var xa = { "Nenhum": null, "Exterior": "fora", "Interior": "dentro" };
+var ya = { "Não virar": null, "Exterior": "fora", "Interior": "dentro", "Ambos": "ambos" };
+function za(Ka, La) {
+if (Ka == null || Ka === "") return null;
+var Ma = String(Ka);
+if (Object.prototype.hasOwnProperty.call(La, Ma)) return La[Ma];
+if (Ma === "fora" || Ma === "dentro" || (Ma === "ambos" && La === ya)) return Ma;
+if (Ma === "nenhum" || Ma === "nao") return null;
 return undefined;
 }
-function ta(Da, Ea) { for (var Fa in Ea) if (Ea.hasOwnProperty(Fa) && Ea[Fa] === (Da || null)) return Fa; return null; }
-var ua = { pilar: 4, viga: 3, laje: 2, parede: 1 };
-var va = ["c1Altura", "c1Desloc", "c2Altura", "c2Desloc", "cProlonga"];
-function wa(Da, Ea) {
-var Fa = Da.length, Ga = [];
-function Ha(Qa, Ra) { var Sa = Ra.x - Qa.x, Ta = Ra.z - Qa.z, Ua = Math.sqrt(Sa * Sa + Ta * Ta); return Ua > 1e-9 ? [-Ta / Ua, Sa / Ua] : null; }
-for (var Ia = 0; Ia < Fa; Ia++) {
-var Ja = Ia > 0 ? Ha(Da[Ia - 1], Da[Ia]) : null, Ka = Ia < Fa - 1 ? Ha(Da[Ia], Da[Ia + 1]) : null, La;
-if (Ja && Ka) {
-var Ma = Ja[0] + Ka[0], Na = Ja[1] + Ka[1], Oa = Math.sqrt(Ma * Ma + Na * Na), Pa = Oa > 1e-9 ? (Ma / Oa) * Ja[0] + (Na / Oa) * Ja[1] : 1;
-La = Oa > 1e-9 && Pa > 0.2 ? [Ma / Oa / Pa, Na / Oa / Pa] : Ja;
-} else La = Ja || Ka || [0, 0];
-Ga.push({ x: h(Da[Ia].x - Ea * La[0]), y: Da[Ia].y, z: h(Da[Ia].z - Ea * La[1]) });
+function Aa(Ka, La) { for (var Ma in La) if (La.hasOwnProperty(Ma) && La[Ma] === (Ka || null)) return Ma; return null; }
+var Ba = { pilar: 4, viga: 3, laje: 2, parede: 1 };
+var Ca = ["c1Altura", "c1Desloc", "c2Altura", "c2Desloc", "cProlonga"];
+function Da(Ka, La) {
+var Ma = Ka.length, Na = [];
+function Oa(Xa, Ya) { var Za = Ya.x - Xa.x, _a = Ya.z - Xa.z, $a = Math.sqrt(Za * Za + _a * _a); return $a > 1e-9 ? [-_a / $a, Za / $a] : null; }
+for (var Pa = 0; Pa < Ma; Pa++) {
+var Qa = Pa > 0 ? Oa(Ka[Pa - 1], Ka[Pa]) : null, Ra = Pa < Ma - 1 ? Oa(Ka[Pa], Ka[Pa + 1]) : null, Sa;
+if (Qa && Ra) {
+var Ta = Qa[0] + Ra[0], Ua = Qa[1] + Ra[1], Va = Math.sqrt(Ta * Ta + Ua * Ua), Wa = Va > 1e-9 ? (Ta / Va) * Qa[0] + (Ua / Va) * Qa[1] : 1;
+Sa = Va > 1e-9 && Wa > 0.2 ? [Ta / Va / Wa, Ua / Va / Wa] : Qa;
+} else Sa = Qa || Ra || [0, 0];
+Na.push({ x: o(Ka[Pa].x - La * Sa[0]), y: Ka[Pa].y, z: o(Ka[Pa].z - La * Sa[1]) });
 }
-return Ga;
+return Na;
 }
-function xa(Da, Ea, Fa) {
-var Ga = {}; Object.keys(Fa).forEach(function (Ja) { Ga[Ja] = Fa[Ja]; }); Ga._p9cam = true;
-var Ha = Da.guarda(Ea, Ga); if (!Ha) return null;
-var Ia = Da.guarda(wa(Ha.guarda.pts, b(Fa.deslocCaminho, 0)), Ga); if (!Ia) return null;
-Ia.guarda.pts = Ha.guarda.pts;
-Ia.guarda.par.deslocCaminho = h(b(Fa.deslocCaminho, 0));
-return Ia;
+function Ea(Ka, La, Ma) {
+var Na = {}; Object.keys(Ma).forEach(function (Qa) { Na[Qa] = Ma[Qa]; }); Na._p9cam = true;
+var Oa = Ka.guarda(La, Na); if (!Oa) return null;
+var Pa = Ka.guarda(Da(Oa.guarda.pts, b(Ma.deslocCaminho, 0)), Na); if (!Pa) return null;
+Pa.guarda.pts = Oa.guarda.pts;
+Pa.guarda.par.deslocCaminho = o(b(Ma.deslocCaminho, 0));
+return Pa;
 }
-function ya(Da, Ea) {
-function Fa(Ga, Ha) { var Ia = Ga.x - Ha.x, Ja = Ga.z - Ha.z, Ka = Math.sqrt(Ia * Ia + Ja * Ja) || 1; return { x: h(Ga.x + Ia / Ka * Ea), y: Ga.y, z: h(Ga.z + Ja / Ka * Ea) }; }
-return [Fa(Da[0], Da[1])].concat(Da, [Fa(Da[Da.length - 1], Da[Da.length - 2])]);
+function Fa(Ka, La) {
+function Ma(Na, Oa) { var Pa = Na.x - Oa.x, Qa = Na.z - Oa.z, Ra = Math.sqrt(Pa * Pa + Qa * Qa) || 1; return { x: o(Na.x + Pa / Ra * La), y: Na.y, z: o(Na.z + Qa / Ra * La) }; }
+return [Ma(Ka[0], Ka[1])].concat(Ka, [Ma(Ka[Ka.length - 1], Ka[Ka.length - 2])]);
 }
-function za(Da, Ea) {
-if (!Da || !Ea) return Da;
-var Fa = Da.guarda.par, Ga = [], Ha = 0, Ia = Da._exato || null;
-va.forEach(function (Ja) { var Ka = Number(Ea[Ja]); if (Ea[Ja] != null && Ea[Ja] !== "" && isFinite(Ka) && Math.abs(Ka) <= 3) Fa[Ja] = h(Ka); });
-[1, 2].forEach(function (Ja) {
-var Ka = b(Fa["c" + Ja + "Altura"], 0); if (!(Ka >= 0.3 && Ka <= 2)) return;
-var La = wa(Da.guarda.pts, b(Fa["c" + Ja + "Desloc"], 0));
-if (b(Fa.cProlonga, 0) > 0.01 && La.length > 1) La = ya(La, b(Fa.cProlonga, 0));
-for (var Ma = 0; Ma + 1 < La.length; Ma++) {
-var Na = La[Ma], Oa = La[Ma + 1], Pa = Math.sqrt((Oa.x - Na.x) * (Oa.x - Na.x) + (Oa.y - Na.y) * (Oa.y - Na.y) + (Oa.z - Na.z) * (Oa.z - Na.z));
-Ga.push({ n: Ja, a: { x: Na.x, y: h(Na.y + Ka), z: Na.z }, b: { x: Oa.x, y: h(Oa.y + Ka), z: Oa.z } }); Ha += Pa;
+function Ga(Ka, La) {
+if (!Ka || !La) return Ka;
+var Ma = Ka.guarda.par, Na = [], Oa = 0, Pa = Ka._exato || null;
+Ca.forEach(function (Qa) { var Ra = Number(La[Qa]); if (La[Qa] != null && La[Qa] !== "" && isFinite(Ra) && Math.abs(Ra) <= 3) Ma[Qa] = o(Ra); });
+[1, 2].forEach(function (Qa) {
+var Ra = b(Ma["c" + Qa + "Altura"], 0); if (!(Ra >= 0.3 && Ra <= 2)) return;
+var Sa = Da(Ka.guarda.pts, b(Ma["c" + Qa + "Desloc"], 0));
+if (b(Ma.cProlonga, 0) > 0.01 && Sa.length > 1) Sa = Fa(Sa, b(Ma.cProlonga, 0));
+for (var Ta = 0; Ta + 1 < Sa.length; Ta++) {
+var Ua = Sa[Ta], Va = Sa[Ta + 1], Wa = Math.sqrt((Va.x - Ua.x) * (Va.x - Ua.x) + (Va.y - Ua.y) * (Va.y - Ua.y) + (Va.z - Ua.z) * (Va.z - Ua.z));
+Na.push({ n: Qa, a: { x: Ua.x, y: o(Ua.y + Ra), z: Ua.z }, b: { x: Va.x, y: o(Va.y + Ra), z: Va.z } }); Oa += Wa;
 }
 });
-if (!Ga.length) return Da;
-Da.guarda.corrimaos = Ga;
-Da.medidas.comprimentoCorrimao = g(Ha);
-if (Ia && Ia.medidas) Ia.medidas.comprimentoCorrimao = Ha;
-return Da;
+if (!Na.length) return Ka;
+Ka.guarda.corrimaos = Na;
+Ka.medidas.comprimentoCorrimao = n(Oa);
+if (Pa && Pa.medidas) Pa.medidas.comprimentoCorrimao = Oa;
+return Ka;
 }
-var Aa = 0.0127;
-function Ba(Da, Ea) {
-if (!Da || !Ea) return Da; var Fa = Da.guarda.par, Ga = Da._exato, Ha = 0, Ia, Ja;
-if (b(Ea.guia, 0) > 0) { Fa.guia = h(Ea.guia); Da.guarda.guias = []; for (Ia = 0; Ia + 1 < Da.guarda.pts.length; Ia++) { var Ka = Da.guarda.pts[Ia], La = Da.guarda.pts[Ia + 1]; if (Math.abs(La.x - Ka.x) + Math.abs(La.z - Ka.z) > 0.02) Da.guarda.guias.push({ a: { x: Ka.x, y: h(Ka.y + Fa.guia / 2), z: Ka.z }, b: { x: La.x, y: h(La.y + Fa.guia / 2), z: La.z } }); } }
-if (Ea.soCorrimao) {
-Fa.soCorrimao = true; Fa.lado = b(Ea.lado, 1) < 0 ? -1 : 1; Da.guarda.montantes = []; Da.guarda.corrimao = []; var Ma = [];
-j(Da.guarda.corrimaos).forEach(function (fb) {
-var gb = fb.b.x - fb.a.x, hb = fb.b.z - fb.a.z, ib = Math.sqrt(gb * gb + hb * hb), jb = Math.max(1, Math.round(ib / 1.0)); if (ib < 0.2) return;
-for (Ja = 0; Ja < jb; Ja++) { var kb = (Ja + 0.5) / jb, lb = fb.a.x + gb * kb, mb = fb.a.z + hb * kb, nb = fb.a.y + (fb.b.y - fb.a.y) * kb, ob = 0.10 * Fa.lado; Ma.push({ a: { x: h(lb), y: h(nb), z: h(mb) }, b: { x: h(lb - hb / ib * ob), y: h(nb - 0.05), z: h(mb + gb / ib * ob) } }); }
+var Ha = 0.0127;
+function Ia(Ka, La) {
+if (!Ka || !La) return Ka; var Ma = Ka.guarda.par, Na = Ka._exato, Oa = 0, Pa, Qa;
+if (b(La.guia, 0) > 0) { Ma.guia = o(La.guia); Ka.guarda.guias = []; for (Pa = 0; Pa + 1 < Ka.guarda.pts.length; Pa++) { var Ra = Ka.guarda.pts[Pa], Sa = Ka.guarda.pts[Pa + 1]; if (Math.abs(Sa.x - Ra.x) + Math.abs(Sa.z - Ra.z) > 0.02) Ka.guarda.guias.push({ a: { x: Ra.x, y: o(Ra.y + Ma.guia / 2), z: Ra.z }, b: { x: Sa.x, y: o(Sa.y + Ma.guia / 2), z: Sa.z } }); } }
+if (La.soCorrimao) {
+Ma.soCorrimao = true; Ma.lado = b(La.lado, 1) < 0 ? -1 : 1; Ka.guarda.montantes = []; Ka.guarda.corrimao = []; var Ta = [];
+q(Ka.guarda.corrimaos).forEach(function (mb) {
+var nb = mb.b.x - mb.a.x, ob = mb.b.z - mb.a.z, pb = Math.sqrt(nb * nb + ob * ob), qb = Math.max(1, Math.round(pb / 1.0)); if (pb < 0.2) return;
+for (Qa = 0; Qa < qb; Qa++) { var rb = (Qa + 0.5) / qb, sb = mb.a.x + nb * rb, tb = mb.a.z + ob * rb, ub = mb.a.y + (mb.b.y - mb.a.y) * rb, vb = 0.10 * Ma.lado; Ta.push({ a: { x: o(sb), y: o(ub), z: o(tb) }, b: { x: o(sb - ob / pb * vb), y: o(ub - 0.05), z: o(tb + nb / pb * vb) } }); }
 });
-Da.guarda.suportes = Ma; Da.area = 0; Da.medidas.area = 0; Da.medidas.montantes = 0; Da.medidas.comprimentoMontantes = 0; if (Ga) { Ga.area = 0; if (Ga.medidas) { Ga.medidas.area = 0; Ga.medidas.comprimentoMontantes = 0; } }
-return Da;
+Ka.guarda.suportes = Ta; Ka.area = 0; Ka.medidas.area = 0; Ka.medidas.montantes = 0; Ka.medidas.comprimentoMontantes = 0; if (Na) { Na.area = 0; if (Na.medidas) { Na.medidas.area = 0; Na.medidas.comprimentoMontantes = 0; } }
+return Ka;
 }
-var Na = b(Ea.balaustre, 0); if (!(Na >= 0.05 && Na <= 0.2)) return Da;
-Fa.balaustre = h(Na); var Oa = [], Pa = [], Qa = Fa.altura, Ra = Da.guarda.pts, Sa = Da.guarda.montantes, Ta = Fa.secMontante;
-for (Ia = 0; Ia + 1 < Ra.length; Ia++) {
-var Ua = Ra[Ia], Va = Ra[Ia + 1], Wa = Va.x - Ua.x, Xa = Va.z - Ua.z, Ya = Math.sqrt(Wa * Wa + Xa * Xa); if (Ya < 0.02) continue;
-Pa.push({ a: { x: Ua.x, y: h(Ua.y + 0.10), z: Ua.z }, b: { x: Va.x, y: h(Va.y + 0.10), z: Va.z } });
-var Za = Math.max(1, Math.ceil(Math.sqrt(Wa * Wa + Xa * Xa + (Va.y - Ua.y) * (Va.y - Ua.y)) / Fa.espac - 1e-9)), _a = Ya / Za, $a = _a - Ta, ab = Math.max(0, Math.ceil(($a - Na) / (Na + Aa) - 1e-9)), bb = ($a - ab * Aa) / (ab + 1);
-for (var cb = 0; cb < Za; cb++) for (Ja = 1; Ja <= ab; Ja++) { var db = (cb * _a + Ta / 2 + Ja * bb + (Ja - 0.5) * Aa) / Ya; Oa.push({ x: h(Ua.x + Wa * db), y: h(Ua.y + (Va.y - Ua.y) * db + 0.10), z: h(Ua.z + Xa * db) }); }
+var Ua = b(La.balaustre, 0); if (!(Ua >= 0.05 && Ua <= 0.2)) return Ka;
+Ma.balaustre = o(Ua); var Va = [], Wa = [], Xa = Ma.altura, Ya = Ka.guarda.pts, Za = Ka.guarda.montantes, _a = Ma.secMontante;
+for (Pa = 0; Pa + 1 < Ya.length; Pa++) {
+var $a = Ya[Pa], ab = Ya[Pa + 1], bb = ab.x - $a.x, cb = ab.z - $a.z, db = Math.sqrt(bb * bb + cb * cb); if (db < 0.02) continue;
+Wa.push({ a: { x: $a.x, y: o($a.y + 0.10), z: $a.z }, b: { x: ab.x, y: o(ab.y + 0.10), z: ab.z } });
+var eb = Math.max(1, Math.ceil(Math.sqrt(bb * bb + cb * cb + (ab.y - $a.y) * (ab.y - $a.y)) / Ma.espac - 1e-9)), fb = db / eb, gb = fb - _a, hb = Math.max(0, Math.ceil((gb - Ua) / (Ua + Ha) - 1e-9)), ib = (gb - hb * Ha) / (hb + 1);
+for (var jb = 0; jb < eb; jb++) for (Qa = 1; Qa <= hb; Qa++) { var kb = (jb * fb + _a / 2 + Qa * ib + (Qa - 0.5) * Ha) / db; Va.push({ x: o($a.x + bb * kb), y: o($a.y + (ab.y - $a.y) * kb + 0.10), z: o($a.z + cb * kb) }); }
 }
-var eb = []; if (j(Da.guarda.corrimaos).length) Sa.forEach(function (fb) {
-var gb = {}; Da.guarda.corrimaos.forEach(function (hb) {
-var ib = hb.b.x - hb.a.x, jb = hb.b.z - hb.a.z, kb = ib * ib + jb * jb; if (kb < 0.0025) return; var lb = ((fb.x - hb.a.x) * ib + (fb.z - hb.a.z) * jb) / kb; if (lb < -0.02 || lb > 1.02) return;
-var mb = hb.a.x + ib * lb, nb = hb.a.z + jb * lb, ob = hb.a.y + (hb.b.y - hb.a.y) * lb, pb = Math.sqrt((mb - fb.x) * (mb - fb.x) + (nb - fb.z) * (nb - fb.z)); if (pb < 0.03 || pb > 0.12 || ob < fb.y || ob > fb.y + Qa || gb[hb.n]) return;
-gb[hb.n] = 1; eb.push({ a: { x: h(mb), y: h(ob - 0.015), z: h(nb) }, b: { x: fb.x, y: h(ob - 0.05), z: fb.z } });
+var lb = []; if (q(Ka.guarda.corrimaos).length) Za.forEach(function (mb) {
+var nb = {}; Ka.guarda.corrimaos.forEach(function (ob) {
+var pb = ob.b.x - ob.a.x, qb = ob.b.z - ob.a.z, rb = pb * pb + qb * qb; if (rb < 0.0025) return; var sb = ((mb.x - ob.a.x) * pb + (mb.z - ob.a.z) * qb) / rb; if (sb < -0.02 || sb > 1.02) return;
+var tb = ob.a.x + pb * sb, ub = ob.a.z + qb * sb, vb = ob.a.y + (ob.b.y - ob.a.y) * sb, wb = Math.sqrt((tb - mb.x) * (tb - mb.x) + (ub - mb.z) * (ub - mb.z)); if (wb < 0.03 || wb > 0.12 || vb < mb.y || vb > mb.y + Xa || nb[ob.n]) return;
+nb[ob.n] = 1; lb.push({ a: { x: o(tb), y: o(vb - 0.015), z: o(ub) }, b: { x: mb.x, y: o(vb - 0.05), z: mb.z } });
 });
 });
-if (eb.length) Da.guarda.suportes = eb;
-Da.guarda.balaustres = Oa; Da.guarda.travessas = Pa; Ha = Oa.length * (Qa - 0.10); Da.medidas.balaustres = Oa.length; Da.medidas.comprimentoBalaustres = g(Ha); if (Ga && Ga.medidas) Ga.medidas.comprimentoBalaustres = Ha;
-return Da;
+if (lb.length) Ka.guarda.suportes = lb;
+Ka.guarda.balaustres = Va; Ka.guarda.travessas = Wa; Oa = Va.length * (Xa - 0.10); Ka.medidas.balaustres = Va.length; Ka.medidas.comprimentoBalaustres = n(Oa); if (Na && Na.medidas) Na.medidas.comprimentoBalaustres = Oa;
+return Ka;
 }
-var Ca = {
-TIPOS_LAJE: L, PERFIS: S, MATERIAIS: T, TIPOS_ESCADA: M, GUARDA_ESCADA: N,
-REGRAS_ESCADA: O, regraEscada: P, FORMAS_ESCADA: Q,
-RESTR_TIPO: $, CAMPOS_RESTR: aa, ROTULOS_RESTR: ba, mapaNiveis: ca,
-LINHAS_LOC: ha, VIRAR_EXT: qa, VIRAR_INS: ra, PRIORIDADE_UNIAO: ua,
-linhaLocDe: ia, wLinhaLoc: ka, ladosParede: ja, rotuloVirar: ta,
-proximaLinhaLoc: na, linhaLocCurto: oa,
-intersecao: J, momentos: K, triangular: I,
+var Ja = {
+TIPOS_LAJE: S, PERFIS: Z, MATERIAIS: _, TIPOS_ESCADA: T, GUARDA_ESCADA: U,
+REGRAS_ESCADA: V, regraEscada: W, FORMAS_ESCADA: X,
+RESTR_TIPO: ga, CAMPOS_RESTR: ha, ROTULOS_RESTR: ia, mapaNiveis: ja,
+LINHAS_LOC: oa, VIRAR_EXT: xa, VIRAR_INS: ya, PRIORIDADE_UNIAO: Ba,
+linhaLocDe: pa, wLinhaLoc: ra, ladosParede: qa, rotuloVirar: Aa,
+proximaLinhaLoc: ua, linhaLocCurto: va,
+intersecao: Q, momentos: R, triangular: P,
 RECUO_JUNTA_ACO: 0.0127,
-areaSinal: o, perimetro: p, dentro: r, centroide: q, poligonoSimples: w,
-frameDe: y, aMundo: z, aLocal: A, secao: X, rotuloPerfil: _,
-eixo: function (Da, Ea, Fa) {
-var Ga = l(Da), Ha = l(Ea);
-if (!f(Ga[0]) || !f(Ga[1]) || !f(Ha[0]) || !f(Ha[1])) return null;
-var Ia = Math.sqrt((Ha[0] - Ga[0]) * (Ha[0] - Ga[0]) + (Ha[1] - Ga[1]) * (Ha[1] - Ga[1]));
-if (!(Ia >= 0.3)) return null;
-return { x0: h(Ga[0]), z0: h(Ga[1]), x1: h(Ha[0]), z1: h(Ha[1]), nome: String(Fa == null ? "" : Fa).trim().slice(0, 12) || "?" };
+areaSinal: v, perimetro: w, dentro: y, centroide: x, poligonoSimples: D,
+frameDe: F, aMundo: G, aLocal: H, secao: ca, rotuloPerfil: fa,
+eixo: function (Ka, La, Ma) {
+var Na = s(Ka), Oa = s(La);
+if (!m(Na[0]) || !m(Na[1]) || !m(Oa[0]) || !m(Oa[1])) return null;
+var Pa = Math.sqrt((Oa[0] - Na[0]) * (Oa[0] - Na[0]) + (Oa[1] - Na[1]) * (Oa[1] - Na[1]));
+if (!(Pa >= 0.3)) return null;
+return { x0: o(Na[0]), z0: o(Na[1]), x1: o(Oa[0]), z1: o(Oa[1]), nome: String(Ma == null ? "" : Ma).trim().slice(0, 12) || "?" };
 },
-proximoNomeEixo: function (Da, Ea, Fa) {
-var Ga = l(Ea), Ha = l(Fa), Ia = Math.abs(Ha[1] - Ga[1]) > Math.abs(Ha[0] - Ga[0]);
-var Ja = {}; j(Da).forEach(function (Na) { Ja[String(Na && Na.nome).toUpperCase()] = 1; });
-if (Ia) { for (var Ka = 1; Ka < 1000; Ka++) if (!Ja[String(Ka)]) return String(Ka); return "?"; }
-for (var La = 0; La < 702; La++) {
-var Ma = La < 26 ? String.fromCharCode(65 + La) : String.fromCharCode(64 + Math.floor(La / 26)) + String.fromCharCode(65 + (La % 26));
-if (Ma === "I" || Ma === "O") continue;
-if (!Ja[Ma]) return Ma;
+proximoNomeEixo: function (Ka, La, Ma) {
+var Na = s(La), Oa = s(Ma), Pa = Math.abs(Oa[1] - Na[1]) > Math.abs(Oa[0] - Na[0]);
+var Qa = {}; q(Ka).forEach(function (Ua) { Qa[String(Ua && Ua.nome).toUpperCase()] = 1; });
+if (Pa) { for (var Ra = 1; Ra < 1000; Ra++) if (!Qa[String(Ra)]) return String(Ra); return "?"; }
+for (var Sa = 0; Sa < 702; Sa++) {
+var Ta = Sa < 26 ? String.fromCharCode(65 + Sa) : String.fromCharCode(64 + Math.floor(Sa / 26)) + String.fromCharCode(65 + (Sa % 26));
+if (Ta === "I" || Ta === "O") continue;
+if (!Qa[Ta]) return Ta;
 }
 return "?";
 },
-tipoParede: function (Da) {
-if (!Da || !Da.ok) return null;
-var Ea = [];
-function Fa(Ia, Ja) { if (Ja.hach) Ia.hach = Ja.hach; if (Ja.mat3d) Ia.mat3d = Ja.mat3d; if (Ja.pesoM2 != null && isFinite(Number(Ja.pesoM2))) Ia.pesoM2 = Number(Ja.pesoM2); if (Ja.pag) Ia.pag = k(Ja.pag); return Ia; }
-j(Da.fora).slice().reverse().forEach(function (Ia) { Ea.push(Fa({ id: Ia.id, rotulo: Ia.rotulo, face: "fora", e: h(b(Ia.espessura, 0) / 1000), material: Ia.material || "", servico: Ia.servico || "" }, Ia)); });
-Ea.push(Fa({ id: (Da.nucleo && Da.nucleo.id) || "nucleo", rotulo: (Da.nucleo && Da.nucleo.rotulo) || "Núcleo", face: "nucleo", e: h(b(Da.espessuraNucleo, 0) / 1000), material: (Da.nucleo && Da.nucleo.tipo) || "", servico: (Da.nucleo && Da.nucleo.tipo === "woodframe") ? "Quadro de madeira" : (Da.nucleo && Da.nucleo.tipo === "seco" ? "Quadro de perfis de aço" : "Alvenaria") }, Da.nucleo || {}));
-j(Da.dentro).forEach(function (Ia) { Ea.push(Fa({ id: Ia.id, rotulo: Ia.rotulo, face: "dentro", e: h(b(Ia.espessura, 0) / 1000), material: Ia.material || "", servico: Ia.servico || "" }, Ia)); });
-var Ga = Ea.reduce(function (Ia, Ja) { return Ia + Ja.e; }, 0);
-var Ha = { id: String(Da.id || "custom"), rotulo: String(Da.rotulo || "Parede"), espessura: h(Ga), camadas: Ea };
-if (Da.wf && typeof Da.wf === "object") Ha.wf = k(Da.wf);
-if (Da.funcao) Ha.funcao = String(Da.funcao);
-if (Da.seco && typeof Da.seco === "object") Ha.seco = k(Da.seco);
-if (Da.alv && typeof Da.alv === "object") Ha.alv = k(Da.alv);
-return Ha;
-},
-marcarParede: function (Da, Ea) {
-if (!Da) return Da;
-Ea = Ea || {};
-Da.b2 = 1; Da.unir = Ea.unir !== false; Da.anexarTopo = !!Ea.anexarTopo;
-if (Ea.juntaCanto === "esquadria") Da.juntaCanto = "esquadria";
-if (Ea.nivelId != null) Da.nivelId = String(Ea.nivelId);
-if (Ea.tipoParede && Ea.tipoParede.espessura > 0) {
-Da.tipoParede = k(Ea.tipoParede);
-Da.espessura = g(Ea.tipoParede.espessura);
-Da.volume = g(Da.comprimento * Da.altura * Da.espessura);
-}
-var Fa = ia(Ea.linhaLoc);
-if (Fa) { Da.linhaLoc = Fa; pa(Da, ka(Da, Fa)); }
-if (Ea.restricoes) this.restringir(Da, Ea.restricoes, Ea.niveis);
-if (Da.arco && d()) { var Ga = d().brutos(Da); if (Ga) { Da.area = g(Ga.area); Da.volume = g(Ga.volume); } }
-return Da;
-},
-validarPoligono: function (Da) {
-var Ea = v(Da);
-if (Ea.some(function (Fa) { return !f(Fa[0]) || !f(Fa[1]); })) return { ok: false, motivo: "Há ponto inválido no contorno." };
-if (Ea.length < 3) return { ok: false, motivo: "O contorno precisa de pelo menos 3 pontos." };
-if (!w(Ea)) return { ok: false, motivo: "O contorno cruza a si mesmo." };
-if (Math.abs(o(Ea)) < 0.01) return { ok: false, motivo: "O contorno não fecha área (pontos alinhados ou muito próximos)." };
-return { ok: true, pts: Ea };
-},
-validarFuro: function (Da, Ea, Fa) {
-var Ga = this.validarPoligono(Ea); if (!Ga.ok) return Ga;
-var Ha = v(Da), Ia = Ga.pts;
-if (!Ia.every(function (Ka) { return r(Ka, Ha) && !Ha.some(function (La, Ma) { return s(Ka, La, Ha[(Ma + 1) % Ha.length]) < 1e-6; }); })) return { ok: false, motivo: "O furo tem de ficar inteiro dentro da laje." };
-if (x(Ia, Ha)) return { ok: false, motivo: "O furo cruza a borda da laje." };
-var Ja = j(Fa).some(function (Ka) {
-var La = v(Ka && Ka.pts ? Ka.pts : Ka);
-return x(Ia, La) || Ia.some(function (Ma) { return r(Ma, La); }) || La.some(function (Ma) { return r(Ma, Ia); });
-});
-if (Ja) return { ok: false, motivo: "O furo encosta em outro furo da laje." };
-return { ok: true, pts: Ia };
-},
-lajeContorno: function (Da, Ea) {
-if (d() && d().temArco(Da)) return d().lajeContorno(this, Da, Ea);
-Ea = Ea || {};
-var Fa = this.validarPoligono(Da); if (!Fa.ok) return null;
-var Ga = b(Ea.espessura, 0.12), Ha = b(Ea.topo, 0);
-if (!(Ga >= 0.03 && Ga <= 1)) return null;
-var Ia = { tipo: "laje", ifc: "IFCSLAB", b2: 1, contorno: n(Fa.pts.map(m), Da), furos: [], altura: g(Ga), cy: g(Ha - Ga / 2), rotY: 0 };
-if (Ea.tipoLaje) Ia.tipoLaje = { id: String(Ea.tipoLaje.id || ""), rotulo: String(Ea.tipoLaje.rotulo || "") };
-if (Ea.nivelId != null) Ia.nivelId = String(Ea.nivelId);
-var Ja = this;
-j(Ea.furos).forEach(function (Ka) { var La = Ja.validarFuro(Fa.pts, Ka, Ia.furos); if (La.ok) Ia.furos.push({ pts: La.pts.map(m) }); });
-this.recalcLaje(Ia);
-if (Ea.restricoes) this.restringir(Ia, Ea.restricoes, Ea.niveis);
-return Ia;
-},
-recalcLaje: function (Da) {
-if (d() && d().temArco(Da.contorno)) return d().recalcLaje(this, Da);
-var Ea = v(Da.contorno), Fa = this, Ga = [], Ha = [];
-j(Da.furos).forEach(function (Ra, Sa) {
-var Ta = Fa.validarFuro(Ea, Ra && Ra.pts, Ga);
-if (Ta.ok) { var Ua = { pts: Ta.pts.map(m) }; if (Ra.de != null) Ua.de = Ra.de; Ga.push(Ua); } else Ha.push("furo " + (Sa + 1) + " ignorado: " + Ta.motivo);
-});
-Da.furos = Ga;
-var Ia = Math.abs(o(Ea)), Ja = 0, Ka = p(Ea);
-Ga.forEach(function (Ra) { var Sa = v(Ra.pts); Ja += Math.abs(o(Sa)); Ka += p(Sa); });
-var La = Ea.map(function (Ra) { return Ra[0]; }), Ma = Ea.map(function (Ra) { return Ra[1]; });
-var Na = Math.min.apply(null, La), Oa = Math.max.apply(null, La), Pa = Math.min.apply(null, Ma), Qa = Math.max.apply(null, Ma);
-Da.cx = h((Na + Oa) / 2); Da.cz = h((Pa + Qa) / 2); Da.comprimento = h(Math.max(0.01, Oa - Na)); Da.espessura = h(Math.max(0.01, Qa - Pa)); Da.rotY = 0;
-Da.area = g(Ia - Ja); Da.areaFuros = g(Ja); Da.volume = g((Ia - Ja) * Da.altura); Da.perimetro = g(Ka);
-i(Da, { area: Ia - Ja, areaFuros: Ja, volume: (Ia - Ja) * b(Da.altura, 0), perimetro: Ka });
-if (Ha.length) Da.avisos = Ha; else delete Da.avisos;
-return Da;
-},
-pilarPerfil: function (Da, Ea) {
-Ea = Ea || {};
-var Fa = l(Da); if (!f(Fa[0]) || !f(Fa[1])) return null;
-var Ga = X(Ea.perfil); if (!Ga.ok) return null;
-var Ha = T[Ea.material] ? Ea.material : "concreto";
-var Ia = b(Ea.base, 0), Ja = b(Ea.altura, 2.8);
-if (!(Ja > 0.1) || Ja > 30) return null;
-var Ka = { tipo: "pilar", ifc: "IFCCOLUMN", b2: 1, cx: h(Fa[0]), cz: h(Fa[1]), cy: g(Ia + Ja / 2), altura: g(Ja), rotY: h(b(Ea.rotY, 0)),
-perfil: k(Ea.perfil), material: Ha, basePilar: g(Ia) };
-if (Ea.nivelId != null) Ka.nivelId = String(Ea.nivelId);
-this.recalcPeca(Ka);
-if (Ea.restricoes) this.restringir(Ka, Ea.restricoes, Ea.niveis);
-return Ka;
-},
-vigaPerfil: function (Da, Ea, Fa) {
-Fa = Fa || {};
-if (Fa.arco && Fa.arco.m) return d() ? d().vigaCurva(this, Da, Ea, Fa) : null;
-var Ga = l(Da), Ha = l(Ea), Ia = Ha[0] - Ga[0], Ja = Ha[1] - Ga[1], Ka = Math.sqrt(Ia * Ia + Ja * Ja);
-if (!(Ka > 0.05)) return null;
-var La = X(Fa.perfil); if (!La.ok) return null;
-var Ma = T[Fa.material] ? Fa.material : "concreto", Na = b(Fa.topo, 2.8);
-var Oa = { tipo: "viga", ifc: "IFCBEAM", b2: 1, cx: h((Ga[0] + Ha[0]) / 2), cz: h((Ga[1] + Ha[1]) / 2), comprimento: g(Ka), rotY: h(Math.atan2(-Ja, Ia)),
-perfil: k(Fa.perfil), material: Ma, topoViga: g(Na) };
-if (Fa.nivelId != null) Oa.nivelId = String(Fa.nivelId);
-this.recalcPeca(Oa);
-if (Fa.restricoes) this.restringir(Oa, Fa.restricoes, Fa.niveis);
+tipoParede: function (Ka) {
+if (!Ka || !Ka.ok) return null;
+if (Ka.fech && f()) return f().foto(Ka.fech, Ka.id, Ka.rotulo);
+var La = [];
+function Ma(Pa, Qa) { if (Qa.hach) Pa.hach = Qa.hach; if (Qa.mat3d) Pa.mat3d = Qa.mat3d; if (Qa.pesoM2 != null && isFinite(Number(Qa.pesoM2))) Pa.pesoM2 = Number(Qa.pesoM2); if (Qa.pag) Pa.pag = r(Qa.pag); return Pa; }
+q(Ka.fora).slice().reverse().forEach(function (Pa) { La.push(Ma({ id: Pa.id, rotulo: Pa.rotulo, face: "fora", e: o(b(Pa.espessura, 0) / 1000), material: Pa.material || "", servico: Pa.servico || "" }, Pa)); });
+La.push(Ma({ id: (Ka.nucleo && Ka.nucleo.id) || "nucleo", rotulo: (Ka.nucleo && Ka.nucleo.rotulo) || "Núcleo", face: "nucleo", e: o(b(Ka.espessuraNucleo, 0) / 1000), material: (Ka.nucleo && Ka.nucleo.tipo) || "", servico: (Ka.nucleo && Ka.nucleo.tipo === "woodframe") ? "Quadro de madeira" : (Ka.nucleo && Ka.nucleo.tipo === "seco" ? "Quadro de perfis de aço" : "Alvenaria") }, Ka.nucleo || {}));
+q(Ka.dentro).forEach(function (Pa) { La.push(Ma({ id: Pa.id, rotulo: Pa.rotulo, face: "dentro", e: o(b(Pa.espessura, 0) / 1000), material: Pa.material || "", servico: Pa.servico || "" }, Pa)); });
+var Na = La.reduce(function (Pa, Qa) { return Pa + Qa.e; }, 0);
+var Oa = { id: String(Ka.id || "custom"), rotulo: String(Ka.rotulo || "Parede"), espessura: o(Na), camadas: La };
+if (Ka.wf && typeof Ka.wf === "object") Oa.wf = r(Ka.wf);
+if (Ka.funcao) Oa.funcao = String(Ka.funcao);
+if (Ka.seco && typeof Ka.seco === "object") Oa.seco = r(Ka.seco);
+if (Ka.alv && typeof Ka.alv === "object") Oa.alv = r(Ka.alv);
 return Oa;
 },
-recalcPeca: function (Da) {
-var Ea = X(Da.perfil); if (!Ea.ok) { Da.avisos = [Ea.motivo]; return Da; }
-var Fa = T[Da.material] || T.concreto;
-Da.secaoArea = h(Ea.area); Da.perimetroSecao = h(Ea.perimetro); Da.perfilRotulo = Ea.rotulo;
-if (Da.tipo === "pilar") {
-var Ga = b(Da.altura, 2.8), Ha = Da.basePilar != null ? b(Da.basePilar, 0) : b(Da.cy, 0) - Ga / 2;
-Da.comprimento = h(Ea.larg); Da.espessura = h(Ea.alt); Da.cy = g(Ha + Ga / 2);
-Da.area = h(Ea.area); Da.volume = h(Ea.area * Ga); Da.comprimentoPilar = g(Ga);
-Da.areaForma = h(Ea.perimetro * Ga);
-i(Da, { area: Ea.area, volume: Ea.area * Ga, comprimentoPilar: Ga, perimetroSecao: Ea.perimetro, areaForma: Ea.perimetro * Ga, massa: Fa.rho ? Ea.area * Ga * Fa.rho : null });
-} else {
-if (Da.arco && d()) return d().recalcViga(Da, Ea, Fa);
-var Ia = Math.max(0.01, b(Da.comprimento, 0) - b(Da.recuoIni, 0) - b(Da.recuoFim, 0)), Ja = Da.topoViga != null ? b(Da.topoViga, 2.8) : b(Da.cy, 0) + b(Da.altura, 0) / 2;
-Da.altura = h(Ea.alt); Da.espessura = h(Ea.larg); Da.cy = g(Ja - Ea.alt / 2);
-Da.volume = h(Ea.area * Ia); Da.comprimentoViga = g(Ia);
-Da.area = h((Fa.forma && Ea.forma === "ret" ? (2 * Ea.alt + Ea.larg) : Ea.perimetro) * Ia);
-Da.areaForma = Da.area;
-i(Da, { volume: Ea.area * Ia, comprimentoViga: Ia, area: (Fa.forma && Ea.forma === "ret" ? (2 * Ea.alt + Ea.larg) : Ea.perimetro) * Ia, perimetroSecao: Ea.perimetro, massa: Fa.rho ? Ea.area * Ia * Fa.rho : null });
+marcarParede: function (Ka, La) {
+if (!Ka) return Ka;
+La = La || {};
+Ka.b2 = 1; Ka.unir = La.unir !== false; Ka.anexarTopo = !!La.anexarTopo;
+if (La.juntaCanto === "esquadria") Ka.juntaCanto = "esquadria";
+if (La.nivelId != null) Ka.nivelId = String(La.nivelId);
+if (La.tipoParede && La.tipoParede.espessura > 0) {
+Ka.tipoParede = r(La.tipoParede);
+Ka.espessura = n(La.tipoParede.espessura);
+Ka.volume = n(Ka.comprimento * Ka.altura * Ka.espessura);
 }
-var Ka = c(); if (Ka) Ka.posPeca(Da, Ea, Fa);
-Da.massa = Fa.rho ? g(Da.volume * Fa.rho) : null;
-delete Da.avisos;
-return Da;
+var Ma = pa(La.linhaLoc);
+if (Ma) { Ka.linhaLoc = Ma; wa(Ka, ra(Ka, Ma)); }
+if (La.restricoes) this.restringir(Ka, La.restricoes, La.niveis);
+if (Ka.arco && d()) { var Na = d().brutos(Ka); if (Na) { Ka.area = n(Na.area); Ka.volume = n(Na.volume); } }
+return Ka;
 },
-recuosViga: function (Da, Ea) {
-var Fa = y(Da), Ga = Fa.L, Ha = [0, 0], Ia = X(Da.perfil);
-var Ja = Da.topoViga != null ? b(Da.topoViga, 0) : b(Da.cy, 0) + b(Da.altura, 0) / 2, Ka = Ja - (Ia.ok ? Ia.alt : b(Da.altura, 0));
-[0, 1].forEach(function (La) {
-var Ma = z(Fa, La === 0 ? -Ga / 2 : Ga / 2, 0), Na = La === 0 ? [Fa.co, -Fa.si] : [-Fa.co, Fa.si];
-j(Ea).forEach(function (Oa) {
-var Pa = X(Oa.perfil); if (!Pa.ok || Oa === Da) return;
-var Qa = b(Oa.altura, 0), Ra = Oa.basePilar != null ? b(Oa.basePilar, 0) : b(Oa.cy, 0) - Qa / 2;
-if (Math.min(Ra + Qa, Ja) - Math.max(Ra, Ka) < 0.01) return;
-var Sa = y(Oa), Ta = A(Sa, Ma[0], Ma[1]), Ua = [Na[0] * Sa.co - Na[1] * Sa.si, Na[0] * Sa.si + Na[1] * Sa.co];
-var Va = Pa.larg / 2, Wa = Pa.alt / 2, Xa;
-if (Pa.forma === "circ" || Pa.forma === "tubo-circ") {
-var Ya = Ta[0] * Ta[0] + Ta[1] * Ta[1] - Va * Va; if (Ya > 1e-9) return;
-var Za = Ta[0] * Ua[0] + Ta[1] * Ua[1]; Xa = -Za + Math.sqrt(Math.max(0, Za * Za - Ya));
+validarPoligono: function (Ka) {
+var La = C(Ka);
+if (La.some(function (Ma) { return !m(Ma[0]) || !m(Ma[1]); })) return { ok: false, motivo: "Há ponto inválido no contorno." };
+if (La.length < 3) return { ok: false, motivo: "O contorno precisa de pelo menos 3 pontos." };
+if (!D(La)) return { ok: false, motivo: "O contorno cruza a si mesmo." };
+if (Math.abs(v(La)) < 0.01) return { ok: false, motivo: "O contorno não fecha área (pontos alinhados ou muito próximos)." };
+return { ok: true, pts: La };
+},
+validarFuro: function (Ka, La, Ma) {
+var Na = this.validarPoligono(La); if (!Na.ok) return Na;
+var Oa = C(Ka), Pa = Na.pts;
+if (!Pa.every(function (Ra) { return y(Ra, Oa) && !Oa.some(function (Sa, Ta) { return z(Ra, Sa, Oa[(Ta + 1) % Oa.length]) < 1e-6; }); })) return { ok: false, motivo: "O furo tem de ficar inteiro dentro da laje." };
+if (E(Pa, Oa)) return { ok: false, motivo: "O furo cruza a borda da laje." };
+var Qa = q(Ma).some(function (Ra) {
+var Sa = C(Ra && Ra.pts ? Ra.pts : Ra);
+return E(Pa, Sa) || Pa.some(function (Ta) { return y(Ta, Sa); }) || Sa.some(function (Ta) { return y(Ta, Pa); });
+});
+if (Qa) return { ok: false, motivo: "O furo encosta em outro furo da laje." };
+return { ok: true, pts: Pa };
+},
+lajeContorno: function (Ka, La) {
+if (d() && d().temArco(Ka)) return d().lajeContorno(this, Ka, La);
+La = La || {};
+var Ma = this.validarPoligono(Ka); if (!Ma.ok) return null;
+var Na = b(La.espessura, 0.12), Oa = b(La.topo, 0);
+if (!(Na >= 0.03 && Na <= 1)) return null;
+var Pa = { tipo: "laje", ifc: "IFCSLAB", b2: 1, contorno: u(Ma.pts.map(t), Ka), furos: [], altura: n(Na), cy: n(Oa - Na / 2), rotY: 0 };
+if (La.tipoLaje) Pa.tipoLaje = { id: String(La.tipoLaje.id || ""), rotulo: String(La.tipoLaje.rotulo || "") };
+if (La.nivelId != null) Pa.nivelId = String(La.nivelId);
+var Qa = this;
+q(La.furos).forEach(function (Ra) { var Sa = Qa.validarFuro(Ma.pts, Ra, Pa.furos); if (Sa.ok) Pa.furos.push({ pts: Sa.pts.map(t) }); });
+this.recalcLaje(Pa);
+if (La.restricoes) this.restringir(Pa, La.restricoes, La.niveis);
+return Pa;
+},
+recalcLaje: function (Ka) {
+if (d() && d().temArco(Ka.contorno)) return d().recalcLaje(this, Ka);
+var La = C(Ka.contorno), Ma = this, Na = [], Oa = [];
+q(Ka.furos).forEach(function (Ya, Za) {
+var _a = Ma.validarFuro(La, Ya && Ya.pts, Na);
+if (_a.ok) { var $a = { pts: _a.pts.map(t) }; if (Ya.de != null) $a.de = Ya.de; Na.push($a); } else Oa.push("furo " + (Za + 1) + " ignorado: " + _a.motivo);
+});
+Ka.furos = Na;
+var Pa = Math.abs(v(La)), Qa = 0, Ra = w(La);
+Na.forEach(function (Ya) { var Za = C(Ya.pts); Qa += Math.abs(v(Za)); Ra += w(Za); });
+var Sa = La.map(function (Ya) { return Ya[0]; }), Ta = La.map(function (Ya) { return Ya[1]; });
+var Ua = Math.min.apply(null, Sa), Va = Math.max.apply(null, Sa), Wa = Math.min.apply(null, Ta), Xa = Math.max.apply(null, Ta);
+Ka.cx = o((Ua + Va) / 2); Ka.cz = o((Wa + Xa) / 2); Ka.comprimento = o(Math.max(0.01, Va - Ua)); Ka.espessura = o(Math.max(0.01, Xa - Wa)); Ka.rotY = 0;
+Ka.area = n(Pa - Qa); Ka.areaFuros = n(Qa); Ka.volume = n((Pa - Qa) * Ka.altura); Ka.perimetro = n(Ra);
+p(Ka, { area: Pa - Qa, areaFuros: Qa, volume: (Pa - Qa) * b(Ka.altura, 0), perimetro: Ra });
+if (Oa.length) Ka.avisos = Oa; else delete Ka.avisos;
+return Ka;
+},
+pilarPerfil: function (Ka, La) {
+La = La || {};
+var Ma = s(Ka); if (!m(Ma[0]) || !m(Ma[1])) return null;
+var Na = ca(La.perfil); if (!Na.ok) return null;
+var Oa = _[La.material] ? La.material : "concreto";
+var Pa = b(La.base, 0), Qa = b(La.altura, 2.8);
+if (!(Qa > 0.1) || Qa > 30) return null;
+var Ra = { tipo: "pilar", ifc: "IFCCOLUMN", b2: 1, cx: o(Ma[0]), cz: o(Ma[1]), cy: n(Pa + Qa / 2), altura: n(Qa), rotY: o(b(La.rotY, 0)),
+perfil: r(La.perfil), material: Oa, basePilar: n(Pa) };
+if (La.nivelId != null) Ra.nivelId = String(La.nivelId);
+this.recalcPeca(Ra);
+if (La.restricoes) this.restringir(Ra, La.restricoes, La.niveis);
+return Ra;
+},
+vigaPerfil: function (Ka, La, Ma) {
+Ma = Ma || {};
+if (Ma.arco && Ma.arco.m) return d() ? d().vigaCurva(this, Ka, La, Ma) : null;
+var Na = s(Ka), Oa = s(La), Pa = Oa[0] - Na[0], Qa = Oa[1] - Na[1], Ra = Math.sqrt(Pa * Pa + Qa * Qa);
+if (!(Ra > 0.05)) return null;
+var Sa = ca(Ma.perfil); if (!Sa.ok) return null;
+var Ta = _[Ma.material] ? Ma.material : "concreto", Ua = b(Ma.topo, 2.8);
+var Va = { tipo: "viga", ifc: "IFCBEAM", b2: 1, cx: o((Na[0] + Oa[0]) / 2), cz: o((Na[1] + Oa[1]) / 2), comprimento: n(Ra), rotY: o(Math.atan2(-Qa, Pa)),
+perfil: r(Ma.perfil), material: Ta, topoViga: n(Ua) };
+if (Ma.nivelId != null) Va.nivelId = String(Ma.nivelId);
+this.recalcPeca(Va);
+if (Ma.restricoes) this.restringir(Va, Ma.restricoes, Ma.niveis);
+return Va;
+},
+recalcPeca: function (Ka) {
+var La = ca(Ka.perfil); if (!La.ok) { Ka.avisos = [La.motivo]; return Ka; }
+var Ma = _[Ka.material] || _.concreto;
+Ka.secaoArea = o(La.area); Ka.perimetroSecao = o(La.perimetro); Ka.perfilRotulo = La.rotulo;
+if (Ka.tipo === "pilar") {
+var Na = b(Ka.altura, 2.8), Oa = Ka.basePilar != null ? b(Ka.basePilar, 0) : b(Ka.cy, 0) - Na / 2;
+Ka.comprimento = o(La.larg); Ka.espessura = o(La.alt); Ka.cy = n(Oa + Na / 2);
+Ka.area = o(La.area); Ka.volume = o(La.area * Na); Ka.comprimentoPilar = n(Na);
+Ka.areaForma = o(La.perimetro * Na);
+p(Ka, { area: La.area, volume: La.area * Na, comprimentoPilar: Na, perimetroSecao: La.perimetro, areaForma: La.perimetro * Na, massa: Ma.rho ? La.area * Na * Ma.rho : null });
 } else {
-if (Math.abs(Ta[0]) > Va + 1e-6 || Math.abs(Ta[1]) > Wa + 1e-6) return;
-Xa = Infinity;
-if (Math.abs(Ua[0]) > 1e-12) Xa = Math.min(Xa, ((Ua[0] > 0 ? Va : -Va) - Ta[0]) / Ua[0]);
-if (Math.abs(Ua[1]) > 1e-12) Xa = Math.min(Xa, ((Ua[1] > 0 ? Wa : -Wa) - Ta[1]) / Ua[1]);
+if (Ka.arco && d()) return d().recalcViga(Ka, La, Ma);
+var Pa = Math.max(0.01, b(Ka.comprimento, 0) - b(Ka.recuoIni, 0) - b(Ka.recuoFim, 0)), Qa = Ka.topoViga != null ? b(Ka.topoViga, 2.8) : b(Ka.cy, 0) + b(Ka.altura, 0) / 2;
+Ka.altura = o(La.alt); Ka.espessura = o(La.larg); Ka.cy = n(Qa - La.alt / 2);
+Ka.volume = o(La.area * Pa); Ka.comprimentoViga = n(Pa);
+Ka.area = o((Ma.forma && La.forma === "ret" ? (2 * La.alt + La.larg) : La.perimetro) * Pa);
+Ka.areaForma = Ka.area;
+p(Ka, { volume: La.area * Pa, comprimentoViga: Pa, area: (Ma.forma && La.forma === "ret" ? (2 * La.alt + La.larg) : La.perimetro) * Pa, perimetroSecao: La.perimetro, massa: Ma.rho ? La.area * Pa * Ma.rho : null });
 }
-var _a = Xa + (Da.material === "aco" && Oa.material === "aco" ? Ca.RECUO_JUNTA_ACO : 0);
-if (isFinite(_a) && _a > Ha[La]) Ha[La] = _a;
+var Ra = c(); if (Ra) Ra.posPeca(Ka, La, Ma);
+Ka.massa = Ma.rho ? n(Ka.volume * Ma.rho) : null;
+delete Ka.avisos;
+return Ka;
+},
+recuosViga: function (Ka, La) {
+var Ma = F(Ka), Na = Ma.L, Oa = [0, 0], Pa = ca(Ka.perfil);
+var Qa = Ka.topoViga != null ? b(Ka.topoViga, 0) : b(Ka.cy, 0) + b(Ka.altura, 0) / 2, Ra = Qa - (Pa.ok ? Pa.alt : b(Ka.altura, 0));
+[0, 1].forEach(function (Sa) {
+var Ta = G(Ma, Sa === 0 ? -Na / 2 : Na / 2, 0), Ua = Sa === 0 ? [Ma.co, -Ma.si] : [-Ma.co, Ma.si];
+q(La).forEach(function (Va) {
+var Wa = ca(Va.perfil); if (!Wa.ok || Va === Ka) return;
+var Xa = b(Va.altura, 0), Ya = Va.basePilar != null ? b(Va.basePilar, 0) : b(Va.cy, 0) - Xa / 2;
+if (Math.min(Ya + Xa, Qa) - Math.max(Ya, Ra) < 0.01) return;
+var Za = F(Va), _a = H(Za, Ta[0], Ta[1]), $a = [Ua[0] * Za.co - Ua[1] * Za.si, Ua[0] * Za.si + Ua[1] * Za.co];
+var ab = Wa.larg / 2, bb = Wa.alt / 2, cb;
+if (Wa.forma === "circ" || Wa.forma === "tubo-circ") {
+var db = _a[0] * _a[0] + _a[1] * _a[1] - ab * ab; if (db > 1e-9) return;
+var eb = _a[0] * $a[0] + _a[1] * $a[1]; cb = -eb + Math.sqrt(Math.max(0, eb * eb - db));
+} else {
+if (Math.abs(_a[0]) > ab + 1e-6 || Math.abs(_a[1]) > bb + 1e-6) return;
+cb = Infinity;
+if (Math.abs($a[0]) > 1e-12) cb = Math.min(cb, (($a[0] > 0 ? ab : -ab) - _a[0]) / $a[0]);
+if (Math.abs($a[1]) > 1e-12) cb = Math.min(cb, (($a[1] > 0 ? bb : -bb) - _a[1]) / $a[1]);
+}
+var fb = cb + (Ka.material === "aco" && Va.material === "aco" ? Ja.RECUO_JUNTA_ACO : 0);
+if (isFinite(fb) && fb > Oa[Sa]) Oa[Sa] = fb;
 });
 });
-if (Ha[0] + Ha[1] > Ga - 0.05) return [0, 0];
-return [h(Ha[0]), h(Ha[1])];
+if (Oa[0] + Oa[1] > Na - 0.05) return [0, 0];
+return [o(Oa[0]), o(Oa[1])];
 },
-tipoEscada: function (Da) {
-return M.filter(function (Ea) { return Ea.id === Da; })[0] || M[0];
+tipoEscada: function (Ka) {
+return T.filter(function (La) { return La.id === Ka; })[0] || T[0];
 },
-escadaCalc: function (Da, Ea) {
-Ea = Ea || {};
-Da = b(Da, 0);
-var Fa = this.tipoEscada(Ea.tipoId);
-var Ga = b(Ea.emax, Fa.emax), Ha = b(Ea.pmin, Fa.pmin), Ia = b(Ea.piso, Fa.piso), Ja = 0.16;
-if (!(Da >= 0.3) || Da > 12) return { ok: false, motivo: "Desnível entre 0,30 e 12 m." };
-if (!(Ga >= 0.12 && Ga <= 0.25)) return { ok: false, motivo: "Espelho máximo entre 12 e 25 cm." };
-if (!(Ha >= 0.15 && Ha <= 0.6)) return { ok: false, motivo: "Profundidade mínima do piso entre 15 e 60 cm." };
-if (Ia != null && !(Ia >= 0.15 && Ia <= 0.6)) return { ok: false, motivo: "Profundidade do piso entre 15 e 60 cm." };
-var Ka = b(Ea.n, 0) >= 2 ? Math.round(b(Ea.n, 0)) : Math.ceil(Da / Ga - 1e-9);
-if (Ka < 2) Ka = 2;
-var La = Da / Ka;
-var Ma = P(Ea.regra);
-var Na = g(Math.max(Ha, Ia != null ? Ia : 0));
-if (Ma === "blondel") {
-Na = Math.floor((0.64 - 2 * La) * 200 + 1e-9) / 200;
-if (2 * La + Na < 0.63 - 1e-9) Na = Math.ceil((0.63 - 2 * La) * 200 - 1e-9) / 200;
-Na = g(Na);
-if (!(Na > 0.15)) return { ok: false, motivo: "Regra de Blondel: com " + Ka + " espelhos o piso ficaria com " + Y(Na) + " cm — aumente o número de degraus." };
+escadaCalc: function (Ka, La) {
+La = La || {};
+Ka = b(Ka, 0);
+var Ma = this.tipoEscada(La.tipoId);
+var Na = b(La.emax, Ma.emax), Oa = b(La.pmin, Ma.pmin), Pa = b(La.piso, Ma.piso), Qa = 0.16;
+if (!(Ka >= 0.3) || Ka > 12) return { ok: false, motivo: "Desnível entre 0,30 e 12 m." };
+if (!(Na >= 0.12 && Na <= 0.25)) return { ok: false, motivo: "Espelho máximo entre 12 e 25 cm." };
+if (!(Oa >= 0.15 && Oa <= 0.6)) return { ok: false, motivo: "Profundidade mínima do piso entre 15 e 60 cm." };
+if (Pa != null && !(Pa >= 0.15 && Pa <= 0.6)) return { ok: false, motivo: "Profundidade do piso entre 15 e 60 cm." };
+var Ra = b(La.n, 0) >= 2 ? Math.round(b(La.n, 0)) : Math.ceil(Ka / Na - 1e-9);
+if (Ra < 2) Ra = 2;
+var Sa = Ka / Ra;
+var Ta = W(La.regra);
+var Ua = n(Math.max(Oa, Pa != null ? Pa : 0));
+if (Ta === "blondel") {
+Ua = Math.floor((0.64 - 2 * Sa) * 200 + 1e-9) / 200;
+if (2 * Sa + Ua < 0.63 - 1e-9) Ua = Math.ceil((0.63 - 2 * Sa) * 200 - 1e-9) / 200;
+Ua = n(Ua);
+if (!(Ua > 0.15)) return { ok: false, motivo: "Regra de Blondel: com " + Ra + " espelhos o piso ficaria com " + da(Ua) + " cm — aumente o número de degraus." };
 }
-var Oa = 2 * La + Na, Pa = [];
-if (Ma === "blondel" && Na < Ha - 1e-9) Pa.push("Blondel: piso de " + Y(Na) + " cm abaixo da profundidade mínima do tipo (" + Y(Ha) + " cm).");
-if (La > Ga + 1e-9) Pa.push("Espelho de " + Y(La) + " cm passa do máximo de " + Y(Ga) + " cm do tipo.");
-if (La < Ja - 1e-9) Pa.push("Espelho de " + Y(La) + " cm abaixo de " + Y(Ja) + " cm (faixa usual 16 a 18 cm).");
-if (Na < 0.28 - 1e-9) Pa.push("Piso de " + Y(Na) + " cm abaixo de 28 cm.");
-if (Ma !== "blondel" && (Oa < 0.63 - 1e-9 || Oa > 0.64 + 1e-9)) Pa.push("Blondel: 2e + p = " + Y(Oa) + " cm, fora de 63 a 64 cm (conforto, NBR 9050/NBR 9077) — o piso fica o do tipo.");
-var Qa = b(Ea.larguraMin, Fa.larguraMin);
-if (Ea.largura != null && Qa > 0 && b(Ea.largura, 0) < Qa - 1e-9) Pa.push("Largura do lance " + Y(b(Ea.largura, 0)) + " cm abaixo da mínima do tipo (" + Y(Qa) + " cm).");
-return { ok: true, n: Ka, e: h(La), p: Na, blondel: g(Oa), avisos: Pa, regra: Ma === "blondel" ? "blondel" : "tipo", tipoId: Fa.id, emax: Ga, pmin: Ha, piso: Ia, larguraMin: Qa };
+var Va = 2 * Sa + Ua, Wa = [];
+if (Ta === "blondel" && Ua < Oa - 1e-9) Wa.push("Blondel: piso de " + da(Ua) + " cm abaixo da profundidade mínima do tipo (" + da(Oa) + " cm).");
+if (Sa > Na + 1e-9) Wa.push("Espelho de " + da(Sa) + " cm passa do máximo de " + da(Na) + " cm do tipo.");
+if (Sa < Qa - 1e-9) Wa.push("Espelho de " + da(Sa) + " cm abaixo de " + da(Qa) + " cm (faixa usual 16 a 18 cm).");
+if (Ua < 0.28 - 1e-9) Wa.push("Piso de " + da(Ua) + " cm abaixo de 28 cm.");
+if (Ta !== "blondel" && (Va < 0.63 - 1e-9 || Va > 0.64 + 1e-9)) Wa.push("Blondel: 2e + p = " + da(Va) + " cm, fora de 63 a 64 cm (conforto, NBR 9050/NBR 9077) — o piso fica o do tipo.");
+var Xa = b(La.larguraMin, Ma.larguraMin);
+if (La.largura != null && Xa > 0 && b(La.largura, 0) < Xa - 1e-9) Wa.push("Largura do lance " + da(b(La.largura, 0)) + " cm abaixo da mínima do tipo (" + da(Xa) + " cm).");
+return { ok: true, n: Ra, e: o(Sa), p: Ua, blondel: n(Va), avisos: Wa, regra: Ta === "blondel" ? "blondel" : "tipo", tipoId: Ma.id, emax: Na, pmin: Oa, piso: Pa, larguraMin: Xa };
 },
-perfilLance: function (Da, Ea, Fa, Ga, Ha, Ia) {
-if (Ha || Ia) return this.perfilLanceP9(Da, Ea, Fa, Ga, !!Ha, !!Ia);
-var Ja = [[0, 0], [0, Ea]];
-for (var Ka = 1; Ka <= Da - 1; Ka++) { Ja.push([Ka * Fa, Ka * Ea]); if (Ka < Da - 1) Ja.push([Ka * Fa, (Ka + 1) * Ea]); }
-var La = Ga * Math.sqrt(Fa * Fa + Ea * Ea) / Fa, Ma = (Da - 1) * Fa, Na = (Da - 1) * Ea - La, Oa = La * Fa / Ea, Pa;
-if (Na > 1e-6 && Oa < Ma - 1e-6) { Ja.push([Ma, Na]); Ja.push([Oa, 0]); Pa = Math.sqrt((Ma - Oa) * (Ma - Oa) + Na * Na); }
-else { Ja.push([Ma, 0]); Pa = Ma; }
-return { pts: Ja, fundo: Pa };
+perfilLance: function (Ka, La, Ma, Na, Oa, Pa) {
+if (Oa || Pa) return this.perfilLanceP9(Ka, La, Ma, Na, !!Oa, !!Pa);
+var Qa = [[0, 0], [0, La]];
+for (var Ra = 1; Ra <= Ka - 1; Ra++) { Qa.push([Ra * Ma, Ra * La]); if (Ra < Ka - 1) Qa.push([Ra * Ma, (Ra + 1) * La]); }
+var Sa = Na * Math.sqrt(Ma * Ma + La * La) / Ma, Ta = (Ka - 1) * Ma, Ua = (Ka - 1) * La - Sa, Va = Sa * Ma / La, Wa;
+if (Ua > 1e-6 && Va < Ta - 1e-6) { Qa.push([Ta, Ua]); Qa.push([Va, 0]); Wa = Math.sqrt((Ta - Va) * (Ta - Va) + Ua * Ua); }
+else { Qa.push([Ta, 0]); Wa = Ta; }
+return { pts: Qa, fundo: Wa };
 },
-perfilLanceP9: function (Da, Ea, Fa, Ga, Ha, Ia) {
-var Ja = Ha ? Fa : 0, Ka = [[Ja, 0], [Ja, Ea]];
-for (var La = 1; La <= Da - 1; La++) { Ka.push([Ja + La * Fa, La * Ea]); if (La < Da - 1 || Ia) Ka.push([Ja + La * Fa, (La + 1) * Ea]); }
-if (Ia) Ka.push([Ja + Da * Fa, Da * Ea]);
-var Ma = Ga * Math.sqrt(Fa * Fa + Ea * Ea) / Fa, Na = Da - 1 + (Ia ? 1 : 0), Oa = Na * Fa, Pa = Na * Ea - Ma, Qa = Ma * Fa / Ea, Ra;
-if (Pa > 1e-6 && Qa < Oa - 1e-6) { Ka.push([Ja + Oa, Pa]); Ka.push([Ja + Qa, 0]); Ra = Math.sqrt((Oa - Qa) * (Oa - Qa) + Pa * Pa); }
-else { Ka.push([Ja + Oa, 0]); Ra = Oa; }
-return { pts: Ka, fundo: Ra };
+perfilLanceP9: function (Ka, La, Ma, Na, Oa, Pa) {
+var Qa = Oa ? Ma : 0, Ra = [[Qa, 0], [Qa, La]];
+for (var Sa = 1; Sa <= Ka - 1; Sa++) { Ra.push([Qa + Sa * Ma, Sa * La]); if (Sa < Ka - 1 || Pa) Ra.push([Qa + Sa * Ma, (Sa + 1) * La]); }
+if (Pa) Ra.push([Qa + Ka * Ma, Ka * La]);
+var Ta = Na * Math.sqrt(Ma * Ma + La * La) / Ma, Ua = Ka - 1 + (Pa ? 1 : 0), Va = Ua * Ma, Wa = Ua * La - Ta, Xa = Ta * Ma / La, Ya;
+if (Wa > 1e-6 && Xa < Va - 1e-6) { Ra.push([Qa + Va, Wa]); Ra.push([Qa + Xa, 0]); Ya = Math.sqrt((Va - Xa) * (Va - Xa) + Wa * Wa); }
+else { Ra.push([Qa + Va, 0]); Ya = Va; }
+return { pts: Ra, fundo: Ya };
 },
-escada: function (Da) {
-Da = k(Da || {});
-if (!f(Da.x) || !f(Da.z) || !f(Da.ang)) return null;
-if (Da.autoNorma && R()) { var Ea = R().degraus(Da.desnivel); if (Ea.ok && (Ea.n !== Da.n || Math.abs(Ea.p - b(Da.piso, 0)) > 1e-6)) { Da.n = Ea.n; Da.piso = Ea.p; delete Da.k1; } }
-var Fa = b(Da.largura, 1.0), Ga = b(Da.espessura, 0.12), Ha = b(Da.base, 0);
-if (!(Fa >= 0.6 && Fa <= 4) || !(Ga >= 0.06 && Ga <= 0.4)) return null;
-var Ia = this.escadaCalc(Da.desnivel, { n: Da.n, emax: Da.emax, pmin: Da.pmin, piso: Da.piso, tipoId: Da.tipoId, larguraMin: Da.larguraMin, largura: Fa, regra: Da.regra });
-if (!Ia.ok) return null;
-var Ja = Ia.n, Ka = Ia.e, La = Ia.p, Ma = Q[Da.forma] ? Da.forma : "reta", Na = R();
-if (Ma !== "reta" && Ma !== "L" && Ma !== "U") {
-var Oa = Na ? Na.escada(this, Da, Ia, Fa, Ga, Ha, i) : null; if (!Oa) return null;
-return this.fecharEscada(Oa, Da);
+escada: function (Ka) {
+Ka = r(Ka || {});
+if (!m(Ka.x) || !m(Ka.z) || !m(Ka.ang)) return null;
+if (Ka.autoNorma && Y()) { var La = Y().degraus(Ka.desnivel); if (La.ok && (La.n !== Ka.n || Math.abs(La.p - b(Ka.piso, 0)) > 1e-6)) { Ka.n = La.n; Ka.piso = La.p; delete Ka.k1; } }
+var Ma = b(Ka.largura, 1.0), Na = b(Ka.espessura, 0.12), Oa = b(Ka.base, 0);
+if (!(Ma >= 0.6 && Ma <= 4) || !(Na >= 0.06 && Na <= 0.4)) return null;
+var Pa = this.escadaCalc(Ka.desnivel, { n: Ka.n, emax: Ka.emax, pmin: Ka.pmin, piso: Ka.piso, tipoId: Ka.tipoId, larguraMin: Ka.larguraMin, largura: Ma, regra: Ka.regra });
+if (!Pa.ok) return null;
+var Qa = Pa.n, Ra = Pa.e, Sa = Pa.p, Ta = X[Ka.forma] ? Ka.forma : "reta", Ua = Y();
+if (Ta !== "reta" && Ta !== "L" && Ta !== "U") {
+var Va = Ua ? Ua.escada(this, Ka, Pa, Ma, Na, Oa, p) : null; if (!Va) return null;
+return this.fecharEscada(Va, Ka);
 }
-var Pa = Ja, Qa = 0, Ra = Da.giro === "esquerda" ? -1 : 1;
-if (Ma !== "reta") {
-if (Ja < 4) return null;
-Pa = (Da.k1 >= 2 && Da.k1 <= Ja - 2) ? Math.round(Da.k1) : Math.ceil(Ja / 2);
-Qa = Ja - Pa;
+var Wa = Qa, Xa = 0, Ya = Ka.giro === "esquerda" ? -1 : 1;
+if (Ta !== "reta") {
+if (Qa < 4) return null;
+Wa = (Ka.k1 >= 2 && Ka.k1 <= Qa - 2) ? Math.round(Ka.k1) : Math.ceil(Qa / 2);
+Xa = Qa - Wa;
 }
-var Sa = Ma === "U" ? Math.max(0, Math.min(3, b(Da.vao, 0))) : 0;
-var Ta = Da.comecaEspelho === false, Ua = Da.terminaEspelho === false, Va = Ta ? La : 0, Wa = Ua ? La : 0;
-var Xa = [Math.cos(Da.ang), Math.sin(Da.ang)], Ya = [-Xa[1], Xa[0]];
-var Za = this, _a = [], $a = 0, ab = 0, bb = 0, cb = 0, db = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity };
-function eb(Mb, Nb, Ob) { if (Mb < db.x0) db.x0 = Mb; if (Mb > db.x1) db.x1 = Mb; if (Ob < db.z0) db.z0 = Ob; if (Ob > db.z1) db.z1 = Ob; if (Nb < db.y0) db.y0 = Nb; if (Nb > db.y1) db.y1 = Nb; }
-function fb(Mb, Nb, Ob, Pb, Qb, Rb, Sb) {
-var Tb = Za.perfilLance(Mb, Ka, La, Ga, Rb, Sb), Ub = Math.abs(o(Tb.pts)), Vb = [-Pb[1], Pb[0]];
-var Wb = { perfil: Tb.pts.map(function (Xb) { return { u: h(Xb[0]), y: h(Xb[1]) }; }), largura: Fa, x: h(Nb), z: h(Ob), ang: h(Math.atan2(Pb[1], Pb[0])), y: h(Qb), k: Mb, area: h(Ub) };
-if (Rb) Wb.semIni = true;
-if (Sb) Wb.semFim = true;
-_a.push(Wb);
-$a += Ub * Fa; ab += Mb - 1 + (Rb ? 1 : 0) + (Sb ? 1 : 0); cb += 2 * Ub; bb += Fa * Tb.fundo;
-Tb.pts.forEach(function (Xb) { [-Fa / 2, Fa / 2].forEach(function (Yb) { eb(Nb + Xb[0] * Pb[0] + Yb * Vb[0], Qb + Xb[1], Ob + Xb[0] * Pb[1] + Yb * Vb[1]); }); });
+var Za = Ta === "U" ? Math.max(0, Math.min(3, b(Ka.vao, 0))) : 0;
+var _a = Ka.comecaEspelho === false, $a = Ka.terminaEspelho === false, ab = _a ? Sa : 0, bb = $a ? Sa : 0;
+var cb = [Math.cos(Ka.ang), Math.sin(Ka.ang)], db = [-cb[1], cb[0]];
+var eb = this, fb = [], gb = 0, hb = 0, ib = 0, jb = 0, kb = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity };
+function lb(Tb, Ub, Vb) { if (Tb < kb.x0) kb.x0 = Tb; if (Tb > kb.x1) kb.x1 = Tb; if (Vb < kb.z0) kb.z0 = Vb; if (Vb > kb.z1) kb.z1 = Vb; if (Ub < kb.y0) kb.y0 = Ub; if (Ub > kb.y1) kb.y1 = Ub; }
+function mb(Tb, Ub, Vb, Wb, Xb, Yb, Zb) {
+var _b = eb.perfilLance(Tb, Ra, Sa, Na, Yb, Zb), $b = Math.abs(v(_b.pts)), ac = [-Wb[1], Wb[0]];
+var bc = { perfil: _b.pts.map(function (cc) { return { u: o(cc[0]), y: o(cc[1]) }; }), largura: Ma, x: o(Ub), z: o(Vb), ang: o(Math.atan2(Wb[1], Wb[0])), y: o(Xb), k: Tb, area: o($b) };
+if (Yb) bc.semIni = true;
+if (Zb) bc.semFim = true;
+fb.push(bc);
+gb += $b * Ma; hb += Tb - 1 + (Yb ? 1 : 0) + (Zb ? 1 : 0); jb += 2 * $b; ib += Ma * _b.fundo;
+_b.pts.forEach(function (cc) { [-Ma / 2, Ma / 2].forEach(function (dc) { lb(Ub + cc[0] * Wb[0] + dc * ac[0], Xb + cc[1], Vb + cc[0] * Wb[1] + dc * ac[1]); }); });
 }
-var gb = null, hb = [b(Da.x, 0), b(Da.z, 0)], ib = 0, jb = Va + (Pa - 1) * La, kb = Ha + Pa * Ka;
-fb(Pa, hb[0], hb[1], Xa, Ha, Ta, Ma === "reta" && Ua);
-function lb(Mb) { return Mb.map(function (Nb) { return [hb[0] + Nb[0] * Xa[0] + Nb[1] * Ya[0], hb[1] + Nb[0] * Xa[1] + Nb[1] * Ya[1]]; }); }
-if (Ma === "L") {
-var mb = lb([[jb, -Fa / 2], [jb + Fa, -Fa / 2], [jb + Fa, Fa / 2], [jb, Fa / 2]]);
-gb = { pts: mb.map(m), y0: h(kb - Ga), y1: h(kb) };
-mb.forEach(function (Mb) { eb(Mb[0], kb - Ga, Mb[1]); eb(Mb[0], kb, Mb[1]); });
-ib = Fa * Fa; $a += Fa * Fa * Ga; bb += Fa * Fa + 3 * Fa * Ga;
-var nb = [Ra * Ya[0], Ra * Ya[1]], ob = [hb[0] + (jb + Fa / 2) * Xa[0], hb[1] + (jb + Fa / 2) * Xa[1]];
-fb(Qa, ob[0] + (Fa / 2) * nb[0], ob[1] + (Fa / 2) * nb[1], nb, kb, false, Ua);
-} else if (Ma === "U") {
-var pb = -Ra * Fa / 2, qb = Ra * (Fa + Sa + Fa / 2), rb = Math.min(pb, qb), sb = Math.max(pb, qb), tb = 2 * Fa + Sa;
-var ub = lb([[jb, rb], [jb + Fa, rb], [jb + Fa, sb], [jb, sb]]);
-gb = { pts: ub.map(m), y0: h(kb - Ga), y1: h(kb) };
-ub.forEach(function (Mb) { eb(Mb[0], kb - Ga, Mb[1]); eb(Mb[0], kb, Mb[1]); });
-ib = Fa * tb; $a += Fa * tb * Ga; bb += Fa * tb + (tb + 2 * Fa + Sa) * Ga;
-var vb = [hb[0] + jb * Xa[0] + Ra * (Fa + Sa) * Ya[0], hb[1] + jb * Xa[1] + Ra * (Fa + Sa) * Ya[1]];
-fb(Qa, vb[0], vb[1], [-Xa[0], -Xa[1]], kb, false, Ua);
+var nb = null, ob = [b(Ka.x, 0), b(Ka.z, 0)], pb = 0, qb = ab + (Wa - 1) * Sa, rb = Oa + Wa * Ra;
+mb(Wa, ob[0], ob[1], cb, Oa, _a, Ta === "reta" && $a);
+function sb(Tb) { return Tb.map(function (Ub) { return [ob[0] + Ub[0] * cb[0] + Ub[1] * db[0], ob[1] + Ub[0] * cb[1] + Ub[1] * db[1]]; }); }
+if (Ta === "L") {
+var tb = sb([[qb, -Ma / 2], [qb + Ma, -Ma / 2], [qb + Ma, Ma / 2], [qb, Ma / 2]]);
+nb = { pts: tb.map(t), y0: o(rb - Na), y1: o(rb) };
+tb.forEach(function (Tb) { lb(Tb[0], rb - Na, Tb[1]); lb(Tb[0], rb, Tb[1]); });
+pb = Ma * Ma; gb += Ma * Ma * Na; ib += Ma * Ma + 3 * Ma * Na;
+var ub = [Ya * db[0], Ya * db[1]], vb = [ob[0] + (qb + Ma / 2) * cb[0], ob[1] + (qb + Ma / 2) * cb[1]];
+mb(Xa, vb[0] + (Ma / 2) * ub[0], vb[1] + (Ma / 2) * ub[1], ub, rb, false, $a);
+} else if (Ta === "U") {
+var wb = -Ya * Ma / 2, xb = Ya * (Ma + Za + Ma / 2), yb = Math.min(wb, xb), zb = Math.max(wb, xb), Ab = 2 * Ma + Za;
+var Bb = sb([[qb, yb], [qb + Ma, yb], [qb + Ma, zb], [qb, zb]]);
+nb = { pts: Bb.map(t), y0: o(rb - Na), y1: o(rb) };
+Bb.forEach(function (Tb) { lb(Tb[0], rb - Na, Tb[1]); lb(Tb[0], rb, Tb[1]); });
+pb = Ma * Ab; gb += Ma * Ab * Na; ib += Ma * Ab + (Ab + 2 * Ma + Za) * Na;
+var Cb = [ob[0] + qb * cb[0] + Ya * (Ma + Za) * db[0], ob[1] + qb * cb[1] + Ya * (Ma + Za) * db[1]];
+mb(Xa, Cb[0], Cb[1], [-cb[0], -cb[1]], rb, false, $a);
 }
-var wb = ab * La * Fa + ib, xb = Ja * Ka * Fa;
-var yb = Va + (Ma === "L" ? (Pa - 1) * La + Fa + (Qa - 1) * La : (Ma === "U" ? (Pa - 1) * La + (2 * Fa + Sa) + (Qa - 1) * La : (Ja - 1) * La)) + Wa;
-var zb = 0.05, Ab = Fa / 2 - zb, Bb = b(Da.desnivel, 0), Cb = {};
-function Db(Mb, Nb, Ob) { return { x: h(hb[0] + Mb * Xa[0] + Nb * Ya[0]), y: h(Ha + Ob), z: h(hb[1] + Mb * Xa[1] + Nb * Ya[1]) }; }
-if (Ma === "reta") {
-Cb.direita = [Db(Va, Ab, Ka), Db(Va + (Ja - 1) * La, Ab, Bb)];
-Cb.esquerda = [Db(Va, -Ab, Ka), Db(Va + (Ja - 1) * La, -Ab, Bb)];
-if (Ua) { Cb.direita.push(Db(Va + Ja * La, Ab, Bb)); Cb.esquerda.push(Db(Va + Ja * La, -Ab, Bb)); }
+var Db = hb * Sa * Ma + pb, Eb = Qa * Ra * Ma;
+var Fb = ab + (Ta === "L" ? (Wa - 1) * Sa + Ma + (Xa - 1) * Sa : (Ta === "U" ? (Wa - 1) * Sa + (2 * Ma + Za) + (Xa - 1) * Sa : (Qa - 1) * Sa)) + bb;
+var Gb = 0.05, Hb = Ma / 2 - Gb, Ib = b(Ka.desnivel, 0), Jb = {};
+function Kb(Tb, Ub, Vb) { return { x: o(ob[0] + Tb * cb[0] + Ub * db[0]), y: o(Oa + Vb), z: o(ob[1] + Tb * cb[1] + Ub * db[1]) }; }
+if (Ta === "reta") {
+Jb.direita = [Kb(ab, Hb, Ra), Kb(ab + (Qa - 1) * Sa, Hb, Ib)];
+Jb.esquerda = [Kb(ab, -Hb, Ra), Kb(ab + (Qa - 1) * Sa, -Hb, Ib)];
+if ($a) { Jb.direita.push(Kb(ab + Qa * Sa, Hb, Ib)); Jb.esquerda.push(Kb(ab + Qa * Sa, -Hb, Ib)); }
 } else {
-var Eb = _a[1], Fb = [Math.cos(Eb.ang), Math.sin(Eb.ang)], Gb = [-Fb[1], Fb[0]];
-var Hb = function (Mb, Nb, Ob) { return { x: h(Eb.x + Mb * Fb[0] + Nb * Gb[0]), y: h(Ha + Ob), z: h(Eb.z + Mb * Fb[1] + Nb * Gb[1]) }; };
-if (Ma === "L") {
-Cb.externo = [Db(Va, -Ra * Ab, Ka), Db(jb, -Ra * Ab, Pa * Ka), Db(jb + Fa - zb, -Ra * Ab, Pa * Ka), Hb(0, -Ra * Ab, Pa * Ka + Ka), Hb((Qa - 1) * La, -Ra * Ab, Bb)];
-Cb.interno = [Db(Va, Ra * Ab, Ka), Db(jb, Ra * Ab, Pa * Ka), Hb(0, Ra * Ab, Pa * Ka + Ka), Hb((Qa - 1) * La, Ra * Ab, Bb)];
+var Lb = fb[1], Mb = [Math.cos(Lb.ang), Math.sin(Lb.ang)], Nb = [-Mb[1], Mb[0]];
+var Ob = function (Tb, Ub, Vb) { return { x: o(Lb.x + Tb * Mb[0] + Ub * Nb[0]), y: o(Oa + Vb), z: o(Lb.z + Tb * Mb[1] + Ub * Nb[1]) }; };
+if (Ta === "L") {
+Jb.externo = [Kb(ab, -Ya * Hb, Ra), Kb(qb, -Ya * Hb, Wa * Ra), Kb(qb + Ma - Gb, -Ya * Hb, Wa * Ra), Ob(0, -Ya * Hb, Wa * Ra + Ra), Ob((Xa - 1) * Sa, -Ya * Hb, Ib)];
+Jb.interno = [Kb(ab, Ya * Hb, Ra), Kb(qb, Ya * Hb, Wa * Ra), Ob(0, Ya * Hb, Wa * Ra + Ra), Ob((Xa - 1) * Sa, Ya * Hb, Ib)];
 } else {
-Cb.externo = [Db(Va, -Ra * Ab, Ka), Db(jb, -Ra * Ab, Pa * Ka), Db(jb + Fa - zb, -Ra * Ab, Pa * Ka), Db(jb + Fa - zb, Ra * (Fa + Sa) + Ra * Ab, Pa * Ka), Hb(0, -Ra * Ab, Pa * Ka), Hb(0, -Ra * Ab, Pa * Ka + Ka), Hb((Qa - 1) * La, -Ra * Ab, Bb)];
-Cb.interno = [Db(Va, Ra * Ab, Ka), Db(jb, Ra * Ab, Pa * Ka), Hb(0, Ra * Ab, Pa * Ka + Ka), Hb((Qa - 1) * La, Ra * Ab, Bb)];
+Jb.externo = [Kb(ab, -Ya * Hb, Ra), Kb(qb, -Ya * Hb, Wa * Ra), Kb(qb + Ma - Gb, -Ya * Hb, Wa * Ra), Kb(qb + Ma - Gb, Ya * (Ma + Za) + Ya * Hb, Wa * Ra), Ob(0, -Ya * Hb, Wa * Ra), Ob(0, -Ya * Hb, Wa * Ra + Ra), Ob((Xa - 1) * Sa, -Ya * Hb, Ib)];
+Jb.interno = [Kb(ab, Ya * Hb, Ra), Kb(qb, Ya * Hb, Wa * Ra), Ob(0, Ya * Hb, Wa * Ra + Ra), Ob((Xa - 1) * Sa, Ya * Hb, Ib)];
 }
-if (Ua) { Cb.externo.push(Hb(Qa * La, -Ra * Ab, Bb)); Cb.interno.push(Hb(Qa * La, Ra * Ab, Bb)); }
+if ($a) { Jb.externo.push(Ob(Xa * Sa, -Ya * Hb, Ib)); Jb.interno.push(Ob(Xa * Sa, Ya * Hb, Ib)); }
 }
-var Ib = {
+var Pb = {
 tipo: "escada", ifc: "IFCSTAIR", b2: 1,
-cx: h((db.x0 + db.x1) / 2), cz: h((db.z0 + db.z1) / 2), cy: h((db.y0 + db.y1) / 2),
-comprimento: h(Math.max(0.01, db.x1 - db.x0)), espessura: h(Math.max(0.01, db.z1 - db.z0)), altura: h(Math.max(0.01, db.y1 - db.y0)), rotY: 0,
-escada: { par: { x: hb[0], z: hb[1], ang: b(Da.ang, 0), base: Ha, desnivel: Bb, largura: Fa, forma: Ma, giro: Ra < 0 ? "esquerda" : "direita", k1: Ma !== "reta" ? Pa : null, espessura: Ga, emax: Da.emax != null ? b(Da.emax, 0.18) : null, n: Da.n != null ? Da.n : null,
-tipoId: Ia.tipoId, pmin: Da.pmin != null ? b(Da.pmin, null) : null, piso: Da.piso != null ? b(Da.piso, null) : null, larguraMin: Da.larguraMin != null ? b(Da.larguraMin, null) : null,
-guarda: N[Da.guarda] ? Da.guarda : this.tipoEscada(Ia.tipoId).guarda },
-calc: Ia, k: Ma !== "reta" ? [Pa, Qa] : [Ja], lances: _a, patamar: gb, caminhos: Cb },
-area: g(wb), volume: h($a),
-medidas: { volume: h($a), area: g(wb), areaEspelho: g(xb), areaForma: g(bb + cb + xb), comprimento: g(yb), un: 1, espelhos: Ja, pisos: ab }
+cx: o((kb.x0 + kb.x1) / 2), cz: o((kb.z0 + kb.z1) / 2), cy: o((kb.y0 + kb.y1) / 2),
+comprimento: o(Math.max(0.01, kb.x1 - kb.x0)), espessura: o(Math.max(0.01, kb.z1 - kb.z0)), altura: o(Math.max(0.01, kb.y1 - kb.y0)), rotY: 0,
+escada: { par: { x: ob[0], z: ob[1], ang: b(Ka.ang, 0), base: Oa, desnivel: Ib, largura: Ma, forma: Ta, giro: Ya < 0 ? "esquerda" : "direita", k1: Ta !== "reta" ? Wa : null, espessura: Na, emax: Ka.emax != null ? b(Ka.emax, 0.18) : null, n: Ka.n != null ? Ka.n : null,
+tipoId: Pa.tipoId, pmin: Ka.pmin != null ? b(Ka.pmin, null) : null, piso: Ka.piso != null ? b(Ka.piso, null) : null, larguraMin: Ka.larguraMin != null ? b(Ka.larguraMin, null) : null,
+guarda: U[Ka.guarda] ? Ka.guarda : this.tipoEscada(Pa.tipoId).guarda },
+calc: Pa, k: Ta !== "reta" ? [Wa, Xa] : [Qa], lances: fb, patamar: nb, caminhos: Jb },
+area: n(Db), volume: o(gb),
+medidas: { volume: o(gb), area: n(Db), areaEspelho: n(Eb), areaForma: n(ib + jb + Eb), comprimento: n(Fb), un: 1, espelhos: Qa, pisos: hb }
 };
-var Jb = Ib.escada.par, Kb = Ib.medidas, Lb = { volume: $a, area: wb, areaEspelho: xb, areaForma: bb + cb + xb, comprimento: yb };
-if (Ma === "U") Jb.vao = h(Sa);
-if (Ia.regra === "blondel") Jb.regra = "blondel";
-if (Ta) Jb.comecaEspelho = false;
-if (Ua) Jb.terminaEspelho = false;
-["revPiso", "revEspelho"].forEach(function (Mb) { var Nb = b(Da[Mb], 0); if (Nb > 0 && Nb <= 0.2) Jb[Mb] = h(Nb); });
-["matPiso", "matEspelho"].forEach(function (Mb) { if (Da[Mb] != null && String(Da[Mb]).trim()) Jb[Mb] = String(Da[Mb]).trim().slice(0, 80); });
-if (Jb.revPiso) { Kb.volRevPiso = h(wb * Jb.revPiso); Lb.volRevPiso = wb * Jb.revPiso; }
-if (Jb.revEspelho) { Kb.volRevEspelho = h(xb * Jb.revEspelho); Lb.volRevEspelho = xb * Jb.revEspelho; }
-i(Ib, { area: wb, volume: $a, medidas: Lb });
-["material", "abrirLaje", "modelo", "autoNorma"].forEach(function (Mb) { if (Da[Mb] != null && Da[Mb] !== "" && Da[Mb] !== "concreto") Jb[Mb] = k(Da[Mb]); });
-return this.fecharEscada(Ib, Da);
+var Qb = Pb.escada.par, Rb = Pb.medidas, Sb = { volume: gb, area: Db, areaEspelho: Eb, areaForma: ib + jb + Eb, comprimento: Fb };
+if (Ta === "U") Qb.vao = o(Za);
+if (Pa.regra === "blondel") Qb.regra = "blondel";
+if (_a) Qb.comecaEspelho = false;
+if ($a) Qb.terminaEspelho = false;
+["revPiso", "revEspelho"].forEach(function (Tb) { var Ub = b(Ka[Tb], 0); if (Ub > 0 && Ub <= 0.2) Qb[Tb] = o(Ub); });
+["matPiso", "matEspelho"].forEach(function (Tb) { if (Ka[Tb] != null && String(Ka[Tb]).trim()) Qb[Tb] = String(Ka[Tb]).trim().slice(0, 80); });
+if (Qb.revPiso) { Rb.volRevPiso = o(Db * Qb.revPiso); Sb.volRevPiso = Db * Qb.revPiso; }
+if (Qb.revEspelho) { Rb.volRevEspelho = o(Eb * Qb.revEspelho); Sb.volRevEspelho = Eb * Qb.revEspelho; }
+p(Pb, { area: Db, volume: gb, medidas: Sb });
+["material", "abrirLaje", "modelo", "autoNorma"].forEach(function (Tb) { if (Ka[Tb] != null && Ka[Tb] !== "" && Ka[Tb] !== "concreto") Qb[Tb] = r(Ka[Tb]); });
+return this.fecharEscada(Pb, Ka);
 },
-fecharEscada: function (Da, Ea) {
-var Fa = R(), Ga = Da.escada.par;
-if (Fa && (Ga.material === "aco" || Ga.material === "madeira")) Fa.leve(Da, true);
-if (Fa && Ga.abrirLaje) {
-var Ha = Fa.abertura(Da);
-if (Ha) { Da.escada.vao = Ha; var Ia = Fa.bordas(Da, Ha); Object.keys(Ia).forEach(function (Ja) { Da.escada.caminhos[Ja] = Ia[Ja]; }); }
+fecharEscada: function (Ka, La) {
+var Ma = Y(), Na = Ka.escada.par;
+if (Ma && (Na.material === "aco" || Na.material === "madeira")) Ma.leve(Ka, true);
+if (Ma && Na.abrirLaje) {
+var Oa = Ma.abertura(Ka);
+if (Oa) { Ka.escada.vao = Oa; var Pa = Ma.bordas(Ka, Oa); Object.keys(Pa).forEach(function (Qa) { Ka.escada.caminhos[Qa] = Pa[Qa]; }); }
 }
-if (Ea.nivelId != null) Da.nivelId = String(Ea.nivelId);
-if (Ea.restricoes) this.restringir(Da, Ea.restricoes, Ea.niveis);
-return Da;
+if (La.nivelId != null) Ka.nivelId = String(La.nivelId);
+if (La.restricoes) this.restringir(Ka, La.restricoes, La.niveis);
+return Ka;
 },
-guarda: function (Da, Ea) {
-if (d() && j(Da).some(function (Wa) { return Wa && Wa.m; })) return d().guarda(this, Da, Ea);
-Ea = Ea || {};
-if (b(Ea.deslocCaminho, 0) && !Ea._p9cam) return xa(this, Da, Ea);
-var Fa = b(Ea.altura, 1.10), Ga = b(Ea.espac, 1.20), Ha = b(Ea.secMontante, 0.04), Ia = b(Ea.secCorrimao, 0.05);
-if (!(Fa >= 0.5 && Fa <= 2) || !(Ga >= 0.2 && Ga <= 3)) return null;
-var Ja = [];
-j(Da).forEach(function (Wa) {
-if (!Wa || !f(Number(Wa.x)) || !f(Number(Wa.y)) || !f(Number(Wa.z))) return;
-var Xa = { x: h(Number(Wa.x)), y: h(Number(Wa.y)), z: h(Number(Wa.z)) }, Ya = Ja[Ja.length - 1];
-if (Ya && Math.abs(Ya.x - Xa.x) < 0.02 && Math.abs(Ya.z - Xa.z) < 0.02 && Math.abs(Ya.y - Xa.y) < 0.02) return;
-Ja.push(Xa);
+guarda: function (Ka, La) {
+if (d() && q(Ka).some(function (bb) { return bb && bb.m; })) return d().guarda(this, Ka, La);
+La = La || {};
+if (b(La.deslocCaminho, 0) && !La._p9cam) return Ea(this, Ka, La);
+var Ma = b(La.altura, 1.10), Na = b(La.espac, 1.20), Oa = b(La.secMontante, 0.04), Pa = b(La.secCorrimao, 0.05);
+if (!(Ma >= 0.5 && Ma <= 2) || !(Na >= 0.2 && Na <= 3)) return null;
+var Qa = [];
+q(Ka).forEach(function (bb) {
+if (!bb || !m(Number(bb.x)) || !m(Number(bb.y)) || !m(Number(bb.z))) return;
+var cb = { x: o(Number(bb.x)), y: o(Number(bb.y)), z: o(Number(bb.z)) }, db = Qa[Qa.length - 1];
+if (db && Math.abs(db.x - cb.x) < 0.02 && Math.abs(db.z - cb.z) < 0.02 && Math.abs(db.y - cb.y) < 0.02) return;
+Qa.push(cb);
 });
-if (Ja.length < 2) return null;
-var Ka = [], La = [], Ma = 0, Na = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity };
-function Oa(Wa, Xa) { if (Wa.x < Na.x0) Na.x0 = Wa.x; if (Wa.x > Na.x1) Na.x1 = Wa.x; if (Wa.z < Na.z0) Na.z0 = Wa.z; if (Wa.z > Na.z1) Na.z1 = Wa.z; if (Xa < Na.y0) Na.y0 = Xa; if (Xa > Na.y1) Na.y1 = Xa; }
-for (var Pa = 0; Pa + 1 < Ja.length; Pa++) {
-var Qa = Ja[Pa], Ra = Ja[Pa + 1], Sa = Math.sqrt((Ra.x - Qa.x) * (Ra.x - Qa.x) + (Ra.y - Qa.y) * (Ra.y - Qa.y) + (Ra.z - Qa.z) * (Ra.z - Qa.z));
-Ma += Sa;
-var Ta = Math.max(1, Math.ceil(Sa / Ga - 1e-9));
-for (var Ua = (Pa === 0 ? 0 : 1); Ua <= Ta; Ua++) { var Va = Ua / Ta; Ka.push({ x: h(Qa.x + (Ra.x - Qa.x) * Va), y: h(Qa.y + (Ra.y - Qa.y) * Va), z: h(Qa.z + (Ra.z - Qa.z) * Va) }); }
-La.push({ a: { x: Qa.x, y: h(Qa.y + Fa), z: Qa.z }, b: { x: Ra.x, y: h(Ra.y + Fa), z: Ra.z } });
-Oa(Qa, Qa.y); Oa(Qa, Qa.y + Fa); Oa(Ra, Ra.y); Oa(Ra, Ra.y + Fa);
+if (Qa.length < 2) return null;
+var Ra = [], Sa = [], Ta = 0, Ua = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity };
+function Va(bb, cb) { if (bb.x < Ua.x0) Ua.x0 = bb.x; if (bb.x > Ua.x1) Ua.x1 = bb.x; if (bb.z < Ua.z0) Ua.z0 = bb.z; if (bb.z > Ua.z1) Ua.z1 = bb.z; if (cb < Ua.y0) Ua.y0 = cb; if (cb > Ua.y1) Ua.y1 = cb; }
+for (var Wa = 0; Wa + 1 < Qa.length; Wa++) {
+var Xa = Qa[Wa], Ya = Qa[Wa + 1], Za = Math.sqrt((Ya.x - Xa.x) * (Ya.x - Xa.x) + (Ya.y - Xa.y) * (Ya.y - Xa.y) + (Ya.z - Xa.z) * (Ya.z - Xa.z));
+Ta += Za;
+var _a = Math.max(1, Math.ceil(Za / Na - 1e-9));
+for (var $a = (Wa === 0 ? 0 : 1); $a <= _a; $a++) { var ab = $a / _a; Ra.push({ x: o(Xa.x + (Ya.x - Xa.x) * ab), y: o(Xa.y + (Ya.y - Xa.y) * ab), z: o(Xa.z + (Ya.z - Xa.z) * ab) }); }
+Sa.push({ a: { x: Xa.x, y: o(Xa.y + Ma), z: Xa.z }, b: { x: Ya.x, y: o(Ya.y + Ma), z: Ya.z } });
+Va(Xa, Xa.y); Va(Xa, Xa.y + Ma); Va(Ya, Ya.y); Va(Ya, Ya.y + Ma);
 }
-return Ba(za(i({
+return Ia(Ga(p({
 tipo: "guarda", ifc: "IFCRAILING", b2: 1,
-cx: h((Na.x0 + Na.x1) / 2), cz: h((Na.z0 + Na.z1) / 2), cy: h((Na.y0 + Na.y1) / 2),
-comprimento: h(Math.max(Ha, Na.x1 - Na.x0)), espessura: h(Math.max(Ha, Na.z1 - Na.z0)), altura: h(Math.max(0.01, Na.y1 - Na.y0)), rotY: 0,
-guarda: { par: { altura: Fa, espac: Ga, secMontante: Ha, secCorrimao: Ia }, pts: Ja, montantes: Ka, corrimao: La },
-area: g(Ma * Fa), volume: 0,
-medidas: { comprimento: g(Ma), un: 1, area: g(Ma * Fa), montantes: Ka.length, comprimentoMontantes: g(Ka.length * Fa) }
-}, { area: Ma * Fa, medidas: { comprimento: Ma, area: Ma * Fa, comprimentoMontantes: Ka.length * Fa } }), Ea), Ea);
+cx: o((Ua.x0 + Ua.x1) / 2), cz: o((Ua.z0 + Ua.z1) / 2), cy: o((Ua.y0 + Ua.y1) / 2),
+comprimento: o(Math.max(Oa, Ua.x1 - Ua.x0)), espessura: o(Math.max(Oa, Ua.z1 - Ua.z0)), altura: o(Math.max(0.01, Ua.y1 - Ua.y0)), rotY: 0,
+guarda: { par: { altura: Ma, espac: Na, secMontante: Oa, secCorrimao: Pa }, pts: Qa, montantes: Ra, corrimao: Sa },
+area: n(Ta * Ma), volume: 0,
+medidas: { comprimento: n(Ta), un: 1, area: n(Ta * Ma), montantes: Ra.length, comprimentoMontantes: n(Ra.length * Ma) }
+}, { area: Ta * Ma, medidas: { comprimento: Ta, area: Ta * Ma, comprimentoMontantes: Ra.length * Ma } }), La), La);
 },
-recalcGuarda: function (Da) {
-var Ea = Da.guarda || {}, Fa = Ea.host, Ga = this.guarda(Ea.pts, Ea.par || {});
-if (!Ga) { Da.avisos = ["guarda-corpo sem caminho válido"]; return Da; }
-Object.keys(Ga).forEach(function (Ha) { if (Ha !== "tipo") Da[Ha] = Ga[Ha]; });
-i(Da, Ga._exato || null);
-if (Fa) Da.guarda.host = Fa;
-return Da;
+recalcGuarda: function (Ka) {
+var La = Ka.guarda || {}, Ma = La.host, Na = this.guarda(La.pts, La.par || {});
+if (!Na) { Ka.avisos = ["guarda-corpo sem caminho válido"]; return Ka; }
+Object.keys(Na).forEach(function (Oa) { if (Oa !== "tipo") Ka[Oa] = Na[Oa]; });
+p(Ka, Na._exato || null);
+if (Ma) Ka.guarda.host = Ma;
+return Ka;
 },
-guardasDaEscada: function (Da, Ea, Fa) {
-Fa = Fa || {};
-var Ga = Da && Da.escada && Da.escada.caminhos;
-if (!Ga || Ea == null) return [];
-var Ha = Da.escada.par || {}, Ia = N[Fa.guarda] ? Fa.guarda : (N[Ha.guarda] ? Ha.guarda : "dois");
-if (Ia === "nenhum") return [];
-var Ja = Object.keys(Ga), Ka = Ia === "um" ? Ja.slice(0, 1) : Ja, La = this, Ma = [];
-Ka.forEach(function (Na) {
-var Oa = La.guarda(Ga[Na], { altura: Fa.altura, espac: Fa.espac });
-if (!Oa) return;
-Oa.guarda.host = { id: String(Ea), lado: Na, ordem: Ja.indexOf(Na) };
-if (Da.nivelId != null) Oa.nivelId = Da.nivelId;
-Ma.push(Oa);
+guardasDaEscada: function (Ka, La, Ma) {
+Ma = Ma || {};
+var Na = Ka && Ka.escada && Ka.escada.caminhos;
+if (!Na || La == null) return [];
+var Oa = Ka.escada.par || {}, Pa = U[Ma.guarda] ? Ma.guarda : (U[Oa.guarda] ? Oa.guarda : "dois");
+if (Pa === "nenhum") return [];
+var Qa = Object.keys(Na), Ra = Pa === "um" ? Qa.slice(0, 1) : Qa, Sa = this, Ta = [];
+Ra.forEach(function (Ua) {
+var Va = Sa.guarda(Na[Ua], { altura: Ma.altura, espac: Ma.espac });
+if (!Va) return;
+Va.guarda.host = { id: String(La), lado: Ua, ordem: Qa.indexOf(Ua) };
+if (Ka.nivelId != null) Va.nivelId = Ka.nivelId;
+Ta.push(Va);
 });
+return Ta;
+},
+opsEscada: function (Ka, La, Ma) {
+if (!Ka || typeof La !== "function") return null;
+var Na = this, Oa = String(La()), Pa = [{ op: "criar", id: Oa, caixa: this.paraOp(Ka) }];
+this.guardasDaEscada(Ka, Oa, Ma).forEach(function (Qa) { Pa.push({ op: "criar", id: String(La()), caixa: Na.paraOp(Qa) }); });
+return { op: "lote", id: String(La()), origem: "escada", ops: Pa };
+},
+recalcEscada: function (Ka) {
+var La = this.escada(Ka.escada && Ka.escada.par);
+if (!La) { Ka.avisos = ["escada com parâmetros inválidos"]; return Ka; }
+Object.keys(La).forEach(function (Ma) { Ka[Ma] = La[Ma]; });
+p(Ka, La._exato || null);
+return Ka;
+},
+aplicarRestricoes: function (Ka, La) {
+var Ma = Ka && ga[Ka.tipo];
+if (!Ma || (Ka.tipo === "escada" && !(Ka.escada && Ka.escada.par)) || (Ka.tipo === "cobertura" && !Array.isArray(Ka.planos))) return null;
+delete Ka.alturaEfetiva; delete Ka.avisoNivel; delete Ka.v1Migrado;
+var Na = Ka.nivelBase != null && Ka.nivelBase !== "" ? String(Ka.nivelBase) : (Ka.nivelId != null && Ka.nivelId !== "" ? String(Ka.nivelId) : null);
+La = La || {};
+if (Na == null) return null;
+if (!Object.prototype.hasOwnProperty.call(La, Na)) {
+if (Object.keys(La).length) Ka.avisoNivel = "O nível desta peça não existe mais na obra: ela fica onde estava.";
+return null;
+}
+var Oa = Ka.v !== 2, Pa = ka(Ka), Qa = la(Ka), Ra = null;
+Ka.nivelBase = Na; Ka.nivelId = Na;
+if (!m(Ka.deslocBase)) Ka.deslocBase = o(Pa - La[Na]);
+var Sa = La[Na] + Ka.deslocBase;
+if (Ma === "nivel") {
+if (Ka.tipo === "laje") Ka.cy = o(Sa - b(Ka.altura, 0) / 2);
+else if (Ka.tipo === "viga") {
+if (Ka.perfil) { Ka.topoViga = o(Sa); this.recalcPeca(Ka); } else Ka.cy = o(Sa - b(Ka.altura, 0) / 2);
+} else {
+var Ta = Sa - b(Ka.base, 0);
+if (Math.abs(Ta) > 1e-9) {
+Ka.base = o(Sa); Ka.cumeeira = o(b(Ka.cumeeira, 0) + Ta);
+Ka.planos.forEach(function (Wa) { Wa.cy = o(b(Wa.cy, 0) + Ta); });
+}
+}
+} else {
+if (Ka.restricaoSuperior === undefined || Ka.restricaoSuperior === "") Ka.restricaoSuperior = null;
+if (!m(Ka.deslocSuperior)) Ka.deslocSuperior = 0;
+if (!(m(Ka.alturaNaoConectada) && Ka.alturaNaoConectada >= 0.1)) Ka.alturaNaoConectada = o(Qa);
+var Ua = Ka.alturaNaoConectada;
+if (Ka.restricaoSuperior != null) {
+var Va = String(Ka.restricaoSuperior);
+if (Object.prototype.hasOwnProperty.call(La, Va)) Ua = La[Va] + Ka.deslocSuperior - Sa;
+else Ra = "O nível superior desta peça não existe mais na obra: vale a altura não conectada.";
+}
+if (!(Ua >= 0.1 - 1e-9)) {
+Ra = "A restrição superior fica abaixo da base (ou a menos de 10 cm dela): vale a altura não conectada.";
+Ua = Ka.alturaNaoConectada >= 0.1 ? Ka.alturaNaoConectada : Qa;
+}
+Ka.alturaEfetiva = o(Ua);
+if (Ka.tipo === "parede") {
+Ka.cy = o(Sa + Ua / 2); Ka.altura = o(Ua);
+Ka.area = n(b(Ka.comprimento, 0) * Ua); Ka.volume = n(b(Ka.comprimento, 0) * Ua * b(Ka.espessura, 0));
+p(Ka, { area: b(Ka.comprimento, 0) * Ua, volume: b(Ka.comprimento, 0) * Ua * b(Ka.espessura, 0) });
+} else if (Ka.tipo === "pilar") {
+Ka.cy = o(Sa + Ua / 2); Ka.altura = o(Ua);
+if (Ka.perfil) { Ka.basePilar = o(Sa); this.recalcPeca(Ka); }
+else { Ka.volume = n(b(Ka.comprimento, 0) * b(Ka.espessura, 0) * Ua); Ka.comprimentoPilar = n(Ua); p(Ka, { volume: b(Ka.comprimento, 0) * b(Ka.espessura, 0) * Ua, comprimentoPilar: Ua }); }
+} else {
+Ka.escada.par.base = o(Sa); Ka.escada.par.desnivel = o(Ua);
+this.recalcEscada(Ka);
+}
+}
+if (Oa) Ka.v1Migrado = true;
+if (Ra) Ka.avisoNivel = Ra;
+return { migrado: Oa, aviso: Ra };
+},
+restringir: function (Ka, La, Ma) {
+if (!Ka || !ga[Ka.tipo]) return Ka;
+na(Ka, ma(La || {}, Ka.tipo));
+this.aplicarRestricoes(Ka, ja(Ma));
+return Ka;
+},
+resolverNiveis: function (Ka, La) {
+var Ma = ja(La), Na = this, Oa = { n: 0, migrados: 0, avisos: 0 };
+q(Ka && Ka.caixas).concat(q(Ka && Ka.coberturas)).forEach(function (Pa) {
+if (!Pa) return;
+var Qa = Na.aplicarRestricoes(Pa, Ma);
+if (Qa) { Oa.n++; if (Qa.migrado) Oa.migrados++; }
+if (Pa.avisoNivel) Oa.avisos++;
+});
+return Oa;
+},
+nivelAcima: function (Ka, La) {
+var Ma = q(Ka).filter(function (Oa) { return Oa && Oa.id != null && m(Number(Oa.elevacao)); }).slice().sort(function (Oa, Pa) { return Number(Oa.elevacao) - Number(Pa.elevacao); });
+for (var Na = 0; Na < Ma.length; Na++) if (String(Ma[Na].id) === String(La)) return Ma[Na + 1] || null;
+return null;
+},
+assinaturaNiveis: function (Ka) {
+var La = ja(Ka);
+return Object.keys(La).sort().map(function (Ma) { return Ma + "=" + La[Ma]; }).join("|");
+},
+normRestr: ma,
+paraOp: function (Ka) {
+var La = r(Ka);
+delete La.uniao; delete La.topo; delete La.juntas; delete La.faces; delete La.medidasCamadas; delete La.recuoIni; delete La.recuoFim;
+if (La.tipo === "laje" && q(La.furos).some(function (Na) { return Na && Na.de != null; })) La.furos = La.furos.filter(function (Na) { return !(Na && Na.de != null); });
+delete La.alturaEfetiva; delete La.avisoNivel; delete La.v1Migrado;
+delete La.geoUnioes; delete La.uniaoGeo; delete La.cortesFace; delete La.fixo; delete La.pinturas; delete La.revests; delete La.divFaces; delete La.pinturasCalc; delete La.avisosUniao;
+if (La.escada) La.escada = { par: La.escada.par };
+if (La.rampa) La.rampa = { par: La.rampa.par };
+delete La.marcaLocal; delete La.segueParedes;
+if (La.guarda) { var Ma = La.guarda.host; La.guarda = { par: La.guarda.par, pts: La.guarda.pts }; if (Ma) La.guarda.host = Ma; }
+return La;
+},
+CAMPOS_AJUSTE: ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "wf", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes", "linhaLoc", "virar", "uniao", "estrut", "rampa", "tipoPiso", "blocosPlanta", "fechamento"],
+ajustar: function (Ka, La) {
+if (!Ka || !La || typeof La !== "object") return false;
+var Ma = false;
+if (La.restricoes && ga[Ka.tipo]) {
+var Na = ma(La.restricoes, Ka.tipo);
+if (Object.keys(Na).length) { na(Ka, Na); Ma = true; }
+}
+if (La.tipoPiso !== undefined && Ka.tipo === "laje") {
+var Oa = String(La.tipoPiso == null ? "" : La.tipoPiso).toLowerCase(), Pa = /^contrapiso/.test(Oa) ? "contrapiso" : /^radier/.test(Oa) ? "radier" : /^laje/.test(Oa) ? "laje" : null;
+if (Pa) Ka.tipoPiso = Pa; else delete Ka.tipoPiso;
+Ma = true;
+}
+["anexarTopo", "unir", "inverterFaces"].forEach(function (lb) { if (La[lb] != null && Ka.tipo === "parede") { Ka[lb] = !!La[lb]; Ma = true; } });
+if (La.anexarTelhado !== undefined && Ka.tipo === "parede") {
+if (La.anexarTelhado === "sim" || La.anexarTelhado === "nao") Ka.anexarTelhado = La.anexarTelhado; else delete Ka.anexarTelhado;
+Ma = true;
+}
+if (La.blocosPlanta !== undefined && Ka.tipo === "parede") {
+if (La.blocosPlanta === "sim" || La.blocosPlanta === "nao") Ka.blocosPlanta = La.blocosPlanta; else delete Ka.blocosPlanta;
+Ma = true;
+}
+if (La.juntaCanto != null && Ka.tipo === "parede") {
+if (La.juntaCanto === "esquadria") Ka.juntaCanto = "esquadria"; else delete Ka.juntaCanto;
+Ma = true;
+}
+if (La.wf && typeof La.wf === "object" && Ka.tipo === "parede" && Ka.tipoParede && Ka.tipoParede.wf) {
+var Qa = r(Ka.tipoParede), Ra = Qa.wf || {}, Sa = La.wf;
+if (b(Sa.espac, 0) >= 150 && b(Sa.espac, 0) <= 1000) Ra.espac = Math.round(b(Sa.espac, 0));
+if (Sa.canto === "3montantes" || Sa.canto === "bloco") Ra.canto = Sa.canto;
+if (b(Sa.espOsbBorda, 0) >= 30 && b(Sa.espOsbBorda, 0) <= 300) Ra.espOsbBorda = Math.round(b(Sa.espOsbBorda, 0));
+if (b(Sa.osbE, 0) >= 6 && b(Sa.osbE, 0) <= 25) {
+Ra.osbE = b(Sa.osbE, 0);
+Qa.camadas.forEach(function (lb) { if (lb.id === "osb") { lb.e = o(Ra.osbE / 1000); lb.rotulo = "OSB " + String(Ra.osbE).replace(".", ",") + " mm"; } });
+Qa.espessura = o(Qa.camadas.reduce(function (lb, mb) { return lb + b(mb.e, 0); }, 0));
+}
+Qa.wf = Ra;
+var Ta = {}; Object.keys(La).forEach(function (lb) { if (lb !== "wf") Ta[lb] = La[lb]; });
+Ta.tipoParede = Qa; La = Ta; Ma = true;
+}
+if (La.fechamento && La.fechamento.voltar && Ka.tipo === "parede" && Ka.tipoParede && Ka.tipoParede.fech) {
+var Ua = Ka.paredeAntes || {};
+if (Ua.tipoParede) { var Va = {}; Object.keys(La).forEach(function (lb) { if (lb !== "fechamento") Va[lb] = La[lb]; }); Va.tipoParede = Ua.tipoParede; La = Va; }
+else {
+var Wa = pa(Ka.linhaLoc), Xa = Wa ? ra(Ka, Wa) : 0;
+Ka.fechAntes = r(Ka.tipoParede); delete Ka.tipoParede; Ka.espessura = n(b(Ua.espessura, 0) > 0 ? Ua.espessura : 0.15); k(Ka); Ma = true;
+if (Wa) wa(Ka, ra(Ka, Wa) - Xa);
+}
+}
+if (La.tipoParede && Ka.tipo === "parede" && b(La.tipoParede.espessura, 0) > 0) {
+var Ya = !!(Ka.tipoParede && Ka.tipoParede.fech), Za = !!La.tipoParede.fech;
+if (Za && !Ya) { Ka.paredeAntes = { espessura: Ka.espessura }; if (Ka.tipoParede) Ka.paredeAntes.tipoParede = r(Ka.tipoParede); j(Ka); }
+else if (Ya && !Za) { Ka.fechAntes = r(Ka.tipoParede); k(Ka); }
+if (Za) l(Ka, La.tipoParede.fech);
+var _a = pa(Ka.linhaLoc), $a = _a ? ra(Ka, _a) : 0;
+Ka.tipoParede = r(La.tipoParede); Ka.espessura = n(La.tipoParede.espessura); Ma = true;
+if (_a) wa(Ka, ra(Ka, _a) - $a);
+}
+if (La.linhaLoc !== undefined && Ka.tipo === "parede") {
+var ab = La.linhaLoc === null || La.linhaLoc === "" ? 0 : pa(La.linhaLoc);
+if (ab != null) { if (ab) Ka.linhaLoc = ab; else delete Ka.linhaLoc; Ma = true; }
+}
+if (La.virar && typeof La.virar === "object" && Ka.tipo === "parede") {
+var bb = Ka.virar ? r(Ka.virar) : {}, cb = za(La.virar.ext, xa), db = za(La.virar.ins, ya);
+if (La.virar.ext !== undefined && cb !== undefined) { if (cb) bb.ext = cb; else delete bb.ext; Ma = true; }
+if (La.virar.ins !== undefined && db !== undefined) { if (db) bb.ins = db; else delete bb.ins; Ma = true; }
+if (Object.keys(bb).length) Ka.virar = bb; else delete Ka.virar;
+}
+if (La.uniao && typeof La.uniao === "object" && Ka.tipo === "parede" && La.uniao.com != null && String(La.uniao.com) !== String(Ka.id)) {
+var eb = Ka.unioes ? r(Ka.unioes) : {}, fb = String(La.uniao.com), gb = eb[fb] || {};
+if (La.uniao.modo !== undefined) { if (La.uniao.modo === "topo" || La.uniao.modo === "esquadria" || La.uniao.modo === "quadrado") gb.modo = La.uniao.modo; else if (La.uniao.modo === null) delete gb.modo; }
+if (La.uniao.inverter !== undefined) { if (La.uniao.inverter) gb.inverter = true; else delete gb.inverter; }
+if (Object.keys(gb).length) eb[fb] = gb; else delete eb[fb];
+if (Object.keys(eb).length) Ka.unioes = eb; else delete Ka.unioes;
+Ma = true;
+}
+if (La.tipoLaje && Ka.tipo === "laje" && b(La.tipoLaje.espessura, 0) >= 0.03) {
+var hb = b(Ka.cy, 0) + b(Ka.altura, 0) / 2, ib = n(b(La.tipoLaje.espessura, 0));
+Ka.tipoLaje = { id: String(La.tipoLaje.id || ""), rotulo: String(La.tipoLaje.rotulo || "") };
+Ka.altura = ib; Ka.cy = n(hb - ib / 2); Ma = true;
+}
+if (La.contorno && Ka.tipo === "laje" && q(Ka.contorno).length && !(d() && d().temArco(Ka.contorno))) {
+var jb = this.validarPoligono(La.contorno);
+if (jb.ok) { Ka.contorno = u(jb.pts.map(t), La.contorno); this.recalcLaje(Ka); Ma = true; }
+}
+if (La.perfil && (Ka.tipo === "pilar" || Ka.tipo === "viga") && ca(La.perfil).ok) { Ka.perfil = r(La.perfil); Ma = true; }
+if (La.material && (Ka.tipo === "pilar" || Ka.tipo === "viga") && _[La.material]) { Ka.material = La.material; Ma = true; }
+if (La.escada && Ka.tipo === "escada" && Ka.escada && Ka.escada.par) {
+Object.keys(La.escada).forEach(function (lb) { if (lb !== "x" && lb !== "z") Ka.escada.par[lb] = La.escada[lb]; }); Ma = true;
+}
+if (La.guarda && Ka.tipo === "guarda" && Ka.guarda && Ka.guarda.par) {
+["altura", "espac"].forEach(function (lb) { if (m(Number(La.guarda[lb]))) Ka.guarda.par[lb] = Number(La.guarda[lb]); }); Ma = true;
+Ca.concat(["deslocCaminho"]).forEach(function (lb) {
+if (La.guarda[lb] === undefined) return;
+if (La.guarda[lb] === null || La.guarda[lb] === "") delete Ka.guarda.par[lb];
+else if (m(Number(La.guarda[lb]))) Ka.guarda.par[lb] = Number(La.guarda[lb]);
+});
+}
+var kb = c();
+if (kb && La.estrut && (Ka.tipo === "viga" || Ka.tipo === "pilar")) Ma = kb.ajustar(Ka, La.estrut) || Ma;
+if (kb && La.rampa && Ka.tipo === "rampa") Ma = kb.ajustarRampa(Ka, La.rampa) || Ma;
 return Ma;
 },
-opsEscada: function (Da, Ea, Fa) {
-if (!Da || typeof Ea !== "function") return null;
-var Ga = this, Ha = String(Ea()), Ia = [{ op: "criar", id: Ha, caixa: this.paraOp(Da) }];
-this.guardasDaEscada(Da, Ha, Fa).forEach(function (Ja) { Ia.push({ op: "criar", id: String(Ea()), caixa: Ga.paraOp(Ja) }); });
-return { op: "lote", id: String(Ea()), origem: "escada", ops: Ia };
+transladar: function (Ka, La, Ma) {
+if (!Ka || !(m(La) && m(Ma))) return Ka;
+if (Ka.arco && Ka.arco.m) { Ka.arco.m.x = o(b(Ka.arco.m.x, 0) + La); Ka.arco.m.z = o(b(Ka.arco.m.z, 0) + Ma); }
+q(Ka.contorno).forEach(function (Na) { Na.x = o(Na.x + La); Na.z = o(Na.z + Ma); });
+if (La || Ma) q(Ka.contorno).forEach(function (Na) { if (Na) { delete Na.pr; delete Na.pf; delete Na.po; } });
+q(Ka.contorno).forEach(function (Na) { if (Na.m) { Na.m.x = o(b(Na.m.x, 0) + La); Na.m.z = o(b(Na.m.z, 0) + Ma); } });
+q(Ka.furos).forEach(function (Na) { q(Na && Na.pts).forEach(function (Oa) { Oa.x = o(Oa.x + La); Oa.z = o(Oa.z + Ma); }); });
+if (Ka.escada && Ka.escada.par) { Ka.escada.par.x = o(b(Ka.escada.par.x, 0) + La); Ka.escada.par.z = o(b(Ka.escada.par.z, 0) + Ma); }
+if (Ka.guarda) q(Ka.guarda.pts).forEach(function (Na) { Na.x = o(Na.x + La); Na.z = o(Na.z + Ma); });
+if (Ka.guarda) q(Ka.guarda.pts).forEach(function (Na) { if (Na.m) { Na.m.x = o(b(Na.m.x, 0) + La); Na.m.z = o(b(Na.m.z, 0) + Ma); } });
+if (Ka.rampa && Ka.rampa.par) { Ka.rampa.par.x = o(b(Ka.rampa.par.x, 0) + La); Ka.rampa.par.z = o(b(Ka.rampa.par.z, 0) + Ma); }
+return Ka;
 },
-recalcEscada: function (Da) {
-var Ea = this.escada(Da.escada && Da.escada.par);
-if (!Ea) { Da.avisos = ["escada com parâmetros inválidos"]; return Da; }
-Object.keys(Ea).forEach(function (Fa) { Da[Fa] = Ea[Fa]; });
-i(Da, Ea._exato || null);
-return Da;
-},
-aplicarRestricoes: function (Da, Ea) {
-var Fa = Da && $[Da.tipo];
-if (!Fa || (Da.tipo === "escada" && !(Da.escada && Da.escada.par)) || (Da.tipo === "cobertura" && !Array.isArray(Da.planos))) return null;
-delete Da.alturaEfetiva; delete Da.avisoNivel; delete Da.v1Migrado;
-var Ga = Da.nivelBase != null && Da.nivelBase !== "" ? String(Da.nivelBase) : (Da.nivelId != null && Da.nivelId !== "" ? String(Da.nivelId) : null);
-Ea = Ea || {};
-if (Ga == null) return null;
-if (!Object.prototype.hasOwnProperty.call(Ea, Ga)) {
-if (Object.keys(Ea).length) Da.avisoNivel = "O nível desta peça não existe mais na obra: ela fica onde estava.";
-return null;
-}
-var Ha = Da.v !== 2, Ia = da(Da), Ja = ea(Da), Ka = null;
-Da.nivelBase = Ga; Da.nivelId = Ga;
-if (!f(Da.deslocBase)) Da.deslocBase = h(Ia - Ea[Ga]);
-var La = Ea[Ga] + Da.deslocBase;
-if (Fa === "nivel") {
-if (Da.tipo === "laje") Da.cy = h(La - b(Da.altura, 0) / 2);
-else if (Da.tipo === "viga") {
-if (Da.perfil) { Da.topoViga = h(La); this.recalcPeca(Da); } else Da.cy = h(La - b(Da.altura, 0) / 2);
-} else {
-var Ma = La - b(Da.base, 0);
-if (Math.abs(Ma) > 1e-9) {
-Da.base = h(La); Da.cumeeira = h(b(Da.cumeeira, 0) + Ma);
-Da.planos.forEach(function (Pa) { Pa.cy = h(b(Pa.cy, 0) + Ma); });
-}
-}
-} else {
-if (Da.restricaoSuperior === undefined || Da.restricaoSuperior === "") Da.restricaoSuperior = null;
-if (!f(Da.deslocSuperior)) Da.deslocSuperior = 0;
-if (!(f(Da.alturaNaoConectada) && Da.alturaNaoConectada >= 0.1)) Da.alturaNaoConectada = h(Ja);
-var Na = Da.alturaNaoConectada;
-if (Da.restricaoSuperior != null) {
-var Oa = String(Da.restricaoSuperior);
-if (Object.prototype.hasOwnProperty.call(Ea, Oa)) Na = Ea[Oa] + Da.deslocSuperior - La;
-else Ka = "O nível superior desta peça não existe mais na obra: vale a altura não conectada.";
-}
-if (!(Na >= 0.1 - 1e-9)) {
-Ka = "A restrição superior fica abaixo da base (ou a menos de 10 cm dela): vale a altura não conectada.";
-Na = Da.alturaNaoConectada >= 0.1 ? Da.alturaNaoConectada : Ja;
-}
-Da.alturaEfetiva = h(Na);
-if (Da.tipo === "parede") {
-Da.cy = h(La + Na / 2); Da.altura = h(Na);
-Da.area = g(b(Da.comprimento, 0) * Na); Da.volume = g(b(Da.comprimento, 0) * Na * b(Da.espessura, 0));
-i(Da, { area: b(Da.comprimento, 0) * Na, volume: b(Da.comprimento, 0) * Na * b(Da.espessura, 0) });
-} else if (Da.tipo === "pilar") {
-Da.cy = h(La + Na / 2); Da.altura = h(Na);
-if (Da.perfil) { Da.basePilar = h(La); this.recalcPeca(Da); }
-else { Da.volume = g(b(Da.comprimento, 0) * b(Da.espessura, 0) * Na); Da.comprimentoPilar = g(Na); i(Da, { volume: b(Da.comprimento, 0) * b(Da.espessura, 0) * Na, comprimentoPilar: Na }); }
-} else {
-Da.escada.par.base = h(La); Da.escada.par.desnivel = h(Na);
-this.recalcEscada(Da);
-}
-}
-if (Ha) Da.v1Migrado = true;
-if (Ka) Da.avisoNivel = Ka;
-return { migrado: Ha, aviso: Ka };
-},
-restringir: function (Da, Ea, Fa) {
-if (!Da || !$[Da.tipo]) return Da;
-ga(Da, fa(Ea || {}, Da.tipo));
-this.aplicarRestricoes(Da, ca(Fa));
-return Da;
-},
-resolverNiveis: function (Da, Ea) {
-var Fa = ca(Ea), Ga = this, Ha = { n: 0, migrados: 0, avisos: 0 };
-j(Da && Da.caixas).concat(j(Da && Da.coberturas)).forEach(function (Ia) {
-if (!Ia) return;
-var Ja = Ga.aplicarRestricoes(Ia, Fa);
-if (Ja) { Ha.n++; if (Ja.migrado) Ha.migrados++; }
-if (Ia.avisoNivel) Ha.avisos++;
+juntas: function (Ka, La) {
+if (!(La && La._semCurva) && d() && q(Ka).some(function (Zb) { return Zb && Zb.arco; })) return d().juntas(this, Ka, La);
+var Ma = 0.03, Na = [], Oa = {}, Pa = (La && La.juntaCanto) === "esquadria" ? "esquadria" : "topo";
+q(Ka).forEach(function (Zb) {
+var _b = F(Zb);
+if (!(_b.L > 0.01 && _b.t > 0)) return;
+Na.push({ c: Zb, f: _b, d: [_b.co, -_b.si], E: [G(_b, -_b.L / 2, 0), G(_b, _b.L / 2, 0)], usado: [false, false] });
+Oa[Zb.id] = { ini: null, fim: null, faceIni: null, faceFim: null, cruz: [], abut: [], juntas: [] };
 });
-return Ha;
-},
-nivelAcima: function (Da, Ea) {
-var Fa = j(Da).filter(function (Ha) { return Ha && Ha.id != null && f(Number(Ha.elevacao)); }).slice().sort(function (Ha, Ia) { return Number(Ha.elevacao) - Number(Ia.elevacao); });
-for (var Ga = 0; Ga < Fa.length; Ga++) if (String(Fa[Ga].id) === String(Ea)) return Fa[Ga + 1] || null;
-return null;
-},
-assinaturaNiveis: function (Da) {
-var Ea = ca(Da);
-return Object.keys(Ea).sort().map(function (Fa) { return Fa + "=" + Ea[Fa]; }).join("|");
-},
-normRestr: fa,
-paraOp: function (Da) {
-var Ea = k(Da);
-delete Ea.uniao; delete Ea.topo; delete Ea.juntas; delete Ea.faces; delete Ea.medidasCamadas; delete Ea.recuoIni; delete Ea.recuoFim;
-if (Ea.tipo === "laje" && j(Ea.furos).some(function (Ga) { return Ga && Ga.de != null; })) Ea.furos = Ea.furos.filter(function (Ga) { return !(Ga && Ga.de != null); });
-delete Ea.alturaEfetiva; delete Ea.avisoNivel; delete Ea.v1Migrado;
-delete Ea.geoUnioes; delete Ea.uniaoGeo; delete Ea.cortesFace; delete Ea.fixo; delete Ea.pinturas; delete Ea.revests; delete Ea.divFaces; delete Ea.pinturasCalc; delete Ea.avisosUniao;
-if (Ea.escada) Ea.escada = { par: Ea.escada.par };
-if (Ea.rampa) Ea.rampa = { par: Ea.rampa.par };
-delete Ea.marcaLocal; delete Ea.segueParedes;
-if (Ea.guarda) { var Fa = Ea.guarda.host; Ea.guarda = { par: Ea.guarda.par, pts: Ea.guarda.pts }; if (Fa) Ea.guarda.host = Fa; }
-return Ea;
-},
-CAMPOS_AJUSTE: ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "wf", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes", "linhaLoc", "virar", "uniao", "estrut", "rampa", "tipoPiso", "blocosPlanta"],
-ajustar: function (Da, Ea) {
-if (!Da || !Ea || typeof Ea !== "object") return false;
-var Fa = false;
-if (Ea.restricoes && $[Da.tipo]) {
-var Ga = fa(Ea.restricoes, Da.tipo);
-if (Object.keys(Ga).length) { ga(Da, Ga); Fa = true; }
+function Qa(Zb, _b) { return Math.min(Zb.f.y1, _b.f.y1) - Math.max(Zb.f.y0, _b.f.y0) > 0.05; }
+function Ra(Zb) { return [-Zb[1], Zb[0]]; }
+function Sa(Zb, _b, $b) { if (_b === 0) Oa[Zb.c.id].ini = $b; else Oa[Zb.c.id].fim = $b; }
+function Ta(Zb, _b, $b) { if (_b === 0) Oa[Zb.c.id].faceIni = $b; else Oa[Zb.c.id].faceFim = $b; }
+var Ua = false;
+function Va(Zb, _b, $b, ac, bc) {
+var cc = Ra(ac); if (cc[0] * bc[0] + cc[1] * bc[1] < 0) cc = [-cc[0], -cc[1]];
+var dc = (Ua || Zb.c.linhaLoc || _b.c.linhaLoc) ? G(_b.f, 0, 0) : $b, ec = [dc[0] + cc[0] * _b.f.t / 2, dc[1] + cc[1] * _b.f.t / 2];
+return I(Zb.f, ec, [ec[0] + ac[0], ec[1] + ac[1]]);
 }
-if (Ea.tipoPiso !== undefined && Da.tipo === "laje") {
-var Ha = String(Ea.tipoPiso == null ? "" : Ea.tipoPiso).toLowerCase(), Ia = /^contrapiso/.test(Ha) ? "contrapiso" : /^radier/.test(Ha) ? "radier" : /^laje/.test(Ha) ? "laje" : null;
-if (Ia) Da.tipoPiso = Ia; else delete Da.tipoPiso;
-Fa = true;
+function Wa(Zb, _b) {
+var $b = Ja.uniaoPar(Zb.c, _b.c), ac = g(Zb.c), bc = g(_b.c);
+if (ac !== bc) { $b = { modo: "topo", inverter: ac }; }
+return $b;
 }
-["anexarTopo", "unir", "inverterFaces"].forEach(function (_a) { if (Ea[_a] != null && Da.tipo === "parede") { Da[_a] = !!Ea[_a]; Fa = true; } });
-if (Ea.anexarTelhado !== undefined && Da.tipo === "parede") {
-if (Ea.anexarTelhado === "sim" || Ea.anexarTelhado === "nao") Da.anexarTelhado = Ea.anexarTelhado; else delete Da.anexarTelhado;
-Fa = true;
+function Xa(Zb, _b) { return Ja.geoUniao(Zb.c, _b.c).unida === false; }
+function Ya(Zb, _b) { var $b = _b === 0 ? -Zb.f.L / 2 : Zb.f.L / 2; return [G(Zb.f, $b, -Zb.f.t / 2), G(Zb.f, $b, Zb.f.t / 2)]; }
+function Za(Zb, _b, $b, ac) { if (B(Zb, _b, $b, ac)) return 0; return Math.min(z(Zb, $b, ac), z(_b, $b, ac), z($b, Zb, _b), z(ac, Zb, _b)); }
+function _a(Zb, _b, $b, ac) {
+var bc = Zb.E[_b], cc = $b.E[ac];
+if (Math.sqrt((bc[0] - cc[0]) * (bc[0] - cc[0]) + (bc[1] - cc[1]) * (bc[1] - cc[1])) <= Ma) return true;
+if (!Zb.c.linhaLoc && !$b.c.linhaLoc) return false;
+var dc = Ya(Zb, _b), ec = Ya($b, ac);
+return Za(dc[0], dc[1], ec[0], ec[1]) <= Ma;
 }
-if (Ea.blocosPlanta !== undefined && Da.tipo === "parede") {
-if (Ea.blocosPlanta === "sim" || Ea.blocosPlanta === "nao") Da.blocosPlanta = Ea.blocosPlanta; else delete Da.blocosPlanta;
-Fa = true;
+function $a(Zb, _b, $b, ac) {
+var bc = J($b, -Zb.f.t / 2), cc = J($b, Zb.f.t / 2);
+return { c0: (_b === 1) === !!ac ? Math.max(bc, cc) : Math.min(bc, cc), c1: 0 };
 }
-if (Ea.juntaCanto != null && Da.tipo === "parede") {
-if (Ea.juntaCanto === "esquadria") Da.juntaCanto = "esquadria"; else delete Da.juntaCanto;
-Fa = true;
+function ab(Zb, _b, $b) {
+var ac = _b === 0 ? (Oa[Zb.c.id].fim || { c0: Zb.f.L / 2, c1: 0 }) : (Oa[Zb.c.id].ini || { c0: -Zb.f.L / 2, c1: 0 });
+return [-Zb.f.t / 2, Zb.f.t / 2].every(function (bc) { return _b === 0 ? J($b, bc) < J(ac, bc) - 0.01 : J($b, bc) > J(ac, bc) + 0.01; });
 }
-if (Ea.wf && typeof Ea.wf === "object" && Da.tipo === "parede" && Da.tipoParede && Da.tipoParede.wf) {
-var Ja = k(Da.tipoParede), Ka = Ja.wf || {}, La = Ea.wf;
-if (b(La.espac, 0) >= 150 && b(La.espac, 0) <= 1000) Ka.espac = Math.round(b(La.espac, 0));
-if (La.canto === "3montantes" || La.canto === "bloco") Ka.canto = La.canto;
-if (b(La.espOsbBorda, 0) >= 30 && b(La.espOsbBorda, 0) <= 300) Ka.espOsbBorda = Math.round(b(La.espOsbBorda, 0));
-if (b(La.osbE, 0) >= 6 && b(La.osbE, 0) <= 25) {
-Ka.osbE = b(La.osbE, 0);
-Ja.camadas.forEach(function (_a) { if (_a.id === "osb") { _a.e = h(Ka.osbE / 1000); _a.rotulo = "OSB " + String(Ka.osbE).replace(".", ",") + " mm"; } });
-Ja.espessura = h(Ja.camadas.reduce(function (_a, $a) { return _a + b($a.e, 0); }, 0));
+function bb(Zb, _b, $b, ac, bc) {
+var cc = { tipo: $b, com: _b.c.id }, dc = { tipo: $b, com: Zb.c.id };
+if (ac) { cc.modo = dc.modo = ac; if (ac === "topo" || ac === "quadrado") { cc.passa = !bc; dc.passa = !!bc; } }
+if (bc) cc.alternada = dc.alternada = true;
+Oa[Zb.c.id].juntas.push(cc); Oa[_b.c.id].juntas.push(dc);
 }
-Ja.wf = Ka;
-var Ma = {}; Object.keys(Ea).forEach(function (_a) { if (_a !== "wf") Ma[_a] = Ea[_a]; });
-Ma.tipoParede = Ja; Ea = Ma; Fa = true;
-}
-if (Ea.tipoParede && Da.tipo === "parede" && b(Ea.tipoParede.espessura, 0) > 0) {
-var Na = ia(Da.linhaLoc), Oa = Na ? ka(Da, Na) : 0;
-Da.tipoParede = k(Ea.tipoParede); Da.espessura = g(Ea.tipoParede.espessura); Fa = true;
-if (Na) pa(Da, ka(Da, Na) - Oa);
-}
-if (Ea.linhaLoc !== undefined && Da.tipo === "parede") {
-var Pa = Ea.linhaLoc === null || Ea.linhaLoc === "" ? 0 : ia(Ea.linhaLoc);
-if (Pa != null) { if (Pa) Da.linhaLoc = Pa; else delete Da.linhaLoc; Fa = true; }
-}
-if (Ea.virar && typeof Ea.virar === "object" && Da.tipo === "parede") {
-var Qa = Da.virar ? k(Da.virar) : {}, Ra = sa(Ea.virar.ext, qa), Sa = sa(Ea.virar.ins, ra);
-if (Ea.virar.ext !== undefined && Ra !== undefined) { if (Ra) Qa.ext = Ra; else delete Qa.ext; Fa = true; }
-if (Ea.virar.ins !== undefined && Sa !== undefined) { if (Sa) Qa.ins = Sa; else delete Qa.ins; Fa = true; }
-if (Object.keys(Qa).length) Da.virar = Qa; else delete Da.virar;
-}
-if (Ea.uniao && typeof Ea.uniao === "object" && Da.tipo === "parede" && Ea.uniao.com != null && String(Ea.uniao.com) !== String(Da.id)) {
-var Ta = Da.unioes ? k(Da.unioes) : {}, Ua = String(Ea.uniao.com), Va = Ta[Ua] || {};
-if (Ea.uniao.modo !== undefined) { if (Ea.uniao.modo === "topo" || Ea.uniao.modo === "esquadria" || Ea.uniao.modo === "quadrado") Va.modo = Ea.uniao.modo; else if (Ea.uniao.modo === null) delete Va.modo; }
-if (Ea.uniao.inverter !== undefined) { if (Ea.uniao.inverter) Va.inverter = true; else delete Va.inverter; }
-if (Object.keys(Va).length) Ta[Ua] = Va; else delete Ta[Ua];
-if (Object.keys(Ta).length) Da.unioes = Ta; else delete Da.unioes;
-Fa = true;
-}
-if (Ea.tipoLaje && Da.tipo === "laje" && b(Ea.tipoLaje.espessura, 0) >= 0.03) {
-var Wa = b(Da.cy, 0) + b(Da.altura, 0) / 2, Xa = g(b(Ea.tipoLaje.espessura, 0));
-Da.tipoLaje = { id: String(Ea.tipoLaje.id || ""), rotulo: String(Ea.tipoLaje.rotulo || "") };
-Da.altura = Xa; Da.cy = g(Wa - Xa / 2); Fa = true;
-}
-if (Ea.contorno && Da.tipo === "laje" && j(Da.contorno).length && !(d() && d().temArco(Da.contorno))) {
-var Ya = this.validarPoligono(Ea.contorno);
-if (Ya.ok) { Da.contorno = n(Ya.pts.map(m), Ea.contorno); this.recalcLaje(Da); Fa = true; }
-}
-if (Ea.perfil && (Da.tipo === "pilar" || Da.tipo === "viga") && X(Ea.perfil).ok) { Da.perfil = k(Ea.perfil); Fa = true; }
-if (Ea.material && (Da.tipo === "pilar" || Da.tipo === "viga") && T[Ea.material]) { Da.material = Ea.material; Fa = true; }
-if (Ea.escada && Da.tipo === "escada" && Da.escada && Da.escada.par) {
-Object.keys(Ea.escada).forEach(function (_a) { if (_a !== "x" && _a !== "z") Da.escada.par[_a] = Ea.escada[_a]; }); Fa = true;
-}
-if (Ea.guarda && Da.tipo === "guarda" && Da.guarda && Da.guarda.par) {
-["altura", "espac"].forEach(function (_a) { if (f(Number(Ea.guarda[_a]))) Da.guarda.par[_a] = Number(Ea.guarda[_a]); }); Fa = true;
-va.concat(["deslocCaminho"]).forEach(function (_a) {
-if (Ea.guarda[_a] === undefined) return;
-if (Ea.guarda[_a] === null || Ea.guarda[_a] === "") delete Da.guarda.par[_a];
-else if (f(Number(Ea.guarda[_a]))) Da.guarda.par[_a] = Number(Ea.guarda[_a]);
+function cb(Zb, _b, $b) {
+return Na.some(function (ac) {
+if (ac === Zb || ac === _b || Xa(ac, Zb) || Xa(ac, _b)) return false;
+if (Math.abs(ac.d[0] * Zb.d[1] - ac.d[1] * Zb.d[0]) < 0.2) return false;
+var bc = H(ac.f, $b[0], $b[1]);
+return Math.abs(bc[1]) < ac.f.t / 2 - Ma && Math.abs(bc[0]) < ac.f.L / 2 - Ma;
 });
 }
-var Za = c();
-if (Za && Ea.estrut && (Da.tipo === "viga" || Da.tipo === "pilar")) Fa = Za.ajustar(Da, Ea.estrut) || Fa;
-if (Za && Ea.rampa && Da.tipo === "rampa") Fa = Za.ajustarRampa(Da, Ea.rampa) || Fa;
-return Fa;
-},
-transladar: function (Da, Ea, Fa) {
-if (!Da || !(f(Ea) && f(Fa))) return Da;
-if (Da.arco && Da.arco.m) { Da.arco.m.x = h(b(Da.arco.m.x, 0) + Ea); Da.arco.m.z = h(b(Da.arco.m.z, 0) + Fa); }
-j(Da.contorno).forEach(function (Ga) { Ga.x = h(Ga.x + Ea); Ga.z = h(Ga.z + Fa); });
-if (Ea || Fa) j(Da.contorno).forEach(function (Ga) { if (Ga) { delete Ga.pr; delete Ga.pf; delete Ga.po; } });
-j(Da.contorno).forEach(function (Ga) { if (Ga.m) { Ga.m.x = h(b(Ga.m.x, 0) + Ea); Ga.m.z = h(b(Ga.m.z, 0) + Fa); } });
-j(Da.furos).forEach(function (Ga) { j(Ga && Ga.pts).forEach(function (Ha) { Ha.x = h(Ha.x + Ea); Ha.z = h(Ha.z + Fa); }); });
-if (Da.escada && Da.escada.par) { Da.escada.par.x = h(b(Da.escada.par.x, 0) + Ea); Da.escada.par.z = h(b(Da.escada.par.z, 0) + Fa); }
-if (Da.guarda) j(Da.guarda.pts).forEach(function (Ga) { Ga.x = h(Ga.x + Ea); Ga.z = h(Ga.z + Fa); });
-if (Da.guarda) j(Da.guarda.pts).forEach(function (Ga) { if (Ga.m) { Ga.m.x = h(b(Ga.m.x, 0) + Ea); Ga.m.z = h(b(Ga.m.z, 0) + Fa); } });
-if (Da.rampa && Da.rampa.par) { Da.rampa.par.x = h(b(Da.rampa.par.x, 0) + Ea); Da.rampa.par.z = h(b(Da.rampa.par.z, 0) + Fa); }
-return Da;
-},
-juntas: function (Da, Ea) {
-if (!(Ea && Ea._semCurva) && d() && j(Da).some(function (Sb) { return Sb && Sb.arco; })) return d().juntas(this, Da, Ea);
-var Fa = 0.03, Ga = [], Ha = {}, Ia = (Ea && Ea.juntaCanto) === "esquadria" ? "esquadria" : "topo";
-j(Da).forEach(function (Sb) {
-var Tb = y(Sb);
-if (!(Tb.L > 0.01 && Tb.t > 0)) return;
-Ga.push({ c: Sb, f: Tb, d: [Tb.co, -Tb.si], E: [z(Tb, -Tb.L / 2, 0), z(Tb, Tb.L / 2, 0)], usado: [false, false] });
-Ha[Sb.id] = { ini: null, fim: null, faceIni: null, faceFim: null, cruz: [], abut: [], juntas: [] };
-});
-function Ja(Sb, Tb) { return Math.min(Sb.f.y1, Tb.f.y1) - Math.max(Sb.f.y0, Tb.f.y0) > 0.05; }
-function Ka(Sb) { return [-Sb[1], Sb[0]]; }
-function La(Sb, Tb, Ub) { if (Tb === 0) Ha[Sb.c.id].ini = Ub; else Ha[Sb.c.id].fim = Ub; }
-function Ma(Sb, Tb, Ub) { if (Tb === 0) Ha[Sb.c.id].faceIni = Ub; else Ha[Sb.c.id].faceFim = Ub; }
-var Na = false;
-function Oa(Sb, Tb, Ub, Vb, Wb) {
-var Xb = Ka(Vb); if (Xb[0] * Wb[0] + Xb[1] * Wb[1] < 0) Xb = [-Xb[0], -Xb[1]];
-var Yb = (Na || Sb.c.linhaLoc || Tb.c.linhaLoc) ? z(Tb.f, 0, 0) : Ub, Zb = [Yb[0] + Xb[0] * Tb.f.t / 2, Yb[1] + Xb[1] * Tb.f.t / 2];
-return B(Sb.f, Zb, [Zb[0] + Vb[0], Zb[1] + Vb[1]]);
+function db(Zb, _b, $b) {
+var ac = G(Zb.f, 0, $b * Zb.f.t / 2);
+var bc = K(G(_b.f, 0, -_b.f.t / 2), _b.d, ac, Zb.d), cc = K(G(_b.f, 0, _b.f.t / 2), _b.d, ac, Zb.d);
+if (!bc || !cc) return;
+var dc = H(Zb.f, bc[0], bc[1])[0], ec = H(Zb.f, cc[0], cc[1])[0];
+var fc = Math.max(-Zb.f.L / 2, Math.min(dc, ec)), gc = Math.min(Zb.f.L / 2, Math.max(dc, ec));
+if (gc - fc > 1e-6) Oa[Zb.c.id].abut.push({ lado: $b, u0: o(fc), u1: o(gc), com: _b.c.id, topo: _b.f.y1, base: _b.f.y0 });
 }
-function Pa(Sb, Tb) { return Ca.uniaoPar(Sb.c, Tb.c); }
-function Qa(Sb, Tb) { return Ca.geoUniao(Sb.c, Tb.c).unida === false; }
-function Ra(Sb, Tb) { var Ub = Tb === 0 ? -Sb.f.L / 2 : Sb.f.L / 2; return [z(Sb.f, Ub, -Sb.f.t / 2), z(Sb.f, Ub, Sb.f.t / 2)]; }
-function Sa(Sb, Tb, Ub, Vb) { if (u(Sb, Tb, Ub, Vb)) return 0; return Math.min(s(Sb, Ub, Vb), s(Tb, Ub, Vb), s(Ub, Sb, Tb), s(Vb, Sb, Tb)); }
-function Ta(Sb, Tb, Ub, Vb) {
-var Wb = Sb.E[Tb], Xb = Ub.E[Vb];
-if (Math.sqrt((Wb[0] - Xb[0]) * (Wb[0] - Xb[0]) + (Wb[1] - Xb[1]) * (Wb[1] - Xb[1])) <= Fa) return true;
-if (!Sb.c.linhaLoc && !Ub.c.linhaLoc) return false;
-var Yb = Ra(Sb, Tb), Zb = Ra(Ub, Vb);
-return Sa(Yb[0], Yb[1], Zb[0], Zb[1]) <= Fa;
+var eb, fb, gb, hb;
+for (eb = 0; eb < Na.length; eb++) for (fb = eb + 1; fb < Na.length; fb++) {
+var ib = Na[eb], jb = Na[fb]; if (!Qa(ib, jb) || Xa(ib, jb)) continue;
+for (gb = 0; gb < 2; gb++) for (hb = 0; hb < 2; hb++) {
+if (ib.usado[gb] || jb.usado[hb]) continue;
+var kb = ib.E[gb], lb = jb.E[hb];
+var mb = gb === 1 ? ib.d : [-ib.d[0], -ib.d[1]], nb = hb === 0 ? jb.d : [-jb.d[0], -jb.d[1]];
+var ob = false;
+if (!_a(ib, gb, jb, hb)) {
+ob = !!(e() && e().encontroL({ E: kb, d: mb, t: ib.f.t }, { E: lb, d: [-nb[0], -nb[1]], t: jb.f.t }));
+if (!ob) continue;
 }
-function Ua(Sb, Tb, Ub, Vb) {
-var Wb = C(Ub, -Sb.f.t / 2), Xb = C(Ub, Sb.f.t / 2);
-return { c0: (Tb === 1) === !!Vb ? Math.max(Wb, Xb) : Math.min(Wb, Xb), c1: 0 };
-}
-function Va(Sb, Tb, Ub) {
-var Vb = Tb === 0 ? (Ha[Sb.c.id].fim || { c0: Sb.f.L / 2, c1: 0 }) : (Ha[Sb.c.id].ini || { c0: -Sb.f.L / 2, c1: 0 });
-return [-Sb.f.t / 2, Sb.f.t / 2].every(function (Wb) { return Tb === 0 ? C(Ub, Wb) < C(Vb, Wb) - 0.01 : C(Ub, Wb) > C(Vb, Wb) + 0.01; });
-}
-function Wa(Sb, Tb, Ub, Vb, Wb) {
-var Xb = { tipo: Ub, com: Tb.c.id }, Yb = { tipo: Ub, com: Sb.c.id };
-if (Vb) { Xb.modo = Yb.modo = Vb; if (Vb === "topo" || Vb === "quadrado") { Xb.passa = !Wb; Yb.passa = !!Wb; } }
-if (Wb) Xb.alternada = Yb.alternada = true;
-Ha[Sb.c.id].juntas.push(Xb); Ha[Tb.c.id].juntas.push(Yb);
-}
-function Xa(Sb, Tb, Ub) {
-return Ga.some(function (Vb) {
-if (Vb === Sb || Vb === Tb || Qa(Vb, Sb) || Qa(Vb, Tb)) return false;
-if (Math.abs(Vb.d[0] * Sb.d[1] - Vb.d[1] * Sb.d[0]) < 0.2) return false;
-var Wb = A(Vb.f, Ub[0], Ub[1]);
-return Math.abs(Wb[1]) < Vb.f.t / 2 - Fa && Math.abs(Wb[0]) < Vb.f.L / 2 - Fa;
-});
-}
-function Ya(Sb, Tb, Ub) {
-var Vb = z(Sb.f, 0, Ub * Sb.f.t / 2);
-var Wb = D(z(Tb.f, 0, -Tb.f.t / 2), Tb.d, Vb, Sb.d), Xb = D(z(Tb.f, 0, Tb.f.t / 2), Tb.d, Vb, Sb.d);
-if (!Wb || !Xb) return;
-var Yb = A(Sb.f, Wb[0], Wb[1])[0], Zb = A(Sb.f, Xb[0], Xb[1])[0];
-var _b = Math.max(-Sb.f.L / 2, Math.min(Yb, Zb)), $b = Math.min(Sb.f.L / 2, Math.max(Yb, Zb));
-if ($b - _b > 1e-6) Ha[Sb.c.id].abut.push({ lado: Ub, u0: h(_b), u1: h($b), com: Tb.c.id, topo: Tb.f.y1, base: Tb.f.y0 });
-}
-var Za, _a, $a, ab;
-for (Za = 0; Za < Ga.length; Za++) for (_a = Za + 1; _a < Ga.length; _a++) {
-var bb = Ga[Za], cb = Ga[_a]; if (!Ja(bb, cb) || Qa(bb, cb)) continue;
-for ($a = 0; $a < 2; $a++) for (ab = 0; ab < 2; ab++) {
-if (bb.usado[$a] || cb.usado[ab]) continue;
-var db = bb.E[$a], eb = cb.E[ab];
-var fb = $a === 1 ? bb.d : [-bb.d[0], -bb.d[1]], gb = ab === 0 ? cb.d : [-cb.d[0], -cb.d[1]];
-var hb = false;
-if (!Ta(bb, $a, cb, ab)) {
-hb = !!(e() && e().encontroL({ E: db, d: fb, t: bb.f.t }, { E: eb, d: [-gb[0], -gb[1]], t: cb.f.t }));
-if (!hb) continue;
-}
-var ib = hb || !!(bb.c.linhaLoc || cb.c.linhaLoc);
-Na = hb;
-var jb = fb[0] * gb[1] - fb[1] * gb[0], kb = fb[0] * gb[0] + fb[1] * gb[1];
-if (Math.abs(jb) < 0.02) { if (kb > 0 && !Xa(bb, cb, [(db[0] + eb[0]) / 2, (db[1] + eb[1]) / 2])) { bb.usado[$a] = cb.usado[ab] = true; Wa(bb, cb, "I"); } continue; }
-var lb = [(db[0] + eb[0]) / 2, (db[1] + eb[1]) / 2], mb = Ka(fb), nb = Ka(gb), ob, pb;
-if (ib) {
-var qb = $a === 1 ? 1 : -1, rb = ab === 0 ? 1 : -1;
-ob = D(z(bb.f, 0, qb * bb.f.t / 2), fb, z(cb.f, 0, rb * cb.f.t / 2), gb);
-pb = D(z(bb.f, 0, -qb * bb.f.t / 2), fb, z(cb.f, 0, -rb * cb.f.t / 2), gb);
+var pb = ob || !!(ib.c.linhaLoc || jb.c.linhaLoc);
+Ua = ob;
+var qb = mb[0] * nb[1] - mb[1] * nb[0], rb = mb[0] * nb[0] + mb[1] * nb[1];
+if (Math.abs(qb) < 0.02) { if (rb > 0 && !cb(ib, jb, [(kb[0] + lb[0]) / 2, (kb[1] + lb[1]) / 2])) { ib.usado[gb] = jb.usado[hb] = true; bb(ib, jb, "I"); } continue; }
+var sb = [(kb[0] + lb[0]) / 2, (kb[1] + lb[1]) / 2], tb = Ra(mb), ub = Ra(nb), vb, wb;
+if (pb) {
+var xb = gb === 1 ? 1 : -1, yb = hb === 0 ? 1 : -1;
+vb = K(G(ib.f, 0, xb * ib.f.t / 2), mb, G(jb.f, 0, yb * jb.f.t / 2), nb);
+wb = K(G(ib.f, 0, -xb * ib.f.t / 2), mb, G(jb.f, 0, -yb * jb.f.t / 2), nb);
 } else {
-ob = D([lb[0] + mb[0] * bb.f.t / 2, lb[1] + mb[1] * bb.f.t / 2], fb, [lb[0] + nb[0] * cb.f.t / 2, lb[1] + nb[1] * cb.f.t / 2], gb);
-pb = D([lb[0] - mb[0] * bb.f.t / 2, lb[1] - mb[1] * bb.f.t / 2], fb, [lb[0] - nb[0] * cb.f.t / 2, lb[1] - nb[1] * cb.f.t / 2], gb);
+vb = K([sb[0] + tb[0] * ib.f.t / 2, sb[1] + tb[1] * ib.f.t / 2], mb, [sb[0] + ub[0] * jb.f.t / 2, sb[1] + ub[1] * jb.f.t / 2], nb);
+wb = K([sb[0] - tb[0] * ib.f.t / 2, sb[1] - tb[1] * ib.f.t / 2], mb, [sb[0] - ub[0] * jb.f.t / 2, sb[1] - ub[1] * jb.f.t / 2], nb);
 }
-if (!ob || !pb) continue;
-var sb = B(bb.f, pb, ob), tb = B(cb.f, pb, ob);
-if (!sb || !tb || Math.abs(sb.c1) > 6 || Math.abs(tb.c1) > 6) continue;
-if (!Va(bb, $a, sb) || !Va(cb, ab, tb)) continue;
-var ub = (bb.c.juntaCanto === "esquadria" || cb.c.juntaCanto === "esquadria") ? "esquadria" : Ia;
-var vb = Pa(bb, cb), wb = !!vb.inverter;
-if (vb.modo) ub = vb.modo;
-var xb = sb, yb = tb;
-if (ub === "topo" || ub === "quadrado") {
-xb = Oa(bb, cb, lb, gb, fb); yb = Oa(cb, bb, lb, fb, gb);
-if (wb) { xb = Oa(bb, cb, lb, gb, [-fb[0], -fb[1]]); yb = Oa(cb, bb, lb, fb, [-gb[0], -gb[1]]); }
-if (ub === "quadrado" && xb && yb) { if (wb) yb = Ua(cb, ab, yb, true); else xb = Ua(bb, $a, xb, true); }
-if (!xb || !yb || Math.abs(xb.c1) > 6 || Math.abs(yb.c1) > 6 || !Va(bb, $a, xb) || !Va(cb, ab, yb)) { xb = sb; yb = tb; ub = "esquadria"; wb = false; }
-} else wb = false;
-La(bb, $a, xb); La(cb, ab, yb); Ma(bb, $a, sb); Ma(cb, ab, tb); bb.usado[$a] = cb.usado[ab] = true;
-Wa(bb, cb, "L", ub, wb);
+if (!vb || !wb) continue;
+var zb = I(ib.f, wb, vb), Ab = I(jb.f, wb, vb);
+if (!zb || !Ab || Math.abs(zb.c1) > 6 || Math.abs(Ab.c1) > 6) continue;
+if (!ab(ib, gb, zb) || !ab(jb, hb, Ab)) continue;
+var Bb = (ib.c.juntaCanto === "esquadria" || jb.c.juntaCanto === "esquadria") ? "esquadria" : Pa;
+var Cb = Wa(ib, jb), Db = !!Cb.inverter;
+if (Cb.modo) Bb = Cb.modo;
+var Eb = zb, Fb = Ab;
+if (Bb === "topo" || Bb === "quadrado") {
+Eb = Va(ib, jb, sb, nb, mb); Fb = Va(jb, ib, sb, mb, nb);
+if (Db) { Eb = Va(ib, jb, sb, nb, [-mb[0], -mb[1]]); Fb = Va(jb, ib, sb, mb, [-nb[0], -nb[1]]); }
+if (Bb === "quadrado" && Eb && Fb) { if (Db) Fb = $a(jb, hb, Fb, true); else Eb = $a(ib, gb, Eb, true); }
+if (!Eb || !Fb || Math.abs(Eb.c1) > 6 || Math.abs(Fb.c1) > 6 || !ab(ib, gb, Eb) || !ab(jb, hb, Fb)) { Eb = zb; Fb = Ab; Bb = "esquadria"; Db = false; }
+} else Db = false;
+Sa(ib, gb, Eb); Sa(jb, hb, Fb); Ta(ib, gb, zb); Ta(jb, hb, Ab); ib.usado[gb] = jb.usado[hb] = true;
+bb(ib, jb, "L", Bb, Db);
 }
 }
-for (_a = 0; _a < Ga.length; _a++) for (ab = 0; ab < 2; ab++) {
-var zb = Ga[_a]; if (zb.usado[ab]) continue;
-var Ab = zb.E[ab];
-for (Za = 0; Za < Ga.length; Za++) {
-if (Za === _a) continue;
-var Bb = Ga[Za]; if (!Ja(Bb, zb) || Qa(Bb, zb)) continue;
-if (Math.abs(Bb.d[0] * zb.d[1] - Bb.d[1] * zb.d[0]) < 0.2) continue;
-var Cb = A(Bb.f, Ab[0], Ab[1]);
-var Db = e() ? e().folgaT(zb.f.t, Fa) : Fa;
-if (Math.abs(Cb[1]) > Bb.f.t / 2 + Db || Cb[0] < -Bb.f.L / 2 - Fa || Cb[0] > Bb.f.L / 2 + Fa) continue;
-var Eb = zb.E[1 - ab], Fb = A(Bb.f, Eb[0], Eb[1]);
-if (Math.abs(Fb[1]) <= Bb.f.t / 2) continue;
-var Gb = Fb[1] > 0 ? 1 : -1;
-var Hb = B(zb.f, z(Bb.f, -Bb.f.L / 2, Gb * Bb.f.t / 2), z(Bb.f, Bb.f.L / 2, Gb * Bb.f.t / 2));
-if (!Hb || !Va(zb, ab, Hb)) continue;
-La(zb, ab, Hb); zb.usado[ab] = true;
-Ya(Bb, zb, Gb);
-Wa(Bb, zb, "T");
+for (fb = 0; fb < Na.length; fb++) for (hb = 0; hb < 2; hb++) {
+var Gb = Na[fb]; if (Gb.usado[hb]) continue;
+var Hb = Gb.E[hb];
+for (eb = 0; eb < Na.length; eb++) {
+if (eb === fb) continue;
+var Ib = Na[eb]; if (!Qa(Ib, Gb) || Xa(Ib, Gb)) continue;
+if (Math.abs(Ib.d[0] * Gb.d[1] - Ib.d[1] * Gb.d[0]) < 0.2) continue;
+var Jb = H(Ib.f, Hb[0], Hb[1]);
+var Kb = e() ? e().folgaT(Gb.f.t, Ma) : Ma;
+if (Math.abs(Jb[1]) > Ib.f.t / 2 + Kb || Jb[0] < -Ib.f.L / 2 - Ma || Jb[0] > Ib.f.L / 2 + Ma) continue;
+var Lb = Gb.E[1 - hb], Mb = H(Ib.f, Lb[0], Lb[1]);
+if (Math.abs(Mb[1]) <= Ib.f.t / 2) continue;
+var Nb = Mb[1] > 0 ? 1 : -1;
+var Ob = I(Gb.f, G(Ib.f, -Ib.f.L / 2, Nb * Ib.f.t / 2), G(Ib.f, Ib.f.L / 2, Nb * Ib.f.t / 2));
+if (!Ob || !ab(Gb, hb, Ob)) continue;
+Sa(Gb, hb, Ob); Gb.usado[hb] = true;
+db(Ib, Gb, Nb);
+bb(Ib, Gb, "T");
 break;
 }
 }
-for (Za = 0; Za < Ga.length; Za++) for (_a = Za + 1; _a < Ga.length; _a++) {
-var Ib = Ga[Za], Jb = Ga[_a]; if (!Ja(Ib, Jb) || Qa(Ib, Jb)) continue;
-if (Math.abs(Ib.d[0] * Jb.d[1] - Ib.d[1] * Jb.d[0]) < 0.2) continue;
-var Kb = Ha[Ib.c.id].juntas.some(function (Sb) { return Sb.com === Jb.c.id; });
-if (Kb) continue;
-if (Pa(Ib, Jb).inverter) { var Lb = Ib; Ib = Jb; Jb = Lb; }
-var Mb = D(Ib.E[0], Ib.d, Jb.E[0], Jb.d); if (!Mb) continue;
-var Nb = A(Ib.f, Mb[0], Mb[1])[0], Ob = A(Jb.f, Mb[0], Mb[1])[0];
-if (Math.abs(Nb) > Ib.f.L / 2 - Jb.f.t / 2 - Fa || Math.abs(Ob) > Jb.f.L / 2 - Ib.f.t / 2 - Fa) continue;
-var Pb = B(Jb.f, z(Ib.f, -Ib.f.L / 2, -Ib.f.t / 2), z(Ib.f, Ib.f.L / 2, -Ib.f.t / 2));
-var Qb = B(Jb.f, z(Ib.f, -Ib.f.L / 2, Ib.f.t / 2), z(Ib.f, Ib.f.L / 2, Ib.f.t / 2));
-if (!Pb || !Qb) continue;
-if (Pb.c0 > Qb.c0) { var Rb = Pb; Pb = Qb; Qb = Rb; }
-Ha[Jb.c.id].cruz.push({ a: Pb, b: Qb, com: Ib.c.id });
-Ya(Ib, Jb, 1); Ya(Ib, Jb, -1);
-Wa(Ib, Jb, "X", null, !!Pa(Ib, Jb).inverter);
+for (eb = 0; eb < Na.length; eb++) for (fb = eb + 1; fb < Na.length; fb++) {
+var Pb = Na[eb], Qb = Na[fb]; if (!Qa(Pb, Qb) || Xa(Pb, Qb)) continue;
+if (Math.abs(Pb.d[0] * Qb.d[1] - Pb.d[1] * Qb.d[0]) < 0.2) continue;
+var Rb = Oa[Pb.c.id].juntas.some(function (Zb) { return Zb.com === Qb.c.id; });
+if (Rb) continue;
+if (Wa(Pb, Qb).inverter) { var Sb = Pb; Pb = Qb; Qb = Sb; }
+var Tb = K(Pb.E[0], Pb.d, Qb.E[0], Qb.d); if (!Tb) continue;
+var Ub = H(Pb.f, Tb[0], Tb[1])[0], Vb = H(Qb.f, Tb[0], Tb[1])[0];
+if (Math.abs(Ub) > Pb.f.L / 2 - Qb.f.t / 2 - Ma || Math.abs(Vb) > Qb.f.L / 2 - Pb.f.t / 2 - Ma) continue;
+var Wb = I(Qb.f, G(Pb.f, -Pb.f.L / 2, -Pb.f.t / 2), G(Pb.f, Pb.f.L / 2, -Pb.f.t / 2));
+var Xb = I(Qb.f, G(Pb.f, -Pb.f.L / 2, Pb.f.t / 2), G(Pb.f, Pb.f.L / 2, Pb.f.t / 2));
+if (!Wb || !Xb) continue;
+if (Wb.c0 > Xb.c0) { var Yb = Wb; Wb = Xb; Xb = Yb; }
+Oa[Qb.c.id].cruz.push({ a: Wb, b: Xb, com: Pb.c.id });
+db(Pb, Qb, 1); db(Pb, Qb, -1);
+bb(Pb, Qb, "X", null, !!Wa(Pb, Qb).inverter);
 }
-Ga.forEach(function (Sb) { Ha[Sb.c.id].livre = [!Sb.usado[0], !Sb.usado[1]]; });
-return Ha;
+Na.forEach(function (Zb) { Oa[Zb.c.id].livre = [!Zb.usado[0], !Zb.usado[1]]; });
+return Oa;
 },
-superficies: function (Da, Ea) {
-var Fa = [];
-j(Da && Da.caixas).forEach(function (Ha) {
-if (!Ha || Ha.tipo !== "laje" || Ha.id === Ea) return;
-var Ia = b(Ha.cy, 0) - b(Ha.altura, 0) / 2;
-if (Ha.contorno) {
-var Ja = d() && d().temArco(Ha.contorno) ? d().pontosContorno(Ha.contorno, 0.001) : v(Ha.contorno), Ka = j(Ha.furos).map(function (Ra) { return v(Ra.pts); }), La = [];
-[Ja].concat(Ka).forEach(function (Ra) { Ra.forEach(function (Sa, Ta) { La.push([Sa, Ra[(Ta + 1) % Ra.length]]); }); });
-var Ma = function (Ra, Sa, Ta, Ua) { return Ta.some(function (Va, Wa) { return s([Ra, Sa], Va, Ta[(Wa + 1) % Ta.length]) <= Ua + 1e-7; }); };
-Fa.push({ id: Ha.id, bordas: La, dobras: [], cobre: function (Ra, Sa, Ta) { Ta = Ta || 0; return (r([Ra, Sa], Ja) || Ma(Ra, Sa, Ja, Ta)) && !Ka.some(function (Ua) { return r([Ra, Sa], Ua) && !Ma(Ra, Sa, Ua, Ta); }); }, y: function () { return Ia; } });
+superficies: function (Ka, La) {
+var Ma = [];
+q(Ka && Ka.caixas).forEach(function (Oa) {
+if (!Oa || Oa.tipo !== "laje" || Oa.id === La) return;
+var Pa = b(Oa.cy, 0) - b(Oa.altura, 0) / 2;
+if (Oa.contorno) {
+var Qa = d() && d().temArco(Oa.contorno) ? d().pontosContorno(Oa.contorno, 0.001) : C(Oa.contorno), Ra = q(Oa.furos).map(function (Ya) { return C(Ya.pts); }), Sa = [];
+[Qa].concat(Ra).forEach(function (Ya) { Ya.forEach(function (Za, _a) { Sa.push([Za, Ya[(_a + 1) % Ya.length]]); }); });
+var Ta = function (Ya, Za, _a, $a) { return _a.some(function (ab, bb) { return z([Ya, Za], ab, _a[(bb + 1) % _a.length]) <= $a + 1e-7; }); };
+Ma.push({ id: Oa.id, bordas: Sa, dobras: [], cobre: function (Ya, Za, _a) { _a = _a || 0; return (y([Ya, Za], Qa) || Ta(Ya, Za, Qa, _a)) && !Ra.some(function ($a) { return y([Ya, Za], $a) && !Ta(Ya, Za, $a, _a); }); }, y: function () { return Pa; } });
 } else {
-var Na = { cx: b(Ha.cx, 0), cz: b(Ha.cz, 0), co: Math.cos(b(Ha.rotY, 0)), si: Math.sin(b(Ha.rotY, 0)) };
-var Oa = b(Ha.comprimento, 0) / 2, Pa = b(Ha.espessura, 0) / 2;
-var Qa = [z(Na, -Oa, -Pa), z(Na, Oa, -Pa), z(Na, Oa, Pa), z(Na, -Oa, Pa)];
-Fa.push({ id: Ha.id, bordas: Qa.map(function (Ra, Sa) { return [Ra, Qa[(Sa + 1) % 4]]; }), dobras: [],
-cobre: function (Ra, Sa, Ta) { var Ua = A(Na, Ra, Sa); Ta = Ta || 0; return Math.abs(Ua[0]) <= Oa + Ta + 1e-7 && Math.abs(Ua[1]) <= Pa + Ta + 1e-7; }, y: function () { return Ia; } });
+var Ua = { cx: b(Oa.cx, 0), cz: b(Oa.cz, 0), co: Math.cos(b(Oa.rotY, 0)), si: Math.sin(b(Oa.rotY, 0)) };
+var Va = b(Oa.comprimento, 0) / 2, Wa = b(Oa.espessura, 0) / 2;
+var Xa = [G(Ua, -Va, -Wa), G(Ua, Va, -Wa), G(Ua, Va, Wa), G(Ua, -Va, Wa)];
+Ma.push({ id: Oa.id, bordas: Xa.map(function (Ya, Za) { return [Ya, Xa[(Za + 1) % 4]]; }), dobras: [],
+cobre: function (Ya, Za, _a) { var $a = H(Ua, Ya, Za); _a = _a || 0; return Math.abs($a[0]) <= Va + _a + 1e-7 && Math.abs($a[1]) <= Wa + _a + 1e-7; }, y: function () { return Pa; } });
 }
 });
-j(Da && Da.coberturas).forEach(function (Ha) {
-if (!Ha) return;
-var Ia = b(Ha.beiral, 0), Ja = b(Ha.x0, 0) - Ia, Ka = b(Ha.x1, 0) + Ia, La = b(Ha.z0, 0) - Ia, Ma = b(Ha.z1, 0) + Ia;
-var Na = b(Ha.inclinacao, 0) / 100, Oa = b(Ha.espessura, 0) / 2 * Math.sqrt(1 + Na * Na), Pa = b(Ha.base, 0), Qa = b(Ha.cumeeira, 0);
-var Ra = Ha.eixo !== "z", Sa = (b(Ha.x0, 0) + b(Ha.x1, 0)) / 2, Ta = (b(Ha.z0, 0) + b(Ha.z1, 0)) / 2;
-var Ua = Ra ? b(Ha.z1, 0) - b(Ha.z0, 0) : b(Ha.x1, 0) - b(Ha.x0, 0);
-var Va = [[Ja, La], [Ka, La], [Ka, Ma], [Ja, Ma]], Wa, Xa = [];
-if (Ha.aguas === 1) Wa = function (Ya, Za) { return Pa + (Ua / 2) * Na - (Ra ? Za - Ta : Ya - Sa) * Na - Oa; };
+q(Ka && Ka.coberturas).forEach(function (Oa) {
+if (!Oa) return;
+var Pa = b(Oa.beiral, 0), Qa = b(Oa.x0, 0) - Pa, Ra = b(Oa.x1, 0) + Pa, Sa = b(Oa.z0, 0) - Pa, Ta = b(Oa.z1, 0) + Pa;
+var Ua = b(Oa.inclinacao, 0) / 100, Va = b(Oa.espessura, 0) / 2 * Math.sqrt(1 + Ua * Ua), Wa = b(Oa.base, 0), Xa = b(Oa.cumeeira, 0);
+var Ya = Oa.eixo !== "z", Za = (b(Oa.x0, 0) + b(Oa.x1, 0)) / 2, _a = (b(Oa.z0, 0) + b(Oa.z1, 0)) / 2;
+var $a = Ya ? b(Oa.z1, 0) - b(Oa.z0, 0) : b(Oa.x1, 0) - b(Oa.x0, 0);
+var ab = [[Qa, Sa], [Ra, Sa], [Ra, Ta], [Qa, Ta]], bb, cb = [];
+if (Oa.aguas === 1) bb = function (db, eb) { return Wa + ($a / 2) * Ua - (Ya ? eb - _a : db - Za) * Ua - Va; };
 else {
-Wa = function (Ya, Za) { return Qa - Na * Math.abs(Ra ? Za - Ta : Ya - Sa) - Oa; };
-Xa.push(Ra ? [[Ja, Ta], [1, 0]] : [[Sa, La], [0, 1]]);
+bb = function (db, eb) { return Xa - Ua * Math.abs(Ya ? eb - _a : db - Za) - Va; };
+cb.push(Ya ? [[Qa, _a], [1, 0]] : [[Za, Sa], [0, 1]]);
 }
-Fa.push({ id: Ha.id, bordas: Va.map(function (Ya, Za) { return [Ya, Va[(Za + 1) % 4]]; }), dobras: Xa,
-cobre: function (Ya, Za, _a) { _a = (_a || 0) + 1e-7; return Ya >= Ja - _a && Ya <= Ka + _a && Za >= La - _a && Za <= Ma + _a; }, y: Wa });
+Ma.push({ id: Oa.id, bordas: ab.map(function (db, eb) { return [db, ab[(eb + 1) % 4]]; }), dobras: cb,
+cobre: function (db, eb, fb) { fb = (fb || 0) + 1e-7; return db >= Qa - fb && db <= Ra + fb && eb >= Sa - fb && eb <= Ta + fb; }, y: bb });
 });
-var Ga = a.BimTelhado || null;
-if (Ga && Ga.superficies) j(Da && Da.telhados).forEach(function (Ha) { Ga.superficies(Ha).forEach(function (Ia) { Fa.push(Ia); }); });
-return Fa;
+var Na = a.BimTelhado || null;
+if (Na && Na.superficies) q(Ka && Ka.telhados).forEach(function (Oa) { Na.superficies(Oa).forEach(function (Pa) { Ma.push(Pa); }); });
+return Ma;
 },
-supsTelhado: function (Da, Ea) {
-var Fa = Da && Da.anexarTelhado, Ga = !!(Da && Da.anexarTopo && !Da.anexarTopoAuto);
-if (Fa === "sim" || (Ga && Fa !== "nao")) return Ea;
-var Ha = y(Da), Ia = Ha.y1, Ja = [Ha.co, -Ha.si];
-return j(Ea).filter(function (Ka) {
-if (!Ka || !Ka.telhado) return true;
-if (Fa === "nao") return false;
-var La = -Infinity, Ma = 0;
-for (var Na = 0; Na <= 20; Na++) {
-var Oa = -Ha.L / 2 + Ha.L * Na / 20, Pa = Ha.cx + Oa * Ja[0], Qa = Ha.cz + Oa * Ja[1];
-if (!Ka.cobre(Pa, Qa, Ha.t / 2)) continue;
-var Ra = Ka.y(Pa, Qa); Ma++; if (Ra > La) La = Ra;
+supsTelhado: function (Ka, La) {
+var Ma = Ka && Ka.anexarTelhado, Na = !!(Ka && Ka.anexarTopo && !Ka.anexarTopoAuto);
+if (Ma === "sim" || (Na && Ma !== "nao")) return La;
+var Oa = F(Ka), Pa = Oa.y1, Qa = [Oa.co, -Oa.si];
+return q(La).filter(function (Ra) {
+if (!Ra || !Ra.telhado) return true;
+if (Ma === "nao") return false;
+var Sa = -Infinity, Ta = 0;
+for (var Ua = 0; Ua <= 20; Ua++) {
+var Va = -Oa.L / 2 + Oa.L * Ua / 20, Wa = Oa.cx + Va * Qa[0], Xa = Oa.cz + Va * Qa[1];
+if (!Ra.cobre(Wa, Xa, Oa.t / 2)) continue;
+var Ya = Ra.y(Wa, Xa); Ta++; if (Ya > Sa) Sa = Ya;
 }
-return !(Ma > 0 && Ia > La + Math.max(0.10, b(Ka.esp, 0)));
+return !(Ta > 0 && Pa > Sa + Math.max(0.10, b(Ra.esp, 0)));
 });
 },
-topoParede: function (Da, Ea) {
-Ea = this.supsTelhado(Da, Ea);
-if (Da.arco && d()) return d().topo(Da, Ea);
-var Fa = y(Da), Ga = Fa.y0, Ha = Fa.y1, Ia = !!Da.anexarTopo || Da.anexarTelhado === "sim";
-var Ja = -Fa.L / 2 - 2 * Fa.t - 0.5, Ka = Fa.L / 2 + 2 * Fa.t + 0.5, La = [Fa.cx, Fa.cz], Ma = [Fa.co, -Fa.si];
-function Na(gb) { return [La[0] + gb * Ma[0], La[1] + gb * Ma[1]]; }
-var Oa = [Ja, Ka];
-j(Ea).forEach(function (gb) {
-gb.bordas.forEach(function (hb) { var ib = E(La, Ma, hb[0], hb[1]); if (ib != null && ib > Ja && ib < Ka) Oa.push(ib); });
-gb.dobras.forEach(function (hb) { var ib = D(La, Ma, hb[0], hb[1]); if (ib) { var jb = (ib[0] - La[0]) * Ma[0] + (ib[1] - La[1]) * Ma[1]; if (jb > Ja && jb < Ka) Oa.push(jb); } });
+topoParede: function (Ka, La) {
+La = this.supsTelhado(Ka, La);
+if (Ka.arco && d()) return d().topo(Ka, La);
+var Ma = F(Ka), Na = Ma.y0, Oa = Ma.y1, Pa = !!Ka.anexarTopo || Ka.anexarTelhado === "sim" || h(Ka);
+var Qa = -Ma.L / 2 - 2 * Ma.t - 0.5, Ra = Ma.L / 2 + 2 * Ma.t + 0.5, Sa = [Ma.cx, Ma.cz], Ta = [Ma.co, -Ma.si];
+function Ua(nb) { return [Sa[0] + nb * Ta[0], Sa[1] + nb * Ta[1]]; }
+var Va = [Qa, Ra];
+q(La).forEach(function (nb) {
+nb.bordas.forEach(function (ob) { var pb = L(Sa, Ta, ob[0], ob[1]); if (pb != null && pb > Qa && pb < Ra) Va.push(pb); });
+nb.dobras.forEach(function (ob) { var pb = K(Sa, Ta, ob[0], ob[1]); if (pb) { var qb = (pb[0] - Sa[0]) * Ta[0] + (pb[1] - Sa[1]) * Ta[1]; if (qb > Qa && qb < Ra) Va.push(qb); } });
 });
-function Pa(gb) { gb.sort(function (hb, ib) { return hb - ib; }); return gb.filter(function (hb, ib) { return ib === 0 || hb - gb[ib - 1] > 1e-7; }); }
-Oa = Pa(Oa);
-function Qa(gb, hb) {
-var ib = Na(gb), jb = [], kb = Math.min(1e-3, hb / 4);
-j(Ea).forEach(function (lb) {
-if (!lb.cobre(ib[0], ib[1], Fa.t / 2)) return;
-var mb = lb.y(ib[0], ib[1]); if (!(mb > Ga + 0.1)) return;
-var nb = Na(gb - kb), ob = Na(gb + kb), pb = (lb.y(ob[0], ob[1]) - lb.y(nb[0], nb[1])) / (2 * kb);
-jb.push({ a: mb - pb * gb, b: pb });
+function Wa(nb) { nb.sort(function (ob, pb) { return ob - pb; }); return nb.filter(function (ob, pb) { return pb === 0 || ob - nb[pb - 1] > 1e-7; }); }
+Va = Wa(Va);
+function Xa(nb, ob) {
+var pb = Ua(nb), qb = [], rb = Math.min(1e-3, ob / 4);
+q(La).forEach(function (sb) {
+if (!sb.cobre(pb[0], pb[1], Ma.t / 2)) return;
+var tb = sb.y(pb[0], pb[1]); if (!(tb > Na + 0.1)) return;
+var ub = Ua(nb - rb), vb = Ua(nb + rb), wb = (sb.y(vb[0], vb[1]) - sb.y(ub[0], ub[1])) / (2 * rb);
+qb.push({ a: tb - wb * nb, b: wb });
 });
-return jb;
+return qb;
 }
-var Ra = Oa.slice();
-for (var Sa = 0; Sa + 1 < Oa.length; Sa++) {
-var Ta = Oa[Sa], Ua = Oa[Sa + 1], Va = Qa((Ta + Ua) / 2, Ua - Ta);
-if (!Ia) Va.push({ a: Ha, b: 0 });
-for (var Wa = 0; Wa < Va.length; Wa++) for (var Xa = Wa + 1; Xa < Va.length; Xa++) {
-var Ya = Va[Wa].b - Va[Xa].b; if (Math.abs(Ya) < 1e-12) continue;
-var Za = (Va[Xa].a - Va[Wa].a) / Ya; if (Za > Ta + 1e-7 && Za < Ua - 1e-7) Ra.push(Za);
+var Ya = Va.slice();
+for (var Za = 0; Za + 1 < Va.length; Za++) {
+var _a = Va[Za], $a = Va[Za + 1], ab = Xa((_a + $a) / 2, $a - _a);
+if (!Pa) ab.push({ a: Oa, b: 0 });
+for (var bb = 0; bb < ab.length; bb++) for (var cb = bb + 1; cb < ab.length; cb++) {
+var db = ab[bb].b - ab[cb].b; if (Math.abs(db) < 1e-12) continue;
+var eb = (ab[cb].a - ab[bb].a) / db; if (eb > _a + 1e-7 && eb < $a - 1e-7) Ya.push(eb);
 }
 }
-Oa = Pa(Ra);
-var _a = [];
-for (var $a = 0; $a + 1 < Oa.length; $a++) {
-var ab = Oa[$a], bb = Oa[$a + 1], cb = (ab + bb) / 2, db = Qa(cb, bb - ab), eb;
-if (!Ia) db.push({ a: Ha, b: 0 });
-if (!db.length) eb = { a: Ha, b: 0 };
-else eb = db.reduce(function (gb, hb) { return (hb.a + hb.b * cb < gb.a + gb.b * cb) ? hb : gb; });
-var fb = _a[_a.length - 1];
-if (fb && Math.abs(fb.a - eb.a) < 1e-9 && Math.abs(fb.b - eb.b) < 1e-9) fb.u1 = bb;
-else _a.push({ u0: ab, u1: bb, a: eb.a, b: eb.b });
+Va = Wa(Ya);
+var fb = [];
+for (var gb = 0; gb + 1 < Va.length; gb++) {
+var hb = Va[gb], ib = Va[gb + 1], jb = (hb + ib) / 2, kb = Xa(jb, ib - hb), lb;
+if (!Pa) kb.push({ a: Oa, b: 0 });
+if (!kb.length) lb = { a: Oa, b: 0 };
+else lb = kb.reduce(function (nb, ob) { return (ob.a + ob.b * jb < nb.a + nb.b * jb) ? ob : nb; });
+var mb = fb[fb.length - 1];
+if (mb && Math.abs(mb.a - lb.a) < 1e-9 && Math.abs(mb.b - lb.b) < 1e-9) mb.u1 = ib;
+else fb.push({ u0: hb, u1: ib, a: lb.a, b: lb.b });
 }
-return _a;
+return fb;
 },
-pecasParede: function (Da, Ea) {
-if (d() && d().ehCurva(Da)) return d().pecas(Da, Ea);
-var Fa = y(Da), Ga = Fa.t, Ha = Fa.L, Ia = Da.uniao || {};
-var Ja = Ia.ini || { c0: -Ha / 2, c1: 0 }, Ka = Ia.fim || { c0: Ha / 2, c1: 0 };
-var La = j(Ia.cruz), Ma = j(Da.topo).length ? Da.topo : [{ u0: -1e9, u1: 1e9, a: Fa.y1, b: 0 }];
-var Na = j(Ea).map(function (kb) { return { x0: b(kb.x0, 0), x1: b(kb.x1, 0), y0: b(kb.y0, 0), y1: b(kb.y1, 0) }; });
-var Oa = [];
-La.forEach(function (kb) { Oa.push(kb.a, kb.b); });
-Na.forEach(function (kb) { Oa.push({ c0: kb.x0, c1: 0 }, { c0: kb.x1, c1: 0 }); });
-Ma.forEach(function (kb) { if (kb.u0 > -1e8 && kb.u0 > Ja.c0 + 0.005 && kb.u0 < Ka.c0 - 0.005) Oa.push({ c0: kb.u0, c1: 0 }); });
-Oa = Oa.filter(function (kb) { return kb.c0 > Ja.c0 + 1e-6 && kb.c0 < Ka.c0 - 1e-6; });
-Oa.sort(function (kb, lb) { return kb.c0 - lb.c0; });
-Oa = [Ja].concat(Oa).concat([Ka]);
-function Pa(kb) { for (var lb = 0; lb < Ma.length; lb++) if (kb >= Ma[lb].u0 - 1e-9 && kb <= Ma[lb].u1 + 1e-9) return Ma[lb]; return Ma[kb < Ma[0].u0 ? 0 : Ma.length - 1]; }
-var Qa = [], Ra = 0, Sa = 0, Ta = 0, Ua = 0, Va = [-Ga / 2, -Ga / 2, Ga / 2, Ga / 2];
-for (var Wa = 0; Wa + 1 < Oa.length; Wa++) {
-var Xa = Oa[Wa], Ya = Oa[Wa + 1], Za = (Xa.c0 + Ya.c0) / 2;
-if (Ya.c0 - Xa.c0 < 1e-7) continue;
-if (La.some(function (kb) { return Za > kb.a.c0 && Za < kb.b.c0; })) continue;
-Ua += Ya.c0 - Xa.c0;
-var _a = Pa(Za), $a = Na.filter(function (kb) { return Za > kb.x0 && Za < kb.x1; })[0];
-var ab = [C(Xa, -Ga / 2), C(Ya, -Ga / 2), C(Ya, Ga / 2), C(Xa, Ga / 2)];
-if (ab[1] < ab[0]) ab[1] = ab[0];
-if (ab[2] < ab[3]) ab[2] = ab[3];
-var bb = ab.map(function (kb, lb) { return [kb, Va[lb]]; }), cb = Math.abs(o(bb));
-if (cb < 1e-12) continue;
-var db = q(bb), eb = ab.map(function (kb, lb) { return z(Fa, kb, Va[lb]); });
-var fb = (Xa === Ja && Ia.faceIni) ? Ia.faceIni : Xa, gb = (Ya === Ka && Ia.faceFim) ? Ia.faceFim : Ya;
-var hb = [C(fb, -Ga / 2), C(gb, -Ga / 2), C(gb, Ga / 2), C(fb, Ga / 2)];
+pecasParede: function (Ka, La) {
+if (d() && d().ehCurva(Ka)) return d().pecas(Ka, La);
+var Ma = F(Ka), Na = Ma.t, Oa = Ma.L, Pa = Ka.uniao || {};
+var Qa = Pa.ini || { c0: -Oa / 2, c1: 0 }, Ra = Pa.fim || { c0: Oa / 2, c1: 0 };
+var Sa = q(Pa.cruz), Ta = q(Ka.topo).length ? Ka.topo : [{ u0: -1e9, u1: 1e9, a: Ma.y1, b: 0 }];
+var Ua = q(La).map(function (rb) { return { x0: b(rb.x0, 0), x1: b(rb.x1, 0), y0: b(rb.y0, 0), y1: b(rb.y1, 0) }; });
+var Va = [];
+Sa.forEach(function (rb) { Va.push(rb.a, rb.b); });
+Ua.forEach(function (rb) { Va.push({ c0: rb.x0, c1: 0 }, { c0: rb.x1, c1: 0 }); });
+Ta.forEach(function (rb) { if (rb.u0 > -1e8 && rb.u0 > Qa.c0 + 0.005 && rb.u0 < Ra.c0 - 0.005) Va.push({ c0: rb.u0, c1: 0 }); });
+Va = Va.filter(function (rb) { return rb.c0 > Qa.c0 + 1e-6 && rb.c0 < Ra.c0 - 1e-6; });
+Va.sort(function (rb, sb) { return rb.c0 - sb.c0; });
+Va = [Qa].concat(Va).concat([Ra]);
+function Wa(rb) { for (var sb = 0; sb < Ta.length; sb++) if (rb >= Ta[sb].u0 - 1e-9 && rb <= Ta[sb].u1 + 1e-9) return Ta[sb]; return Ta[rb < Ta[0].u0 ? 0 : Ta.length - 1]; }
+var Xa = [], Ya = 0, Za = 0, _a = 0, $a = 0, ab = [-Na / 2, -Na / 2, Na / 2, Na / 2];
+for (var bb = 0; bb + 1 < Va.length; bb++) {
+var cb = Va[bb], db = Va[bb + 1], eb = (cb.c0 + db.c0) / 2;
+if (db.c0 - cb.c0 < 1e-7) continue;
+if (Sa.some(function (rb) { return eb > rb.a.c0 && eb < rb.b.c0; })) continue;
+$a += db.c0 - cb.c0;
+var fb = Wa(eb), gb = Ua.filter(function (rb) { return eb > rb.x0 && eb < rb.x1; })[0];
+var hb = [J(cb, -Na / 2), J(db, -Na / 2), J(db, Na / 2), J(cb, Na / 2)];
 if (hb[1] < hb[0]) hb[1] = hb[0];
 if (hb[2] < hb[3]) hb[2] = hb[3];
-var ib = $a ? [[Fa.y0, Fa.y0 + $a.y0], [Fa.y0 + $a.y1, null]] : [[Fa.y0, null]];
-ib.forEach(function (kb) {
-var lb = kb[0];
-var mb = ab.map(function (pb) { return kb[1] == null ? Math.max(lb, _a.a + _a.b * pb) : kb[1]; });
-var nb = hb.map(function (pb) { return kb[1] == null ? Math.max(lb, _a.a + _a.b * pb) : kb[1]; });
-if (Math.max.apply(null, mb) - lb < 1e-6) return;
-var ob = (kb[1] == null ? Math.max(lb, _a.a + _a.b * db[0]) : kb[1]) - lb;
-Ra += cb * ob;
-Sa += (hb[1] - hb[0]) * ((nb[0] - lb) + (nb[1] - lb)) / 2;
-Ta += (hb[2] - hb[3]) * ((nb[3] - lb) + (nb[2] - lb)) / 2;
-Qa.push({ pts: eb.map(function (pb) { return [h(pb[0]), h(pb[1])]; }), y0: h(lb), ytopo: mb.map(h),
-lin: kb[1] == null ? { a: _a.a, b: _a.b } : { a: kb[1], b: 0 }, q: eb.map(function (pb) { return [pb[0], pb[1]]; }) });
+var ib = hb.map(function (rb, sb) { return [rb, ab[sb]]; }), jb = Math.abs(v(ib));
+if (jb < 1e-12) continue;
+var kb = x(ib), lb = hb.map(function (rb, sb) { return G(Ma, rb, ab[sb]); });
+var mb = (cb === Qa && Pa.faceIni) ? Pa.faceIni : cb, nb = (db === Ra && Pa.faceFim) ? Pa.faceFim : db;
+var ob = [J(mb, -Na / 2), J(nb, -Na / 2), J(nb, Na / 2), J(mb, Na / 2)];
+if (ob[1] < ob[0]) ob[1] = ob[0];
+if (ob[2] < ob[3]) ob[2] = ob[3];
+var pb = gb ? [[Ma.y0, Ma.y0 + gb.y0], [Ma.y0 + gb.y1, null]] : [[Ma.y0, null]];
+pb.forEach(function (rb) {
+var sb = rb[0];
+var tb = hb.map(function (wb) { return rb[1] == null ? Math.max(sb, fb.a + fb.b * wb) : rb[1]; });
+var ub = ob.map(function (wb) { return rb[1] == null ? Math.max(sb, fb.a + fb.b * wb) : rb[1]; });
+if (Math.max.apply(null, tb) - sb < 1e-6) return;
+var vb = (rb[1] == null ? Math.max(sb, fb.a + fb.b * kb[0]) : rb[1]) - sb;
+Ya += jb * vb;
+Za += (ob[1] - ob[0]) * ((ub[0] - sb) + (ub[1] - sb)) / 2;
+_a += (ob[2] - ob[3]) * ((ub[3] - sb) + (ub[2] - sb)) / 2;
+Xa.push({ pts: lb.map(function (wb) { return [o(wb[0]), o(wb[1])]; }), y0: o(sb), ytopo: tb.map(o),
+lin: rb[1] == null ? { a: fb.a, b: fb.b } : { a: rb[1], b: 0 }, q: lb.map(function (wb) { return [wb[0], wb[1]]; }) });
 });
 }
-var jb = !!Da.inverterFaces;
-return { pecas: Qa, volume: Ra, faces: { fora: jb ? Ta : Sa, dentro: jb ? Sa : Ta }, comprimento: Ua };
+var qb = !!Ka.inverterFaces;
+return { pecas: Xa, volume: Ya, faces: { fora: qb ? _a : Za, dentro: qb ? Za : _a }, comprimento: $a };
 },
-topoEm: function (Da, Ea) {
-var Fa = j(Da.topo); if (!Fa.length) return y(Da).y1;
-for (var Ga = 0; Ga < Fa.length; Ga++) if (Ea >= Fa[Ga].u0 && Ea <= Fa[Ga].u1) return Fa[Ga].a + Fa[Ga].b * Ea;
-var Ha = Fa[Ea < Fa[0].u0 ? 0 : Fa.length - 1]; return Ha.a + Ha.b * Ea;
+topoEm: function (Ka, La) {
+var Ma = q(Ka.topo); if (!Ma.length) return F(Ka).y1;
+for (var Na = 0; Na < Ma.length; Na++) if (La >= Ma[Na].u0 && La <= Ma[Na].u1) return Ma[Na].a + Ma[Na].b * La;
+var Oa = Ma[La < Ma[0].u0 ? 0 : Ma.length - 1]; return Oa.a + Oa.b * La;
 },
-derivar: function (Da) {
-var Ea = j(Da && Da.caixas), Fa = this;
-this.vaosDasEscadas(Ea);
-Ea.forEach(function (Na) {
-if (!Na || !Na.b2) return;
-if (Na.tipo === "laje" && Na.contorno) Fa.recalcLaje(Na);
-else if (Na.tipo === "pilar" && Na.perfil) Fa.recalcPeca(Na);
-else if (Na.tipo === "escada" && Na.escada) Fa.recalcEscada(Na);
-else if (Na.tipo === "rampa" && Na.rampa && c()) c().recalcRampa(Na);
+derivar: function (Ka) {
+var La = q(Ka && Ka.caixas), Ma = this;
+this.vaosDasEscadas(La);
+La.forEach(function (Ua) {
+if (!Ua || !Ua.b2) return;
+if (Ua.tipo === "laje" && Ua.contorno) Ma.recalcLaje(Ua);
+else if (Ua.tipo === "pilar" && Ua.perfil) Ma.recalcPeca(Ua);
+else if (Ua.tipo === "escada" && Ua.escada) Ma.recalcEscada(Ua);
+else if (Ua.tipo === "rampa" && Ua.rampa && c()) c().recalcRampa(Ua);
 });
-var Ga = Ea.filter(function (Na) { return Na && Na.b2 && Na.tipo === "pilar" && Na.perfil; });
-Ea.forEach(function (Na) {
-if (!Na || !Na.b2 || Na.tipo !== "viga" || !Na.perfil) return;
-if (Na.arco) { Fa.recalcPeca(Na); return; }
-var Oa = Fa.recuosViga(Na, Ga); Na.recuoIni = Oa[0]; Na.recuoFim = Oa[1];
-if (!(Na.recuoIni > 0)) delete Na.recuoIni;
-if (!(Na.recuoFim > 0)) delete Na.recuoFim;
-Fa.recalcPeca(Na);
+var Na = La.filter(function (Ua) { return Ua && Ua.b2 && Ua.tipo === "pilar" && Ua.perfil; });
+La.forEach(function (Ua) {
+if (!Ua || !Ua.b2 || Ua.tipo !== "viga" || !Ua.perfil) return;
+if (Ua.arco) { Ma.recalcPeca(Ua); return; }
+var Va = Ma.recuosViga(Ua, Na); Ua.recuoIni = Va[0]; Ua.recuoFim = Va[1];
+if (!(Ua.recuoIni > 0)) delete Ua.recuoIni;
+if (!(Ua.recuoFim > 0)) delete Ua.recuoFim;
+Ma.recalcPeca(Ua);
 });
-var Ha = {}; Ea.forEach(function (Na) { if (Na && Na.id != null) Ha[Na.id] = Na; });
-var Ia = {};
-Ea.forEach(function (Na) {
-if (!Na || !Na.b2 || Na.tipo !== "guarda" || !Na.guarda) return;
-var Oa = Na.guarda.host;
-if (Oa && Oa.id != null) {
-var Pa = Ha[Oa.id], Qa = Pa && Pa.tipo === "escada" && Pa.escada && Pa.escada.caminhos;
-if (!Qa && Pa && Pa.tipo === "rampa" && Pa.rampa) Qa = Pa.rampa.caminhos;
-if (!Qa) { Ia[Na.id] = 1; return; }
-var Ra = Qa[Oa.lado] || (/^vao/.test(String(Oa.lado)) ? null : Qa[Object.keys(Qa)[b(Oa.ordem, 0)]]);
-if (!Ra && /^vao/.test(String(Oa.lado))) { Ia[Na.id] = 1; return; }
-if (Ra) Na.guarda.pts = k(Ra);
+var Oa = {}; La.forEach(function (Ua) { if (Ua && Ua.id != null) Oa[Ua.id] = Ua; });
+var Pa = {};
+La.forEach(function (Ua) {
+if (!Ua || !Ua.b2 || Ua.tipo !== "guarda" || !Ua.guarda) return;
+var Va = Ua.guarda.host;
+if (Va && Va.id != null) {
+var Wa = Oa[Va.id], Xa = Wa && Wa.tipo === "escada" && Wa.escada && Wa.escada.caminhos;
+if (!Xa && Wa && Wa.tipo === "rampa" && Wa.rampa) Xa = Wa.rampa.caminhos;
+if (!Xa) { Pa[Ua.id] = 1; return; }
+var Ya = Xa[Va.lado] || (/^vao/.test(String(Va.lado)) ? null : Xa[Object.keys(Xa)[b(Va.ordem, 0)]]);
+if (!Ya && /^vao/.test(String(Va.lado))) { Pa[Ua.id] = 1; return; }
+if (Ya) Ua.guarda.pts = r(Ya);
 }
-Fa.recalcGuarda(Na);
+Ma.recalcGuarda(Ua);
 });
-if (Object.keys(Ia).length && Da) {
-Da.caixas = Ea = Ea.filter(function (Na) { return !(Na && Ia[Na.id]); });
-Da.guardasOrfaos = Object.keys(Ia).length;
+if (Object.keys(Pa).length && Ka) {
+Ka.caixas = La = La.filter(function (Ua) { return !(Ua && Pa[Ua.id]); });
+Ka.guardasOrfaos = Object.keys(Pa).length;
 }
-if (R() && Da) R().seguir(Da);
-if (c() && Da) c().fimDerivar(Da);
-var Ja = [];
-Ea.forEach(function (Na) {
-if (!Na || Na.b2 || Na.tipo !== "parede" || Na.unir === false || !(b(Na.comprimento, 0) > 0.01) || !(b(Na.espessura, 0) > 0)) return;
-Na.b2 = 1; Na.unir = true; Na.b2Legado = 1;
-Ja.push({ c: Na, area: Na.area, volume: Na.volume });
+if (Y() && Ka) Y().seguir(Ka);
+if (c() && Ka) c().fimDerivar(Ka);
+var Qa = [];
+La.forEach(function (Ua) {
+if (!Ua || Ua.b2 || Ua.tipo !== "parede" || Ua.unir === false || !(b(Ua.comprimento, 0) > 0.01) || !(b(Ua.espessura, 0) > 0)) return;
+Ua.b2 = 1; Ua.unir = true; Ua.b2Legado = 1;
+Qa.push({ c: Ua, area: Ua.area, volume: Ua.volume });
 });
-var Ka = Ea.filter(function (Na) { return Na && Na.b2 && Na.tipo === "parede"; });
-if (!Ka.length) { this.descontarUnioes(Da); return Da; }
-var La = this.juntas(Ka.filter(function (Na) { return Na.unir !== false; }));
-var Ma = this.superficies(Da);
-Ka.forEach(function (Na) {
-Na.uniao = La[Na.id] || { ini: null, fim: null, cruz: [], abut: [], juntas: [] };
-Na.juntas = Na.uniao.juntas;
-Na.topo = Fa.topoParede(Na, Na.geoUnioes ? Ma.filter(function (Ra) { return !Fa.lajeNaoCorta(Na, Ra.id); }) : Ma);
-var Oa = Fa.pecasParede(Na, []), Pa = y(Na);
-var Qa = { fora: 0, dentro: 0 };
-j(Na.uniao.abut).forEach(function (Ra) {
-var Sa = (Ra.u0 + Ra.u1) / 2, Ta = Math.max(0, Math.min(Fa.topoEm(Na, Sa), b(Ra.topo, Pa.y1)) - Math.max(Pa.y0, b(Ra.base, Pa.y0)));
-var Ua = (Ra.lado > 0) !== !!Na.inverterFaces ? "dentro" : "fora";
-Qa[Ua] += (Ra.comp != null ? Ra.comp : Ra.u1 - Ra.u0) * Ta;
+var Ra = La.filter(function (Ua) { return Ua && Ua.b2 && Ua.tipo === "parede"; });
+if (!Ra.length) { this.descontarUnioes(Ka); return Ka; }
+var Sa = this.juntas(Ra.filter(function (Ua) { return Ua.unir !== false; }));
+var Ta = this.superficies(Ka);
+Ra.forEach(function (Ua) {
+Ua.uniao = Sa[Ua.id] || { ini: null, fim: null, cruz: [], abut: [], juntas: [] };
+Ua.juntas = Ua.uniao.juntas;
+var Va = Ta;
+if (g(Ua)) {
+Ua.ifc = "IFCCURTAINWALL"; Ua.fechPilares = f().pilares(Ka, Ua); if (!Ua.fechPilares.length) delete Ua.fechPilares;
+if (h(Ua)) Va = Ta.concat(f().superficies(Ka, Ua));
+} else { if (Ua.ifc === "IFCCURTAINWALL") Ua.ifc = "IFCWALL"; delete Ua.fechPilares; }
+Ua.topo = Ma.topoParede(Ua, Ua.geoUnioes ? Va.filter(function (Za) { return !Ma.lajeNaoCorta(Ua, Za.id); }) : Va);
+var Wa = Ma.pecasParede(Ua, []), Xa = F(Ua);
+var Ya = { fora: 0, dentro: 0 };
+q(Ua.uniao.abut).forEach(function (Za) {
+var _a = (Za.u0 + Za.u1) / 2, $a = Math.max(0, Math.min(Ma.topoEm(Ua, _a), b(Za.topo, Xa.y1)) - Math.max(Xa.y0, b(Za.base, Xa.y0)));
+var ab = (Za.lado > 0) !== !!Ua.inverterFaces ? "dentro" : "fora";
+Ya[ab] += (Za.comp != null ? Za.comp : Za.u1 - Za.u0) * $a;
 });
-Na.volume = g(Oa.volume);
-Na.area = g(Pa.t > 0 ? Oa.volume / Pa.t : 0);
-Na.comprimentoLiq = g(Oa.comprimento);
-Na.faces = { fora: g(Math.max(0, Oa.faces.fora - Qa.fora)), dentro: g(Math.max(0, Oa.faces.dentro - Qa.dentro)) };
-i(Na, { volume: Oa.volume, area: Pa.t > 0 ? Oa.volume / Pa.t : 0, comprimentoLiq: Oa.comprimento, faces: { fora: Math.max(0, Oa.faces.fora - Qa.fora), dentro: Math.max(0, Oa.faces.dentro - Qa.dentro) } });
+Ua.volume = n(Wa.volume);
+Ua.area = n(Xa.t > 0 ? Wa.volume / Xa.t : 0);
+Ua.comprimentoLiq = n(Wa.comprimento);
+Ua.faces = { fora: n(Math.max(0, Wa.faces.fora - Ya.fora)), dentro: n(Math.max(0, Wa.faces.dentro - Ya.dentro)) };
+p(Ua, { volume: Wa.volume, area: Xa.t > 0 ? Wa.volume / Xa.t : 0, comprimentoLiq: Wa.comprimento, faces: { fora: Math.max(0, Wa.faces.fora - Ya.fora), dentro: Math.max(0, Wa.faces.dentro - Ya.dentro) } });
 });
-Ja.forEach(function (Na) { var Oa = Na.c; Oa.area = Na.area; Oa.volume = Na.volume; delete Oa.comprimentoLiq; delete Oa.faces; delete Oa._exato; });
-this.descontarUnioes(Da);
-return Da;
-},
-vaosDasEscadas: function (Da) {
-var Ea = this, Fa = R(); if (!Fa) return;
-Da.forEach(function (Ga) { if (Ga && Ga.tipo === "laje" && j(Ga.furos).some(function (Ha) { return Ha && Ha.de != null; })) Ga.furos = Ga.furos.filter(function (Ha) { return !(Ha && Ha.de != null); }); });
-Da.forEach(function (Ga) {
-if (!Ga || !Ga.b2 || Ga.tipo !== "escada" || !Ga.escada || !Ga.escada.par || !Ga.escada.par.abrirLaje) return;
-Ea.recalcEscada(Ga); var Ha = Ga.escada.vao; delete Ga.escada.vaoAviso; if (!Ha) return;
-var Ia = Ea.vaoNaLaje(Da, Ga, Ha); Ga.escada.vaoLajes = Ia.lajes.map(function (Ja) { return Ja.id; });
-if (Ia.conflitos.length) { Ga.escada.vaoAviso = Ia.conflitos.map(function (Ja) { return Ja.texto; }).join("; "); Ga.escada.vaoLajes = []; return; }
-Ia.lajes.forEach(function (Ja) { (Ja.furos = Ja.furos || []).push({ pts: k(Ha), de: String(Ga.id) }); });
-});
-},
-vaoNaLaje: function (Da, Ea, Fa) {
-var Ga = this, Ha = Ea.escada.par, Ia = b(Ha.base, 0) + b(Ha.desnivel, 0), Ja = Fa.map(function (La) { return [La.x, La.z]; }), Ka = { lajes: [], conflitos: [] };
-j(Da).forEach(function (La) {
-if (!La || La === Ea || La.id != null && String(La.id) === String(Ea.id)) return; var Ma = b(La.cy, 0) - b(La.altura, 0) / 2, Na = b(La.cy, 0) + b(La.altura, 0) / 2;
-if (La.tipo === "laje" && La.contorno) {
-if (Na > Ia + 0.06 || Na < Ia - 0.80 || Ma < b(Ha.base, 0) + 0.5) return; var Oa = v(La.contorno);
-if (!Ja.some(function (Va) { return r(Va, Oa); }) && !Oa.some(function (Va) { return r(Va, Ja); }) && !x(Ja, Oa)) return;
-var Pa = Ga.validarFuro(Oa, Fa, j(La.furos).filter(function (Va) { return !(Va && Va.de != null); }));
-if (Pa.ok) Ka.lajes.push(La); else Ka.conflitos.push({ id: La.id, tipo: "laje", texto: "vão da escada na laje " + La.id + ": " + Pa.motivo });
-} else if (La.tipo === "viga" || La.tipo === "pilar") {
-if (Na < b(Ha.base, 0) + 0.5 || Ma > Ia + 0.06 || (La.tipo === "viga" && Na < Ia - 1.2)) return;
-var Qa = y(La), Ra = b(La.comprimento, 0.2) / 2, Sa = b(La.espessura, 0.2) / 2, Ta = La.perfil ? X(La.perfil) : null; if (La.tipo === "pilar" && Ta && Ta.ok) { Ra = Ta.larg / 2; Sa = Ta.alt / 2; } else if (Ta && Ta.ok) Sa = Ta.larg / 2;
-Ra = Math.max(0.01, Ra - 0.01); Sa = Math.max(0.01, Sa - 0.01);
-var Ua = [[-Ra, -Sa], [Ra, -Sa], [Ra, Sa], [-Ra, Sa]].map(function (Va) { return [Qa.cx + Va[0] * Qa.co + Va[1] * Qa.si, Qa.cz - Va[0] * Qa.si + Va[1] * Qa.co]; });
-if (Ua.some(function (Va) { return r(Va, Ja); }) || Ja.some(function (Va) { return r(Va, Ua); }) || x(Ja, Ua)) Ka.conflitos.push({ id: La.id, tipo: La.tipo, texto: "o vão da escada pega " + (La.tipo === "viga" ? "a viga " : "o pilar ") + La.id });
-}
-});
+Qa.forEach(function (Ua) { var Va = Ua.c; Va.area = Ua.area; Va.volume = Ua.volume; delete Va.comprimentoLiq; delete Va.faces; delete Va._exato; });
+this.descontarUnioes(Ka);
 return Ka;
 },
-camadasDe: function (Da, Ea, Fa) {
-if (!Da || !Da.tipoParede) return [];
-var Ga = b(Ea, 0), Ha = Da.faces || {}, Ia = b(Da.area, 0) - Ga;
-var Ja = Da.virar ? this.areasVirada(Da, Fa) : null, Ka = (function () { var Ma = a.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (Na) { return null; } })() : null); return Ma && Ma.nichoDe ? Ma.nichoDe(Da, Ga) : null; })();
-var La = Da.arco && Da._vaosCurva && Math.abs(Da._vaosCurva.areaVaos - Ga) < 1e-9 ? Da._vaosCurva : null;
-return j(Da.tipoParede.camadas).map(function (Ma) {
-var Na = Ma.face === "nucleo" ? Ia : (b(Ha[Ma.face], Ia + Ga) - (La ? La[Ma.face] : Ga));
-if (Ka && (Ma.face === "fora" || Ma.face === "dentro")) Na += (Ka.faceAberta === Ma.face ? Ka.aberta : Ka.fechada);
-Na = Math.max(0, Na);
-if (Ja && (Ma.face === "fora" || Ma.face === "dentro")) Na += Ja[Ma.face];
-return { id: Ma.id, rotulo: Ma.rotulo, face: Ma.face, servico: Ma.servico, e: Ma.e, area: g(Na), volume: h(Na * b(Ma.e, 0)) };
+vaosDasEscadas: function (Ka) {
+var La = this, Ma = Y(); if (!Ma) return;
+Ka.forEach(function (Na) { if (Na && Na.tipo === "laje" && q(Na.furos).some(function (Oa) { return Oa && Oa.de != null; })) Na.furos = Na.furos.filter(function (Oa) { return !(Oa && Oa.de != null); }); });
+Ka.forEach(function (Na) {
+if (!Na || !Na.b2 || Na.tipo !== "escada" || !Na.escada || !Na.escada.par || !Na.escada.par.abrirLaje) return;
+La.recalcEscada(Na); var Oa = Na.escada.vao; delete Na.escada.vaoAviso; if (!Oa) return;
+var Pa = La.vaoNaLaje(Ka, Na, Oa); Na.escada.vaoLajes = Pa.lajes.map(function (Qa) { return Qa.id; });
+if (Pa.conflitos.length) { Na.escada.vaoAviso = Pa.conflitos.map(function (Qa) { return Qa.texto; }).join("; "); Na.escada.vaoLajes = []; return; }
+Pa.lajes.forEach(function (Qa) { (Qa.furos = Qa.furos || []).push({ pts: r(Oa), de: String(Na.id) }); });
 });
 },
-areasVirada: function (Da, Ea) {
-var Fa = { fora: 0, dentro: 0, extremidades: 0, insercoes: 0 }, Ga = Da && Da.virar;
-if (!Ga || Da.tipo !== "parede") return Fa;
-var Ha = ja(Da), Ia = y(Da), Ja = this;
-if (Da.arco && d()) { var Ka = d().eixoArco(Da); if (Ka.ok) Ia.L = Ka.L; }
-function La(Na, Oa) { return Math.max(0, (Oa ? Ha.t / 2 : Ha.t) - (Na === "fora" ? Ha.fora : Ha.dentro)); }
-if (Ga.ext === "fora" || Ga.ext === "dentro") {
-var Ma = (Da.uniao && Da.uniao.livre) || [true, true];
-[0, 1].forEach(function (Na) {
-if (!Ma[Na]) return;
-var Oa = Math.max(0, Ja.topoEm(Da, Na === 0 ? -Ia.L / 2 : Ia.L / 2) - Ia.y0), Pa = La(Ga.ext) * Oa;
-Fa[Ga.ext] += Pa; Fa.extremidades += Pa;
+vaoNaLaje: function (Ka, La, Ma) {
+var Na = this, Oa = La.escada.par, Pa = b(Oa.base, 0) + b(Oa.desnivel, 0), Qa = Ma.map(function (Sa) { return [Sa.x, Sa.z]; }), Ra = { lajes: [], conflitos: [] };
+q(Ka).forEach(function (Sa) {
+if (!Sa || Sa === La || Sa.id != null && String(Sa.id) === String(La.id)) return; var Ta = b(Sa.cy, 0) - b(Sa.altura, 0) / 2, Ua = b(Sa.cy, 0) + b(Sa.altura, 0) / 2;
+if (Sa.tipo === "laje" && Sa.contorno) {
+if (Ua > Pa + 0.06 || Ua < Pa - 0.80 || Ta < b(Oa.base, 0) + 0.5) return; var Va = C(Sa.contorno);
+if (!Qa.some(function (ab) { return y(ab, Va); }) && !Va.some(function (ab) { return y(ab, Qa); }) && !E(Qa, Va)) return;
+var Wa = Na.validarFuro(Va, Ma, q(Sa.furos).filter(function (ab) { return !(ab && ab.de != null); }));
+if (Wa.ok) Ra.lajes.push(Sa); else Ra.conflitos.push({ id: Sa.id, tipo: "laje", texto: "vão da escada na laje " + Sa.id + ": " + Wa.motivo });
+} else if (Sa.tipo === "viga" || Sa.tipo === "pilar") {
+if (Ua < b(Oa.base, 0) + 0.5 || Ta > Pa + 0.06 || (Sa.tipo === "viga" && Ua < Pa - 1.2)) return;
+var Xa = F(Sa), Ya = b(Sa.comprimento, 0.2) / 2, Za = b(Sa.espessura, 0.2) / 2, _a = Sa.perfil ? ca(Sa.perfil) : null; if (Sa.tipo === "pilar" && _a && _a.ok) { Ya = _a.larg / 2; Za = _a.alt / 2; } else if (_a && _a.ok) Za = _a.larg / 2;
+Ya = Math.max(0.01, Ya - 0.01); Za = Math.max(0.01, Za - 0.01);
+var $a = [[-Ya, -Za], [Ya, -Za], [Ya, Za], [-Ya, Za]].map(function (ab) { return [Xa.cx + ab[0] * Xa.co + ab[1] * Xa.si, Xa.cz - ab[0] * Xa.si + ab[1] * Xa.co]; });
+if ($a.some(function (ab) { return y(ab, Qa); }) || Qa.some(function (ab) { return y(ab, $a); }) || E(Qa, $a)) Ra.conflitos.push({ id: Sa.id, tipo: Sa.tipo, texto: "o vão da escada pega " + (Sa.tipo === "viga" ? "a viga " : "o pilar ") + Sa.id });
+}
+});
+return Ra;
+},
+camadasDe: function (Ka, La, Ma) {
+if (!Ka || !Ka.tipoParede) return [];
+var Na = b(La, 0), Oa = Ka.faces || {}, Pa = b(Ka.area, 0) - Na;
+var Qa = Ka.virar ? this.areasVirada(Ka, Ma) : null, Ra = (function () { var Ta = a.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (Ua) { return null; } })() : null); return Ta && Ta.nichoDe ? Ta.nichoDe(Ka, Na) : null; })();
+var Sa = Ka.arco && Ka._vaosCurva && Math.abs(Ka._vaosCurva.areaVaos - Na) < 1e-9 ? Ka._vaosCurva : null;
+return q(Ka.tipoParede.camadas).map(function (Ta) {
+var Ua = Ta.face === "nucleo" ? Pa : (b(Oa[Ta.face], Pa + Na) - (Sa ? Sa[Ta.face] : Na));
+if (Ra && (Ta.face === "fora" || Ta.face === "dentro")) Ua += (Ra.faceAberta === Ta.face ? Ra.aberta : Ra.fechada);
+Ua = Math.max(0, Ua);
+if (Qa && (Ta.face === "fora" || Ta.face === "dentro")) Ua += Qa[Ta.face];
+return { id: Ta.id, rotulo: Ta.rotulo, face: Ta.face, servico: Ta.servico, e: Ta.e, area: n(Ua), volume: o(Ua * b(Ta.e, 0)) };
+});
+},
+areasVirada: function (Ka, La) {
+var Ma = { fora: 0, dentro: 0, extremidades: 0, insercoes: 0 }, Na = Ka && Ka.virar;
+if (!Na || Ka.tipo !== "parede") return Ma;
+var Oa = qa(Ka), Pa = F(Ka), Qa = this;
+if (Ka.arco && d()) { var Ra = d().eixoArco(Ka); if (Ra.ok) Pa.L = Ra.L; }
+function Sa(Ua, Va) { return Math.max(0, (Va ? Oa.t / 2 : Oa.t) - (Ua === "fora" ? Oa.fora : Oa.dentro)); }
+if (Na.ext === "fora" || Na.ext === "dentro") {
+var Ta = (Ka.uniao && Ka.uniao.livre) || [true, true];
+[0, 1].forEach(function (Ua) {
+if (!Ta[Ua]) return;
+var Va = Math.max(0, Qa.topoEm(Ka, Ua === 0 ? -Pa.L / 2 : Pa.L / 2) - Pa.y0), Wa = Sa(Na.ext) * Va;
+Ma[Na.ext] += Wa; Ma.extremidades += Wa;
 });
 }
-if (Ga.ins) j(Ea).forEach(function (Na) {
-if (Na.nicho) return;
-var Oa = b(Na.x0, 0), Pa = b(Na.x1, 0), Qa = b(Na.y0, 0), Ra = b(Na.y1, 0), Sa = Na.largura != null ? b(Na.largura, Pa - Oa) : Pa - Oa, Ta = Ra - Qa;
-if (!(Sa > 0 && Ta > 0)) return;
-var Ua = 2 * Ta + (Ra < Ia.H - 1e-6 ? Sa : 0) + (Qa > 1e-6 ? Sa : 0);
-if (Ga.ins === "ambos") { var Va = Ua * La("fora", true), Wa = Ua * La("dentro", true); Fa.fora += Va; Fa.dentro += Wa; Fa.insercoes += Va + Wa; }
-else { var Xa = Ua * La(Ga.ins); Fa[Ga.ins] += Xa; Fa.insercoes += Xa; }
+if (Na.ins) q(La).forEach(function (Ua) {
+if (Ua.nicho) return;
+var Va = b(Ua.x0, 0), Wa = b(Ua.x1, 0), Xa = b(Ua.y0, 0), Ya = b(Ua.y1, 0), Za = Ua.largura != null ? b(Ua.largura, Wa - Va) : Wa - Va, _a = Ya - Xa;
+if (!(Za > 0 && _a > 0)) return;
+var $a = 2 * _a + (Ya < Pa.H - 1e-6 ? Za : 0) + (Xa > 1e-6 ? Za : 0);
+if (Na.ins === "ambos") { var ab = $a * Sa("fora", true), bb = $a * Sa("dentro", true); Ma.fora += ab; Ma.dentro += bb; Ma.insercoes += ab + bb; }
+else { var cb = $a * Sa(Na.ins); Ma[Na.ins] += cb; Ma.insercoes += cb; }
 });
-return Fa;
+return Ma;
 },
 OPS_UNIAO: ["unirGeometria", "desunirGeometria", "alternarUniao"],
-donoPar: function (Da, Ea) { return String(Da.id) < String(Ea.id) ? Da : Ea; },
-uniaoPar: function (Da, Ea) {
-var Fa = this.donoPar(Da, Ea), Ga = Fa === Da ? Ea : Da;
-var Ha = (Fa.unioes && Fa.unioes[String(Ga.id)]) || (Ga.unioes && Ga.unioes[String(Fa.id)]) || {};
-return { modo: Ha.modo || null, inverter: !!Ha.inverter };
+donoPar: function (Ka, La) { return String(Ka.id) < String(La.id) ? Ka : La; },
+uniaoPar: function (Ka, La) {
+var Ma = this.donoPar(Ka, La), Na = Ma === Ka ? La : Ka;
+var Oa = (Ma.unioes && Ma.unioes[String(Na.id)]) || (Na.unioes && Na.unioes[String(Ma.id)]) || {};
+return { modo: Oa.modo || null, inverter: !!Oa.inverter };
 },
-geoUniao: function (Da, Ea) {
-var Fa = this.donoPar(Da, Ea), Ga = Fa === Da ? Ea : Da;
-var Ha = (Fa.geoUnioes && Fa.geoUnioes[String(Ga.id)]) || (Ga.geoUnioes && Ga.geoUnioes[String(Fa.id)]) || {};
-return { unida: Ha.unida != null ? !!Ha.unida : null, inverter: !!Ha.inverter };
+geoUniao: function (Ka, La) {
+var Ma = this.donoPar(Ka, La), Na = Ma === Ka ? La : Ka;
+var Oa = (Ma.geoUnioes && Ma.geoUnioes[String(Na.id)]) || (Na.geoUnioes && Na.geoUnioes[String(Ma.id)]) || {};
+return { unida: Oa.unida != null ? !!Oa.unida : null, inverter: !!Oa.inverter };
 },
-parParedeLaje: function (Da, Ea) { return (Da.tipo === "parede" && Ea.tipo === "laje") || (Da.tipo === "laje" && Ea.tipo === "parede"); },
-lajeNaoCorta: function (Da, Ea) {
-var Fa = Da.geoUnioes && Da.geoUnioes[String(Ea)];
-return !!Fa && (Fa.unida === false || !!Fa.inverter);
+parParedeLaje: function (Ka, La) { return (Ka.tipo === "parede" && La.tipo === "laje") || (Ka.tipo === "laje" && La.tipo === "parede"); },
+lajeNaoCorta: function (Ka, La) {
+var Ma = Ka.geoUnioes && Ka.geoUnioes[String(La)];
+return !!Ma && (Ma.unida === false || !!Ma.inverter);
 },
-quemCorta: function (Da, Ea, Fa, Ga) {
-var Ha = ua[Da] || 0, Ia = ua[Ea] || 0;
-var Ja = Ha > Ia ? "a" : (Ia > Ha ? "b" : (Ga === false ? "b" : "a"));
-return Fa ? (Ja === "a" ? "b" : "a") : Ja;
+quemCorta: function (Ka, La, Ma, Na) {
+var Oa = Ba[Ka] || 0, Pa = Ba[La] || 0;
+var Qa = Oa > Pa ? "a" : (Pa > Oa ? "b" : (Na === false ? "b" : "a"));
+return Ma ? (Qa === "a" ? "b" : "a") : Qa;
 },
-aplicarOpUniao: function (Da, Ea) {
-if (!Da || this.OPS_UNIAO.indexOf(Da.op) < 0 || !Ea || !Ea.caixas) return false;
-var Fa = Ea.caixas[Da.a], Ga = Ea.caixas[Da.b];
-if (!Fa || !Ga || String(Da.a) === String(Da.b) || !ua[Fa.tipo] || !ua[Ga.tipo]) return false;
-if (Fa.tipo === "parede" && Ga.tipo === "parede" && Da.op === "alternarUniao") {
-var Ha = this.donoPar(Fa, Ga), Ia = Ha === Fa ? Ga : Fa, Ja = this.uniaoPar(Fa, Ga);
-return this.ajustar(Ha, { uniao: { com: Ia.id, inverter: !Ja.inverter } });
+aplicarOpUniao: function (Ka, La) {
+if (!Ka || this.OPS_UNIAO.indexOf(Ka.op) < 0 || !La || !La.caixas) return false;
+var Ma = La.caixas[Ka.a], Na = La.caixas[Ka.b];
+if (!Ma || !Na || String(Ka.a) === String(Ka.b) || !Ba[Ma.tipo] || !Ba[Na.tipo]) return false;
+if (Ma.tipo === "parede" && Na.tipo === "parede" && Ka.op === "alternarUniao") {
+var Oa = this.donoPar(Ma, Na), Pa = Oa === Ma ? Na : Ma, Qa = this.uniaoPar(Ma, Na);
+return this.ajustar(Oa, { uniao: { com: Pa.id, inverter: !Qa.inverter } });
 }
-var Ka = this.geoUniao(Fa, Ga), La = this.parParedeLaje(Fa, Ga), Ma = Ka.unida != null ? Ka.unida : La, Na = Ka.inverter;
-if (Da.op === "unirGeometria") Ma = true;
-else if (Da.op === "desunirGeometria") { Ma = false; Na = false; }
-else { if (!Ma && !(Fa.tipo === "parede" && Ga.tipo === "parede")) return false; Na = !Na; }
-var Oa = { unida: Ma }; if (Na) Oa.inverter = true;
-(Fa.geoUnioes = Fa.geoUnioes || {})[String(Ga.id)] = k(Oa);
-(Ga.geoUnioes = Ga.geoUnioes || {})[String(Fa.id)] = k(Oa);
+var Ra = this.geoUniao(Ma, Na), Sa = this.parParedeLaje(Ma, Na), Ta = Ra.unida != null ? Ra.unida : Sa, Ua = Ra.inverter;
+if (Ka.op === "unirGeometria") Ta = true;
+else if (Ka.op === "desunirGeometria") { Ta = false; Ua = false; }
+else { if (!Ta && !(Ma.tipo === "parede" && Na.tipo === "parede")) return false; Ua = !Ua; }
+var Va = { unida: Ta }; if (Ua) Va.inverter = true;
+(Ma.geoUnioes = Ma.geoUnioes || {})[String(Na.id)] = r(Va);
+(Na.geoUnioes = Na.geoUnioes || {})[String(Ma.id)] = r(Va);
 return true;
 },
-opUniaoValida: function (Da) {
-function Ea(Fa) { return (typeof Fa === "string" && Fa.length > 0) || (typeof Fa === "number" && isFinite(Fa)); }
-return !!Da && this.OPS_UNIAO.indexOf(Da.op) >= 0 && Ea(Da.a) && Ea(Da.b) && String(Da.a) !== String(Da.b);
+opUniaoValida: function (Ka) {
+function La(Ma) { return (typeof Ma === "string" && Ma.length > 0) || (typeof Ma === "number" && isFinite(Ma)); }
+return !!Ka && this.OPS_UNIAO.indexOf(Ka.op) >= 0 && La(Ka.a) && La(Ka.b) && String(Ka.a) !== String(Ka.b);
 },
-solidoUniao: function (Da) {
-if (!Da) return { ok: false, motivo: "peça" };
-var Ea = y(Da), Fa = [];
-function Ga(Qa, Ra) { return [z(Ea, -Qa, -Ra), z(Ea, Qa, -Ra), z(Ea, Qa, Ra), z(Ea, -Qa, Ra)]; }
-if (Da.tipo === "parede") {
-if (Da.uniao || Da.topo) this.pecasParede(Da, []).pecas.forEach(function (Qa) { Fa.push({ poly: Qa.q, furos: [], base: Qa.y0, lin: { f: Ea, a: Qa.lin.a, b: Qa.lin.b } }); });
-else Fa.push({ poly: Ga(Ea.L / 2, Ea.t / 2), furos: [], base: Ea.y0, topo: Ea.y1 });
-} else if (Da.tipo === "pilar") {
-var Ha = b(Da.altura, 0), Ia = Da.basePilar != null ? b(Da.basePilar, 0) : b(Da.cy, 0) - Ha / 2;
-if (Da.perfil) {
-var Ja = X(Da.perfil); if (!Ja.ok) return { ok: false, motivo: Ja.motivo };
-Fa.push({ poly: Ja.contorno.map(function (Qa) { return z(Ea, Qa[0], Qa[1]); }), furos: j(Ja.furos).map(function (Qa) { return Qa.map(function (Ra) { return z(Ea, Ra[0], Ra[1]); }); }), base: Ia, topo: Ia + Ha });
-} else Fa.push({ poly: Ga(Ea.L / 2, Ea.t / 2), furos: [], base: Ia, topo: Ia + Ha });
-} else if (Da.tipo === "viga") {
-if (Da.arco) return { ok: false, motivo: "viga curva: o recorte com a parede/laje não é descontado" };
-if (Da.perfil && Da.perfil.forma !== "ret") return { ok: false, motivo: "viga de perfil " + (Da.perfilRotulo || Da.perfil.forma) + ": o recorte com a parede/laje é só para seção retangular (o resto não é descontado)" };
-var Ka = Da.topoViga != null ? b(Da.topoViga, 0) : Ea.y1, La = b(Da.altura, 0), Ma = -Ea.L / 2 + b(Da.recuoIni, 0), Na = Ea.L / 2 - b(Da.recuoFim, 0);
-Fa.push({ poly: [z(Ea, Ma, -Ea.t / 2), z(Ea, Na, -Ea.t / 2), z(Ea, Na, Ea.t / 2), z(Ea, Ma, Ea.t / 2)], furos: [], base: Ka - La, topo: Ka });
-} else if (Da.tipo === "laje") {
-var Oa = Ea.y0, Pa = Ea.y1;
-if (Da.contorno) Fa.push({ poly: v(Da.contorno), furos: j(Da.furos).map(function (Qa) { return v(Qa.pts); }), base: Oa, topo: Pa });
-else Fa.push({ poly: Ga(Ea.L / 2, Ea.t / 2), furos: [], base: Oa, topo: Pa });
-} else return { ok: false, motivo: "categoria sem união de geometria: " + Da.tipo };
-return { ok: true, pecas: Fa };
+solidoUniao: function (Ka) {
+if (!Ka) return { ok: false, motivo: "peça" };
+var La = F(Ka), Ma = [];
+function Na(Xa, Ya) { return [G(La, -Xa, -Ya), G(La, Xa, -Ya), G(La, Xa, Ya), G(La, -Xa, Ya)]; }
+if (Ka.tipo === "parede") {
+if (Ka.uniao || Ka.topo) this.pecasParede(Ka, []).pecas.forEach(function (Xa) { Ma.push({ poly: Xa.q, furos: [], base: Xa.y0, lin: { f: La, a: Xa.lin.a, b: Xa.lin.b } }); });
+else Ma.push({ poly: Na(La.L / 2, La.t / 2), furos: [], base: La.y0, topo: La.y1 });
+} else if (Ka.tipo === "pilar") {
+var Oa = b(Ka.altura, 0), Pa = Ka.basePilar != null ? b(Ka.basePilar, 0) : b(Ka.cy, 0) - Oa / 2;
+if (Ka.perfil) {
+var Qa = ca(Ka.perfil); if (!Qa.ok) return { ok: false, motivo: Qa.motivo };
+Ma.push({ poly: Qa.contorno.map(function (Xa) { return G(La, Xa[0], Xa[1]); }), furos: q(Qa.furos).map(function (Xa) { return Xa.map(function (Ya) { return G(La, Ya[0], Ya[1]); }); }), base: Pa, topo: Pa + Oa });
+} else Ma.push({ poly: Na(La.L / 2, La.t / 2), furos: [], base: Pa, topo: Pa + Oa });
+} else if (Ka.tipo === "viga") {
+if (Ka.arco) return { ok: false, motivo: "viga curva: o recorte com a parede/laje não é descontado" };
+if (Ka.perfil && Ka.perfil.forma !== "ret") return { ok: false, motivo: "viga de perfil " + (Ka.perfilRotulo || Ka.perfil.forma) + ": o recorte com a parede/laje é só para seção retangular (o resto não é descontado)" };
+var Ra = Ka.topoViga != null ? b(Ka.topoViga, 0) : La.y1, Sa = b(Ka.altura, 0), Ta = -La.L / 2 + b(Ka.recuoIni, 0), Ua = La.L / 2 - b(Ka.recuoFim, 0);
+Ma.push({ poly: [G(La, Ta, -La.t / 2), G(La, Ua, -La.t / 2), G(La, Ua, La.t / 2), G(La, Ta, La.t / 2)], furos: [], base: Ra - Sa, topo: Ra });
+} else if (Ka.tipo === "laje") {
+var Va = La.y0, Wa = La.y1;
+if (Ka.contorno) Ma.push({ poly: C(Ka.contorno), furos: q(Ka.furos).map(function (Xa) { return C(Xa.pts); }), base: Va, topo: Wa });
+else Ma.push({ poly: Na(La.L / 2, La.t / 2), furos: [], base: Va, topo: Wa });
+} else return { ok: false, motivo: "categoria sem união de geometria: " + Ka.tipo };
+return { ok: true, pecas: Ma };
 },
-_integrar: function (Da, Ea, Fa, Ga) {
-var Ha = 0;
-if (!Ea || Math.abs(Ea.b) < 1e-12) { var Ia = Ea ? Math.min(Ea.a, Fa) : Fa; return K(Da).A * Math.max(0, Ia - Ga); }
-if (!(Fa > Ga)) return 0;
-var Ja = Ea.f, Ka = [Ja.co, -Ja.si], La = Ja.co * Ja.cx - Ja.si * Ja.cz;
-var Ma = (Fa - Ea.a) / Ea.b, Na = (Ga - Ea.a) / Ea.b;
-function Oa(Pa, Qa, Ra) {
-var Sa = Pa;
-if (Ra != null) Sa = H(Sa, Ka, Ra + La);
-if (Sa.length && Qa != null) Sa = H(Sa, [-Ka[0], -Ka[1]], -(Qa + La));
-return Sa;
+_integrar: function (Ka, La, Ma, Na) {
+var Oa = 0;
+if (!La || Math.abs(La.b) < 1e-12) { var Pa = La ? Math.min(La.a, Ma) : Ma; return R(Ka).A * Math.max(0, Pa - Na); }
+if (!(Ma > Na)) return 0;
+var Qa = La.f, Ra = [Qa.co, -Qa.si], Sa = Qa.co * Qa.cx - Qa.si * Qa.cz;
+var Ta = (Ma - La.a) / La.b, Ua = (Na - La.a) / La.b;
+function Va(Wa, Xa, Ya) {
+var Za = Wa;
+if (Ya != null) Za = O(Za, Ra, Ya + Sa);
+if (Za.length && Xa != null) Za = O(Za, [-Ra[0], -Ra[1]], -(Xa + Sa));
+return Za;
 }
-Da.forEach(function (Pa) {
-var Qa = Ea.b > 0 ? Oa(Pa, Ma, null) : Oa(Pa, null, Ma);
-var Ra = Ea.b > 0 ? Oa(Pa, Na, Ma) : Oa(Pa, Ma, Na);
-if (Qa.length) Ha += Math.abs(o(Qa)) * (Fa - Ga);
-if (Ra.length) { var Sa = K([Ra]), Ta = Ka[0] * Sa.cx + Ka[1] * Sa.cz - La; Ha += Sa.A * Math.max(0, Ea.a + Ea.b * Ta - Ga); }
+Ka.forEach(function (Wa) {
+var Xa = La.b > 0 ? Va(Wa, Ta, null) : Va(Wa, null, Ta);
+var Ya = La.b > 0 ? Va(Wa, Ua, Ta) : Va(Wa, Ta, Ua);
+if (Xa.length) Oa += Math.abs(v(Xa)) * (Ma - Na);
+if (Ya.length) { var Za = R([Ya]), _a = Ra[0] * Za.cx + Ra[1] * Za.cz - Sa; Oa += Za.A * Math.max(0, La.a + La.b * _a - Na); }
 });
-return Ha;
+return Oa;
 },
-volumeComum: function (Da, Ea) {
-var Fa = this, Ga = 0;
-Da.pecas.forEach(function (Ha) {
-Ea.pecas.forEach(function (Ia) {
-var Ja = Math.max(Ha.base, Ia.base), Ka = Ha.lin || Ia.lin, La = Math.min(Ha.lin ? Infinity : Ha.topo, Ia.lin ? Infinity : Ia.topo);
-if (!isFinite(La)) La = 1e9;
-var Ma = J(Ha.poly, Ia.poly); if (!Ma.length) return;
-Ga += Fa._integrar(Ma, Ka, La, Ja);
-Ha.furos.concat(Ia.furos).forEach(function (Na) {
-var Oa = []; Ma.forEach(function (Pa) { Oa = Oa.concat(J(Pa, Na)); });
-if (Oa.length) Ga -= Fa._integrar(Oa, Ka, La, Ja);
+volumeComum: function (Ka, La) {
+var Ma = this, Na = 0;
+Ka.pecas.forEach(function (Oa) {
+La.pecas.forEach(function (Pa) {
+var Qa = Math.max(Oa.base, Pa.base), Ra = Oa.lin || Pa.lin, Sa = Math.min(Oa.lin ? Infinity : Oa.topo, Pa.lin ? Infinity : Pa.topo);
+if (!isFinite(Sa)) Sa = 1e9;
+var Ta = Q(Oa.poly, Pa.poly); if (!Ta.length) return;
+Na += Ma._integrar(Ta, Ra, Sa, Qa);
+Oa.furos.concat(Pa.furos).forEach(function (Ua) {
+var Va = []; Ta.forEach(function (Wa) { Va = Va.concat(Q(Wa, Ua)); });
+if (Va.length) Na -= Ma._integrar(Va, Ra, Sa, Qa);
 });
-Ha.furos.forEach(function (Na) { Ia.furos.forEach(function (Oa) {
-var Pa = []; Ma.forEach(function (Qa) { J(Qa, Na).forEach(function (Ra) { Pa = Pa.concat(J(Ra, Oa)); }); });
-if (Pa.length) Ga += Fa._integrar(Pa, Ka, La, Ja);
+Oa.furos.forEach(function (Ua) { Pa.furos.forEach(function (Va) {
+var Wa = []; Ta.forEach(function (Xa) { Q(Xa, Ua).forEach(function (Ya) { Wa = Wa.concat(Q(Ya, Va)); }); });
+if (Wa.length) Na += Ma._integrar(Wa, Ra, Sa, Qa);
 }); });
 });
 });
-return Math.max(0, Ga);
+return Math.max(0, Na);
 },
-faceCortada: function (Da, Ea, Fa) {
-if (Da.arco) { if (Ea < 0) (Da.avisosUniao = Da.avisosUniao || []).push("parede curva: a área das faces não desconta a união de geometria (o volume desconta)"); return { area: 0, trechos: [] }; }
-var Ga = y(Da), Ha = Ea * Ga.t / 2, Ia = Da.uniao || {}, Ja = this, Ka = 0, La = [];
-var Ma = Ia.faceIni || Ia.ini || { c0: -Ga.L / 2, c1: 0 }, Na = Ia.faceFim || Ia.fim || { c0: Ga.L / 2, c1: 0 };
-var Oa = C(Ma, Ha), Pa = C(Na, Ha);
-var Qa = j(Ia.cruz).map(function (Ra) { return [C(Ra.a, Ha), C(Ra.b, Ha)]; });
-Fa.pecas.forEach(function (Ra) {
-var Sa = z(Ga, Oa, Ha), Ta = [Ga.co, -Ga.si], Ua = [Oa, Pa];
-[Ra.poly].concat(Ra.furos).forEach(function (bb) { bb.forEach(function (cb, db) { var eb = E(Sa, Ta, cb, bb[(db + 1) % bb.length]); if (eb != null) Ua.push(Oa + eb); }); });
-Qa.forEach(function (bb) { Ua.push(bb[0], bb[1]); });
-Ua = Ua.filter(function (bb) { return bb >= Oa - 1e-9 && bb <= Pa + 1e-9; }).sort(function (bb, cb) { return bb - cb; });
-for (var Va = 0; Va + 1 < Ua.length; Va++) {
-var Wa = Ua[Va], Xa = Ua[Va + 1]; if (Xa - Wa < 1e-9) continue;
-var Ya = (Wa + Xa) / 2, Za = z(Ga, Ya, Ha);
-if (!r(Za, Ra.poly) || Ra.furos.some(function (bb) { return r(Za, bb); }) || Qa.some(function (bb) { return Ya > bb[0] && Ya < bb[1]; })) continue;
-var _a = Ra.lin ? 1e9 : Ra.topo, $a = Math.max(Ga.y0, Ra.base), ab = Ja._integrarFace(Da, Wa, Xa, _a, $a);
-if (ab > 1e-12) { Ka += ab; La.push({ u0: h(Wa), u1: h(Xa), base: h($a), topo: h(_a) }); }
+faceCortada: function (Ka, La, Ma) {
+if (Ka.arco) { if (La < 0) (Ka.avisosUniao = Ka.avisosUniao || []).push("parede curva: a área das faces não desconta a união de geometria (o volume desconta)"); return { area: 0, trechos: [] }; }
+var Na = F(Ka), Oa = La * Na.t / 2, Pa = Ka.uniao || {}, Qa = this, Ra = 0, Sa = [];
+var Ta = Pa.faceIni || Pa.ini || { c0: -Na.L / 2, c1: 0 }, Ua = Pa.faceFim || Pa.fim || { c0: Na.L / 2, c1: 0 };
+var Va = J(Ta, Oa), Wa = J(Ua, Oa);
+var Xa = q(Pa.cruz).map(function (Ya) { return [J(Ya.a, Oa), J(Ya.b, Oa)]; });
+Ma.pecas.forEach(function (Ya) {
+var Za = G(Na, Va, Oa), _a = [Na.co, -Na.si], $a = [Va, Wa];
+[Ya.poly].concat(Ya.furos).forEach(function (ib) { ib.forEach(function (jb, kb) { var lb = L(Za, _a, jb, ib[(kb + 1) % ib.length]); if (lb != null) $a.push(Va + lb); }); });
+Xa.forEach(function (ib) { $a.push(ib[0], ib[1]); });
+$a = $a.filter(function (ib) { return ib >= Va - 1e-9 && ib <= Wa + 1e-9; }).sort(function (ib, jb) { return ib - jb; });
+for (var ab = 0; ab + 1 < $a.length; ab++) {
+var bb = $a[ab], cb = $a[ab + 1]; if (cb - bb < 1e-9) continue;
+var db = (bb + cb) / 2, eb = G(Na, db, Oa);
+if (!y(eb, Ya.poly) || Ya.furos.some(function (ib) { return y(eb, ib); }) || Xa.some(function (ib) { return db > ib[0] && db < ib[1]; })) continue;
+var fb = Ya.lin ? 1e9 : Ya.topo, gb = Math.max(Na.y0, Ya.base), hb = Qa._integrarFace(Ka, bb, cb, fb, gb);
+if (hb > 1e-12) { Ra += hb; Sa.push({ u0: o(bb), u1: o(cb), base: o(gb), topo: o(fb) }); }
 }
 });
-return { area: Ka, trechos: La };
+return { area: Ra, trechos: Sa };
 },
-_integrarFace: function (Da, Ea, Fa, Ga, Ha) {
-var Ia = j(Da.topo), Ja = y(Da), Ka = [Ea, Fa];
-Ia.forEach(function (Pa) {
-[Pa.u0, Pa.u1].forEach(function (Qa) { if (Qa > Ea && Qa < Fa) Ka.push(Qa); });
-if (Math.abs(Pa.b) > 1e-12) [(Ga - Pa.a) / Pa.b, (Ha - Pa.a) / Pa.b].forEach(function (Qa) { if (Qa > Ea && Qa < Fa) Ka.push(Qa); });
+_integrarFace: function (Ka, La, Ma, Na, Oa) {
+var Pa = q(Ka.topo), Qa = F(Ka), Ra = [La, Ma];
+Pa.forEach(function (Wa) {
+[Wa.u0, Wa.u1].forEach(function (Xa) { if (Xa > La && Xa < Ma) Ra.push(Xa); });
+if (Math.abs(Wa.b) > 1e-12) [(Na - Wa.a) / Wa.b, (Oa - Wa.a) / Wa.b].forEach(function (Xa) { if (Xa > La && Xa < Ma) Ra.push(Xa); });
 });
-Ka.sort(function (Pa, Qa) { return Pa - Qa; });
-var La = this, Ma = 0;
-function Na(Pa) { return Math.max(0, Math.min(Ia.length ? La.topoEm(Da, Pa) : Ja.y1, Ga) - Ha); }
-for (var Oa = 0; Oa + 1 < Ka.length; Oa++) Ma += (Ka[Oa + 1] - Ka[Oa]) * (Na(Ka[Oa]) + Na(Ka[Oa + 1])) / 2;
-return Ma;
+Ra.sort(function (Wa, Xa) { return Wa - Xa; });
+var Sa = this, Ta = 0;
+function Ua(Wa) { return Math.max(0, Math.min(Pa.length ? Sa.topoEm(Ka, Wa) : Qa.y1, Na) - Oa); }
+for (var Va = 0; Va + 1 < Ra.length; Va++) Ta += (Ra[Va + 1] - Ra[Va]) * (Ua(Ra[Va]) + Ua(Ra[Va + 1])) / 2;
+return Ta;
 },
-_topoLajeCortado: function (Da, Ea, Fa) {
-var Ga = y(Da).y1, Ha = 0;
-Ea.pecas.forEach(function (Ia) {
-Fa.pecas.forEach(function (Ja) {
-if (!(Ja.base < Ga - 1e-6)) return;
-var Ka = J(Ia.poly, Ja.poly);
-if (Ja.lin) {
-if (Math.abs(Ja.lin.b) < 1e-12) { if (Ja.lin.a < Ga - 1e-6) return; }
+_topoLajeCortado: function (Ka, La, Ma) {
+var Na = F(Ka).y1, Oa = 0;
+La.pecas.forEach(function (Pa) {
+Ma.pecas.forEach(function (Qa) {
+if (!(Qa.base < Na - 1e-6)) return;
+var Ra = Q(Pa.poly, Qa.poly);
+if (Qa.lin) {
+if (Math.abs(Qa.lin.b) < 1e-12) { if (Qa.lin.a < Na - 1e-6) return; }
 else {
-var La = Ja.lin.f, Ma = [La.co, -La.si], Na = La.co * La.cx - La.si * La.cz, Oa = (Ga - Ja.lin.a) / Ja.lin.b;
-Ka = Ka.map(function (Qa) { return Ja.lin.b > 0 ? H(Qa, [-Ma[0], -Ma[1]], -(Oa + Na)) : H(Qa, Ma, Oa + Na); }).filter(function (Qa) { return Qa.length; });
+var Sa = Qa.lin.f, Ta = [Sa.co, -Sa.si], Ua = Sa.co * Sa.cx - Sa.si * Sa.cz, Va = (Na - Qa.lin.a) / Qa.lin.b;
+Ra = Ra.map(function (Xa) { return Qa.lin.b > 0 ? O(Xa, [-Ta[0], -Ta[1]], -(Va + Ua)) : O(Xa, Ta, Va + Ua); }).filter(function (Xa) { return Xa.length; });
 }
-} else if (Ja.topo < Ga - 1e-6) return;
-var Pa = K(Ka).A;
-Ia.furos.concat(Ja.furos).forEach(function (Qa) { Ka.forEach(function (Ra) { Pa -= K(J(Ra, Qa)).A; }); });
-Ha += Math.max(0, Pa);
+} else if (Qa.topo < Na - 1e-6) return;
+var Wa = R(Ra).A;
+Pa.furos.concat(Qa.furos).forEach(function (Xa) { Ra.forEach(function (Ya) { Wa -= R(Q(Ya, Xa)).A; }); });
+Oa += Math.max(0, Wa);
 });
 });
-return Ha;
+return Oa;
 },
-descontarUnioes: function (Da) {
-var Ea = j(Da && Da.caixas), Fa = {}, Ga = {}, Ha = this, Ia = {}, Ja = [];
-Ea.forEach(function (Ka, La) { if (Ka && Ka.id != null) { Fa[String(Ka.id)] = Ka; Ga[String(Ka.id)] = La; } });
-Ea.forEach(function (Ka) {
-if (!Ka || !Ka.geoUnioes) return;
-Object.keys(Ka.geoUnioes).forEach(function (La) {
-var Ma = Fa[La]; if (!Ma) return;
-var Na = [String(Ka.id), La].sort().join("|"); if (Ia[Na]) return; Ia[Na] = 1;
-Ja.push(Ga[String(Ka.id)] <= Ga[La] ? [Ka, Ma] : [Ma, Ka]);
+descontarUnioes: function (Ka) {
+var La = q(Ka && Ka.caixas), Ma = {}, Na = {}, Oa = this, Pa = {}, Qa = [];
+La.forEach(function (Ra, Sa) { if (Ra && Ra.id != null) { Ma[String(Ra.id)] = Ra; Na[String(Ra.id)] = Sa; } });
+La.forEach(function (Ra) {
+if (!Ra || !Ra.geoUnioes) return;
+Object.keys(Ra.geoUnioes).forEach(function (Sa) {
+var Ta = Ma[Sa]; if (!Ta) return;
+var Ua = [String(Ra.id), Sa].sort().join("|"); if (Pa[Ua]) return; Pa[Ua] = 1;
+Qa.push(Na[String(Ra.id)] <= Na[Sa] ? [Ra, Ta] : [Ta, Ra]);
 });
 });
-Ja.forEach(function (Ka) {
-var La = Ka[0], Ma = Ka[1];
-if (La.tipo === "parede" && Ma.tipo === "parede") return;
-var Na = Ha.geoUniao(La, Ma), Oa = Ha.parParedeLaje(La, Ma), Pa = Na.unida != null ? Na.unida : Oa;
-if (!Pa || (Oa && !Na.inverter)) return;
-var Qa = Ha.quemCorta(La.tipo, Ma.tipo, Na.inverter, true) === "a" ? La : Ma, Ra = Qa === La ? Ma : La;
-var Sa = Ha.solidoUniao(Ra), Ta = Ha.solidoUniao(Qa);
-if (!Sa.ok || !Ta.ok) { [La, Ma].forEach(function (fb) { (fb.avisosUniao = fb.avisosUniao || []).push("Unida a " + (fb === La ? Ma.id : La.id) + ": " + (Sa.ok ? Ta.motivo : Sa.motivo)); }); return; }
-var Ua = Ha.volumeComum(Sa, Ta);
-if (!(Ua > 1e-9)) { (Ra.uniaoGeo = Ra.uniaoGeo || []).push({ com: Qa.id, corta: false, volume: 0 }); (Qa.uniaoGeo = Qa.uniaoGeo || []).push({ com: Ra.id, corta: true, volume: 0 }); return; }
-var Va = Ra._exato || null, Wa = Va && f(Va.volume) ? Va.volume : b(Ra.volume, 0), Xa = Math.max(0, Wa - Ua);
-if (Ra.tipo === "parede") {
-var Ya = b(Ra.espessura, 0), Za = { fora: 0, dentro: 0 }, _a = [];
-[-1, 1].forEach(function (fb) {
-var gb = (fb > 0) !== !!Ra.inverterFaces ? "dentro" : "fora", hb = Ha.faceCortada(Ra, fb, Ta);
-Za[gb] += hb.area; hb.trechos.forEach(function (ib) { ib.face = gb; _a.push(ib); });
+Qa.forEach(function (Ra) {
+var Sa = Ra[0], Ta = Ra[1];
+if (Sa.tipo === "parede" && Ta.tipo === "parede") return;
+var Ua = Oa.geoUniao(Sa, Ta), Va = Oa.parParedeLaje(Sa, Ta), Wa = Ua.unida != null ? Ua.unida : Va;
+if (!Wa || (Va && !Ua.inverter)) return;
+var Xa = Oa.quemCorta(Sa.tipo, Ta.tipo, Ua.inverter, true) === "a" ? Sa : Ta, Ya = Xa === Sa ? Ta : Sa;
+var Za = Oa.solidoUniao(Ya), _a = Oa.solidoUniao(Xa);
+if (!Za.ok || !_a.ok) { [Sa, Ta].forEach(function (mb) { (mb.avisosUniao = mb.avisosUniao || []).push("Unida a " + (mb === Sa ? Ta.id : Sa.id) + ": " + (Za.ok ? _a.motivo : Za.motivo)); }); return; }
+var $a = Oa.volumeComum(Za, _a);
+if (!($a > 1e-9)) { (Ya.uniaoGeo = Ya.uniaoGeo || []).push({ com: Xa.id, corta: false, volume: 0 }); (Xa.uniaoGeo = Xa.uniaoGeo || []).push({ com: Ya.id, corta: true, volume: 0 }); return; }
+var ab = Ya._exato || null, bb = ab && m(ab.volume) ? ab.volume : b(Ya.volume, 0), cb = Math.max(0, bb - $a);
+if (Ya.tipo === "parede") {
+var db = b(Ya.espessura, 0), eb = { fora: 0, dentro: 0 }, fb = [];
+[-1, 1].forEach(function (mb) {
+var nb = (mb > 0) !== !!Ya.inverterFaces ? "dentro" : "fora", ob = Oa.faceCortada(Ya, mb, _a);
+eb[nb] += ob.area; ob.trechos.forEach(function (pb) { pb.face = nb; fb.push(pb); });
 });
-var $a = Va && Va.faces ? Va.faces : (Ra.faces || { fora: 0, dentro: 0 });
-var ab = Math.max(0, b($a.fora, 0) - Za.fora), bb = Math.max(0, b($a.dentro, 0) - Za.dentro);
-Ra.volume = g(Xa); Ra.area = g(Ya > 0 ? Xa / Ya : 0);
-if (Ra.faces) Ra.faces = { fora: g(ab), dentro: g(bb) };
-(Ra.cortesFace = Ra.cortesFace || []).push({ com: Qa.id, fora: h(Za.fora), dentro: h(Za.dentro), trechos: _a });
-if (Va) { Va.volume = Xa; Va.area = Ya > 0 ? Xa / Ya : 0; if (Va.faces) Va.faces = { fora: ab, dentro: bb }; } else i(Ra, { volume: Xa, area: Ya > 0 ? Xa / Ya : 0, faces: { fora: ab, dentro: bb } });
-} else if (Ra.tipo === "laje") {
-var cb = Ha._topoLajeCortado(Ra, Sa, Ta), db = Va && f(Va.area) ? Va.area : b(Ra.area, 0), eb = Math.max(0, db - cb);
-Ra.volume = g(Xa); Ra.area = g(eb);
-if (Va) { Va.volume = Xa; Va.area = eb; } else i(Ra, { volume: Xa, area: eb });
+var gb = ab && ab.faces ? ab.faces : (Ya.faces || { fora: 0, dentro: 0 });
+var hb = Math.max(0, b(gb.fora, 0) - eb.fora), ib = Math.max(0, b(gb.dentro, 0) - eb.dentro);
+Ya.volume = n(cb); Ya.area = n(db > 0 ? cb / db : 0);
+if (Ya.faces) Ya.faces = { fora: n(hb), dentro: n(ib) };
+(Ya.cortesFace = Ya.cortesFace || []).push({ com: Xa.id, fora: o(eb.fora), dentro: o(eb.dentro), trechos: fb });
+if (ab) { ab.volume = cb; ab.area = db > 0 ? cb / db : 0; if (ab.faces) ab.faces = { fora: hb, dentro: ib }; } else p(Ya, { volume: cb, area: db > 0 ? cb / db : 0, faces: { fora: hb, dentro: ib } });
+} else if (Ya.tipo === "laje") {
+var jb = Oa._topoLajeCortado(Ya, Za, _a), kb = ab && m(ab.area) ? ab.area : b(Ya.area, 0), lb = Math.max(0, kb - jb);
+Ya.volume = n(cb); Ya.area = n(lb);
+if (ab) { ab.volume = cb; ab.area = lb; } else p(Ya, { volume: cb, area: lb });
 } else {
-Ra.volume = h(Xa);
-if (Va) Va.volume = Xa; else i(Ra, { volume: Xa });
-if (Ra.massa != null && T[Ra.material] && T[Ra.material].rho) { Ra.massa = g(Xa * T[Ra.material].rho); if (Va) Va.massa = Xa * T[Ra.material].rho; }
+Ya.volume = o(cb);
+if (ab) ab.volume = cb; else p(Ya, { volume: cb });
+if (Ya.massa != null && _[Ya.material] && _[Ya.material].rho) { Ya.massa = n(cb * _[Ya.material].rho); if (ab) ab.massa = cb * _[Ya.material].rho; }
 }
-(Ra.uniaoGeo = Ra.uniaoGeo || []).push({ com: Qa.id, corta: false, volume: h(Ua) });
-(Qa.uniaoGeo = Qa.uniaoGeo || []).push({ com: Ra.id, corta: true, volume: h(Ua) });
+(Ya.uniaoGeo = Ya.uniaoGeo || []).push({ com: Xa.id, corta: false, volume: o($a) });
+(Xa.uniaoGeo = Xa.uniaoGeo || []).push({ com: Ya.id, corta: true, volume: o($a) });
 });
-return Da;
+return Ka;
 }
 };
-a.BimArq = Ca;
-if (typeof module !== "undefined" && module.exports) module.exports = Ca;
+a.BimArq = Ja;
+if (typeof module !== "undefined" && module.exports) module.exports = Ja;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

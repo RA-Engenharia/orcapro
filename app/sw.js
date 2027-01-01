@@ -1,5 +1,5 @@
-/*RA:db9191105f6d5c45cb53cac9ada55231:13b6b7074543d6f54313bd2651d6df2a*/
-var CACHE = 'orcapro-app-v1.2.685';
+/*RA:84511a3f11d0144d166e458ea3579e21:ab532a13a8000d36cbb23d3f4f63db2d*/
+var CACHE = 'orcapro-app-v1.2.686';
 self.addEventListener('message', function (a) {
 if (a && a.data && a.data.tipo === 'orcapro:aplicar') self.skipWaiting();
 });

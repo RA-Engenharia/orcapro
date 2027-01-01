@@ -1,4 +1,4 @@
-/*RA:24cfe0a2c856db992497364f6eea1697:4fc55f52f5defdc46b78911c737d59fb*/
+/*RA:5c812e105358b9f72e11481ced2dbfbe:cc2954cd9ef59ecb99895238a61bb9e0*/
 (function (a) {
 "use strict";
 function b(f) {
@@ -368,6 +368,7 @@ espessuraFora: c(w),
 espessura: c(u + v + w),
 espessuraM: d((u + v + w) / 1000),
 wf: n,
+fech: (f.fech || (g && g.fech)) ? JSON.parse(JSON.stringify(f.fech || g.fech)) : null,
 nota: (g && g.nota) || "",
 interna: f.interna != null ? !!f.interna : !!(g && g.interna)
 };

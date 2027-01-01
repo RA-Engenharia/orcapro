@@ -1,4 +1,4 @@
-/*RA:3bc0ae2d7788ed2acb572961a3eaa772:d868c2a468a766efdfa2db75918854f1*/
+/*RA:a0fd89af0be379eef70288d16b1b025a:3f493b267b14ae19e5cdc4b088144baf*/
 (function (a) {
 "use strict";
 function b(Ea, Fa) {
@@ -229,7 +229,7 @@ return { pecas: Ya, volume: Za, faces: { fora: ub ? $a : _a, dentro: ub ? _a : $
 }
 function X(Ea, Fa) {
 var Ga = F(Ea); if (!Ga.ok) return [];
-var Ha = Ga.y0, Ia = Ga.y1, Ja = !!Ea.anexarTopo, Ka = Ga.L, La = [];
+var Ha = Ga.y0, Ia = Ga.y1, Ja = !!Ea.anexarTopo || !!(Ea.tipoParede && Ea.tipoParede.fech && Ea.tipoParede.fech.topo !== "altura"), Ka = Ga.L, La = [];
 var Ma = Math.min(2 * Ga.t + 0.5, Math.max(0, (Math.PI * Ga.R - Ka / 2) * 0.9)), Na = -Ka / 2 - Ma, Oa = Ka / 2 + Ma, Pa = [Na, Oa];
 h(Fa).forEach(function (ab) {
 h(ab.bordas).forEach(function (bb) {

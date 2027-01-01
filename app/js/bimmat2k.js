@@ -1,4 +1,4 @@
-/*RA:7c598ae19909c2b5d02eb4c71bea49fc:09a3b9fd9d939d42cdda8a78ecdf4925*/
+/*RA:86619369afc7c5aa7e54e1b195378953:0acdea5733f4cb3b3e61441137708a9f*/
 export const TETO_MB = { leve: 0, alta: 320, ultra: 640 };
 export const PASSOS_POM = { leve: 0, alta: 8, ultra: 12 };
 export const POM_DIST = { d0: 3.5, d1: 9 };
@@ -29,8 +29,8 @@ tijolo_macico_colonial_palha: ['alvenaria', 0.010], tijolinho_laranja: ['alvenar
 bloco_ceramico_furado: ['alvenaria', 0.008], bloco_concreto: ['alvenaria', 0.007],
 pedra_moledo_clara: ['pedra', 0.018], pedra_rachao: ['pedra', 0.030],
 pedra_sao_tome: ['pedra', 0, { aniso: 1 }], granito_cinza: ['pedra', 0, { aniso: 1 }], marmore_branco: ['pedra', 0, { aniso: 1 }],
-madeira_tabua_vertical_avela: ['madeira'], madeira_angelim_pedra: ['madeira'], pvc_amadeirado_caramelo: ['madeira', 0, { veio: 1 }],
-forro_madeira_lambri: ['madeira'], madeira_escura_imbuia: ['madeira'], madeira_clara_freijo: ['madeira', 0, { veio: 1 }],
+madeira_tabua_vertical_avela: ['madeira'], madeira_angelim_pedra: ['madeira'], pvc_amadeirado_caramelo: ['madeira'],
+forro_madeira_lambri: ['madeira'], madeira_escura_imbuia: ['madeira'], madeira_clara_freijo: ['madeira'],
 madeira_deck: ['madeira', 0, { aniso: 1 }], piso_laminado_claro: ['madeira', 0, { aniso: 1 }], taco_espinha: ['madeira', 0, { aniso: 1 }],
 telha_shingle_marrom: ['cobertura', 0.012], telha_ceramica: ['cobertura', 0.030], telha_colonial: ['cobertura', 0.035],
 telha_fibrocimento: ['cobertura'], telha_metalica: ['cobertura'],
@@ -242,87 +242,84 @@ const { Fn:h, If:i, Loop:j, Break:k, uv:l, vec2:m, vec3:n, float:o, mix:p, clamp
 const { m:J, p:K, perfil:L, res:M, lt:N } = f;
 const O = g.escala > 0 ? g.escala : 1, P = g.asp > 0 ? g.asp : 1;
 const Q = f.veg ? m(1, 1) : m(1 / O, 1 / (O * P));
-const R = (la, ma, na) => {
-let oa = E(M[la]).sample(ma);
-if (na) oa = oa.grad(na[0], na[1]);
-f.nos[la].push(oa);
-return oa;
+const R = (ja, ka, la) => {
+let ma = E(M[ja]).sample(ka);
+if (la) ma = ma.grad(la[0], la[1]);
+f.nos[ja].push(ma);
+return ma;
 };
 const S = this.passos, T = L.prof, U = POM_DIST.d0, V = POM_DIST.d1;
 const W = f.uPom, X = f.uAo, Y = f.uAoK;
 const Z = N.modo === 'luma', _ = Z && L.cat === 'madeira' && N.neutra;
 const $ = l().mul(Q);
-const aa = L.veio ? C.y.abs().lessThan(0.5) : null;
-const ba = aa ? I(aa, m($.y, $.x), $) : $;
-const ca = h(() => {
-const la = ba.toVar('m2kUV');
-const ma = x(la).toVar('m2kDx'), na = y(la).toVar('m2kDy');
-const oa = v(D).toVar('m2kVd');
-const pa = z(A).toVar('m2kDist');
-const qa = o(1).sub(u(U, V, pa)).mul(W).toVar('m2kFade');
-const ra = la.toVar('m2kOut');
-i(qa.greaterThan(0.02).and(oa.z.greaterThan(0.05)), () => {
-const sa = (Da) => R('orm', Da, [ma, na]).b;
-const ta = oa.xy.div(w(oa.z, 0.22)).mul(T).mul(qa).mul(Q);
-const ua = ta.div(S), va = 1 / S;
-const wa = la.toVar('m2kCur'), xa = o(0).toVar('m2kCurD');
-const ya = o(1).sub(sa(wa)).toVar('m2kH');
+const aa = h(() => {
+const ja = $.toVar('m2kUV');
+const ka = x(ja).toVar('m2kDx'), la = y(ja).toVar('m2kDy');
+const ma = v(D).toVar('m2kVd');
+const na = z(A).toVar('m2kDist');
+const oa = o(1).sub(u(U, V, na)).mul(W).toVar('m2kFade');
+const pa = ja.toVar('m2kOut');
+i(oa.greaterThan(0.02).and(ma.z.greaterThan(0.05)), () => {
+const qa = (Ba) => R('orm', Ba, [ka, la]).b;
+const ra = ma.xy.div(w(ma.z, 0.22)).mul(T).mul(oa).mul(Q);
+const sa = ra.div(S), ta = 1 / S;
+const ua = ja.toVar('m2kCur'), va = o(0).toVar('m2kCurD');
+const wa = o(1).sub(qa(ua)).toVar('m2kH');
 j(S, () => {
-i(xa.greaterThanEqual(ya), () => { k(); });
-wa.subAssign(ua);
-ya.assign(o(1).sub(sa(wa)));
-xa.addAssign(va);
+i(va.greaterThanEqual(wa), () => { k(); });
+ua.subAssign(sa);
+wa.assign(o(1).sub(qa(ua)));
+va.addAssign(ta);
 });
-const za = wa.add(ua);
-const Aa = ya.sub(xa);
-const Ba = o(1).sub(sa(za)).sub(xa.sub(va));
-const Ca = q(Aa.div(Aa.sub(Ba).sub(1e-5)), 0, 1);
-ra.assign(p(wa, za, Ca));
+const xa = ua.add(sa);
+const ya = wa.sub(va);
+const za = o(1).sub(qa(xa)).sub(va.sub(ta));
+const Aa = q(ya.div(ya.sub(za).sub(1e-5)), 0, 1);
+pa.assign(p(ua, xa, Aa));
 });
-return ra;
+return pa;
 });
-const da = f.pom ? ca().toVar('m2kUVP') : ba;
-const ea = x(ba), fa = y(ba);
-const ga = Z ? n(N.k[0], N.k[1], N.k[2]) : n(J.color.r, J.color.g, J.color.b);
-const ha = (la) => {
-if (!Z) return la;
-const ma = H(la, n(0.2126, 0.7152, 0.0722));
-const na = _ ? p(o(N.lumM), ma, 0.25) : ma;
-return n(na, na, na);
+const ba = f.pom ? aa().toVar('m2kUVP') : $;
+const ca = x($), da = y($);
+const ea = Z ? n(N.k[0], N.k[1], N.k[2]) : n(J.color.r, J.color.g, J.color.b);
+const fa = (ja) => {
+if (!Z) return ja;
+const ka = H(ja, n(0.2126, 0.7152, 0.0722));
+const la = _ ? p(o(N.lumM), ka, 0.25) : ka;
+return n(la, la, la);
 };
-let ia;
+let ga;
 if (f.veg) {
-const la = G(B.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
-const ma = G(B.xz.mul(0.35), 2, 2.0, 0.5).mul(0.5).add(0.5);
-ia = ha(R('cor', da, [ea, fa]).rgb).mul(ga).mul(p(0.72, 1.2, la)).mul(p(0.9, 1.08, ma));
+const ja = G(B.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
+const ka = G(B.xz.mul(0.35), 2, 2.0, 0.5).mul(0.5).add(0.5);
+ga = fa(R('cor', ba, [ca, da]).rgb).mul(ea).mul(p(0.72, 1.2, ja)).mul(p(0.9, 1.08, ka));
 } else {
-let la;
-const ma = G(B.mul(1 / L.esc), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
+let ja;
+const ka = G(B.mul(1 / L.esc), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
 if (L.mist) {
-const ra = ma.mul(16.0), sa = r(ra), ta = s(ra);
-const ua = t(m(3.0, 7.0).mul(sa)), va = t(m(3.0, 7.0).mul(sa.add(1.0)));
-const wa = R('cor', da.add(ua), [ea, fa]).rgb, xa = R('cor', da.add(va), [ea, fa]).rgb;
-const ya = u(0.2, 0.8, ta.sub(H(wa.sub(xa), n(0.1, 0.1, 0.1))));
-la = p(wa, xa, ya);
-} else la = R('cor', da, [ea, fa]).rgb;
-la = ha(la);
-const na = G(B.mul(1 / (L.esc * 0.37)).add(n(17.3, 5.1, 9.7)), 2, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
-const oa = _ ? 0.3 : 1;
-const pa = p(1 - L.lum * oa, 1 + L.lum * oa, ma);
-const qa = na.sub(0.5).mul(2 * L.croma * oa);
-ia = la.mul(ga).mul(pa).mul(n(o(1).add(qa), 1, o(1).sub(qa)));
+const pa = ka.mul(16.0), qa = r(pa), ra = s(pa);
+const sa = t(m(3.0, 7.0).mul(qa)), ta = t(m(3.0, 7.0).mul(qa.add(1.0)));
+const ua = R('cor', ba.add(sa), [ca, da]).rgb, va = R('cor', ba.add(ta), [ca, da]).rgb;
+const wa = u(0.2, 0.8, ra.sub(H(ua.sub(va), n(0.1, 0.1, 0.1))));
+ja = p(ua, va, wa);
+} else ja = R('cor', ba, [ca, da]).rgb;
+ja = fa(ja);
+const la = G(B.mul(1 / (L.esc * 0.37)).add(n(17.3, 5.1, 9.7)), 2, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
+const ma = _ ? 0.3 : 1;
+const na = p(1 - L.lum * ma, 1 + L.lum * ma, ka);
+const oa = la.sub(0.5).mul(2 * L.croma * ma);
+ga = ja.mul(ea).mul(na).mul(n(o(1).add(oa), 1, o(1).sub(oa)));
 }
-J.colorNode = ia;
+J.colorNode = ga;
 if (f.comNormal) {
-let la = R('normal', da, [ea, fa]).rgb;
-if (aa) la = I(aa, n(la.y, la.x, la.z), la);
-const ma = K.relevo * (_ ? 0.3 : 1);
-J.normalNode = F(la, m(ma, ma));
+const ja = R('normal', ba, [ca, da]).rgb;
+const ka = K.relevo * (_ ? 0.3 : 1);
+J.normalNode = F(ja, m(ka, ka));
 }
-const ja = R('orm', da, [ea, fa]);
-J.roughnessNode = o(K.rugosidade * (_ ? 0.75 : 1)).mul(ja.g);
-const ka = q(ja.r.mul(Y), 0, 1);
-J.aoNode = p(o(1), ka, X.mul(L.ao));
+const ha = R('orm', ba, [ca, da]);
+J.roughnessNode = o(K.rugosidade * (_ ? 0.75 : 1)).mul(ha.g);
+const ia = q(ha.r.mul(Y), 0, 1);
+J.aoNode = p(o(1), ia, X.mul(L.ao));
 if (this.anisoEsp && L.aniEsp > 0 && K.metalicidade > 0.5) {
 J.anisotropy = L.aniEsp; J.anisotropyRotation = 0;
 J.userData.mat2kAniso = true; this.nAniso++;
@@ -332,12 +329,20 @@ tangentes(f) {
 try {
 if (!d || !f || f.getAttribute('tangent')) return;
 const g = f.getAttribute('normal'); if (!g) return;
-const h = g.count, i = new Float32Array(h * 4);
-for (let j = 0; j < h; j++) {
-const k = g.getX(j), l = g.getZ(j), m = Math.sqrt(k * k + l * l);
-if (m < 0.05) { i[j * 4] = 1; i[j * 4 + 1] = 0; i[j * 4 + 2] = 0; }
-else { i[j * 4] = l / m; i[j * 4 + 1] = 0; i[j * 4 + 2] = -k / m; }
-i[j * 4 + 3] = 1;
+const h = g.count, i = new Float32Array(h * 4), j = f.getAttribute('position'), k = f.getAttribute('uv'), l = f.index, m = new Uint8Array(h);
+for (let n = 0, o = k ? (l ? l.count : h) / 3 : 0; n < o; n++) {
+const p = [0, 1, 2].map((y) => (l ? l.getX(n * 3 + y) : n * 3 + y)), [q, r, s] = p;
+const t = k.getY(r) - k.getY(q), u = k.getY(s) - k.getY(q), v = (k.getX(r) - k.getX(q)) * u - (k.getX(s) - k.getX(q)) * t;
+if (Math.abs(v) < 1e-12) continue;
+const w = ['getX', 'getY', 'getZ'].map((y) => ((j[y](r) - j[y](q)) * u - (j[y](s) - j[y](q)) * t) / v), x = Math.hypot(w[0], w[1], w[2]);
+if (x > 1e-9) p.forEach((y) => { if (m[y]) return; m[y] = 1; i[y * 4] = w[0] / x; i[y * 4 + 1] = w[1] / x; i[y * 4 + 2] = w[2] / x; i[y * 4 + 3] = 1; });
+}
+for (let n = 0; n < h; n++) {
+if (m[n]) continue;
+const o = g.getX(n), p = g.getZ(n), q = Math.sqrt(o * o + p * p);
+if (q < 0.05) { i[n * 4] = 1; i[n * 4 + 1] = 0; i[n * 4 + 2] = 0; }
+else { i[n * 4] = p / q; i[n * 4 + 1] = 0; i[n * 4 + 2] = -o / q; }
+i[n * 4 + 3] = 1;
 }
 f.setAttribute('tangent', new d.BufferAttribute(i, 4));
 } catch (g) { }

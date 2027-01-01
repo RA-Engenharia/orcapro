@@ -1,4 +1,4 @@
-/*RA:665f47f31e9bdc9f13590dbed161c3bb:aa2b6b6316e8a4a47b349366bcce6e27*/
+/*RA:09ef7dc3a360567e4a2c601bd9491355:7d55bc59b7db73f7c6aede93bb49d80c*/
 (function (a) {
 "use strict";
 function b() { return a.BIM; }
@@ -385,7 +385,8 @@ v.push({ id: "b2f:anexarTopo", rotulo: "Anexar topo à laje/cobertura", tipo: "s
 v.push({ id: "b2f:unir", rotulo: "Unir nos cantos (L, T, X)", tipo: "sim-nao", valor: j.unir !== false });
 v.push({ id: "b2f:juntaCanto", rotulo: "Canto em L", tipo: "lista", valor: j.juntaCanto === "esquadria" ? "esquadria" : "topo", opcoes: o });
 u.push({ nome: "Parede", params: v });
-if (x) u.push({ nome: "Camadas (de fora para dentro)", params: x.camadas.map(function (G, H) { return g("b2f:cam" + H, G.rotulo + " · " + G.face, e(G.e * 1000, 0) + " mm"); }) });
+if (x && x.fech && a.BimFechamento) u.push({ nome: "Fechamento de fachada", params: [g("b2f:fe", "Peças", a.BimFechamento.descricao(x.fech)), g("b2f:feTopo", "Topo", "sobe sozinho até o fundo da laje ou da viga")] });
+else if (x) u.push({ nome: "Camadas (de fora para dentro)", params: x.camadas.map(function (G, H) { return g("b2f:cam" + H, G.rotulo + " · " + G.face, e(G.e * 1000, 0) + " mm"); }) });
 } else if (r === "laje" || r === "furo") {
 if (r === "laje") v.push({ id: "b2f:tipoLaje", rotulo: "Tipo de laje", tipo: "lista", valor: j.tipoLajeId, opcoes: t.TIPOS_LAJE.map(function (G) { return { id: G.id, rotulo: G.rotulo }; }) });
 v.push({ id: "b2f:lajeModo", rotulo: "Desenho", tipo: "lista", valor: j.lajeModo, opcoes: [{ id: "contorno", rotulo: "Contorno (clique os cantos)" }, { id: "retangulo", rotulo: "Retângulo (dois cantos)" }].concat(r === "laje" && a.BimContornoUI ? a.BimContornoUI.OPC_MODO : []) });
@@ -502,7 +503,7 @@ if (t.tipo === "parede") {
 try { if (a.ParedeCamadasUI) a.ParedeCamadasUI.aplicarObra(); } catch (F) {}
 w.push({ id: "b2:tipoParede", rotulo: "Tipo", tipo: "lista", valor: t.tipoParede ? t.tipoParede.id : "", opcoes: [{ id: "", rotulo: t.tipoParede ? t.tipoParede.rotulo : "Genérica (sem tipo)" }].concat(a.AlvTipos ? a.AlvTipos.listar().map(function (F) { return { id: F.id, rotulo: F.rotulo, grupo: F.grupo }; }) : []) });
 w.push(g("b2:esp", "Espessura", e(t.espessura * 100, 1) + " cm"));
-w.push({ id: "b2:anexarTopo", rotulo: "Anexar topo", tipo: "sim-nao", valor: !!t.anexarTopo });
+if (!(t.tipoParede && t.tipoParede.fech)) w.push({ id: "b2:anexarTopo", rotulo: "Anexar topo", tipo: "sim-nao", valor: !!t.anexarTopo });
 w.push({ id: "b2:anexarTelhado", rotulo: "Anexar ao telhado", tipo: "lista", valor: t.anexarTelhado === "sim" || t.anexarTelhado === "nao" ? t.anexarTelhado : "auto",
 opcoes: [{ id: "auto", rotulo: "Automático" }, { id: "sim", rotulo: "Sim" }, { id: "nao", rotulo: "Não" }] });
 var z = a.AlvAssentamento3D ? a.AlvAssentamento3D.familiaDe(t, false) : null;
@@ -520,11 +521,12 @@ w.push(g("b2:juntas", "Junções", (t.juntas || []).length ? t.juntas.map(functi
 return F.tipo + " com " + F.com + (F.modo === "esquadria" ? " (meia-esquadria)" : (F.modo === "topo" ? (F.passa ? " (topo, passa)" : " (topo, para na face)") : ""));
 }).join(", ") : "nenhuma"));
 w.push(g("b2:comp", "Comprimento (eixo líquido)", e(y.comprimento) + " m"));
-w.push(g("b2:faces", "Área das faces (fora / dentro)", e(y.areaFora) + " / " + e(y.areaDentro) + " m²"));
+if (y.areaFora != null) w.push(g("b2:faces", "Área das faces (fora / dentro)", e(y.areaFora) + " / " + e(y.areaDentro) + " m²"));
 w.push(g("b2:nivel", "Nível", t.nivelId || "—"));
 x.push({ nome: "Modelador", params: w });
-try { if (a.ParedeCamadasUI) x = x.concat(a.ParedeCamadasUI.secoes(t)); } catch (F) {}
-if (t.tipoParede) x.push({ nome: "Camadas — quantitativo", params: u.camadasDe(t, s.areaVaos).map(function (F, G) { return g("b2:cam" + G, F.rotulo + " · " + F.face, e(F.area) + " m² · " + e(F.volume, 3) + " m³"); }) });
+try { if (a.BimFechamentoUI) x = x.concat(a.BimFechamentoUI.secoes(t, s)); } catch (F) {}
+if (!(t.tipoParede && t.tipoParede.fech)) try { if (a.ParedeCamadasUI) x = x.concat(a.ParedeCamadasUI.secoes(t)); } catch (F) {}
+if (t.tipoParede && !t.tipoParede.fech) x.push({ nome: "Camadas — quantitativo", params: u.camadasDe(t, s.areaVaos).map(function (F, G) { return g("b2:cam" + G, F.rotulo + " · " + F.face, e(F.area) + " m² · " + e(F.volume, 3) + " m³"); }) });
 } else if (t.tipo === "laje") {
 w.push({ id: "b2:tipoLaje", rotulo: "Tipo de laje", tipo: "lista", valor: t.tipoLaje ? t.tipoLaje.id : "", opcoes: [{ id: "", rotulo: t.tipoLaje ? t.tipoLaje.rotulo : "—" }].concat(u.TIPOS_LAJE.map(function (F) { return { id: F.id, rotulo: F.rotulo }; })) });
 w.push(g("b2:area", "Área líquida", e(t.area) + " m²" + (t.areaFuros ? " (furos " + e(t.areaFuros) + " m²)" : "")));
@@ -579,7 +581,8 @@ if (x.nome === "Restrições") return;
 var v = u.length ? [{ nome: "Modelador (OrçaPRO)", params: u }] : [];
 try {
 var w = this._peca(r && r.uid);
-if (w && w.c.tipo === "parede" && a.ParedeCamadasUI) { a.ParedeCamadasUI.aplicarObra(); v = v.concat(a.ParedeCamadasUI.secoes(w.c)); }
+if (w && w.c.tipo === "parede" && a.BimFechamentoUI) v = v.concat(a.BimFechamentoUI.secoes(w.c, w));
+if (w && w.c.tipo === "parede" && a.ParedeCamadasUI && !(w.c.tipoParede && w.c.tipoParede.fech)) { a.ParedeCamadasUI.aplicarObra(); v = v.concat(a.ParedeCamadasUI.secoes(w.c)); }
 } catch (x) {}
 return v;
 },
@@ -592,30 +595,34 @@ if (!a.BimVinculos) return false;
 var z = a.BimVinculos.opPonta(u.estado, v.id, w.slice(5), !t);
 return z.op && b().editarLote ? b().editarLote({ op: "lote", id: "vp" + Date.now().toString(36), origem: "vinculos", pedido: "Vínculo da ponta", ops: [z.op] }) : false;
 }
+if (w.indexOf("fe:") === 0) {
+var A = a.BimFechamentoUI ? a.BimFechamentoUI.campos(v, w.slice(3), t) : null;
+return A ? b().b2Op({ op: "ajustar", id: v.id, campos: A }) : false;
+}
 if (w.indexOf("pc:") === 0) {
 if (!a.ParedeCamadasUI) return false;
-var A = a.ParedeCamadasUI.campos(v, s, t);
-if (!A) return false;
-if (A.soObra) return true;
-return b().b2Op({ op: "ajustar", id: v.id, campos: A });
+var B = a.ParedeCamadasUI.campos(v, s, t);
+if (!B) return false;
+if (B.soObra) return true;
+return b().b2Op({ op: "ajustar", id: v.id, campos: B });
 }
 if (w === "anexarTopo" || w === "unir" || w === "inverterFaces") { x = {}; x[w] = !!t; }
 else if (w === "anexarTelhado") x = { anexarTelhado: t === "sim" || t === "nao" ? t : null };
 else if (w === "blocosPlanta") x = { blocosPlanta: t === "sim" || t === "nao" ? t : null };
 else if (w === "juntaCanto") x = { juntaCanto: t === "esquadria" ? "esquadria" : "topo" };
 else if (w === "tipoParede" && a.AlvTipos && a.AlvTipos.TIPOS[t]) x = { tipoParede: c().tipoParede(a.AlvTipos.tipo(t)) };
-else if (w === "tipoLaje") { var B = c().TIPOS_LAJE.filter(function (H) { return H.id === t; })[0]; if (B) x = { tipoLaje: B }; }
-else if (w.indexOf("pf:") === 0) { var C = this._mudarPerfil(v.perfil, v.material, w.slice(3), t); if (C) x = { perfil: C.perfil, material: C.material }; }
-else if (w.indexOf("rs:") === 0) { var D = this._restrPeca(v, w.slice(3), t); if (D) x = { restricoes: D }; }
+else if (w === "tipoLaje") { var C = c().TIPOS_LAJE.filter(function (I) { return I.id === t; })[0]; if (C) x = { tipoLaje: C }; }
+else if (w.indexOf("pf:") === 0) { var D = this._mudarPerfil(v.perfil, v.material, w.slice(3), t); if (D) x = { perfil: D.perfil, material: D.material }; }
+else if (w.indexOf("rs:") === 0) { var E = this._restrPeca(v, w.slice(3), t); if (E) x = { restricoes: E }; }
 else if (w === "esc:desnivel" && v.deslocBase != null && (v.nivelBase != null || v.nivelId != null)) {
-var E = this._restrPeca(v, "alturaNaoConectada", t); if (E) x = { restricoes: E };
+var F = this._restrPeca(v, "alturaNaoConectada", t); if (F) x = { restricoes: F };
 }
 else if (w.indexOf("esc:") === 0) {
-var F = w.slice(4), G = {};
-if (F === "forma" || F === "giro") G[F] = t;
-else if ((F === "emaxCm" || F === "pminCm") && isFinite(y) && y > 0) G[F.slice(0, -2)] = y / 100;
-else if (isFinite(y) && y > 0) G[F] = y; else return false;
-x = { escada: G };
+var G = w.slice(4), H = {};
+if (G === "forma" || G === "giro") H[G] = t;
+else if ((G === "emaxCm" || G === "pminCm") && isFinite(y) && y > 0) H[G.slice(0, -2)] = y / 100;
+else if (isFinite(y) && y > 0) H[G] = y; else return false;
+x = { escada: H };
 }
 else if (w.indexOf("gc:") === 0 && isFinite(y) && y > 0) { x = { guarda: {} }; x.guarda[w.slice(3)] = y; }
 if (!x) return false;

@@ -1,4 +1,4 @@
-/*RA:10894e52d93e6066812e583793a1697a:5e5438d5a86a0364b8bf785815a46a15*/
+/*RA:bcef5d7220b084a5a216e38be30b2485:e4bde7a5a3a8655cdc13ebca2397c08a*/
 (function (a) {
 "use strict";
 function b(E) { var F = Number(E); return isFinite(F) ? F : 0; }
@@ -381,26 +381,34 @@ if (ta) ua.memorialExtra = "Peso = massa de cada peça (geometria × 7 850 kg/m�
 V(ua, ia);
 return;
 }
-var va = w(ja);
-if (!va) {
-T.diversos = (T.diversos || 0) + 1;
-var wa = U("diversos|" + ja, { regra: "sem-regra", disc: "diversos", nome: "Elementos " + ja.replace(/^IFC/, ""), medida: "contagem", unidade: "un", termos: null, pendente: true, aviso: "tipo IFC sem regra do agente — identifique o serviço" });
+var va = ia.qto && ia.qto.fechamento;
+if (va) {
+T.alvenaria = (T.alvenaria || 0) + 1;
+var wa = U("fechamento-fachada|" + va.descricao, { regra: "fechamento-fachada", disc: "alvenaria", nome: "Fechamento de fachada: " + va.descricao, medida: "area", unidade: "m²",
+termos: va.termos || null, aviso: va.comp ? null : "sem composição SINAPI que corresponda a este fechamento: cotar com o fornecedor ou montar composição própria" });
 V(wa, ia);
 return;
 }
-var xa = va.disc, ya = va.nome, za = va.termos, Aa = !!va.pendente, Ba = va.aviso || null;
-if (xa === "@disciplina") {
-var Ca = j[va.id] || {};
-var Da = Ca[ia.disciplina];
-if (Da) { xa = Da.disc; ya = Da.nome; za = Da.termos; }
+var xa = w(ja);
+if (!xa) {
+T.diversos = (T.diversos || 0) + 1;
+var ya = U("diversos|" + ja, { regra: "sem-regra", disc: "diversos", nome: "Elementos " + ja.replace(/^IFC/, ""), medida: "contagem", unidade: "un", termos: null, pendente: true, aviso: "tipo IFC sem regra do agente — identifique o serviço" });
+V(ya, ia);
+return;
+}
+var za = xa.disc, Aa = xa.nome, Ba = xa.termos, Ca = !!xa.pendente, Da = xa.aviso || null;
+if (za === "@disciplina") {
+var Ea = j[xa.id] || {};
+var Fa = Ea[ia.disciplina];
+if (Fa) { za = Fa.disc; Aa = Fa.nome; Ba = Fa.termos; }
 else {
-xa = "diversos"; ya = va.nome.replace("@", "") + " (disciplina do modelo indefinida)"; za = null;
-Aa = true; Ba = "elemento MEP em modelo de disciplina \"" + (ia.disciplina || "não definida") + "\" — ajuste a disciplina no painel Modelos (ou identifique o serviço manualmente)";
+za = "diversos"; Aa = xa.nome.replace("@", "") + " (disciplina do modelo indefinida)"; Ba = null;
+Ca = true; Da = "elemento MEP em modelo de disciplina \"" + (ia.disciplina || "não definida") + "\" — ajuste a disciplina no painel Modelos (ou identifique o serviço manualmente)";
 }
 }
-T[xa] = (T[xa] || 0) + 1;
-var Ea = U(va.id + "|" + xa, { regra: va.id, disc: xa, nome: ya, medida: va.medida, unidade: va.unidade, termos: za, pendente: Aa, aviso: Ba, estrut: va.estrut });
-V(Ea, ia);
+T[za] = (T[za] || 0) + 1;
+var Ga = U(xa.id + "|" + za, { regra: xa.id, disc: za, nome: Aa, medida: xa.medida, unidade: xa.unidade, termos: Ba, pendente: Ca, aviso: Da, estrut: xa.estrut });
+V(Ga, ia);
 });
 var W = [];
 Object.keys(S).forEach(function (ia) {

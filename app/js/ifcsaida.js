@@ -1,4 +1,4 @@
-/*RA:3ae496182b020aff98cdc81be38dc75a:3f4075ea311a53918dbbf30e55db42ca*/
+/*RA:937f41b3a074ecea704a7dcd01bec182:94fabcda35e505ba206f01d33018630e*/
 (function (a) {
 "use strict";
 function b(fa, ga) {
@@ -95,7 +95,9 @@ var E = { porta: "IFCDOOR", janela: "IFCWINDOW", pilar: "IFCCOLUMN", viga: "IFCB
 var F = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo" };
 var G = { parede: "Alvenaria", laje: "Laje de concreto", pilar: "Concreto armado", viga: "Concreto armado", cobertura: "Telha cerâmica", escada: "Concreto armado", guarda: "Aço" };
 var H = { "alvenaria": 0xfbfbfb , "laje de concreto": 0xb7b7b4 , "concreto armado": 0xa2a4a3 , "telha cerâmica": 0xa65a3a, "concreto": 0xa9b0b8,
-"madeira": 0xb88a5a, "madeira serrada": 0xb88a5a, "vidro": 0x9fd3f0, "alumínio": 0xc9ced6, "aço": 0x8a8f96, "metal": 0x8a8f96 };
+"madeira": 0xb88a5a, "madeira serrada": 0xb88a5a,
+"madeira mel": 0xac875b, "concreto claro": 0xc2c1bb, "madeira clara": 0xb58a55, "madeira nogueira": 0x6b4a32, "madeira escura": 0x3b2a20, "ceramica terracota": 0xb5623c, "branco": 0xf0f0ee, "alumínio branco": 0xf1f1ee, "alumínio preto": 0x232527, "alumínio bronze": 0x58463a, "argamassa": 0xc4c2bc,
+"vidro": 0x9fd3f0, "alumínio": 0xc9ced6, "aço": 0x8a8f96, "metal": 0x8a8f96 };
 var I = { agua_fria: "DOMESTICCOLDWATER", agua_quente: "DOMESTICHOTWATER", esgoto: "SEWAGE", ventilacao: "VENT", pluvial: "STORMWATER", eletrica: "ELECTRICAL", ar: "AIRCONDITIONING", bandeja: "ELECTRICAL" };
 var J = { ralo_sifonado: "FLOORTRAP", ralo_seco: "FLOORWASTE", caixa_sifonada: "GULLYTRAP", espera_maquina: "BEND", caixa_4x2: "POWER", caixa_4x4: "POWER", caixa_octogonal: "POWER" };
 function K(fa, ga, ha) {
@@ -329,10 +331,10 @@ var na = b("BimCurva", "./bimcurva.js");
 var oa = [], pa = 0, qa = [], ra = {}, sa = [], ta = [], ua = {};
 var va = {};
 var wa = {};
-d(fa && fa.caixas).forEach(function (Qd) { if (Qd && Qd.id != null && Qd.conc && typeof Qd.conc.rotulo === "string" && /A CALCULAR/.test(Qd.conc.rotulo)) wa[String(Qd.id)] = Qd.conc.rotulo; });
-function xa(Qd, Rd) { pa++; oa.push("#" + pa + "=" + Qd + "(" + Rd.join(",") + ");"); return pa; }
+d(fa && fa.caixas).forEach(function (Sd) { if (Sd && Sd.id != null && Sd.conc && typeof Sd.conc.rotulo === "string" && /A CALCULAR/.test(Sd.conc.rotulo)) wa[String(Sd.id)] = Sd.conc.rotulo; });
+function xa(Sd, Td) { pa++; oa.push("#" + pa + "=" + Sd + "(" + Td.join(",") + ");"); return pa; }
 var ya = String(ga.semente || ga.projeto || "orcapro");
-function za(Qd) { return f(p(ya + "|" + Qd)); }
+function za(Sd) { return f(p(ya + "|" + Sd)); }
 var Aa = ga.agora ? new Date(ga.agora) : new Date();
 if (isNaN(Aa.getTime())) Aa = new Date(0);
 var Ba = xa("IFCPERSON", ["$", f(ga.autor || "Usuário OrçaPRO"), "$", "$", "$", "$", "$", "$"]);
@@ -362,1734 +364,1754 @@ var Wa = xa("IFCLOCALPLACEMENT", [k(Ua), k(Ma)]);
 var Xa = xa("IFCBUILDING", [za("edificio"), Ha, f(ga.edificio || ga.projeto || "Edificação"), "$", "$", k(Wa), "$", "$", i("ELEMENT"), "$", "$", "$"]);
 xa("IFCRELAGGREGATES", [za("rel:projeto-site"), Ha, "$", "$", k(Ta), j([k(Va)])]);
 xa("IFCRELAGGREGATES", [za("rel:site-edificio"), Ha, "$", "$", k(Va), j([k(Xa)])]);
-var Ya = d(ga.niveis).filter(function (Qd) { return Qd && isFinite(Number(Qd.elevacao)); })
-.map(function (Qd) { return { nome: String(Qd.nome || "Nível"), elevacao: Number(Qd.elevacao), id: Qd.id }; })
-.sort(function (Qd, Rd) { return Qd.elevacao - Rd.elevacao; });
+var Ya = d(ga.niveis).filter(function (Sd) { return Sd && isFinite(Number(Sd.elevacao)); })
+.map(function (Sd) { return { nome: String(Sd.nome || "Nível"), elevacao: Number(Sd.elevacao), id: Sd.id }; })
+.sort(function (Sd, Td) { return Sd.elevacao - Td.elevacao; });
 if (!Ya.length) Ya = [{ nome: "Térreo", elevacao: 0 }];
-Ya.forEach(function (Qd, Rd) {
-var Sd = xa("IFCCARTESIANPOINT", [l([0, 0, Qd.elevacao])]);
-var Td = xa("IFCAXIS2PLACEMENT3D", [k(Sd), k(Ka), k(La)]);
-Qd.pl = xa("IFCLOCALPLACEMENT", [k(Wa), k(Td)]);
-Qd.ent = xa("IFCBUILDINGSTOREY", [za("nivel:" + (Qd.id || Qd.nome + "@" + Qd.elevacao)), Ha, f(Qd.nome), "$", "$", k(Qd.pl), "$", "$", i("ELEMENT"), g(Qd.elevacao)]);
-Qd.contidos = [];
+Ya.forEach(function (Sd, Td) {
+var Ud = xa("IFCCARTESIANPOINT", [l([0, 0, Sd.elevacao])]);
+var Vd = xa("IFCAXIS2PLACEMENT3D", [k(Ud), k(Ka), k(La)]);
+Sd.pl = xa("IFCLOCALPLACEMENT", [k(Wa), k(Vd)]);
+Sd.ent = xa("IFCBUILDINGSTOREY", [za("nivel:" + (Sd.id || Sd.nome + "@" + Sd.elevacao)), Ha, f(Sd.nome), "$", "$", k(Sd.pl), "$", "$", i("ELEMENT"), g(Sd.elevacao)]);
+Sd.contidos = [];
 });
-xa("IFCRELAGGREGATES", [za("rel:edificio-niveis"), Ha, "$", "$", k(Xa), j(Ya.map(function (Qd) { return k(Qd.ent); }))]);
-function Za(Qd) {
-var Rd = Ya[0];
-Ya.forEach(function (Sd) { if (Sd.elevacao <= Qd + 0.01) Rd = Sd; });
-return Rd;
+xa("IFCRELAGGREGATES", [za("rel:edificio-niveis"), Ha, "$", "$", k(Xa), j(Ya.map(function (Sd) { return k(Sd.ent); }))]);
+function Za(Sd) {
+var Td = Ya[0];
+Ya.forEach(function (Ud) { if (Ud.elevacao <= Sd + 0.01) Td = Ud; });
+return Td;
 }
-function _a(Qd, Rd) {
-if (Qd && Qd.nivelId != null) for (var Sd = 0; Sd < Ya.length; Sd++) if (Ya[Sd].id != null && String(Ya[Sd].id) === String(Qd.nivelId)) return Ya[Sd];
-return Za(Rd);
+function _a(Sd, Td) {
+if (Sd && Sd.nivelId != null) for (var Ud = 0; Ud < Ya.length; Ud++) if (Ya[Ud].id != null && String(Ya[Ud].id) === String(Sd.nivelId)) return Ya[Ud];
+return Za(Td);
 }
-function $a(Qd, Rd) { var Sd = r(Qd); Sd[2] -= Rd.elevacao; return Sd; }
+function $a(Sd, Td) { var Ud = r(Sd); Ud[2] -= Td.elevacao; return Ud; }
 var ab = {};
-function bb(Qd) { Qd = x(Qd); var Rd = g(Qd[0]) + "," + g(Qd[1]) + "," + g(Qd[2]); if (!ab[Rd]) ab[Rd] = xa("IFCDIRECTION", [l(Qd)]); return ab[Rd]; }
-function cb(Qd) { return xa("IFCCARTESIANPOINT", [l(Qd)]); }
-function db(Qd, Rd, Sd) { return xa("IFCAXIS2PLACEMENT3D", [k(cb(Qd)), k(bb(Rd || [0, 0, 1])), k(bb(Sd || [1, 0, 0]))]); }
-function eb(Qd, Rd, Sd, Td) { return xa("IFCLOCALPLACEMENT", [Qd ? k(Qd) : "$", k(db(Rd, Sd, Td))]); }
+function bb(Sd) { Sd = x(Sd); var Td = g(Sd[0]) + "," + g(Sd[1]) + "," + g(Sd[2]); if (!ab[Td]) ab[Td] = xa("IFCDIRECTION", [l(Sd)]); return ab[Td]; }
+function cb(Sd) { return xa("IFCCARTESIANPOINT", [l(Sd)]); }
+function db(Sd, Td, Ud) { return xa("IFCAXIS2PLACEMENT3D", [k(cb(Sd)), k(bb(Td || [0, 0, 1])), k(bb(Ud || [1, 0, 0]))]); }
+function eb(Sd, Td, Ud, Vd) { return xa("IFCLOCALPLACEMENT", [Sd ? k(Sd) : "$", k(db(Td, Ud, Vd))]); }
 var fb = {};
 var gb = ga.materiaisProjeto && ga.materiaisProjeto.porId ? ga.materiaisProjeto : null, hb = null;
-function ib(Qd) { return function (Rd) { hb = gb && Rd && Rd.materialProj ? (gb.porId[String(Rd.materialProj)] || null) : null; try { return Qd.apply(this, arguments); } finally { hb = null; } }; }
-function jb(Qd, Rd) {
-Qd = String(Qd || "Indefinido").trim() || "Indefinido";
-if (fb[Qd]) return fb[Qd];
-var Sd = gb && gb.porNome ? gb.porNome[Qd] : null;
-var Td = Sd ? Sd.cor : (Rd != null ? Rd : Z(Qd));
-var Ud = xa("IFCCOLOURRGB", ["$", g(((Td >> 16) & 255) / 255), g(((Td >> 8) & 255) / 255), g((Td & 255) / 255)]);
-var Vd = /vidro/i.test(Qd);
-var Wd = xa("IFCSURFACESTYLESHADING", [k(Ud), g(Sd ? Sd.transparencia : (Vd ? 0.65 : 0))]);
-var Xd = xa("IFCSURFACESTYLE", [f(Qd), i("BOTH"), j([k(Wd)])]);
-var Yd = xa("IFCMATERIAL", [f(Qd), "$", "$"]);
-var Zd = xa("IFCSTYLEDITEM", ["$", j([k(Xd)]), "$"]);
-var _d = xa("IFCSTYLEDREPRESENTATION", [k(Pa), f("Style"), f("Material"), j([k(Zd)])]);
-xa("IFCMATERIALDEFINITIONREPRESENTATION", ["$", "$", j([k(_d)]), k(Yd)]);
-fb[Qd] = { m: Yd, estilo: Xd, elementos: [] };
-return fb[Qd];
+function ib(Sd) { return function (Td) { hb = gb && Td && Td.materialProj ? (gb.porId[String(Td.materialProj)] || null) : null; try { return Sd.apply(this, arguments); } finally { hb = null; } }; }
+function jb(Sd, Td) {
+Sd = String(Sd || "Indefinido").trim() || "Indefinido";
+if (fb[Sd]) return fb[Sd];
+var Ud = gb && gb.porNome ? gb.porNome[Sd] : null;
+var Vd = Ud ? Ud.cor : (Td != null ? Td : Z(Sd));
+var Wd = xa("IFCCOLOURRGB", ["$", g(((Vd >> 16) & 255) / 255), g(((Vd >> 8) & 255) / 255), g((Vd & 255) / 255)]);
+var Xd = /vidro/i.test(Sd);
+var Yd = xa("IFCSURFACESTYLESHADING", [k(Wd), g(Ud ? Ud.transparencia : (Xd ? 0.65 : 0))]);
+var Zd = xa("IFCSURFACESTYLE", [f(Sd), i("BOTH"), j([k(Yd)])]);
+var _d = xa("IFCMATERIAL", [f(Sd), "$", "$"]);
+var $d = xa("IFCSTYLEDITEM", ["$", j([k(Zd)]), "$"]);
+var ae = xa("IFCSTYLEDREPRESENTATION", [k(Pa), f("Style"), f("Material"), j([k($d)])]);
+xa("IFCMATERIALDEFINITIONREPRESENTATION", ["$", "$", j([k(ae)]), k(_d)]);
+fb[Sd] = { m: _d, estilo: Zd, elementos: [] };
+return fb[Sd];
 }
-function kb(Qd, Rd, Sd) { if (hb) { Rd = hb.nome; Sd = null; } xa("IFCSTYLEDITEM", [k(Qd), j([k(jb(Rd, Sd).estilo)]), "$"]); }
+function kb(Sd, Td, Ud) { if (hb) { Td = hb.nome; Ud = null; } xa("IFCSTYLEDITEM", [k(Sd), j([k(jb(Td, Ud).estilo)]), "$"]); }
 var lb = null, mb = {};
-function nb(Qd, Rd) {
-Qd = String(Qd || "").trim(); if (!Qd) return null;
+function nb(Sd, Td) {
+Sd = String(Sd || "").trim(); if (!Sd) return null;
 if (!lb) lb = xa("IFCCLASSIFICATION", ["$", "$", "$", f("Código de orçamento OrçaPRO"), f("Composição do orçamento (SINAPI ou própria) ligada à peça no OrçaPRO"), "$", "$"]);
-if (!mb[Qd]) mb[Qd] = { r: xa("IFCCLASSIFICATIONREFERENCE", ["$", f(Qd), f(Rd ? Rd + " " + Qd : Qd), k(lb), "$", "$"]), elementos: [] };
-return mb[Qd];
+if (!mb[Sd]) mb[Sd] = { r: xa("IFCCLASSIFICATIONREFERENCE", ["$", f(Sd), f(Td ? Td + " " + Sd : Sd), k(lb), "$", "$"]), elementos: [] };
+return mb[Sd];
 }
-function ob(Qd, Rd) { return xa("IFCRECTANGLEPROFILEDEF", [i("AREA"), "$", k(Na), g(Qd), g(Rd)]); }
+function ob(Sd, Td) { return xa("IFCRECTANGLEPROFILEDEF", [i("AREA"), "$", k(Na), g(Sd), g(Td)]); }
 var pb = {};
-function qb(Qd, Rd, Sd) { var Td = xa("IFCEXTRUDEDAREASOLID", [k(Qd), k(Rd), k(bb([0, 0, 1])), g(Sd)]); pb[Td] = 1; return Td; }
-function rb(Qd, Rd, Sd) {
-if (Rd === "Brep" && Qd.some(function (Ud) { return pb[Ud]; })) Rd = "SolidModel";
-var Td = [xa("IFCSHAPEREPRESENTATION", [k(Pa), f("Body"), f(Rd), j(Qd.map(k))])];
-(Sd || []).forEach(function (Ud) { Td.unshift(Ud); });
-return xa("IFCPRODUCTDEFINITIONSHAPE", ["$", "$", j(Td.map(k))]);
+function qb(Sd, Td, Ud) { var Vd = xa("IFCEXTRUDEDAREASOLID", [k(Sd), k(Td), k(bb([0, 0, 1])), g(Ud)]); pb[Vd] = 1; return Vd; }
+function rb(Sd, Td, Ud) {
+if (Td === "Brep" && Sd.some(function (Wd) { return pb[Wd]; })) Td = "SolidModel";
+var Vd = [xa("IFCSHAPEREPRESENTATION", [k(Pa), f("Body"), f(Td), j(Sd.map(k))])];
+(Ud || []).forEach(function (Wd) { Vd.unshift(Wd); });
+return xa("IFCPRODUCTDEFINITIONSHAPE", ["$", "$", j(Vd.map(k))]);
 }
-function sb(Qd, Rd, Sd) {
-if (!Rd) Rd = Sd ? "OrcaPRO_Quantidades" : "OrcaPRO_Parametros";
-var Td = Qd.conj || (Qd.conj = { ordem: [], por: {} });
-if (!Td.por[Rd]) { Td.por[Rd] = { nome: Rd, qto: !!Sd, ordem: [], props: {} }; Td.ordem.push(Rd); }
-return Td.por[Rd];
+function sb(Sd, Td, Ud) {
+if (!Td) Td = Ud ? "OrcaPRO_Quantidades" : "OrcaPRO_Parametros";
+var Vd = Sd.conj || (Sd.conj = { ordem: [], por: {} });
+if (!Vd.por[Td]) { Vd.por[Td] = { nome: Td, qto: !!Ud, ordem: [], props: {} }; Vd.ordem.push(Td); }
+return Vd.por[Td];
 }
-function tb(Qd, Rd, Sd, Td, Ud) {
-if (!Qd.props[Rd]) Qd.ordem.push(Rd);
-if (Qd.qto && !vb[Sd]) { qa.push("quantidade " + Qd.nome + "." + Rd + ": tipo desconhecido (" + Sd + ") — ficou de fora do IFC"); return; }
-Qd.props[Rd] = { tipo: Sd, valor: Td, def: Ud || null };
+function tb(Sd, Td, Ud, Vd, Wd) {
+if (!Sd.props[Td]) Sd.ordem.push(Td);
+if (Sd.qto && !vb[Ud]) { qa.push("quantidade " + Sd.nome + "." + Td + ": tipo desconhecido (" + Ud + ") — ficou de fora do IFC"); return; }
+Sd.props[Td] = { tipo: Ud, valor: Vd, def: Wd || null };
 }
-function ub(Qd, Rd, Sd) {
-Sd.filter(function (Td) { return Td && Td[2] != null && Td[2] !== ""; }).forEach(function (Td) { tb(sb(Qd, Rd, false), Td[0], Td[1], Td[2]); });
+function ub(Sd, Td, Ud) {
+Ud.filter(function (Vd) { return Vd && Vd[2] != null && Vd[2] !== ""; }).forEach(function (Vd) { tb(sb(Sd, Td, false), Vd[0], Vd[1], Vd[2]); });
 }
 var vb = { L: "IFCQUANTITYLENGTH", A: "IFCQUANTITYAREA", V: "IFCQUANTITYVOLUME", C: "IFCQUANTITYCOUNT", W: "IFCQUANTITYWEIGHT" };
-function wb(Qd, Rd, Sd) {
-Sd.filter(function (Td) { return Td && isFinite(Number(Td[2])); }).forEach(function (Td) { tb(sb(Qd, Rd, true), Td[0], Td[1], Number(Td[2])); });
+function wb(Sd, Td, Ud) {
+Ud.filter(function (Vd) { return Vd && isFinite(Number(Vd[2])); }).forEach(function (Vd) { tb(sb(Sd, Td, true), Vd[0], Vd[1], Number(Vd[2])); });
 }
-function xb(Qd, Rd) {
-if (ha && Qd === "IFCCOUNTMEASURE") return Qd + "(" + String(Math.round(Rd)) + ")";
-return Qd + "(" + (Qd === "IFCBOOLEAN" ? (Rd ? ".T." : ".F.") : (/MEASURE|IFCREAL|IFCINTEGER|IFCCOUNT/.test(Qd) ? (Qd === "IFCINTEGER" ? String(Math.round(Rd)) : h(Rd)) : f(Rd))) + ")";
+function xb(Sd, Td) {
+if (ha && Sd === "IFCCOUNTMEASURE") return Sd + "(" + String(Math.round(Td)) + ")";
+return Sd + "(" + (Sd === "IFCBOOLEAN" ? (Td ? ".T." : ".F.") : (/MEASURE|IFCREAL|IFCINTEGER|IFCCOUNT/.test(Sd) ? (Sd === "IFCINTEGER" ? String(Math.round(Td)) : h(Td)) : f(Td))) + ")";
 }
-function yb(Qd, Rd, Sd) {
-var Td = [];
-if (ha) d(Qd.conj && Qd.conj.ordem).slice().forEach(function (Ud) {
-if (!/^(Pset|Qto)_/.test(Ud)) return;
-var Vd = Qd.conj.por[Ud];
-Vd.ordem = Vd.ordem.filter(function (Wd) {
-if (aa(Ud, Qd.entidade || Qd.classe, Wd)) return true;
-var Xd = Vd.props[Wd]; tb(sb(Qd, $(Ud, Vd.qto), Vd.qto), Wd, Xd.tipo, Xd.valor, Xd.def); delete Vd.props[Wd];
+function yb(Sd, Td, Ud) {
+var Vd = [];
+if (ha) d(Sd.conj && Sd.conj.ordem).slice().forEach(function (Wd) {
+if (!/^(Pset|Qto)_/.test(Wd)) return;
+var Xd = Sd.conj.por[Wd];
+Xd.ordem = Xd.ordem.filter(function (Yd) {
+if (aa(Wd, Sd.entidade || Sd.classe, Yd)) return true;
+var Zd = Xd.props[Yd]; tb(sb(Sd, $(Wd, Xd.qto), Xd.qto), Yd, Zd.tipo, Zd.valor, Zd.def); delete Xd.props[Yd];
 return false;
 });
 });
-d(Qd.conj && Qd.conj.ordem).forEach(function (Ud) {
-var Vd = Qd.conj.por[Ud]; if (!Vd.ordem.length) return;
-if (Vd.qto) {
-if (Sd) Qd.qto = Qd.qto || {};
-var Wd = Vd.ordem.map(function (_d) { var $d = Vd.props[_d]; if (Sd) Qd.qto[_d] = $d.valor; return xa(vb[$d.tipo], [f(_d), "$", "$", ha && $d.tipo === "C" ? String(Math.round($d.valor)) : h($d.valor), "$"]); });
-var Xd = xa("IFCELEMENTQUANTITY", [za((Sd ? "qto:" : "tqto:") + Rd + ":" + Ud), Ha, f(Ud), "$", f("OrçaPRO — medido na geometria modelada"), j(Wd.map(k))]);
-if (Sd) xa("IFCRELDEFINESBYPROPERTIES", [za("rdq:" + Rd + ":" + Ud), Ha, "$", "$", j([k(Qd.ent)]), k(Xd)]);
-Td.push(Xd);
+d(Sd.conj && Sd.conj.ordem).forEach(function (Wd) {
+var Xd = Sd.conj.por[Wd]; if (!Xd.ordem.length) return;
+if (Xd.qto) {
+if (Ud) Sd.qto = Sd.qto || {};
+var Yd = Xd.ordem.map(function (ae) { var be = Xd.props[ae]; if (Ud) Sd.qto[ae] = be.valor; return xa(vb[be.tipo], [f(ae), "$", "$", ha && be.tipo === "C" ? String(Math.round(be.valor)) : h(be.valor), "$"]); });
+var Zd = xa("IFCELEMENTQUANTITY", [za((Ud ? "qto:" : "tqto:") + Td + ":" + Wd), Ha, f(Wd), "$", f("OrçaPRO — medido na geometria modelada"), j(Yd.map(k))]);
+if (Ud) xa("IFCRELDEFINESBYPROPERTIES", [za("rdq:" + Td + ":" + Wd), Ha, "$", "$", j([k(Sd.ent)]), k(Zd)]);
+Vd.push(Zd);
 } else {
-var Yd = Vd.ordem.map(function (_d) { var $d = Vd.props[_d]; return xa("IFCPROPERTYSINGLEVALUE", [f(_d), "$", xb($d.tipo, $d.valor), "$"]); });
-var Zd = xa("IFCPROPERTYSET", [za((Sd ? "pset:" : "tpset:") + Rd + ":" + Ud), Ha, f(Ud), "$", j(Yd.map(k))]);
-if (Sd) xa("IFCRELDEFINESBYPROPERTIES", [za("rdp:" + Rd + ":" + Ud), Ha, "$", "$", j([k(Qd.ent)]), k(Zd)]);
-Td.push(Zd);
+var _d = Xd.ordem.map(function (ae) { var be = Xd.props[ae]; return xa("IFCPROPERTYSINGLEVALUE", [f(ae), "$", xb(be.tipo, be.valor), "$"]); });
+var $d = xa("IFCPROPERTYSET", [za((Ud ? "pset:" : "tpset:") + Td + ":" + Wd), Ha, f(Wd), "$", j(_d.map(k))]);
+if (Ud) xa("IFCRELDEFINESBYPROPERTIES", [za("rdp:" + Td + ":" + Wd), Ha, "$", "$", j([k(Sd.ent)]), k($d)]);
+Vd.push($d);
 }
 });
-return Td;
+return Vd;
 }
-function zb(Qd, Rd, Sd, Td, Ud, Vd, Wd, Xd, Yd, Zd) {
-Zd = Zd || {};
-var _d = Rd !== "IFCOPENINGELEMENT" ? wa[String(Qd)] : null;
-if (_d && !(Td && String(Td).indexOf(_d) >= 0)) Td = (Td || Sd) + " — " + _d;
-var $d = Zd.semente || ("el:" + Qd);
-var ae = Rd !== "IFCOPENINGELEMENT" ? ua[Qd] : null, be = ae && ae.marca ? String(ae.marca) : "";
-if (!be && Zd.marca) be = String(Zd.marca);
-var ce = be ? f(be) : f("ORC_edit_" + Qd), de = be ? f("ORC_edit_" + Qd) : "$";
-var ee = Yd || Za(Xd), fe = [f(p(ya + "|" + $d)), Ha, f(Sd), de, Td ? f(Td) : "$", k(Ud), Vd ? k(Vd) : "$", ce];
-if (Zd.espacial) fe = [f(p(ya + "|" + $d)), Ha, f(Sd), f("ORC_edit_" + Qd), Td ? f(Td) : "$", k(Ud), Vd ? k(Vd) : "$"];
-fe = fe.concat(Wd || []);
-var ge = xa(Rd, fe);
-if (Zd.espacial) (ee.espacos = ee.espacos || []).push(ge);
-else if (Rd !== "IFCOPENINGELEMENT" && !Zd.parte) ee.contidos.push(ge);
-ra[Rd] = (ra[Rd] || 0) + 1;
-var he = { chave: Qd, ent: ge, entidade: Rd, nome: Sd, nivel: ee.nome, guid: p(ya + "|" + $d) };
-var ie = d(Wd).filter(function (ke) { return /^\.[A-Z_]+\.$/.test(String(ke)); });
-he.pre = ie.length ? String(Rd === "IFCDOOR" || Rd === "IFCWINDOW" ? ie[0] : ie[ie.length - 1]).replace(/\./g, "") : null;
-if (ae) { he.reg = ae; he.marca = be || null; }
-ta.push(he);
-if (Zd.parte) he.parteDe = Zd.parte;
-var je = Zd.mapa || S[Rd];
-if (je && R[je]) { he.mapa = je; he.revit = R[je].revit; }
-if (Rd !== "IFCOPENINGELEMENT") sa.push(he);
-return he;
+function zb(Sd, Td, Ud, Vd, Wd, Xd, Yd, Zd, _d, $d) {
+$d = $d || {};
+var ae = Td !== "IFCOPENINGELEMENT" ? wa[String(Sd)] : null;
+if (ae && !(Vd && String(Vd).indexOf(ae) >= 0)) Vd = (Vd || Ud) + " — " + ae;
+var be = $d.semente || ("el:" + Sd);
+var ce = Td !== "IFCOPENINGELEMENT" ? ua[Sd] : null, de = ce && ce.marca ? String(ce.marca) : "";
+if (!de && $d.marca) de = String($d.marca);
+var ee = de ? f(de) : f("ORC_edit_" + Sd), fe = de ? f("ORC_edit_" + Sd) : "$";
+var ge = _d || Za(Zd), he = [f(p(ya + "|" + be)), Ha, f(Ud), fe, Vd ? f(Vd) : "$", k(Wd), Xd ? k(Xd) : "$", ee];
+if ($d.espacial) he = [f(p(ya + "|" + be)), Ha, f(Ud), f("ORC_edit_" + Sd), Vd ? f(Vd) : "$", k(Wd), Xd ? k(Xd) : "$"];
+he = he.concat(Yd || []);
+var ie = xa(Td, he);
+if ($d.espacial) (ge.espacos = ge.espacos || []).push(ie);
+else if (Td !== "IFCOPENINGELEMENT" && !$d.parte) ge.contidos.push(ie);
+ra[Td] = (ra[Td] || 0) + 1;
+var je = { chave: Sd, ent: ie, entidade: Td, nome: Ud, nivel: ge.nome, guid: p(ya + "|" + be) };
+var ke = d(Yd).filter(function (me) { return /^\.[A-Z_]+\.$/.test(String(me)); });
+je.pre = ke.length ? String(Td === "IFCDOOR" || Td === "IFCWINDOW" ? ke[0] : ke[ke.length - 1]).replace(/\./g, "") : null;
+if (ce) { je.reg = ce; je.marca = de || null; }
+ta.push(je);
+if ($d.parte) je.parteDe = $d.parte;
+var le = $d.mapa || S[Td];
+if (le && R[le]) { je.mapa = le; je.revit = R[le].revit; }
+if (Td !== "IFCOPENINGELEMENT") sa.push(je);
+return je;
 }
-function Ab(Qd, Rd) { if (hb) Rd = hb.nome; var Sd = jb(Rd); Sd.elementos.push(Qd.ent); Qd.material = String(Rd); }
-function Bb(Qd, Rd, Sd) {
-Qd.codigos = [];
-d(Rd).forEach(function (Td) { var Ud = nb(Td, Sd); if (Ud && Ud.elementos.indexOf(Qd.ent) < 0) { Ud.elementos.push(Qd.ent); Qd.codigos.push(String(Td).trim()); } });
+function Ab(Sd, Td) { if (hb) Td = hb.nome; var Ud = jb(Td); Ud.elementos.push(Sd.ent); Sd.material = String(Td); }
+function Bb(Sd, Td, Ud) {
+Sd.codigos = [];
+d(Td).forEach(function (Vd) { var Wd = nb(Vd, Ud); if (Wd && Wd.elementos.indexOf(Sd.ent) < 0) { Wd.elementos.push(Sd.ent); Sd.codigos.push(String(Vd).trim()); } });
 }
-function Cb(Qd, Rd) {
-ub(Qd, "OrcaPRO_Origem", [["Origem", "IFCLABEL", "Criado no OrçaPRO"], ["IdOrcaPRO", "IFCIDENTIFIER", Qd.chave]].concat(Rd || []));
+function Cb(Sd, Td) {
+ub(Sd, "OrcaPRO_Origem", [["Origem", "IFCLABEL", "Criado no OrçaPRO"], ["IdOrcaPRO", "IFCIDENTIFIER", Sd.chave]].concat(Td || []));
 }
 var Db = fa || {}, Eb = typeof ga.avaliarFam === "function" ? ga.avaliarFam : function () { return null; };
 var Fb = ja && ja.vaosDasParedes ? ja.vaosDasParedes(Db, Eb) : {};
 var Gb = b("BimParam", "./bimparam.js"), Hb = null;
-function Ib(Qd) { var Rd = /^(.*):lance:(\d+)$/.exec(String(Qd.id)); return Rd ? Rd[1] + ":lance" + (Number(Rd[2]) + 1) : String(Qd.id); }
+function Ib(Sd) { var Td = /^(.*):lance:(\d+)$/.exec(String(Sd.id)); return Td ? Td[1] + ":lance" + (Number(Td[2]) + 1) : String(Sd.id); }
 if (Gb && typeof Gb.resolver === "function") {
 try {
 Hb = Gb.resolver(Db, { avaliarFam: Eb, categoriaFam: ga.categoriaFam, nomeFam: ga.nomeFam, familia: ga.familia, niveis: ga.niveis,
-projeto: ga.parametrosProjeto, ifcGuid: function (Qd) { return p(ya + "|el:" + Ib(Qd)); } });
-Hb.pecas.forEach(function (Qd) { ua[Ib(Qd)] = Qd; });
-Hb.avisos.forEach(function (Qd) { qa.push("registro de parâmetros: " + Qd); });
-} catch (Qd) { qa.push("registro de parâmetros (js/bimparam.js) falhou: " + (Qd && Qd.message) + " — os Psets/Qtos do registro ficaram de fora"); Hb = null; }
+projeto: ga.parametrosProjeto, ifcGuid: function (Sd) { return p(ya + "|el:" + Ib(Sd)); } });
+Hb.pecas.forEach(function (Sd) { ua[Ib(Sd)] = Sd; });
+Hb.avisos.forEach(function (Sd) { qa.push("registro de parâmetros: " + Sd); });
+} catch (Sd) { qa.push("registro de parâmetros (js/bimparam.js) falhou: " + (Sd && Sd.message) + " — os Psets/Qtos do registro ficaram de fora"); Hb = null; }
 } else qa.push("o registro de parâmetros (js/bimparam.js) não carregou: os Psets/Qtos, a marca e os tipos que saem dele ficaram de fora do IFC");
 var Jb = {};
-function Kb(Qd) { return xa("IFCCARTESIANPOINT", [m(Qd)]); }
-function Lb(Qd) { return xa("IFCPOLYLINE", [j(Qd.concat([Qd[0]]).map(function (Rd) { return k(Kb(Rd)); }))]); }
-function Mb(Qd, Rd, Sd, Td) {
-function Ud(Xd) {
-var Yd = U(Xd);
-if (Yd.length >= 3 && V(Yd)) qa.push((Td || "perfil" + (Sd ? " " + Sd : "")) + ": o contorno se cruza — o Revit ignora a polilinha autointersectante e a peça chega sem sólido");
-return Yd;
+function Kb(Sd) { return xa("IFCCARTESIANPOINT", [m(Sd)]); }
+function Lb(Sd) { return xa("IFCPOLYLINE", [j(Sd.concat([Sd[0]]).map(function (Td) { return k(Kb(Td)); }))]); }
+function Mb(Sd, Td, Ud, Vd) {
+function Wd(Zd) {
+var _d = U(Zd);
+if (_d.length >= 3 && V(_d)) qa.push((Vd || "perfil" + (Ud ? " " + Ud : "")) + ": o contorno se cruza — o Revit ignora a polilinha autointersectante e a peça chega sem sólido");
+return _d;
 }
-Qd = Ud(Qd); Rd = d(Rd).map(Ud);
-var Vd = Lb(C(Qd, true)), Wd = Rd.filter(function (Xd) { return Xd.length >= 3; });
-if (!Wd.length) return xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), Sd ? f(Sd) : "$", k(Vd)]);
-return xa("IFCARBITRARYPROFILEDEFWITHVOIDS", [i("AREA"), Sd ? f(Sd) : "$", k(Vd), j(Wd.map(function (Xd) { return k(Lb(C(Xd, false))); }))]);
+Sd = Wd(Sd); Td = d(Td).map(Wd);
+var Xd = Lb(C(Sd, true)), Yd = Td.filter(function (Zd) { return Zd.length >= 3; });
+if (!Yd.length) return xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), Ud ? f(Ud) : "$", k(Xd)]);
+return xa("IFCARBITRARYPROFILEDEFWITHVOIDS", [i("AREA"), Ud ? f(Ud) : "$", k(Xd), j(Yd.map(function (Zd) { return k(Lb(C(Zd, false))); }))]);
 }
-function Nb(Qd) { return xa("IFCCIRCLEPROFILEDEF", [i("AREA"), "$", k(Na), g(Qd)]); }
-function Ob(Qd, Rd, Sd) {
-if (Rd && !Sd) { var Td = x(Rd), Ud = Math.abs(Td[0]) > 1 - 1e-9 ? [0, 1, 0] : [1, 0, 0]; Sd = x(s(Ud, u(Td, v(Ud, Td)))); }
-return xa("IFCAXIS2PLACEMENT3D", [k(cb(Qd)), Rd ? k(bb(Rd)) : "$", Sd ? k(bb(Sd)) : "$"]);
+function Nb(Sd) { return xa("IFCCIRCLEPROFILEDEF", [i("AREA"), "$", k(Na), g(Sd)]); }
+function Ob(Sd, Td, Ud) {
+if (Td && !Ud) { var Vd = x(Td), Wd = Math.abs(Vd[0]) > 1 - 1e-9 ? [0, 1, 0] : [1, 0, 0]; Ud = x(s(Wd, u(Vd, v(Wd, Vd)))); }
+return xa("IFCAXIS2PLACEMENT3D", [k(cb(Sd)), Td ? k(bb(Td)) : "$", Ud ? k(bb(Ud)) : "$"]);
 }
-function Pb(Qd) {
-var Rd = {}, Sd = [];
-function Td(Ud) { var Vd = g(Ud[0]) + "," + g(Ud[1]) + "," + g(Ud[2]); if (!Rd[Vd]) Rd[Vd] = xa("IFCCARTESIANPOINT", [l(Ud)]); return Rd[Vd]; }
-Qd.forEach(function (Ud) {
-var Vd = [];
-Ud.forEach(function (Xd) { var Yd = Td(Xd); if (Vd[Vd.length - 1] !== Yd) Vd.push(Yd); });
-while (Vd.length > 1 && Vd[0] === Vd[Vd.length - 1]) Vd.pop();
-if (Vd.length < 3) return;
-var Wd = xa("IFCPOLYLOOP", [j(Vd.map(k))]);
-Sd.push(xa("IFCFACE", [j([k(xa("IFCFACEOUTERBOUND", [k(Wd), ".T."]))])]));
+function Pb(Sd) {
+var Td = {}, Ud = [];
+function Vd(Wd) { var Xd = g(Wd[0]) + "," + g(Wd[1]) + "," + g(Wd[2]); if (!Td[Xd]) Td[Xd] = xa("IFCCARTESIANPOINT", [l(Wd)]); return Td[Xd]; }
+Sd.forEach(function (Wd) {
+var Xd = [];
+Wd.forEach(function (Zd) { var _d = Vd(Zd); if (Xd[Xd.length - 1] !== _d) Xd.push(_d); });
+while (Xd.length > 1 && Xd[0] === Xd[Xd.length - 1]) Xd.pop();
+if (Xd.length < 3) return;
+var Yd = xa("IFCPOLYLOOP", [j(Xd.map(k))]);
+Ud.push(xa("IFCFACE", [j([k(xa("IFCFACEOUTERBOUND", [k(Yd), ".T."]))])]));
 });
-return Sd.length >= 4 ? xa("IFCFACETEDBREP", [k(xa("IFCCLOSEDSHELL", [j(Sd.map(k))]))]) : null;
+return Ud.length >= 4 ? xa("IFCFACETEDBREP", [k(xa("IFCCLOSEDSHELL", [j(Ud.map(k))]))]) : null;
 }
-function Qb(Qd, Rd, Sd) {
-var Td = Qd.length, Ud = Qd.map(function (Zd) { return [Zd[0], Zd[1], Rd]; }), Vd = Qd.map(function (Zd, _d) { return [Zd[0], Zd[1], Sd[_d]]; }), Wd = [Ud.slice().reverse(), Vd];
-for (var Xd = 0; Xd < Td; Xd++) { var Yd = (Xd + 1) % Td; Wd.push([Ud[Xd], Ud[Yd], Vd[Yd], Vd[Xd]]); }
-return Pb(Wd);
+function Qb(Sd, Td, Ud) {
+var Vd = Sd.length, Wd = Sd.map(function ($d) { return [$d[0], $d[1], Td]; }), Xd = Sd.map(function ($d, ae) { return [$d[0], $d[1], Ud[ae]]; }), Yd = [Wd.slice().reverse(), Xd];
+for (var Zd = 0; Zd < Vd; Zd++) { var _d = (Zd + 1) % Vd; Yd.push([Wd[Zd], Wd[_d], Xd[_d], Xd[Zd]]); }
+return Pb(Yd);
 }
 var Rb = {}, Sb = [];
-function Tb(Qd, Rd, Sd, Td) {
-var Ud = Qd + "|" + Rd + "|" + Sd;
-if (!Rb[Ud]) {
-Rb[Ud] = { t: xa(Qd + "TYPE", [za("tipo:" + Ud), Ha, f(Rd), "$", "$", "$", "$", "$", Sd === "USERDEFINED" ? f(Rd) : "$", i(Sd)]), els: [] };
-Sb.push(Ud);
+function Tb(Sd, Td, Ud, Vd) {
+var Wd = Sd + "|" + Td + "|" + Ud;
+if (!Rb[Wd]) {
+Rb[Wd] = { t: xa(Sd + "TYPE", [za("tipo:" + Wd), Ha, f(Td), "$", "$", "$", "$", "$", Ud === "USERDEFINED" ? f(Td) : "$", i(Ud)]), els: [] };
+Sb.push(Wd);
 }
-Rb[Ud].els.push(Td.ent); Td.tipoIfc = Qd + "TYPE";
+Rb[Wd].els.push(Vd.ent); Vd.tipoIfc = Sd + "TYPE";
 }
-function Ub(Qd, Rd) { var Sd = [-Rd[1], Rd[0], 0]; return function (Td) { var Ud = s(Td, Qd); return [v(Ud, Rd), v(Ud, Sd), Ud[2]]; }; }
+function Ub(Sd, Td) { var Ud = [-Td[1], Td[0], 0]; return function (Vd) { var Wd = s(Vd, Sd); return [v(Wd, Td), v(Wd, Ud), Wd[2]]; }; }
 var Vb = b("BimMetal", "./metalpeca.js"), Wb = b("BimMetalFab", "./metalfab.js"), Xb = {}, Yb = null, Zb = {};
 var _b = [[/terça/i, "PURLIN"], [/contravento/i, "BRACE"], [/banzo/i, "CHORD"], [/montante/i, "POST"], [/diagonal/i, "STRUT"]];
-function $b(Qd, Rd, Sd) {
-var Td = r(Qd.U), Ud = r(Qd.W), Vd = r(Qd.Vv), Wd = v(w(Ud, Td), Vd) < 0 ? -1 : 1;
-var Xd = Qd.poli.map(function (ge) { return [ge[0], Wd * ge[1]]; }), Yd = d(Qd.furos).map(function (ge) { return ge.map(function (he) { return [he[0], Wd * he[1]]; }); });
-if (Qd.cisalha && Sd) {
-var Zd = C(Qd.poli, true), _d = v(w(Qd.U, Qd.Vv), Qd.W) > 0;
-var $d = Zd.map(function (ge) { return $a(Qd.ponto(ge[0], ge[1], Qd.z0), Rd); }), ae = Zd.map(function (ge) { return $a(Qd.ponto(ge[0], ge[1], Qd.z1), Rd); });
-var be = [$d.slice().reverse(), ae.slice()];
-for (var ce = 0; ce < Zd.length; ce++) { var de = (ce + 1) % Zd.length; be.push([$d[ce], $d[de], ae[de], ae[ce]]); }
-if (!_d) be = be.map(function (ge) { return ge.slice().reverse(); });
-return { item: Pb(be), tipo: "Brep" };
+function $b(Sd, Td, Ud) {
+var Vd = r(Sd.U), Wd = r(Sd.W), Xd = r(Sd.Vv), Yd = v(w(Wd, Vd), Xd) < 0 ? -1 : 1;
+var Zd = Sd.poli.map(function (ie) { return [ie[0], Yd * ie[1]]; }), _d = d(Sd.furos).map(function (ie) { return ie.map(function (je) { return [je[0], Yd * je[1]]; }); });
+if (Sd.cisalha && Ud) {
+var $d = C(Sd.poli, true), ae = v(w(Sd.U, Sd.Vv), Sd.W) > 0;
+var be = $d.map(function (ie) { return $a(Sd.ponto(ie[0], ie[1], Sd.z0), Td); }), ce = $d.map(function (ie) { return $a(Sd.ponto(ie[0], ie[1], Sd.z1), Td); });
+var de = [be.slice().reverse(), ce.slice()];
+for (var ee = 0; ee < $d.length; ee++) { var fe = (ee + 1) % $d.length; de.push([be[ee], be[fe], ce[fe], ce[ee]]); }
+if (!ae) de = de.map(function (ie) { return ie.slice().reverse(); });
+return { item: Pb(de), tipo: "Brep" };
 }
-var ee = Mb(Xd, Yd, null, "peça metálica");
-var fe = xa("IFCAXIS2PLACEMENT3D", [k(cb($a(Qd.ponto(0, 0, Qd.z0), Rd))), k(bb(Ud)), k(bb(Td))]);
-return { item: qb(ee, fe, Qd.z1 - Qd.z0), tipo: "SweptSolid" };
+var ge = Mb(Zd, _d, null, "peça metálica");
+var he = xa("IFCAXIS2PLACEMENT3D", [k(cb($a(Sd.ponto(0, 0, Sd.z0), Td))), k(bb(Wd)), k(bb(Vd))]);
+return { item: qb(ge, he, Sd.z1 - Sd.z0), tipo: "SweptSolid" };
 }
-function ac(Qd) {
-if (!Vb) { qa.push("peça metálica " + Qd.id + ": o motor da metálica (js/metalpeca.js) não carregou — ficou de fora"); return; }
-var Rd = Qd.metal, Sd = Vb.solidos(Qd);
-if (!Sd.length) { qa.push("peça metálica " + Qd.id + " sem geometria — ficou de fora"); return; }
-var Td = c(Qd.cy, 0) - c(Qd.altura, 0) / 2, Ud = Za(Td), Vd = [], Wd = {};
-var Xd = Sd.some(function (me) { return d(me.furos).length; });
-var Yd = b("BimMetalAcab", "./metalacab.js"), Zd = Qd.acab && Yd ? Yd.normalizar(Qd.acab, Rd.aco) : null;
-var _d = ("Aço " + (Rd.aco || (Rd.kind === "parafuso" ? ((dc(Rd.classe) || {}).nome || Rd.classe) : ""))).trim() + (Zd ? " — " + Yd.rotulo(Zd) : "");
-var $d = Zd ? parseInt(String(Zd.cor).slice(1), 16) : null;
-Sd.forEach(function (me) {
-if (me.cisalha && Xd) qa.push("peça metálica " + Qd.id + ": tubo com corte inclinado foi como prisma reto no IFC (o corte está no DSTV)");
-var ne = $b(me, Ud, !Xd); if (!ne || !ne.item) return;
-if (Zd) kb(ne.item, _d, $d); else kb(ne.item, "Aço");
-Vd.push(ne.item); Wd[ne.tipo] = 1;
+function ac(Sd) {
+if (!Vb) { qa.push("peça metálica " + Sd.id + ": o motor da metálica (js/metalpeca.js) não carregou — ficou de fora"); return; }
+var Td = Sd.metal, Ud = Vb.solidos(Sd);
+if (!Ud.length) { qa.push("peça metálica " + Sd.id + " sem geometria — ficou de fora"); return; }
+var Vd = c(Sd.cy, 0) - c(Sd.altura, 0) / 2, Wd = Za(Vd), Xd = [], Yd = {};
+var Zd = Ud.some(function (oe) { return d(oe.furos).length; });
+var _d = b("BimMetalAcab", "./metalacab.js"), $d = Sd.acab && _d ? _d.normalizar(Sd.acab, Td.aco) : null;
+var ae = ("Aço " + (Td.aco || (Td.kind === "parafuso" ? ((dc(Td.classe) || {}).nome || Td.classe) : ""))).trim() + ($d ? " — " + _d.rotulo($d) : "");
+var be = $d ? parseInt(String($d.cor).slice(1), 16) : null;
+Ud.forEach(function (oe) {
+if (oe.cisalha && Zd) qa.push("peça metálica " + Sd.id + ": tubo com corte inclinado foi como prisma reto no IFC (o corte está no DSTV)");
+var pe = $b(oe, Wd, !Zd); if (!pe || !pe.item) return;
+if ($d) kb(pe.item, ae, be); else kb(pe.item, "Aço");
+Xd.push(pe.item); Yd[pe.tipo] = 1;
 });
-if (!Vd.length) { qa.push("peça metálica " + Qd.id + ": o sólido não fechou — ficou de fora"); return; }
-var ae = Object.keys(Wd).length === 1 ? Object.keys(Wd)[0] : "SolidModel";
-var be = eb(Ud.pl, [0, 0, 0]), ce = Vb.nome(Qd), de, ee, fe = Rd.papel;
-if (Rd.kind === "parafuso") { de = "IFCMECHANICALFASTENER"; ee = [g(c(Rd.db, 0) / 1000), g(c(Rd.Lmm, 0) / 1000), i(Rd.chumbador ? "ANCHORBOLT" : "BOLT")]; }
-else if (Rd.kind === "chapa") { de = "IFCPLATE"; ee = [i("USERDEFINED")]; }
-else if (Rd.kind === "perfil") {
-de = Qd.ifc === "IFCCOLUMN" ? "IFCCOLUMN" : (Qd.ifc === "IFCBEAM" ? "IFCBEAM" : "IFCMEMBER");
-var ge = de === "IFCCOLUMN" ? "COLUMN" : (de === "IFCBEAM" ? "BEAM" : "MEMBER");
-_b.forEach(function (me) { if (de === "IFCMEMBER" && me[0].test(Rd.papel)) ge = me[1]; });
-ee = [i(ge)];
-} else { de = "IFCDISCRETEACCESSORY"; ee = [i("USERDEFINED")]; }
-var he = zb(Qd.id, de, ce, fe, be, rb(Vd, ae), ee, Td, Ud, { marca: Qd.marca || null });
-Ab(he, _d);
-var ie = [["Funcao", "IFCLABEL", Rd.papel], ["Aco", "IFCLABEL", Rd.aco || ""], ["Massa", "IFCMASSMEASURE", Qd.massa], ["Ligacao", "IFCIDENTIFIER", Rd.lig || ""]];
-if (Zd) ie.push(["Acabamento", "IFCLABEL", Yd.tipoNome(Zd.tipo)], ["CorAcabamento", "IFCLABEL", Yd.corRotulo(Zd)]); if (Zd && Zd.ral) ie.push(["CorRAL", "IFCLABEL", "RAL " + Zd.ral]);
-if (Rd.kind === "chapa") ie.push(["Espessura", "IFCPOSITIVELENGTHMEASURE", Rd.t]);
-if (Rd.kind === "perfil") ie.push(["Perfil", "IFCLABEL", Rd.perfilRotulo || (Rd.perfil && (Rd.perfil.cat || Rd.perfil.forma))], ["Comprimento", "IFCPOSITIVELENGTHMEASURE", Rd.L]);
-if (Rd.kind === "parafuso") ie.push(["Classe", "IFCLABEL", Rd.classe], ["Comprimento", "IFCPOSITIVELENGTHMEASURE", c(Rd.Lmm, 0) / 1000], ["Aperto", "IFCPOSITIVELENGTHMEASURE", Rd.aperto]);
-if (Rd.solda) ie.push(["Solda", "IFCLABEL", (Rd.solda.tipo === "topo" ? "Topo" : "Filete") + " " + Rd.solda.perna + " mm" + (Rd.solda.campo ? " (campo)" : " (oficina)")]);
-ub(he, "OrcaPRO_Fabricacao", ie);
-if (Rd.kind === "parafuso") {
-var je = b("BimMetalNorma", "./metalnorma.js"), ke = je ? je.parafuso(Rd.id) : null;
-ub(he, "Pset_MechanicalFastenerBolt", [["ThreadDiameter", "IFCPOSITIVELENGTHMEASURE", c(Rd.db, 0) / 1000], ["NutsCount", "IFCCOUNTMEASURE", 1], ["WashersCount", "IFCCOUNTMEASURE", c(Rd.arrCabeca, 0) + c(Rd.arrPorca, 0)],
-["HeadShape", "IFCLABEL", Rd.chumbador ? "" : "Sextavada"], ["NutShape", "IFCLABEL", "Sextavada"]]);
-var le = (je && je.CLASSES[Rd.classe]) || { norma: Rd.classe };
+if (!Xd.length) { qa.push("peça metálica " + Sd.id + ": o sólido não fechou — ficou de fora"); return; }
+var ce = Object.keys(Yd).length === 1 ? Object.keys(Yd)[0] : "SolidModel";
+var de = eb(Wd.pl, [0, 0, 0]), ee = Vb.nome(Sd), fe, ge, he = Td.papel;
+if (Td.kind === "parafuso") { fe = "IFCMECHANICALFASTENER"; ge = [g(c(Td.db, 0) / 1000), g(c(Td.Lmm, 0) / 1000), i(Td.chumbador ? "ANCHORBOLT" : "BOLT")]; }
+else if (Td.kind === "chapa") { fe = "IFCPLATE"; ge = [i("USERDEFINED")]; }
+else if (Td.kind === "perfil") {
+fe = Sd.ifc === "IFCCOLUMN" ? "IFCCOLUMN" : (Sd.ifc === "IFCBEAM" ? "IFCBEAM" : "IFCMEMBER");
+var ie = fe === "IFCCOLUMN" ? "COLUMN" : (fe === "IFCBEAM" ? "BEAM" : "MEMBER");
+_b.forEach(function (oe) { if (fe === "IFCMEMBER" && oe[0].test(Td.papel)) ie = oe[1]; });
+ge = [i(ie)];
+} else { fe = "IFCDISCRETEACCESSORY"; ge = [i("USERDEFINED")]; }
+var je = zb(Sd.id, fe, ee, he, de, rb(Xd, ce), ge, Vd, Wd, { marca: Sd.marca || null });
+Ab(je, ae);
+var ke = [["Funcao", "IFCLABEL", Td.papel], ["Aco", "IFCLABEL", Td.aco || ""], ["Massa", "IFCMASSMEASURE", Sd.massa], ["Ligacao", "IFCIDENTIFIER", Td.lig || ""]];
+if ($d) ke.push(["Acabamento", "IFCLABEL", _d.tipoNome($d.tipo)], ["CorAcabamento", "IFCLABEL", _d.corRotulo($d)]); if ($d && $d.ral) ke.push(["CorRAL", "IFCLABEL", "RAL " + $d.ral]);
+if (Td.kind === "chapa") ke.push(["Espessura", "IFCPOSITIVELENGTHMEASURE", Td.t]);
+if (Td.kind === "perfil") ke.push(["Perfil", "IFCLABEL", Td.perfilRotulo || (Td.perfil && (Td.perfil.cat || Td.perfil.forma))], ["Comprimento", "IFCPOSITIVELENGTHMEASURE", Td.L]);
+if (Td.kind === "parafuso") ke.push(["Classe", "IFCLABEL", Td.classe], ["Comprimento", "IFCPOSITIVELENGTHMEASURE", c(Td.Lmm, 0) / 1000], ["Aperto", "IFCPOSITIVELENGTHMEASURE", Td.aperto]);
+if (Td.solda) ke.push(["Solda", "IFCLABEL", (Td.solda.tipo === "topo" ? "Topo" : "Filete") + " " + Td.solda.perna + " mm" + (Td.solda.campo ? " (campo)" : " (oficina)")]);
+ub(je, "OrcaPRO_Fabricacao", ke);
+if (Td.kind === "parafuso") {
+var le = b("BimMetalNorma", "./metalnorma.js"), me = le ? le.parafuso(Td.id) : null;
+ub(je, "Pset_MechanicalFastenerBolt", [["ThreadDiameter", "IFCPOSITIVELENGTHMEASURE", c(Td.db, 0) / 1000], ["NutsCount", "IFCCOUNTMEASURE", 1], ["WashersCount", "IFCCOUNTMEASURE", c(Td.arrCabeca, 0) + c(Td.arrPorca, 0)],
+["HeadShape", "IFCLABEL", Td.chumbador ? "" : "Sextavada"], ["NutShape", "IFCLABEL", "Sextavada"]]);
+var ne = (le && le.CLASSES[Td.classe]) || { norma: Td.classe };
 if (!Yb) Yb = xa("IFCCLASSIFICATION", ["$", "$", "$", f("Normas de parafusos e chumbadores"), f("Classe e norma do fixador (NativBIM — metálica)"), "$", "$"]);
-if (!Zb[Rd.classe]) Zb[Rd.classe] = { r: xa("IFCCLASSIFICATIONREFERENCE", ["$", f(Rd.classe), f(le.norma), k(Yb), "$", "$"]), els: [] };
-Zb[Rd.classe].els.push(he.ent);
-void ke;
+if (!Zb[Td.classe]) Zb[Td.classe] = { r: xa("IFCCLASSIFICATIONREFERENCE", ["$", f(Td.classe), f(ne.norma), k(Yb), "$", "$"]), els: [] };
+Zb[Td.classe].els.push(je.ent);
+void me;
 }
-wb(he, Rd.kind === "chapa" ? "Qto_PlateBaseQuantities" : (Rd.kind === "perfil" ? (de === "IFCCOLUMN" ? "Qto_ColumnBaseQuantities" : (de === "IFCBEAM" ? "Qto_BeamBaseQuantities" : "Qto_MemberBaseQuantities")) : "Qto_BuildingElementProxyQuantities"),
-[["NetVolume", "V", Qd.volume], ["NetWeight", "W", Qd.massa]].concat(Rd.kind === "perfil" ? [["Length", "L", Rd.L]] : []).concat(Rd.kind === "chapa" ? [["NetArea", "A", Rd.dim && Rd.dim.areaLiq]] : []));
-Cb(he, [["Modelador", "IFCLABEL", "Metálica"]]);
-he.volume = e(c(Qd.volume, 0)); he.massa = c(Qd.massa, 0); he.metal = Rd.kind;
-Xb[String(Qd.id)] = he;
+wb(je, Td.kind === "chapa" ? "Qto_PlateBaseQuantities" : (Td.kind === "perfil" ? (fe === "IFCCOLUMN" ? "Qto_ColumnBaseQuantities" : (fe === "IFCBEAM" ? "Qto_BeamBaseQuantities" : "Qto_MemberBaseQuantities")) : "Qto_BuildingElementProxyQuantities"),
+[["NetVolume", "V", Sd.volume], ["NetWeight", "W", Sd.massa]].concat(Td.kind === "perfil" ? [["Length", "L", Td.L]] : []).concat(Td.kind === "chapa" ? [["NetArea", "A", Td.dim && Td.dim.areaLiq]] : []));
+Cb(je, [["Modelador", "IFCLABEL", "Metálica"]]);
+je.volume = e(c(Sd.volume, 0)); je.massa = c(Sd.massa, 0); je.metal = Td.kind;
+Xb[String(Sd.id)] = je;
 }
 var bc = { telha: 0xc7ced6, rufo: 0xb3bac2, alvenaria: 0xbdb9b2, concreto: 0xc7c7c4 };
-function cc(Qd) {
-if (!Vb) { qa.push("vedação " + Qd.id + ": o motor de peças (js/metalpeca.js) não carregou — ficou de fora"); return; }
-var Rd = Qd.vedacao || {}, Sd = Vb.solidos(Qd);
-if (!Sd.length) { qa.push("vedação " + Qd.id + " sem geometria — ficou de fora"); return; }
-var Td = c(Qd.cy, 0) - c(Qd.altura, 0) / 2, Ud = Za(Td), Vd = [], Wd = {};
-var Xd = Rd.telha || null, Yd = Rd.parede || null, Zd = Xd && Xd.nome ? "Telha " + Xd.nome : (Yd && Yd.nome ? Yd.nome : (Rd.material === "rufo" ? "Aço galvanizado (rufos e arremates)" : "Vedação"));
-Sd.forEach(function (de) { var ee = $b(de, Ud, true); if (!ee || !ee.item) return; kb(ee.item, Zd, bc[Rd.material] != null ? bc[Rd.material] : bc.rufo); Vd.push(ee.item); Wd[ee.tipo] = 1; });
-if (!Vd.length) { qa.push("vedação " + Qd.id + ": o sólido não fechou — ficou de fora"); return; }
-var _d = Object.keys(Wd).length === 1 ? Object.keys(Wd)[0] : "SolidModel";
-var $d = Qd.ifc === "IFCWALL" ? "IFCWALL" : (Qd.ifc === "IFCPIPESEGMENT" ? "IFCPIPESEGMENT" : "IFCCOVERING");
-var ae = String(Rd.ifcTipo || "NOTDEFINED").toUpperCase().replace(/[^A-Z_]/g, "") || "NOTDEFINED";
-var be = zb(Qd.id, $d, String(Rd.nome || Rd.papel || "Vedação"), String(Rd.papel || ""), eb(Ud.pl, [0, 0, 0]), rb(Vd, _d), [i(ae)], Td, Ud, { marca: Qd.marca || null });
-Ab(be, Zd);
-ub(be, "OrcaPRO_Vedacao", [["Funcao", "IFCLABEL", Rd.papel], ["Face", "IFCLABEL", Rd.face], ["Telha", "IFCLABEL", Xd && Xd.nome], ["Parede", "IFCLABEL", Yd && Yd.nome],
-["PesoPorArea_kN_m2", "IFCREAL", Xd ? Xd.peso : (Yd ? Yd.peso : null)], ["FonteDoPeso", "IFCLABEL", Xd ? [Xd.textoPeso, Xd.fonte].filter(Boolean).join(" — ") : (Yd ? Yd.fonte : null)],
-["LarguraUtil", "IFCPOSITIVELENGTHMEASURE", Xd && Xd.larguraUtil], ["NumeroDeTelhas", "IFCCOUNTMEASURE", Rd.nPecas], ["ComprimentoDaTelha", "IFCPOSITIVELENGTHMEASURE", Rd.comprimentoPeca],
-["Massa", "IFCMASSMEASURE", Qd.massa], ["MedidaDePartida", "IFCBOOLEAN", Rd.partida ? true : null]]);
-var ce = $d === "IFCCOVERING" ? "Qto_CoveringBaseQuantities" : ($d === "IFCWALL" ? "Qto_WallBaseQuantities" : "Qto_PipeSegmentBaseQuantities");
-wb(be, ce, [["NetArea", "A", Rd.area], ["Length", "L", Rd.comprimento], ["NetVolume", "V", Qd.volume], ["NetWeight", "W", Qd.massa]]);
-Cb(be, [["Modelador", "IFCLABEL", "Metálica — vedação"]]);
-be.volume = e(c(Qd.volume, 0)); be.massa = c(Qd.massa, 0); be.vedacao = Rd.papel || "";
+function cc(Sd) {
+if (!Vb) { qa.push("vedação " + Sd.id + ": o motor de peças (js/metalpeca.js) não carregou — ficou de fora"); return; }
+var Td = Sd.vedacao || {}, Ud = Vb.solidos(Sd);
+if (!Ud.length) { qa.push("vedação " + Sd.id + " sem geometria — ficou de fora"); return; }
+var Vd = c(Sd.cy, 0) - c(Sd.altura, 0) / 2, Wd = Za(Vd), Xd = [], Yd = {};
+var Zd = Td.telha || null, _d = Td.parede || null, $d = Zd && Zd.nome ? "Telha " + Zd.nome : (_d && _d.nome ? _d.nome : (Td.material === "rufo" ? "Aço galvanizado (rufos e arremates)" : "Vedação"));
+Ud.forEach(function (fe) { var ge = $b(fe, Wd, true); if (!ge || !ge.item) return; kb(ge.item, $d, bc[Td.material] != null ? bc[Td.material] : bc.rufo); Xd.push(ge.item); Yd[ge.tipo] = 1; });
+if (!Xd.length) { qa.push("vedação " + Sd.id + ": o sólido não fechou — ficou de fora"); return; }
+var ae = Object.keys(Yd).length === 1 ? Object.keys(Yd)[0] : "SolidModel";
+var be = Sd.ifc === "IFCWALL" ? "IFCWALL" : (Sd.ifc === "IFCPIPESEGMENT" ? "IFCPIPESEGMENT" : "IFCCOVERING");
+var ce = String(Td.ifcTipo || "NOTDEFINED").toUpperCase().replace(/[^A-Z_]/g, "") || "NOTDEFINED";
+var de = zb(Sd.id, be, String(Td.nome || Td.papel || "Vedação"), String(Td.papel || ""), eb(Wd.pl, [0, 0, 0]), rb(Xd, ae), [i(ce)], Vd, Wd, { marca: Sd.marca || null });
+Ab(de, $d);
+ub(de, "OrcaPRO_Vedacao", [["Funcao", "IFCLABEL", Td.papel], ["Face", "IFCLABEL", Td.face], ["Telha", "IFCLABEL", Zd && Zd.nome], ["Parede", "IFCLABEL", _d && _d.nome],
+["PesoPorArea_kN_m2", "IFCREAL", Zd ? Zd.peso : (_d ? _d.peso : null)], ["FonteDoPeso", "IFCLABEL", Zd ? [Zd.textoPeso, Zd.fonte].filter(Boolean).join(" — ") : (_d ? _d.fonte : null)],
+["LarguraUtil", "IFCPOSITIVELENGTHMEASURE", Zd && Zd.larguraUtil], ["NumeroDeTelhas", "IFCCOUNTMEASURE", Td.nPecas], ["ComprimentoDaTelha", "IFCPOSITIVELENGTHMEASURE", Td.comprimentoPeca],
+["Massa", "IFCMASSMEASURE", Sd.massa], ["MedidaDePartida", "IFCBOOLEAN", Td.partida ? true : null]]);
+var ee = be === "IFCCOVERING" ? "Qto_CoveringBaseQuantities" : (be === "IFCWALL" ? "Qto_WallBaseQuantities" : "Qto_PipeSegmentBaseQuantities");
+wb(de, ee, [["NetArea", "A", Td.area], ["Length", "L", Td.comprimento], ["NetVolume", "V", Sd.volume], ["NetWeight", "W", Sd.massa]]);
+Cb(de, [["Modelador", "IFCLABEL", "Metálica — vedação"]]);
+de.volume = e(c(Sd.volume, 0)); de.massa = c(Sd.massa, 0); de.vedacao = Td.papel || "";
 }
-function dc(Qd) { var Rd = b("BimMetalNorma", "./metalnorma.js"); return Rd && Rd.CLASSES[Qd]; }
+function dc(Sd) { var Td = b("BimMetalNorma", "./metalnorma.js"); return Td && Td.CLASSES[Sd]; }
 function ec() {
 if (!Vb) return;
-var Qd = 0;
-d(Db.caixas).forEach(function (Zd) {
-if (!Zd) return;
-var _d = Vb.furosDe(Zd); if (!_d.length) return;
-var $d = null;
-for (var ae = 0; ae < ta.length; ae++) { var be = ta[ae]; if (String(be.chave) === String(Zd.id) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER)$/.test(be.entidade)) { $d = be; break; } }
-var ce = Vb.membro(Zd); if (!$d || !ce) return;
-_d.forEach(function (de, ee) {
-var fe = Vb.furoMundo(ce, de); if (!fe) return;
-var ge = Za(fe.P[1]), he = fe.t + 0.004, ie = c(de.d, c(de.db, 0) + 1.5) / 2000;
-var je = $a([fe.P[0] - fe.eixo[0] * he / 2, fe.P[1] - fe.eixo[1] * he / 2, fe.P[2] - fe.eixo[2] * he / 2], ge), ke = r(fe.eixo);
-var le = Math.abs(ke[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], me = x(s(le, u(ke, v(le, ke))));
-var ne = qb(Nb(ie), Ob(je, ke, me), he);
-var oe = Zd.id + "-furo" + (ee + 1);
-var pe = zb(oe, "IFCOPENINGELEMENT", "Furo Ø" + c(de.d, 0) + " mm (" + (de.face || "") + ")", "Furo", eb(ge.pl, [0, 0, 0]), rb([ne], "SweptSolid"), [i("OPENING")], fe.P[1], ge);
-xa("IFCRELVOIDSELEMENT", [za("void:" + oe), Ha, "$", "$", k($d.ent), k(pe.ent)]);
-Qd++;
-});
-});
-Object.keys(Zb).forEach(function (Zd) { var _d = Zb[Zd]; xa("IFCRELASSOCIATESCLASSIFICATION", [za("clsnorma:" + Zd), Ha, "$", "$", j(_d.els.map(k)), k(_d.r)]); });
-if (!ga.fabricacao || !Wb) return;
-var Rd = Wb.numerar(Db), Sd = 0;
-Rd.conjuntos.forEach(function (Zd) {
-Zd.conjuntos.forEach(function (_d, $d) {
-var ae = _d.ids.map(function (fe) { return Xb[String(fe)] || ta.filter(function (ge) { return String(ge.chave) === String(fe) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER|IFCPLATE|IFCDISCRETEACCESSORY)$/.test(ge.entidade); })[0]; }).filter(Boolean);
-if (!ae.length) return;
-var be = ae[0], ce = Ya.filter(function (fe) { return fe.nome === be.nivel; })[0] || Ya[0];
-var de = zb("conj:" + _d.principal, "IFCELEMENTASSEMBLY", Zd.marca, "Conjunto de montagem", eb(ce.pl, [0, 0, 0]), null, [i("FACTORY"), i("USERDEFINED")], ce.elevacao, ce, { marca: Zd.marca });
-ub(de, "OrcaPRO_Fabricacao", [["Conjunto", "IFCLABEL", Zd.marca], ["PecaPrincipal", "IFCLABEL", Zd.principal], ["Partes", "IFCLABEL", Zd.partes.join(", ")], ["Massa", "IFCMASSMEASURE", Zd.massa]]);
-var ee = ae.map(function (fe) { return fe.ent; });
-Ya.forEach(function (fe) { fe.contidos = fe.contidos.filter(function (ge) { return ee.indexOf(ge) < 0; }); });
-ae.forEach(function (fe) { fe.parteDe = de.ent; fe.conjunto = Zd.marca; ub(fe, "OrcaPRO_Fabricacao", [["Marca", "IFCLABEL", Rd.marcaDe[fe.chave] || ""], ["Conjunto", "IFCLABEL", Zd.marca]]); });
-xa("IFCRELAGGREGATES", [za("conj:" + _d.principal + ":" + $d), Ha, f(Zd.marca), "$", k(de.ent), j(ee.map(k))]);
+var Sd = 0;
+d(Db.caixas).forEach(function ($d) {
+if (!$d) return;
+var ae = Vb.furosDe($d); if (!ae.length) return;
+var be = null;
+for (var ce = 0; ce < ta.length; ce++) { var de = ta[ce]; if (String(de.chave) === String($d.id) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER)$/.test(de.entidade)) { be = de; break; } }
+var ee = Vb.membro($d); if (!be || !ee) return;
+ae.forEach(function (fe, ge) {
+var he = Vb.furoMundo(ee, fe); if (!he) return;
+var ie = Za(he.P[1]), je = he.t + 0.004, ke = c(fe.d, c(fe.db, 0) + 1.5) / 2000;
+var le = $a([he.P[0] - he.eixo[0] * je / 2, he.P[1] - he.eixo[1] * je / 2, he.P[2] - he.eixo[2] * je / 2], ie), me = r(he.eixo);
+var ne = Math.abs(me[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], oe = x(s(ne, u(me, v(ne, me))));
+var pe = qb(Nb(ke), Ob(le, me, oe), je);
+var qe = $d.id + "-furo" + (ge + 1);
+var re = zb(qe, "IFCOPENINGELEMENT", "Furo Ø" + c(fe.d, 0) + " mm (" + (fe.face || "") + ")", "Furo", eb(ie.pl, [0, 0, 0]), rb([pe], "SweptSolid"), [i("OPENING")], he.P[1], ie);
+xa("IFCRELVOIDSELEMENT", [za("void:" + qe), Ha, "$", "$", k(be.ent), k(re.ent)]);
 Sd++;
 });
 });
-var Td = function (Zd) { return Xb[String(Zd)] || ta.filter(function (_d) { return String(_d.chave) === String(Zd) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER|IFCPLATE)$/.test(_d.entidade); })[0] || null; };
-var Ud = {}, Vd = 0, Wd = 0;
-function Xd(Zd) { return Ud[Zd] || (Ud[Zd] = { realiza: [], membros: [] }); }
-function Yd(Zd, _d) { if (_d && Zd.indexOf(_d) < 0) Zd.push(_d); }
-d(Db.caixas).forEach(function (Zd) {
-if (!Zd || !Vb) return;
-var _d = Td(Zd.id), $d = Zd.tipo === "metal" && Zd.metal ? Zd.metal : null;
-d(Vb.furosDe(Zd)).forEach(function (ie) { if (ie && ie.lig != null && _d) Yd(Xd(String(ie.lig)).membros, _d); });
-if (!$d || !_d) return;
-if ($d.lig != null && ($d.kind === "parafuso" || $d.kind === "chapa")) Yd(Xd(String($d.lig)).realiza, _d);
-var ae = $d.soldadaEm != null ? Td($d.soldadaEm) : null;
-if ($d.kind === "chapa" && $d.lig != null && ae) Yd(Xd(String($d.lig)).membros, ae);
-if ($d.kind === "chapa" && $d.solda && ae) {
-var be = $d.solda, ce = be.tipo === "topo", de = Ya.filter(function (ie) { return ie.nome === _d.nivel; })[0] || Ya[0];
-var ee = c(be.perna, 0), fe = ce ? (be.garganta != null ? c(be.garganta, 0) / 1000 : null) : e(0.7071 * ee / 1000);
-var ge = "Solda " + (ce ? "de topo" : "de filete") + (ee > 0 ? " " + ee + " mm" : "") + (be.campo ? " (campo)" : " (oficina)");
-var he = zb("solda:" + Zd.id, "IFCFASTENER", ge, "Solda", eb(de.pl, [0, 0, 0]), null, [i("WELD")], de.elevacao, de, {});
-Tb("IFCFASTENER", ce ? "Solda de topo" : "Solda de filete", "WELD", he);
-ub(he, "OrcaPRO_Solda", [["Tipo", "IFCLABEL", ce ? "Topo" : "Filete"], ["Perna", "IFCPOSITIVELENGTHMEASURE", ee > 0 ? ee / 1000 : null], ["Garganta", "IFCPOSITIVELENGTHMEASURE", fe],
-["Comprimento", "IFCPOSITIVELENGTHMEASURE", be.comprimento != null && c(be.comprimento, 0) > 0 ? c(be.comprimento, 0) : null], ["Lados", "IFCLABEL", be.lados || ""], ["Local", "IFCLABEL", be.campo ? "Campo" : "Oficina"],
-["Ligacao", "IFCIDENTIFIER", $d.lig != null ? String($d.lig) : ""], ["SoldaA", "IFCLABEL", _d.nome], ["SoldaEm", "IFCLABEL", ae.nome]]);
-Cb(he, [["Modelador", "IFCLABEL", "Metálica — solda"]]);
-he.metal = "solda"; he.massa = 0; he.volume = 0;
-xa("IFCRELCONNECTSWITHREALIZINGELEMENTS", [za("solda-lig:" + Zd.id), Ha, f(ge), "$", "$", k(ae.ent), k(_d.ent), j([k(he.ent)]), f("Solda")]);
-Vd++;
-}
-});
-Object.keys(Ud).sort().forEach(function (Zd) {
-var _d = Ud[Zd]; if (_d.membros.length < 2 || !_d.realiza.length) return;
-_d.membros.slice(1).forEach(function ($d, ae) {
-xa("IFCRELCONNECTSWITHREALIZINGELEMENTS", [za("lig-par:" + Zd + ":" + ae), Ha, f("Ligação " + Zd), "$", "$", k(_d.membros[0].ent), k($d.ent), j(_d.realiza.map(function (be) { return k(be.ent); })), f("Ligação parafusada")]);
-Wd++;
+Object.keys(Zb).forEach(function ($d) { var ae = Zb[$d]; xa("IFCRELASSOCIATESCLASSIFICATION", [za("clsnorma:" + $d), Ha, "$", "$", j(ae.els.map(k)), k(ae.r)]); });
+if (!ga.fabricacao || !Wb) return;
+var Td = Wb.numerar(Db), Ud = 0;
+Td.conjuntos.forEach(function ($d) {
+$d.conjuntos.forEach(function (ae, be) {
+var ce = ae.ids.map(function (he) { return Xb[String(he)] || ta.filter(function (ie) { return String(ie.chave) === String(he) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER|IFCPLATE|IFCDISCRETEACCESSORY)$/.test(ie.entidade); })[0]; }).filter(Boolean);
+if (!ce.length) return;
+var de = ce[0], ee = Ya.filter(function (he) { return he.nome === de.nivel; })[0] || Ya[0];
+var fe = zb("conj:" + ae.principal, "IFCELEMENTASSEMBLY", $d.marca, "Conjunto de montagem", eb(ee.pl, [0, 0, 0]), null, [i("FACTORY"), i("USERDEFINED")], ee.elevacao, ee, { marca: $d.marca });
+ub(fe, "OrcaPRO_Fabricacao", [["Conjunto", "IFCLABEL", $d.marca], ["PecaPrincipal", "IFCLABEL", $d.principal], ["Partes", "IFCLABEL", $d.partes.join(", ")], ["Massa", "IFCMASSMEASURE", $d.massa]]);
+var ge = ce.map(function (he) { return he.ent; });
+Ya.forEach(function (he) { he.contidos = he.contidos.filter(function (ie) { return ge.indexOf(ie) < 0; }); });
+ce.forEach(function (he) { he.parteDe = fe.ent; he.conjunto = $d.marca; ub(he, "OrcaPRO_Fabricacao", [["Marca", "IFCLABEL", Td.marcaDe[he.chave] || ""], ["Conjunto", "IFCLABEL", $d.marca]]); });
+xa("IFCRELAGGREGATES", [za("conj:" + ae.principal + ":" + be), Ha, f($d.marca), "$", k(fe.ent), j(ge.map(k))]);
+Ud++;
 });
 });
-void Qd; void Sd; void Vd; void Wd;
+var Vd = function ($d) { return Xb[String($d)] || ta.filter(function (ae) { return String(ae.chave) === String($d) && /^(IFCBEAM|IFCCOLUMN|IFCMEMBER|IFCPLATE)$/.test(ae.entidade); })[0] || null; };
+var Wd = {}, Xd = 0, Yd = 0;
+function Zd($d) { return Wd[$d] || (Wd[$d] = { realiza: [], membros: [] }); }
+function _d($d, ae) { if (ae && $d.indexOf(ae) < 0) $d.push(ae); }
+d(Db.caixas).forEach(function ($d) {
+if (!$d || !Vb) return;
+var ae = Vd($d.id), be = $d.tipo === "metal" && $d.metal ? $d.metal : null;
+d(Vb.furosDe($d)).forEach(function (ke) { if (ke && ke.lig != null && ae) _d(Zd(String(ke.lig)).membros, ae); });
+if (!be || !ae) return;
+if (be.lig != null && (be.kind === "parafuso" || be.kind === "chapa")) _d(Zd(String(be.lig)).realiza, ae);
+var ce = be.soldadaEm != null ? Vd(be.soldadaEm) : null;
+if (be.kind === "chapa" && be.lig != null && ce) _d(Zd(String(be.lig)).membros, ce);
+if (be.kind === "chapa" && be.solda && ce) {
+var de = be.solda, ee = de.tipo === "topo", fe = Ya.filter(function (ke) { return ke.nome === ae.nivel; })[0] || Ya[0];
+var ge = c(de.perna, 0), he = ee ? (de.garganta != null ? c(de.garganta, 0) / 1000 : null) : e(0.7071 * ge / 1000);
+var ie = "Solda " + (ee ? "de topo" : "de filete") + (ge > 0 ? " " + ge + " mm" : "") + (de.campo ? " (campo)" : " (oficina)");
+var je = zb("solda:" + $d.id, "IFCFASTENER", ie, "Solda", eb(fe.pl, [0, 0, 0]), null, [i("WELD")], fe.elevacao, fe, {});
+Tb("IFCFASTENER", ee ? "Solda de topo" : "Solda de filete", "WELD", je);
+ub(je, "OrcaPRO_Solda", [["Tipo", "IFCLABEL", ee ? "Topo" : "Filete"], ["Perna", "IFCPOSITIVELENGTHMEASURE", ge > 0 ? ge / 1000 : null], ["Garganta", "IFCPOSITIVELENGTHMEASURE", he],
+["Comprimento", "IFCPOSITIVELENGTHMEASURE", de.comprimento != null && c(de.comprimento, 0) > 0 ? c(de.comprimento, 0) : null], ["Lados", "IFCLABEL", de.lados || ""], ["Local", "IFCLABEL", de.campo ? "Campo" : "Oficina"],
+["Ligacao", "IFCIDENTIFIER", be.lig != null ? String(be.lig) : ""], ["SoldaA", "IFCLABEL", ae.nome], ["SoldaEm", "IFCLABEL", ce.nome]]);
+Cb(je, [["Modelador", "IFCLABEL", "Metálica — solda"]]);
+je.metal = "solda"; je.massa = 0; je.volume = 0;
+xa("IFCRELCONNECTSWITHREALIZINGELEMENTS", [za("solda-lig:" + $d.id), Ha, f(ie), "$", "$", k(ce.ent), k(ae.ent), j([k(je.ent)]), f("Solda")]);
+Xd++;
 }
-function fc(Qd) {
-if (Qd.tipo === "metal" && Qd.metal) { ac(Qd); return true; }
-if (Qd.tipo === "vedacao" && Qd.metal) { cc(Qd); return true; }
-if (Qd.tipo === "parede" && Qd.b2) {
-if (!la || !la.pecasParede) { qa.push("parede " + Qd.id + ": o motor da B2 (js/bimarq.js) não carregou — foi como caixa, sem a união dos cantos e o topo recortado"); return false; }
-jc(Qd); return true;
+});
+Object.keys(Wd).sort().forEach(function ($d) {
+var ae = Wd[$d]; if (ae.membros.length < 2 || !ae.realiza.length) return;
+ae.membros.slice(1).forEach(function (be, ce) {
+xa("IFCRELCONNECTSWITHREALIZINGELEMENTS", [za("lig-par:" + $d + ":" + ce), Ha, f("Ligação " + $d), "$", "$", k(ae.membros[0].ent), k(be.ent), j(ae.realiza.map(function (de) { return k(de.ent); })), f("Ligação parafusada")]);
+Yd++;
+});
+});
+void Sd; void Ud; void Xd; void Yd;
 }
-if (Qd.tipo === "laje" && d(Qd.contorno).length >= 3) { pc(Qd); return true; }
-if ((Qd.tipo === "pilar" || Qd.tipo === "viga") && Qd.perfil) {
-if (!rc(Qd.perfil)) { qa.push((Qd.tipo === "pilar" ? "pilar " : "viga ") + Qd.id + ": perfil " + (Qd.perfil.forma || "?") + " sem perfil IFC4 correspondente — ficou de fora"); return true; }
-if (Qd.tipo === "pilar") wc(Qd); else xc(Qd);
+function fc(Sd) {
+if (Sd.tipo === "metal" && Sd.metal) { ac(Sd); return true; }
+if (Sd.tipo === "vedacao" && Sd.metal) { cc(Sd); return true; }
+if (Sd.tipo === "parede" && Sd.b2) {
+if (!la || !la.pecasParede) { qa.push("parede " + Sd.id + ": o motor da B2 (js/bimarq.js) não carregou — foi como caixa, sem a união dos cantos e o topo recortado"); return false; }
+lc(Sd); return true;
+}
+if (Sd.tipo === "laje" && d(Sd.contorno).length >= 3) { rc(Sd); return true; }
+if ((Sd.tipo === "pilar" || Sd.tipo === "viga") && Sd.perfil) {
+if (!tc(Sd.perfil)) { qa.push((Sd.tipo === "pilar" ? "pilar " : "viga ") + Sd.id + ": perfil " + (Sd.perfil.forma || "?") + " sem perfil IFC4 correspondente — ficou de fora"); return true; }
+if (Sd.tipo === "pilar") yc(Sd); else zc(Sd);
 return true;
 }
-if (Qd.tipo === "escada") {
-if (!Qd.escada || !(d(Qd.escada.lances).length || d(Qd.escada.prismas).length)) { qa.push("escada " + Qd.id + " sem lances calculados (parâmetros inválidos) — ficou de fora"); return true; }
-yc(Qd); return true;
+if (Sd.tipo === "escada") {
+if (!Sd.escada || !(d(Sd.escada.lances).length || d(Sd.escada.prismas).length)) { qa.push("escada " + Sd.id + " sem lances calculados (parâmetros inválidos) — ficou de fora"); return true; }
+Ac(Sd); return true;
 }
-if (Qd.tipo === "guarda") {
-if (!Qd.guarda || !(d(Qd.guarda.montantes).length || d(Qd.guarda.suportes).length)) { qa.push("guarda-corpo " + Qd.id + " sem caminho válido — ficou de fora"); return true; }
-Ac(Qd); return true;
+if (Sd.tipo === "guarda") {
+if (!Sd.guarda || !(d(Sd.guarda.montantes).length || d(Sd.guarda.suportes).length)) { qa.push("guarda-corpo " + Sd.id + " sem caminho válido — ficou de fora"); return true; }
+Cc(Sd); return true;
 }
-if (Qd.tipo === "rampa") {
-if (!Qd.rampa || !d(Qd.rampa.lances).length) { qa.push("rampa " + Qd.id + " sem segmentos calculados (parâmetros inválidos) — ficou de fora"); return true; }
-zc(Qd); return true;
+if (Sd.tipo === "rampa") {
+if (!Sd.rampa || !d(Sd.rampa.lances).length) { qa.push("rampa " + Sd.id + " sem segmentos calculados (parâmetros inválidos) — ficou de fora"); return true; }
+Bc(Sd); return true;
 }
 return false;
 }
 var gc = {}, hc = {};
-function ic(Qd) {
-var Rd = Qd.tipoParede, Sd = d(Rd && Rd.camadas);
-if (!Sd.length) return null;
-var Td = Sd.reduce(function (Yd, Zd) { return Yd + c(Zd.e, 0); }, 0);
-if (Math.abs(Td - c(Qd.espessura, 0)) > 5e-4) {
-qa.push("parede " + Qd.id + ": as camadas do tipo \"" + Rd.rotulo + "\" somam " + g(Td) + " m e a parede tem " + g(Qd.espessura) + " m — foi com o material único, sem as camadas");
+function ic(Sd) {
+var Td = Sd.tipoParede, Ud = d(Td && Td.camadas);
+if (!Ud.length) return null;
+var Vd = Ud.reduce(function (_d, $d) { return _d + c($d.e, 0); }, 0);
+if (Math.abs(Vd - c(Sd.espessura, 0)) > 5e-4) {
+qa.push("parede " + Sd.id + ": as camadas do tipo \"" + Td.rotulo + "\" somam " + g(Vd) + " m e a parede tem " + g(Sd.espessura) + " m — foi com o material único, sem as camadas");
 return null;
 }
-var Ud = String(Rd.id) + "|" + g(Td);
-if (!gc[Ud]) {
-var Vd = Sd.map(function (Yd) {
-var Zd = String(Yd.rotulo || Yd.id || "Camada");
-var _d = jb(Zd);
-return xa("IFCMATERIALLAYER", [k(_d.m), g(c(Yd.e, 0)), "$", f(Zd), "$", f(Yd.face === "nucleo" ? "Núcleo" : (Yd.face === "fora" ? "Face de fora" : "Face de dentro")), "$"]);
+var Wd = String(Td.id) + "|" + g(Vd);
+if (!gc[Wd]) {
+var Xd = Ud.map(function (_d) {
+var $d = String(_d.rotulo || _d.id || "Camada");
+var ae = jb($d);
+return xa("IFCMATERIALLAYER", [k(ae.m), g(c(_d.e, 0)), "$", f($d), "$", f(_d.face === "nucleo" ? "Núcleo" : (_d.face === "fora" ? "Face de fora" : "Face de dentro")), "$"]);
 });
-gc[Ud] = xa("IFCMATERIALLAYERSET", [j(Vd.map(k)), f(Rd.rotulo), "$"]);
+gc[Wd] = xa("IFCMATERIALLAYERSET", [j(Xd.map(k)), f(Td.rotulo), "$"]);
 }
-var Wd = !!Qd.inverterFaces, Xd = Ud + "|" + (Wd ? "+" : "-");
-if (!hc[Xd]) hc[Xd] = { u: xa("IFCMATERIALLAYERSETUSAGE", [k(gc[Ud]), i("AXIS2"), i(Wd ? "POSITIVE" : "NEGATIVE"), g(Wd ? -Td / 2 : Td / 2), "$"]), elementos: [] };
-return hc[Xd];
+var Yd = !!Sd.inverterFaces, Zd = Wd + "|" + (Yd ? "+" : "-");
+if (!hc[Zd]) hc[Zd] = { u: xa("IFCMATERIALLAYERSETUSAGE", [k(gc[Wd]), i("AXIS2"), i(Yd ? "POSITIVE" : "NEGATIVE"), g(Yd ? -Vd / 2 : Vd / 2), "$"]), elementos: [] };
+return hc[Zd];
 }
-function jc(Qd) {
-if (na && na.ehCurva(Qd)) return nc(Qd);
-var Rd = la.frameDe(Qd), Sd = Rd.y0, Td = c(Qd.rotY, 0), Ud = [Math.cos(Td), Math.sin(Td), 0];
-var Vd = _a(Qd, Sd), Wd = $a([Qd.cx, Sd, Qd.cz], Vd), Xd = Ub(Wd, Ud);
-var Yd = eb(Vd.pl, Wd, [0, 0, 1], Ud);
-var Zd = la.pecasParede(Qd, []), _d = [], $d = true;
-Zd.pecas.forEach(function (ne) {
-var oe = [], pe = [];
-ne.pts.forEach(function (qe, re) {
-var se = Xd($a([qe[0], ne.y0, qe[1]], Vd)), te = oe[oe.length - 1];
-if (te && Math.abs(te[0] - se[0]) < 1e-9 && Math.abs(te[1] - se[1]) < 1e-9) return;
-oe.push([se[0], se[1]]); pe.push(ne.ytopo[re] - Sd);
-});
-while (oe.length > 1 && Math.abs(oe[0][0] - oe[oe.length - 1][0]) < 1e-9 && Math.abs(oe[0][1] - oe[oe.length - 1][1]) < 1e-9) { oe.pop(); pe.pop(); }
-if (oe.length < 3 || Math.abs(A(oe)) < 1e-12) return;
-if (A(oe) < 0) { oe.reverse(); pe.reverse(); }
-if (pe.some(function (qe) { return Math.abs(qe - pe[0]) > 1e-9; })) $d = false;
-_d.push({ b: oe, z0: ne.y0 - Sd, zt: pe });
-});
-if (!_d.length) { qa.push("parede " + Qd.id + " sem volume depois das uniões e do topo — ficou de fora"); return; }
-var ae = ic(Qd), be = ae ? d(Qd.tipoParede.camadas).filter(function (ne) { return ne.face === "nucleo"; })[0] : null;
-var ce = be ? String(be.rotulo || "Núcleo") : G.parede;
-var de = _d.map(function (ne) {
-var oe = $d ? qb(Mb(ne.b), Ob([0, 0, ne.z0]), ne.zt[0] - ne.z0) : Qb(ne.b, ne.z0, ne.zt);
-kb(oe, ce); return oe;
+var jc = 4000;
+function kc(Sd, Td, Ud) {
+var Vd = b("BimFechamento", "./bimfechamento.js"); if (!Vd || !Vd.eh(Sd)) return null;
+var Wd = Vd.solidos(Sd, Fb[Sd.id] && Fb[Sd.id].aceitos ? Fb[Sd.id].aceitos : []), Xd = Vd.fechDe(Sd), Yd = Vd.material(Xd.cor).mat;
+if (!Wd || !Wd.length) return null;
+if (Wd.length > jc) { qa.push("fechamento " + Sd.id + ": " + Wd.length + " peças, acima de " + jc + " — foi para o IFC como painel cheio, com o material certo"); return { mat: Yd, itens: null }; }
+var Zd = Wd.map(function (_d) {
+var $d = Pb(_d.faces.map(function (ae) { return ae.map(function (be) { return Ud($a(be, Td)); }); }));
+if ($d) kb($d, _d.g === "junta" ? "Argamassa" : Yd);
+return $d;
 }).filter(Boolean);
-var ee = Kb([-Rd.L / 2, 0]), fe = Kb([Rd.L / 2, 0]);
-var ge = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(ee), k(fe)])]))])]);
-var he = Qd.tipoParede ? String(Qd.tipoParede.rotulo) : "Parede " + String(Math.round(Qd.espessura * 1000) / 10).replace(".", ",") + " cm";
-var ie = zb(Qd.id, "IFCWALL", "Parede " + Qd.id, he, Yd, rb(de, $d ? "SweptSolid" : "Brep", [ge]), [i("NOTDEFINED")], Sd, Vd);
-if (ae) { ae.elementos.push(ie.ent); ie.material = ce; ie.camadas = d(Qd.tipoParede.camadas).map(function (ne) { return String(ne.rotulo || ne.id); }); }
-else Ab(ie, ce);
-ub(ie, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", he]]);
-var je = Fb[Qd.id], ke = je ? je.areaVaos : 0, le = c(Qd.volume, 0), me = c(Qd.espessura, 0);
-wb(ie, "Qto_WallBaseQuantities", [["GrossVolume", "V", le]]);
-ub(ie, "OrcaPRO_Parede", [["UniaoCantos", "IFCBOOLEAN", Qd.unir !== false], ["AnexarTopo", "IFCBOOLEAN", !!Qd.anexarTopo],
-["Juntas", "IFCLABEL", d(Qd.juntas).map(function (ne) { return ne.tipo + " com " + ne.com; }).join("; ") || null]]);
-Bb(ie, d(Qd.servicos).map(function (ne) { return ne.codigo; })); Cb(ie, [["Modelador", "IFCLABEL", "B2"]]);
-ie.volume = e(le - ke * me); ie.volumeBruto = e(le);
-Jb[Qd.id] = { el: ie, pl: Yd, c: Qd, nivel: Vd, conflitos: je ? je.conflitos : [] };
-kc(Qd, ie, Yd, Vd, je);
+return { mat: Yd, itens: Zd.length ? Zd : null, resumo: Vd.resumo(Sd, Fb[Sd.id] && Fb[Sd.id].aceitos ? Fb[Sd.id].aceitos : []) };
 }
-function kc(Qd, Rd, Sd, Td, Ud) {
-var Vd = b("WoodFrameQuadro", "./woodframequadro.js");
-if (!Vd || !Vd.ehWf || !Vd.ehWf(Qd)) return;
-var Wd = Vd.paraParede(Qd, Ud && Ud.aceitos ? Ud.aceitos : []);
-if (!Wd || !Wd.ok) { qa.push("Wood Frame " + Qd.id + ": quadro não gerado (" + (Wd && Wd.motivo ? Wd.motivo : "sem motivo") + ") — a parede saiu sem as peças"); return; }
-var Xd = !!Qd.inverterFaces, Yd = c(Qd.comprimento, 0), Zd = eb(Sd, [0, 0, 0]), _d = [], $d = 0;
-Wd.pecas.forEach(function (ae) {
-if (ae.grupo !== "madeira") return;
-var be = ae.pol ? ae.pol.map(function (ke) { return [ke[0] - Yd / 2, ke[1]]; }) : [[ae.u0 - Yd / 2, ae.y0], [ae.u1 - Yd / 2, ae.y0], [ae.u1 - Yd / 2, ae.y1], [ae.u0 - Yd / 2, ae.y1]];
-var ce = Xd ? ae.w1 : -ae.w0, de = ae.w1 - ae.w0;
-var ee = qb(Mb(be.map(function (ke) { return [ke[0], ke[1]]; }), null, ae.tipo, "Wood Frame " + Qd.id + " " + ae.tipo), Ob([0, ce, 0], [0, -1, 0], [1, 0, 0]), de);
-kb(ee, "Madeira serrada");
-var fe = /^montante|^ombreira|^cripple/.test(ae.tipo) ? "POST" : "MEMBER", ge = (lc[ae.tipo.replace(/-[12]$/, "")] || ae.tipo) + " " + (++$d) + " da parede " + Qd.id;
-var he = zb(Qd.id + ":wf:" + ae.id, "IFCMEMBER", ge, (lc[ae.tipo.replace(/-[12]$/, "")] || ae.tipo) + " " + String(ae.secao).replace("x", "×"), Zd, rb([ee], "SweptSolid"), [i(fe)], 0, Td, { parte: Qd.id, mapa: "membroWoodFrame" });
-Ab(he, "Madeira serrada");
-var ie = /^(\d+)x(\d+)$/.exec(String(ae.secao)), je = ie ? (+ie[1] / 1000) * (+ie[2] / 1000) : 0;
-wb(he, "Qto_MemberBaseQuantities", [["Length", "L", ae.comp], ["CrossSectionArea", "A", je], ["NetVolume", "V", ae.vol]]);
-ub(he, "OrcaPRO_PecaWoodFrame", [["Papel", "IFCLABEL", lc[ae.tipo.replace(/-[12]$/, "")] || ae.tipo], ["Secao", "IFCLABEL", String(ae.secao).replace("x", "×") + " mm"], ["SecaoCompra", "IFCLABEL", ae.compra ? String(ae.compra).replace("x", "×") + " mm (bruta)" : null],
-["Comprimento", "IFCLENGTHMEASURE", ae.comp], ["ComprimentoMinimo", "IFCLENGTHMEASURE", ae.pol ? ae.compMin : null], ["AnguloCorte", "IFCPLANEANGLEMEASURE", ae.pol && ae.ang ? ae.ang * Math.PI / 180 : null],
-["Parede", "IFCIDENTIFIER", String(Qd.id)], ["Observacao", "IFCTEXT", "Peça do quadro, parte da parede: o volume NÃO se soma ao da IfcWall"]]);
-he.volume = e(ae.vol); he.comprimento = e(ae.comp); _d.push(he.ent);
+function lc(Sd) {
+if (na && na.ehCurva(Sd)) return pc(Sd);
+var Td = la.frameDe(Sd), Ud = Td.y0, Vd = c(Sd.rotY, 0), Wd = [Math.cos(Vd), Math.sin(Vd), 0];
+var Xd = _a(Sd, Ud), Yd = $a([Sd.cx, Ud, Sd.cz], Xd), Zd = Ub(Yd, Wd);
+var _d = eb(Xd.pl, Yd, [0, 0, 1], Wd);
+var $d = la.pecasParede(Sd, []), ae = [], be = true;
+$d.pecas.forEach(function (qe) {
+var re = [], se = [];
+qe.pts.forEach(function (te, ue) {
+var ve = Zd($a([te[0], qe.y0, te[1]], Xd)), we = re[re.length - 1];
+if (we && Math.abs(we[0] - ve[0]) < 1e-9 && Math.abs(we[1] - ve[1]) < 1e-9) return;
+re.push([ve[0], ve[1]]); se.push(qe.ytopo[ue] - Ud);
 });
-if (_d.length) { xa("IFCRELAGGREGATES", [za("rel:woodframe:" + Qd.id), Ha, "$", "$", k(Rd.ent), j(_d.map(k))]); Rd.partesWoodFrame = _d.length; }
+while (re.length > 1 && Math.abs(re[0][0] - re[re.length - 1][0]) < 1e-9 && Math.abs(re[0][1] - re[re.length - 1][1]) < 1e-9) { re.pop(); se.pop(); }
+if (re.length < 3 || Math.abs(A(re)) < 1e-12) return;
+if (A(re) < 0) { re.reverse(); se.reverse(); }
+if (se.some(function (te) { return Math.abs(te - se[0]) > 1e-9; })) be = false;
+ae.push({ b: re, z0: qe.y0 - Ud, zt: se });
+});
+if (!ae.length) { qa.push("parede " + Sd.id + " sem volume depois das uniões e do topo — ficou de fora"); return; }
+var ce = ic(Sd), de = ce ? d(Sd.tipoParede.camadas).filter(function (qe) { return qe.face === "nucleo"; })[0] : null;
+var ee = de ? String(de.rotulo || "Núcleo") : G.parede;
+var fe = kc(Sd, Xd, Zd); if (fe) ee = fe.mat;
+if (fe && fe.itens) be = false;
+var ge = fe && fe.itens ? fe.itens : ae.map(function (qe) {
+var re = be ? qb(Mb(qe.b), Ob([0, 0, qe.z0]), qe.zt[0] - qe.z0) : Qb(qe.b, qe.z0, qe.zt);
+kb(re, ee); return re;
+}).filter(Boolean);
+var he = Kb([-Td.L / 2, 0]), ie = Kb([Td.L / 2, 0]);
+var je = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(he), k(ie)])]))])]);
+var ke = Sd.tipoParede ? String(Sd.tipoParede.rotulo) : "Parede " + String(Math.round(Sd.espessura * 1000) / 10).replace(".", ",") + " cm";
+var le = zb(Sd.id, "IFCWALL", (fe ? "Fechamento " : "Parede ") + Sd.id, ke, _d, rb(ge, be ? "SweptSolid" : "Brep", [je]), [i("NOTDEFINED")], Ud, Xd);
+if (ce) { ce.elementos.push(le.ent); le.material = ee; le.camadas = d(Sd.tipoParede.camadas).map(function (qe) { return String(qe.rotulo || qe.id); }); }
+else Ab(le, ee);
+ub(le, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", ke]]);
+var me = Fb[Sd.id], ne = me ? me.areaVaos : 0, oe = c(Sd.volume, 0);
+if (fe && fe.resumo) { oe = fe.resumo.volume; ne = 0; }
+var pe = c(Sd.espessura, 0);
+wb(le, "Qto_WallBaseQuantities", [["GrossVolume", "V", oe]]);
+ub(le, "OrcaPRO_Parede", [["UniaoCantos", "IFCBOOLEAN", Sd.unir !== false], ["AnexarTopo", "IFCBOOLEAN", !!Sd.anexarTopo],
+["Juntas", "IFCLABEL", d(Sd.juntas).map(function (qe) { return qe.tipo + " com " + qe.com; }).join("; ") || null]]);
+Bb(le, d(Sd.servicos).map(function (qe) { return qe.codigo; })); Cb(le, [["Modelador", "IFCLABEL", "B2"]]);
+le.volume = e(oe - ne * pe); le.volumeBruto = e(oe);
+Jb[Sd.id] = { el: le, pl: _d, c: Sd, nivel: Xd, conflitos: me ? me.conflitos : [] };
+mc(Sd, le, _d, Xd, me);
 }
-var lc = { "guia-inferior": "Guia inferior", "guia-superior": "Guia superior", montante: "Montante", "montante-extremo": "Montante de extremidade", "montante-canto": "Montante de canto", "montante-encontro": "Montante de encontro",
+function mc(Sd, Td, Ud, Vd, Wd) {
+var Xd = b("WoodFrameQuadro", "./woodframequadro.js");
+if (!Xd || !Xd.ehWf || !Xd.ehWf(Sd)) return;
+var Yd = Xd.paraParede(Sd, Wd && Wd.aceitos ? Wd.aceitos : []);
+if (!Yd || !Yd.ok) { qa.push("Wood Frame " + Sd.id + ": quadro não gerado (" + (Yd && Yd.motivo ? Yd.motivo : "sem motivo") + ") — a parede saiu sem as peças"); return; }
+var Zd = !!Sd.inverterFaces, _d = c(Sd.comprimento, 0), $d = eb(Ud, [0, 0, 0]), ae = [], be = 0;
+Yd.pecas.forEach(function (ce) {
+if (ce.grupo !== "madeira") return;
+var de = ce.pol ? ce.pol.map(function (me) { return [me[0] - _d / 2, me[1]]; }) : [[ce.u0 - _d / 2, ce.y0], [ce.u1 - _d / 2, ce.y0], [ce.u1 - _d / 2, ce.y1], [ce.u0 - _d / 2, ce.y1]];
+var ee = Zd ? ce.w1 : -ce.w0, fe = ce.w1 - ce.w0;
+var ge = qb(Mb(de.map(function (me) { return [me[0], me[1]]; }), null, ce.tipo, "Wood Frame " + Sd.id + " " + ce.tipo), Ob([0, ee, 0], [0, -1, 0], [1, 0, 0]), fe);
+kb(ge, "Madeira serrada");
+var he = /^montante|^ombreira|^cripple/.test(ce.tipo) ? "POST" : "MEMBER", ie = (nc[ce.tipo.replace(/-[12]$/, "")] || ce.tipo) + " " + (++be) + " da parede " + Sd.id;
+var je = zb(Sd.id + ":wf:" + ce.id, "IFCMEMBER", ie, (nc[ce.tipo.replace(/-[12]$/, "")] || ce.tipo) + " " + String(ce.secao).replace("x", "×"), $d, rb([ge], "SweptSolid"), [i(he)], 0, Vd, { parte: Sd.id, mapa: "membroWoodFrame" });
+Ab(je, "Madeira serrada");
+var ke = /^(\d+)x(\d+)$/.exec(String(ce.secao)), le = ke ? (+ke[1] / 1000) * (+ke[2] / 1000) : 0;
+wb(je, "Qto_MemberBaseQuantities", [["Length", "L", ce.comp], ["CrossSectionArea", "A", le], ["NetVolume", "V", ce.vol]]);
+ub(je, "OrcaPRO_PecaWoodFrame", [["Papel", "IFCLABEL", nc[ce.tipo.replace(/-[12]$/, "")] || ce.tipo], ["Secao", "IFCLABEL", String(ce.secao).replace("x", "×") + " mm"], ["SecaoCompra", "IFCLABEL", ce.compra ? String(ce.compra).replace("x", "×") + " mm (bruta)" : null],
+["Comprimento", "IFCLENGTHMEASURE", ce.comp], ["ComprimentoMinimo", "IFCLENGTHMEASURE", ce.pol ? ce.compMin : null], ["AnguloCorte", "IFCPLANEANGLEMEASURE", ce.pol && ce.ang ? ce.ang * Math.PI / 180 : null],
+["Parede", "IFCIDENTIFIER", String(Sd.id)], ["Observacao", "IFCTEXT", "Peça do quadro, parte da parede: o volume NÃO se soma ao da IfcWall"]]);
+je.volume = e(ce.vol); je.comprimento = e(ce.comp); ae.push(je.ent);
+});
+if (ae.length) { xa("IFCRELAGGREGATES", [za("rel:woodframe:" + Sd.id), Ha, "$", "$", k(Td.ent), j(ae.map(k))]); Td.partesWoodFrame = ae.length; }
+}
+var nc = { "guia-inferior": "Guia inferior", "guia-superior": "Guia superior", montante: "Montante", "montante-extremo": "Montante de extremidade", "montante-canto": "Montante de canto", "montante-encontro": "Montante de encontro",
 "ombreira-rei": "Ombreira rei", "ombreira-jack": "Ombreira jack", verga: "Verga", "cripple-superior": "Cripple superior", "cripple-inferior": "Cripple inferior", peitoril: "Peitoril", bloco: "Bloco de pregação", bloqueador: "Bloqueador" };
-function mc(Qd, Rd) {
-var Sd = [], Td = [];
-function Ud(Yd) { var Zd = Sd[Sd.length - 1]; if (Zd && Math.abs(Zd[0] - Yd[0]) < 1e-12 && Math.abs(Zd[1] - Yd[1]) < 1e-12) return Sd.length; Sd.push(Yd); return Sd.length; }
-var Vd = 0; Qd.forEach(function (Yd) {
-var Zd = Yd.a, _d = Yd.m || Yd.b; Vd += (Zd[0] * _d[1] - _d[0] * Zd[1]) / 2;
-if (Yd.m) Vd += (Yd.m[0] * Yd.b[1] - Yd.b[0] * Yd.m[1]) / 2;
+function oc(Sd, Td) {
+var Ud = [], Vd = [];
+function Wd(_d) { var $d = Ud[Ud.length - 1]; if ($d && Math.abs($d[0] - _d[0]) < 1e-12 && Math.abs($d[1] - _d[1]) < 1e-12) return Ud.length; Ud.push(_d); return Ud.length; }
+var Xd = 0; Sd.forEach(function (_d) {
+var $d = _d.a, ae = _d.m || _d.b; Xd += ($d[0] * ae[1] - ae[0] * $d[1]) / 2;
+if (_d.m) Xd += (_d.m[0] * _d.b[1] - _d.b[0] * _d.m[1]) / 2;
 });
-if (Vd < 0) Qd = Qd.slice().reverse().map(function (Yd) { return { a: Yd.b, b: Yd.a, m: Yd.m }; });
-Qd.forEach(function (Yd, Zd) {
-var _d = Zd === 0 ? Ud(Yd.a) : Sd.length, $d = Zd === Qd.length - 1;
-if (Yd.m) { var ae = Ud(Yd.m), be = $d ? 1 : Ud(Yd.b); Td.push("IFCARCINDEX(" + j([_d, ae, be]) + ")"); }
-else { var ce = $d ? 1 : Ud(Yd.b); Td.push("IFCLINEINDEX(" + j([_d, ce]) + ")"); }
+if (Xd < 0) Sd = Sd.slice().reverse().map(function (_d) { return { a: _d.b, b: _d.a, m: _d.m }; });
+Sd.forEach(function (_d, $d) {
+var ae = $d === 0 ? Wd(_d.a) : Ud.length, be = $d === Sd.length - 1;
+if (_d.m) { var ce = Wd(_d.m), de = be ? 1 : Wd(_d.b); Vd.push("IFCARCINDEX(" + j([ae, ce, de]) + ")"); }
+else { var ee = be ? 1 : Wd(_d.b); Vd.push("IFCLINEINDEX(" + j([ae, ee]) + ")"); }
 });
-var Wd = xa("IFCCARTESIANPOINTLIST2D", [j(Sd.map(function (Yd) { return m(Yd); }))]);
-var Xd = xa("IFCINDEXEDPOLYCURVE", [k(Wd), j(Td), ".F."]);
-return xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), Rd ? f(Rd) : "$", k(Xd)]);
+var Yd = xa("IFCCARTESIANPOINTLIST2D", [j(Ud.map(function (_d) { return m(_d); }))]);
+var Zd = xa("IFCINDEXEDPOLYCURVE", [k(Yd), j(Vd), ".F."]);
+return xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), Td ? f(Td) : "$", k(Zd)]);
 }
-function nc(Qd) {
-var Rd = la.frameDe(Qd), Sd = Rd.y0, Td = c(Qd.rotY, 0), Ud = [Math.cos(Td), Math.sin(Td), 0];
-var Vd = _a(Qd, Sd), Wd = $a([Qd.cx, Sd, Qd.cz], Vd), Xd = Ub(Wd, Ud);
-var Yd = eb(Vd.pl, Wd, [0, 0, 1], Ud);
-function Zd(re) { var se = Xd($a([re.x, Sd, re.z], Vd)); return [se[0], se[1]]; }
-var _d = na.pecas(Qd, []), $d = [], ae = true;
-var be = ic(Qd), ce = be ? d(Qd.tipoParede.camadas).filter(function (re) { return re.face === "nucleo"; })[0] : null;
-var de = ce ? String(ce.rotulo || "Núcleo") : G.parede;
-_d.pecas.forEach(function (re) {
-var se = re.ytopo, te = re.y0 - Sd, ue = se.every(function (ze) { return Math.abs(ze - se[0]) < 1e-9; }), ve;
-if (ue) {
-var we = re.segs.map(function (ze) { var Ae = { a: Zd(ze.a), b: Zd(ze.b) }; if (ze.tipo === "arco") Ae.m = Zd(ze.m); return Ae; });
-ve = qb(mc(we), Ob([0, 0, te]), se[0] - re.y0);
+function pc(Sd) {
+var Td = la.frameDe(Sd), Ud = Td.y0, Vd = c(Sd.rotY, 0), Wd = [Math.cos(Vd), Math.sin(Vd), 0];
+var Xd = _a(Sd, Ud), Yd = $a([Sd.cx, Ud, Sd.cz], Xd), Zd = Ub(Yd, Wd);
+var _d = eb(Xd.pl, Yd, [0, 0, 1], Wd);
+function $d(ue) { var ve = Zd($a([ue.x, Ud, ue.z], Xd)); return [ve[0], ve[1]]; }
+var ae = na.pecas(Sd, []), be = [], ce = true;
+var de = ic(Sd), ee = de ? d(Sd.tipoParede.camadas).filter(function (ue) { return ue.face === "nucleo"; })[0] : null;
+var fe = ee ? String(ee.rotulo || "Núcleo") : G.parede;
+var ge = kc(Sd, Xd, Zd); if (ge) fe = ge.mat;
+if (ge && ge.itens) { ce = false; be = ge.itens; } else ae.pecas.forEach(function (ue) {
+var ve = ue.ytopo, we = ue.y0 - Ud, xe = ve.every(function (Ce) { return Math.abs(Ce - ve[0]) < 1e-9; }), ye;
+if (xe) {
+var ze = ue.segs.map(function (Ce) { var De = { a: $d(Ce.a), b: $d(Ce.b) }; if (Ce.tipo === "arco") De.m = $d(Ce.m); return De; });
+ye = qb(oc(ze), Ob([0, 0, we]), ve[0] - ue.y0);
 } else {
-ae = false;
-var xe = re.pts.map(function (ze) { return Zd({ x: ze[0], z: ze[1] }); }), ye = se.map(function (ze) { return ze - Sd; });
-if (A(xe) < 0) { xe.reverse(); ye.reverse(); }
-ve = Qb(xe, te, ye);
+ce = false;
+var Ae = ue.pts.map(function (Ce) { return $d({ x: Ce[0], z: Ce[1] }); }), Be = ve.map(function (Ce) { return Ce - Ud; });
+if (A(Ae) < 0) { Ae.reverse(); Be.reverse(); }
+ye = Qb(Ae, we, Be);
 }
-if (ve) { kb(ve, de); $d.push(ve); }
+if (ye) { kb(ye, fe); be.push(ye); }
 });
-if (!$d.length) { qa.push("parede " + Qd.id + " sem volume depois das uniões e do topo — ficou de fora"); return; }
-var ee = na.modelo(Qd), fe;
-if (ee.arco) {
-var ge = ee.pt(0, 0), he = Zd({ x: ee.E[0][0], z: ee.E[0][1] }), ie = Zd({ x: ge[0], z: ge[1] }), je = Zd({ x: ee.E[1][0], z: ee.E[1][1] });
-var ke = xa("IFCCARTESIANPOINTLIST2D", [j([m(he), m(ie), m(je)])]);
-fe = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCINDEXEDPOLYCURVE", [k(ke), j(["IFCARCINDEX((1,2,3))"]), ".F."]))])]);
+if (!be.length) { qa.push("parede " + Sd.id + " sem volume depois das uniões e do topo — ficou de fora"); return; }
+var he = na.modelo(Sd), ie;
+if (he.arco) {
+var je = he.pt(0, 0), ke = $d({ x: he.E[0][0], z: he.E[0][1] }), le = $d({ x: je[0], z: je[1] }), me = $d({ x: he.E[1][0], z: he.E[1][1] });
+var ne = xa("IFCCARTESIANPOINTLIST2D", [j([m(ke), m(le), m(me)])]);
+ie = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCINDEXEDPOLYCURVE", [k(ne), j(["IFCARCINDEX((1,2,3))"]), ".F."]))])]);
 } else {
-fe = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(Kb([-Rd.L / 2, 0])), k(Kb([Rd.L / 2, 0]))])]))])]);
+ie = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(Kb([-Td.L / 2, 0])), k(Kb([Td.L / 2, 0]))])]))])]);
 }
-var le = Qd.tipoParede ? String(Qd.tipoParede.rotulo) : "Parede " + String(Math.round(Qd.espessura * 1000) / 10).replace(".", ",") + " cm";
-var me = zb(Qd.id, "IFCWALL", "Parede " + Qd.id, le, Yd, rb($d, ae ? "SweptSolid" : "Brep", [fe]), [i("NOTDEFINED")], Sd, Vd);
-if (be) { be.elementos.push(me.ent); me.material = de; me.camadas = d(Qd.tipoParede.camadas).map(function (re) { return String(re.rotulo || re.id); }); }
-else Ab(me, de);
-ub(me, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", le]]);
-var ne = Fb[Qd.id], oe = ne ? ne.areaVaos : 0, pe = c(Qd._exato && isFinite(Qd._exato.volume) ? Qd._exato.volume : Qd.volume, 0), qe = c(Qd.espessura, 0);
-wb(me, "Qto_WallBaseQuantities", [["GrossVolume", "V", pe]]);
-ub(me, "OrcaPRO_Parede", [["UniaoCantos", "IFCBOOLEAN", Qd.unir !== false], ["AnexarTopo", "IFCBOOLEAN", !!Qd.anexarTopo],
-["Juntas", "IFCLABEL", d(Qd.juntas).map(function (re) { return re.tipo + " com " + re.com; }).join("; ") || null],
-["Curva", "IFCBOOLEAN", !!Qd.arco], ["Raio", "IFCPOSITIVELENGTHMEASURE", ee.arco ? ee.R : null]]);
-Bb(me, d(Qd.servicos).map(function (re) { return re.codigo; })); Cb(me, [["Modelador", "IFCLABEL", "B2"]]);
-me.volume = e(pe - oe * qe); me.volumeBruto = e(pe);
-Jb[Qd.id] = { el: me, pl: Yd, c: Qd, nivel: Vd, conflitos: ne ? ne.conflitos : [], loc: Xd, W: ee };
-d(Qd._avisosCurva).forEach(function (re) { qa.push("parede " + Qd.id + ": " + re); });
+var oe = Sd.tipoParede ? String(Sd.tipoParede.rotulo) : "Parede " + String(Math.round(Sd.espessura * 1000) / 10).replace(".", ",") + " cm";
+var pe = zb(Sd.id, "IFCWALL", (ge ? "Fechamento " : "Parede ") + Sd.id, oe, _d, rb(be, ce ? "SweptSolid" : "Brep", [ie]), [i("NOTDEFINED")], Ud, Xd);
+if (de) { de.elementos.push(pe.ent); pe.material = fe; pe.camadas = d(Sd.tipoParede.camadas).map(function (ue) { return String(ue.rotulo || ue.id); }); }
+else Ab(pe, fe);
+ub(pe, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", oe]]);
+var qe = Fb[Sd.id], re = qe ? qe.areaVaos : 0, se = c(Sd._exato && isFinite(Sd._exato.volume) ? Sd._exato.volume : Sd.volume, 0);
+if (ge && ge.resumo) { se = ge.resumo.volume; re = 0; }
+var te = c(Sd.espessura, 0);
+wb(pe, "Qto_WallBaseQuantities", [["GrossVolume", "V", se]]);
+ub(pe, "OrcaPRO_Parede", [["UniaoCantos", "IFCBOOLEAN", Sd.unir !== false], ["AnexarTopo", "IFCBOOLEAN", !!Sd.anexarTopo],
+["Juntas", "IFCLABEL", d(Sd.juntas).map(function (ue) { return ue.tipo + " com " + ue.com; }).join("; ") || null],
+["Curva", "IFCBOOLEAN", !!Sd.arco], ["Raio", "IFCPOSITIVELENGTHMEASURE", he.arco ? he.R : null]]);
+Bb(pe, d(Sd.servicos).map(function (ue) { return ue.codigo; })); Cb(pe, [["Modelador", "IFCLABEL", "B2"]]);
+pe.volume = e(se - re * te); pe.volumeBruto = e(se);
+Jb[Sd.id] = { el: pe, pl: _d, c: Sd, nivel: Xd, conflitos: qe ? qe.conflitos : [], loc: Zd, W: he };
+d(Sd._avisosCurva).forEach(function (ue) { qa.push("parede " + Sd.id + ": " + ue); });
 }
-function oc(Qd) {
-var Rd = na.vigaPlanta(Qd); if (!Rd) { qa.push("viga " + Qd.id + ": o arco não serve — ficou de fora"); return; }
-var Sd = _a(Qd, Rd.y1), Td = eb(Sd.pl, [0, 0, Rd.y0 - Sd.elevacao]);
-var Ud = qb(mc(Rd.segs.map(function (Yd) { var Zd = { a: [Yd.a.x, -Yd.a.z], b: [Yd.b.x, -Yd.b.z] }; if (Yd.tipo === "arco") Zd.m = [Yd.m.x, -Yd.m.z]; return Zd; })), Ob([0, 0, 0]), Rd.y1 - Rd.y0);
-var Vd = tc(Qd); kb(Ud, Vd);
-var Wd = "Viga " + (Qd.perfilRotulo || Qd.perfil.forma) + " curva";
-var Xd = zb(Qd.id, "IFCBEAM", "Viga " + Qd.id, Wd, Td, rb([Ud], "SweptSolid"), [i("BEAM")], Rd.y1, Sd);
-Ab(Xd, Vd);
-ub(Xd, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", Wd]]);
-uc(Xd, Qd, "Qto_BeamBaseQuantities", c(Qd.comprimentoViga, 0));
-Bb(Xd, d(Qd.servicos).map(function (Yd) { return Yd.codigo; })); Cb(Xd, [["Modelador", "IFCLABEL", "B2"]]);
-Xd.volume = e(Qd.volume);
+function qc(Sd) {
+var Td = na.vigaPlanta(Sd); if (!Td) { qa.push("viga " + Sd.id + ": o arco não serve — ficou de fora"); return; }
+var Ud = _a(Sd, Td.y1), Vd = eb(Ud.pl, [0, 0, Td.y0 - Ud.elevacao]);
+var Wd = qb(oc(Td.segs.map(function (_d) { var $d = { a: [_d.a.x, -_d.a.z], b: [_d.b.x, -_d.b.z] }; if (_d.tipo === "arco") $d.m = [_d.m.x, -_d.m.z]; return $d; })), Ob([0, 0, 0]), Td.y1 - Td.y0);
+var Xd = vc(Sd); kb(Wd, Xd);
+var Yd = "Viga " + (Sd.perfilRotulo || Sd.perfil.forma) + " curva";
+var Zd = zb(Sd.id, "IFCBEAM", "Viga " + Sd.id, Yd, Vd, rb([Wd], "SweptSolid"), [i("BEAM")], Td.y1, Ud);
+Ab(Zd, Xd);
+ub(Zd, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", Yd]]);
+wc(Zd, Sd, "Qto_BeamBaseQuantities", c(Sd.comprimentoViga, 0));
+Bb(Zd, d(Sd.servicos).map(function (_d) { return _d.codigo; })); Cb(Zd, [["Modelador", "IFCLABEL", "B2"]]);
+Zd.volume = e(Sd.volume);
 }
-function pc(Qd) {
-var Rd = Qd.cy - Qd.altura / 2, Sd = Qd.cy + Qd.altura / 2, Td = _a(Qd, Sd);
-var Ud = eb(Td.pl, [0, 0, Rd - Td.elevacao]);
-var Vd = B(Qd.contorno.map(function (ae) { return [ae.x, -ae.z]; }));
-var Wd = d(Qd.furos).map(function (ae) { return B(d(ae && ae.pts).map(function (be) { return [be.x, -be.z]; })); });
-var Xd = Qd.tipoLaje && Qd.tipoLaje.rotulo ? String(Qd.tipoLaje.rotulo) : "Laje " + String(Math.round(Qd.altura * 1000) / 10).replace(".", ",") + " cm";
-var Yd = null;
-if (na && na.temArco(Qd.contorno)) {
-if (Wd.length) Vd = na.pontosContorno(Qd.contorno).map(function (ae) { return [ae[0], -ae[1]]; });
-else Yd = mc(na.segsContorno(Qd.contorno).map(function (ae) { var be = { a: [ae.a.x, -ae.a.z], b: [ae.b.x, -ae.b.z] }; if (ae.tipo === "arco") be.m = [ae.m.x, -ae.m.z]; return be; }), Xd);
+function rc(Sd) {
+var Td = Sd.cy - Sd.altura / 2, Ud = Sd.cy + Sd.altura / 2, Vd = _a(Sd, Ud);
+var Wd = eb(Vd.pl, [0, 0, Td - Vd.elevacao]);
+var Xd = B(Sd.contorno.map(function (ce) { return [ce.x, -ce.z]; }));
+var Yd = d(Sd.furos).map(function (ce) { return B(d(ce && ce.pts).map(function (de) { return [de.x, -de.z]; })); });
+var Zd = Sd.tipoLaje && Sd.tipoLaje.rotulo ? String(Sd.tipoLaje.rotulo) : "Laje " + String(Math.round(Sd.altura * 1000) / 10).replace(".", ",") + " cm";
+var _d = null;
+if (na && na.temArco(Sd.contorno)) {
+if (Yd.length) Xd = na.pontosContorno(Sd.contorno).map(function (ce) { return [ce[0], -ce[1]]; });
+else _d = oc(na.segsContorno(Sd.contorno).map(function (ce) { var de = { a: [ce.a.x, -ce.a.z], b: [ce.b.x, -ce.b.z] }; if (ce.tipo === "arco") de.m = [ce.m.x, -ce.m.z]; return de; }), Zd);
 }
-var Zd = qb(Yd || Mb(Vd, Wd, Xd), Ob([0, 0, 0]), Qd.altura);
-kb(Zd, G.laje);
-var _d = zb(Qd.id, "IFCSLAB", "Laje " + Qd.id, Xd, Ud, rb([Zd], "SweptSolid"), [i("FLOOR")], Rd, Td);
-Ab(_d, G.laje);
-ub(_d, "Pset_SlabCommon", [["Reference", "IFCIDENTIFIER", Xd]]);
-var $d = c(Qd.area, 0) + c(Qd.areaFuros, 0);
-wb(_d, "Qto_SlabBaseQuantities", [["GrossArea", "A", $d], ["GrossVolume", "V", $d * Qd.altura]]);
-ub(_d, "OrcaPRO_Laje", [["Furos", "IFCINTEGER", Wd.length]]);
-Bb(_d, d(Qd.servicos).map(function (ae) { return ae.codigo; })); Cb(_d, [["Modelador", "IFCLABEL", "B2"]]);
-_d.volume = e(Qd.volume);
+var $d = qb(_d || Mb(Xd, Yd, Zd), Ob([0, 0, 0]), Sd.altura);
+kb($d, G.laje);
+var ae = zb(Sd.id, "IFCSLAB", "Laje " + Sd.id, Zd, Wd, rb([$d], "SweptSolid"), [i("FLOOR")], Td, Vd);
+Ab(ae, G.laje);
+ub(ae, "Pset_SlabCommon", [["Reference", "IFCIDENTIFIER", Zd]]);
+var be = c(Sd.area, 0) + c(Sd.areaFuros, 0);
+wb(ae, "Qto_SlabBaseQuantities", [["GrossArea", "A", be], ["GrossVolume", "V", be * Sd.altura]]);
+ub(ae, "OrcaPRO_Laje", [["Furos", "IFCINTEGER", Yd.length]]);
+Bb(ae, d(Sd.servicos).map(function (ce) { return ce.codigo; })); Cb(ae, [["Modelador", "IFCLABEL", "B2"]]);
+ae.volume = e(Sd.volume);
 }
-var qc = { ret: ["b", "h"], circ: ["d"], I: ["d", "bf", "tw", "tf"], U: ["d", "bf", "tw", "tf"], L: ["a", "b", "t"], "tubo-ret": ["b", "h", "t"], "tubo-circ": ["D", "t"] };
-function rc(Qd) {
-var Rd = Qd && qc[Qd.forma];
-return !!Rd && Rd.every(function (Sd) { return c(Qd[Sd], NaN) > 0; });
+var sc = { ret: ["b", "h"], circ: ["d"], I: ["d", "bf", "tw", "tf"], U: ["d", "bf", "tw", "tf"], L: ["a", "b", "t"], "tubo-ret": ["b", "h", "t"], "tubo-circ": ["D", "t"] };
+function tc(Sd) {
+var Td = Sd && sc[Sd.forma];
+return !!Td && Td.every(function (Ud) { return c(Sd[Ud], NaN) > 0; });
 }
-function sc(Qd, Rd) {
-var Sd = Qd && Qd.forma, Td = function (Yd) { return c(Qd[Yd], NaN); }, Ud = Rd ? f(Rd) : "$", Vd = k(Na);
-function Wd() { for (var Yd = 0; Yd < arguments.length; Yd++) if (!(arguments[Yd] > 0)) return false; return true; }
-if (Sd === "ret" && Wd(Td("b"), Td("h"))) return xa("IFCRECTANGLEPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("b")), g(Td("h"))]);
-if (Sd === "circ" && Wd(Td("d"))) return xa("IFCCIRCLEPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("d") / 2)]);
-var Xd = function (Yd) { var Zd = c(Qd[Yd], 0); return Zd > 0 ? g(Zd) : "$"; };
-if (Sd === "I" && Wd(Td("d"), Td("bf"), Td("tw"), Td("tf"))) return xa("IFCISHAPEPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("bf")), g(Td("d")), g(Td("tw")), g(Td("tf")), Xd("r"), "$", "$"]);
-if (Sd === "U" && Wd(Td("d"), Td("bf"), Td("tw"), Td("tf"))) return xa("IFCUSHAPEPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("d")), g(Td("bf")), g(Td("tw")), g(Td("tf")), Xd("r"), "$", "$"]);
-if (Sd === "L" && Wd(Td("a"), Td("b"), Td("t"))) return xa("IFCLSHAPEPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("a")), g(Td("b")), g(Td("t")), Xd("r"), "$", "$"]);
-if (Sd === "tubo-ret" && Wd(Td("b"), Td("h"), Td("t"))) return xa("IFCRECTANGLEHOLLOWPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("b")), g(Td("h")), g(Td("t")), Xd("ri"), Xd("ro")]);
-if (Sd === "tubo-circ" && Wd(Td("D"), Td("t"))) return xa("IFCCIRCLEHOLLOWPROFILEDEF", [i("AREA"), Ud, Vd, g(Td("D") / 2), g(Td("t"))]);
+function uc(Sd, Td) {
+var Ud = Sd && Sd.forma, Vd = function (_d) { return c(Sd[_d], NaN); }, Wd = Td ? f(Td) : "$", Xd = k(Na);
+function Yd() { for (var _d = 0; _d < arguments.length; _d++) if (!(arguments[_d] > 0)) return false; return true; }
+if (Ud === "ret" && Yd(Vd("b"), Vd("h"))) return xa("IFCRECTANGLEPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("b")), g(Vd("h"))]);
+if (Ud === "circ" && Yd(Vd("d"))) return xa("IFCCIRCLEPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("d") / 2)]);
+var Zd = function (_d) { var $d = c(Sd[_d], 0); return $d > 0 ? g($d) : "$"; };
+if (Ud === "I" && Yd(Vd("d"), Vd("bf"), Vd("tw"), Vd("tf"))) return xa("IFCISHAPEPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("bf")), g(Vd("d")), g(Vd("tw")), g(Vd("tf")), Zd("r"), "$", "$"]);
+if (Ud === "U" && Yd(Vd("d"), Vd("bf"), Vd("tw"), Vd("tf"))) return xa("IFCUSHAPEPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("d")), g(Vd("bf")), g(Vd("tw")), g(Vd("tf")), Zd("r"), "$", "$"]);
+if (Ud === "L" && Yd(Vd("a"), Vd("b"), Vd("t"))) return xa("IFCLSHAPEPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("a")), g(Vd("b")), g(Vd("t")), Zd("r"), "$", "$"]);
+if (Ud === "tubo-ret" && Yd(Vd("b"), Vd("h"), Vd("t"))) return xa("IFCRECTANGLEHOLLOWPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("b")), g(Vd("h")), g(Vd("t")), Zd("ri"), Zd("ro")]);
+if (Ud === "tubo-circ" && Yd(Vd("D"), Vd("t"))) return xa("IFCCIRCLEHOLLOWPROFILEDEF", [i("AREA"), Wd, Xd, g(Vd("D") / 2), g(Vd("t"))]);
 return null;
 }
-function tc(Qd) {
-var Rd = la && la.MATERIAIS && la.MATERIAIS[Qd.material];
-return Rd ? Rd.rotulo : ({ aco: "Aço", madeira: "Madeira serrada" }[Qd.material] || "Concreto armado");
+function vc(Sd) {
+var Td = la && la.MATERIAIS && la.MATERIAIS[Sd.material];
+return Td ? Td.rotulo : ({ aco: "Aço", madeira: "Madeira serrada" }[Sd.material] || "Concreto armado");
 }
-function uc(Qd, Rd, Sd, Td) {
-wb(Qd, Sd, [["CrossSectionArea", "A", Rd.secaoArea], ["OuterSurfaceArea", "A", c(Rd.perimetroSecao, NaN) * Td], ["GrossVolume", "V", Rd.volume]]);
-ub(Qd, "OrcaPRO_Perfil", [["Forma", "IFCLABEL", Rd.perfil.forma], ["Perfil", "IFCLABEL", Rd.perfilRotulo], ["Material", "IFCLABEL", Rd.material], ["Massa", "IFCMASSMEASURE", Rd.massa],
-["AreaForma", "IFCAREAMEASURE", Rd.areaForma]]);
+function wc(Sd, Td, Ud, Vd) {
+wb(Sd, Ud, [["CrossSectionArea", "A", Td.secaoArea], ["OuterSurfaceArea", "A", c(Td.perimetroSecao, NaN) * Vd], ["GrossVolume", "V", Td.volume]]);
+ub(Sd, "OrcaPRO_Perfil", [["Forma", "IFCLABEL", Td.perfil.forma], ["Perfil", "IFCLABEL", Td.perfilRotulo], ["Material", "IFCLABEL", Td.material], ["Massa", "IFCMASSMEASURE", Td.massa],
+["AreaForma", "IFCAREAMEASURE", Td.areaForma]]);
 }
-function vc(Qd, Rd) {
-var Sd = b("BimMetalAcab", "./metalacab.js"), Td = Qd.acab && Sd && Sd.ehAcoArq(Qd) ? Sd.normalizar(Qd.acab, Sd.acoDe(Qd)) : null;
-if (!Td) return { nome: Rd, cor: null, ps: [] };
-var Ud = [["Acabamento", "IFCLABEL", Sd.tipoNome(Td.tipo)], ["CorAcabamento", "IFCLABEL", Sd.corRotulo(Td)]];
-if (Td.ral) Ud.push(["CorRAL", "IFCLABEL", "RAL " + Td.ral]);
-return { nome: Rd + " — " + Sd.rotulo(Td), cor: parseInt(String(Td.cor).slice(1), 16), ps: Ud };
+function xc(Sd, Td) {
+var Ud = b("BimMetalAcab", "./metalacab.js"), Vd = Sd.acab && Ud && Ud.ehAcoArq(Sd) ? Ud.normalizar(Sd.acab, Ud.acoDe(Sd)) : null;
+if (!Vd) return { nome: Td, cor: null, ps: [] };
+var Wd = [["Acabamento", "IFCLABEL", Ud.tipoNome(Vd.tipo)], ["CorAcabamento", "IFCLABEL", Ud.corRotulo(Vd)]];
+if (Vd.ral) Wd.push(["CorRAL", "IFCLABEL", "RAL " + Vd.ral]);
+return { nome: Td + " — " + Ud.rotulo(Vd), cor: parseInt(String(Vd.cor).slice(1), 16), ps: Wd };
 }
-function wc(Qd) {
-var Rd = c(Qd.altura, 0), Sd = Qd.cy - Rd / 2, Td = c(Qd.rotY, 0), Ud = [Math.cos(Td), Math.sin(Td), 0];
-var Vd = _a(Qd, Sd), Wd = $a([Qd.cx, Sd, Qd.cz], Vd);
-var Xd = eb(Vd.pl, Wd, [0, 0, 1], Ud);
-var Yd = b("BimEstrut", "./bimestrut.js");
-if (Yd && Yd.inclinado(Qd) && la) { var Zd = Yd.geomPilar(Qd, la.secao(Qd.perfil)); Rd = Zd.Lax; Xd = eb(Vd.pl, $a(Zd.B, Vd), r(Zd.T), r(Zd.U)); }
-var _d = qb(sc(Qd.perfil, Qd.perfilRotulo), Ob([0, 0, Rd], [0, 0, -1], [1, 0, 0]), Rd);
-var $d = vc(Qd, tc(Qd)), ae = $d.nome; if ($d.cor != null) kb(_d, ae, $d.cor); else kb(_d, ae);
-var be = "Pilar " + (Qd.perfilRotulo || Qd.perfil.forma);
-var ce = zb(Qd.id, "IFCCOLUMN", "Pilar " + Qd.id, be, Xd, rb([_d], "SweptSolid"), [i("COLUMN")], Sd, Vd);
-Ab(ce, ae);
-ub(ce, "Pset_ColumnCommon", [["Reference", "IFCIDENTIFIER", be]]);
-if ($d.ps.length) ub(ce, "OrcaPRO_Fabricacao", $d.ps);
-uc(ce, Qd, "Qto_ColumnBaseQuantities", c(Qd.comprimentoPilar, Rd));
-Bb(ce, d(Qd.servicos).map(function (de) { return de.codigo; })); Cb(ce, [["Modelador", "IFCLABEL", "B2"]]);
-ce.volume = e(Qd.volume);
-}
-function xc(Qd) {
-if (Qd.arco && na) return oc(Qd);
-var Rd = c(Qd.recuoIni, 0), Sd = c(Qd.recuoFim, 0), Td = c(Qd.comprimento, 0) - Rd - Sd, Ud = Qd.cy + Qd.altura / 2, Vd = c(Qd.rotY, 0), Wd = [Math.cos(Vd), Math.sin(Vd), 0];
-var Xd = _a(Qd, Ud), Yd = s($a([Qd.cx, Qd.cy, Qd.cz], Xd), u(Wd, c(Qd.comprimento, 0) / 2 - Rd));
+function yc(Sd) {
+var Td = c(Sd.altura, 0), Ud = Sd.cy - Td / 2, Vd = c(Sd.rotY, 0), Wd = [Math.cos(Vd), Math.sin(Vd), 0];
+var Xd = _a(Sd, Ud), Yd = $a([Sd.cx, Ud, Sd.cz], Xd);
 var Zd = eb(Xd.pl, Yd, [0, 0, 1], Wd);
 var _d = b("BimEstrut", "./bimestrut.js");
-if (_d && _d.temViga(Qd) && la) {
-var $d = _d.geomViga(Qd, la.secao(Qd.perfil)), ae = [$d.C[0] + $d.T[0] * $d.s0, $d.C[1] + $d.T[1] * $d.s0, $d.C[2] + $d.T[2] * $d.s0];
-Td = $d.s1 - $d.s0; Zd = eb(Xd.pl, $a(ae, Xd), r($d.N), r($d.T));
+if (_d && _d.inclinado(Sd) && la) { var $d = _d.geomPilar(Sd, la.secao(Sd.perfil)); Td = $d.Lax; Zd = eb(Xd.pl, $a($d.B, Xd), r($d.T), r($d.U)); }
+var ae = qb(uc(Sd.perfil, Sd.perfilRotulo), Ob([0, 0, Td], [0, 0, -1], [1, 0, 0]), Td);
+var be = xc(Sd, vc(Sd)), ce = be.nome; if (be.cor != null) kb(ae, ce, be.cor); else kb(ae, ce);
+var de = "Pilar " + (Sd.perfilRotulo || Sd.perfil.forma);
+var ee = zb(Sd.id, "IFCCOLUMN", "Pilar " + Sd.id, de, Zd, rb([ae], "SweptSolid"), [i("COLUMN")], Ud, Xd);
+Ab(ee, ce);
+ub(ee, "Pset_ColumnCommon", [["Reference", "IFCIDENTIFIER", de]]);
+if (be.ps.length) ub(ee, "OrcaPRO_Fabricacao", be.ps);
+wc(ee, Sd, "Qto_ColumnBaseQuantities", c(Sd.comprimentoPilar, Td));
+Bb(ee, d(Sd.servicos).map(function (fe) { return fe.codigo; })); Cb(ee, [["Modelador", "IFCLABEL", "B2"]]);
+ee.volume = e(Sd.volume);
 }
-var be = qb(sc(Qd.perfil, Qd.perfilRotulo), Ob([Td, 0, 0], [-1, 0, 0], [0, -1, 0]), Td);
-var ce = vc(Qd, tc(Qd)), de = ce.nome; if (ce.cor != null) kb(be, de, ce.cor); else kb(be, de);
-var ee = "Viga " + (Qd.perfilRotulo || Qd.perfil.forma);
-var fe = zb(Qd.id, "IFCBEAM", "Viga " + Qd.id, ee, Zd, rb([be], "SweptSolid"), [i("BEAM")], Ud, Xd);
-Ab(fe, de);
-ub(fe, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", ee]]);
-if (ce.ps.length) ub(fe, "OrcaPRO_Fabricacao", ce.ps);
-uc(fe, Qd, "Qto_BeamBaseQuantities", c(Qd.comprimentoViga, Td));
-Bb(fe, d(Qd.servicos).map(function (ge) { return ge.codigo; })); Cb(fe, [["Modelador", "IFCLABEL", "B2"]]);
-fe.volume = e(Qd.volume);
+function zc(Sd) {
+if (Sd.arco && na) return qc(Sd);
+var Td = c(Sd.recuoIni, 0), Ud = c(Sd.recuoFim, 0), Vd = c(Sd.comprimento, 0) - Td - Ud, Wd = Sd.cy + Sd.altura / 2, Xd = c(Sd.rotY, 0), Yd = [Math.cos(Xd), Math.sin(Xd), 0];
+var Zd = _a(Sd, Wd), _d = s($a([Sd.cx, Sd.cy, Sd.cz], Zd), u(Yd, c(Sd.comprimento, 0) / 2 - Td));
+var $d = eb(Zd.pl, _d, [0, 0, 1], Yd);
+var ae = b("BimEstrut", "./bimestrut.js");
+if (ae && ae.temViga(Sd) && la) {
+var be = ae.geomViga(Sd, la.secao(Sd.perfil)), ce = [be.C[0] + be.T[0] * be.s0, be.C[1] + be.T[1] * be.s0, be.C[2] + be.T[2] * be.s0];
+Vd = be.s1 - be.s0; $d = eb(Zd.pl, $a(ce, Zd), r(be.N), r(be.T));
 }
-function yc(Qd) {
-var Rd = Qd.escada, Sd = Rd.par || {}, Td = Rd.calc || {}, Ud = Qd.medidas || {};
-var Vd = _a(Qd, c(Sd.base, Qd.cy - Qd.altura / 2)), Wd = eb(Vd.pl, [0, 0, 0]);
-var Xd = Sd.forma === "L", Yd = Sd.forma === "U", Zd = { retaP: ["reta com patamar", "TWO_STRAIGHT_RUN_STAIR"], tres: ["em três lances", "TWO_QUARTER_TURN_STAIR"], leque: ["em leque", "QUARTER_WINDING_STAIR"], caracol: ["caracol", "SPIRAL_STAIR"], helicoidal: ["helicoidal", "CURVED_RUN_STAIR"] }[Sd.forma];
-if (Sd.forma === "retaP" && d(Rd.lances).length > 2) Zd = [Zd[0], "USERDEFINED"];
-var _d = "Escada " + (Zd ? Zd[0] : (Xd ? "em L" : (Yd ? "em U" : "reta"))) + " " + Ud.espelhos + " espelhos";
-var $d = zb(Qd.id, "IFCSTAIR", "Escada " + Qd.id, _d, Wd, null, [i(Xd ? "QUARTER_TURN_STAIR" : (Yd ? "HALF_TURN_STAIR" : (Zd ? Zd[1] : "STRAIGHT_RUN_STAIR")))], 0, Vd, { mapa: "escada" });
-var ae = [], be = 0, ce = Sd.material === "aco" ? "Aço" : (Sd.material === "madeira" ? "Madeira serrada" : G.escada);
-function de(qe, re) { var se = B(d(qe.pts).map(function (ue) { return [ue.x, -ue.z]; })), te = qb(Mb(se, null, null, "escada " + Qd.id + ", " + re), Ob([0, 0, c(qe.y0, 0) - Vd.elevacao]), c(qe.y1, 0) - c(qe.y0, 0)); kb(te, ce); return te; }
-function ee(qe, re) { var se = [Math.cos(qe.ang), 0, Math.sin(qe.ang)], te = [-Math.sin(qe.ang), 0, Math.cos(qe.ang)], ue = c(qe.largura, 0), ve = qb(Mb(U(d(qe.perfil).map(function (we) { return [we.u, we.y]; })), null, null, "escada " + Qd.id + ", " + re), Ob($a([qe.x - ue / 2 * te[0], qe.y, qe.z - ue / 2 * te[2]], Vd), r(te), r(se)), ue); kb(ve, ce); return ve; }
-Rd.lances.forEach(function (qe, re) {
-var se = [Math.cos(qe.ang), 0, Math.sin(qe.ang)], te = [-Math.sin(qe.ang), 0, Math.cos(qe.ang)], ue = c(qe.largura, 0);
-var ve = $a([qe.x - ue / 2 * te[0], qe.y, qe.z - ue / 2 * te[2]], Vd);
-var we = U(d(qe.perfil).map(function (Ce) { return [Ce.u, Ce.y]; }));
-var xe = Math.abs(A(we));
-var ye = Rd.pecas ? Rd.pecas.filter(function (Ce) { return Ce.lance === re; }).map(function (Ce) { return ee(Ce, Ce.papel); }) : [qb(Mb(we, null, null, "escada " + Qd.id + ", lance " + (re + 1)), Ob(ve, r(te), r(se)), ue)];
-if (Rd.pecas) xe = Rd.pecas.filter(function (Ce) { return Ce.lance === re; }).reduce(function (Ce, De) { return Ce + Math.abs(A(d(De.perfil).map(function (Ee) { return [Ee.u, Ee.y]; }))) * De.largura; }, 0) / (ue || 1);
-else kb(ye[0], ce);
-var ze = Math.round(c(qe.k, 0)), Ae = Qd.id + ":lance" + (re + 1);
-var Be = zb(Ae, "IFCSTAIRFLIGHT", "Lance " + (re + 1) + " da escada " + Qd.id, ze + " espelhos", eb(Wd, [0, 0, 0]), rb(ye, "SweptSolid"),
-[String(ze), String(Math.max(0, ze - 1)), g(Td.e), g(Td.p), i("STRAIGHT")], 0, Vd, { parte: Qd.id, mapa: "lance" });
-Ab(Be, ce);
-wb(Be, "Qto_StairFlightBaseQuantities", [["Length", "L", Math.max(0, ze - 1) * c(Td.p, 0)], ["GrossVolume", "V", xe * ue]]);
-Cb(Be, [["Escada", "IFCIDENTIFIER", Qd.id]]);
-Be.volume = e(xe * ue); be += xe * ue; ae.push(Be.ent);
+var de = qb(uc(Sd.perfil, Sd.perfilRotulo), Ob([Vd, 0, 0], [-1, 0, 0], [0, -1, 0]), Vd);
+var ee = xc(Sd, vc(Sd)), fe = ee.nome; if (ee.cor != null) kb(de, fe, ee.cor); else kb(de, fe);
+var ge = "Viga " + (Sd.perfilRotulo || Sd.perfil.forma);
+var he = zb(Sd.id, "IFCBEAM", "Viga " + Sd.id, ge, $d, rb([de], "SweptSolid"), [i("BEAM")], Wd, Zd);
+Ab(he, fe);
+ub(he, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", ge]]);
+if (ee.ps.length) ub(he, "OrcaPRO_Fabricacao", ee.ps);
+wc(he, Sd, "Qto_BeamBaseQuantities", c(Sd.comprimentoViga, Vd));
+Bb(he, d(Sd.servicos).map(function (ie) { return ie.codigo; })); Cb(he, [["Modelador", "IFCLABEL", "B2"]]);
+he.volume = e(Sd.volume);
+}
+function Ac(Sd) {
+var Td = Sd.escada, Ud = Td.par || {}, Vd = Td.calc || {}, Wd = Sd.medidas || {};
+var Xd = _a(Sd, c(Ud.base, Sd.cy - Sd.altura / 2)), Yd = eb(Xd.pl, [0, 0, 0]);
+var Zd = Ud.forma === "L", _d = Ud.forma === "U", $d = { retaP: ["reta com patamar", "TWO_STRAIGHT_RUN_STAIR"], tres: ["em três lances", "TWO_QUARTER_TURN_STAIR"], leque: ["em leque", "QUARTER_WINDING_STAIR"], caracol: ["caracol", "SPIRAL_STAIR"], helicoidal: ["helicoidal", "CURVED_RUN_STAIR"] }[Ud.forma];
+if (Ud.forma === "retaP" && d(Td.lances).length > 2) $d = [$d[0], "USERDEFINED"];
+var ae = "Escada " + ($d ? $d[0] : (Zd ? "em L" : (_d ? "em U" : "reta"))) + " " + Wd.espelhos + " espelhos";
+var be = zb(Sd.id, "IFCSTAIR", "Escada " + Sd.id, ae, Yd, null, [i(Zd ? "QUARTER_TURN_STAIR" : (_d ? "HALF_TURN_STAIR" : ($d ? $d[1] : "STRAIGHT_RUN_STAIR")))], 0, Xd, { mapa: "escada" });
+var ce = [], de = 0, ee = Ud.material === "aco" ? "Aço" : (Ud.material === "madeira" ? "Madeira serrada" : G.escada);
+function fe(se, te) { var ue = B(d(se.pts).map(function (we) { return [we.x, -we.z]; })), ve = qb(Mb(ue, null, null, "escada " + Sd.id + ", " + te), Ob([0, 0, c(se.y0, 0) - Xd.elevacao]), c(se.y1, 0) - c(se.y0, 0)); kb(ve, ee); return ve; }
+function ge(se, te) { var ue = [Math.cos(se.ang), 0, Math.sin(se.ang)], ve = [-Math.sin(se.ang), 0, Math.cos(se.ang)], we = c(se.largura, 0), xe = qb(Mb(U(d(se.perfil).map(function (ye) { return [ye.u, ye.y]; })), null, null, "escada " + Sd.id + ", " + te), Ob($a([se.x - we / 2 * ve[0], se.y, se.z - we / 2 * ve[2]], Xd), r(ve), r(ue)), we); kb(xe, ee); return xe; }
+Td.lances.forEach(function (se, te) {
+var ue = [Math.cos(se.ang), 0, Math.sin(se.ang)], ve = [-Math.sin(se.ang), 0, Math.cos(se.ang)], we = c(se.largura, 0);
+var xe = $a([se.x - we / 2 * ve[0], se.y, se.z - we / 2 * ve[2]], Xd);
+var ye = U(d(se.perfil).map(function (Ee) { return [Ee.u, Ee.y]; }));
+var ze = Math.abs(A(ye));
+var Ae = Td.pecas ? Td.pecas.filter(function (Ee) { return Ee.lance === te; }).map(function (Ee) { return ge(Ee, Ee.papel); }) : [qb(Mb(ye, null, null, "escada " + Sd.id + ", lance " + (te + 1)), Ob(xe, r(ve), r(ue)), we)];
+if (Td.pecas) ze = Td.pecas.filter(function (Ee) { return Ee.lance === te; }).reduce(function (Ee, Fe) { return Ee + Math.abs(A(d(Fe.perfil).map(function (Ge) { return [Ge.u, Ge.y]; }))) * Fe.largura; }, 0) / (we || 1);
+else kb(Ae[0], ee);
+var Be = Math.round(c(se.k, 0)), Ce = Sd.id + ":lance" + (te + 1);
+var De = zb(Ce, "IFCSTAIRFLIGHT", "Lance " + (te + 1) + " da escada " + Sd.id, Be + " espelhos", eb(Yd, [0, 0, 0]), rb(Ae, "SweptSolid"),
+[String(Be), String(Math.max(0, Be - 1)), g(Vd.e), g(Vd.p), i("STRAIGHT")], 0, Xd, { parte: Sd.id, mapa: "lance" });
+Ab(De, ee);
+wb(De, "Qto_StairFlightBaseQuantities", [["Length", "L", Math.max(0, Be - 1) * c(Vd.p, 0)], ["GrossVolume", "V", ze * we]]);
+Cb(De, [["Escada", "IFCIDENTIFIER", Sd.id]]);
+De.volume = e(ze * we); de += ze * we; ce.push(De.ent);
 });
-var fe = d(Rd.prismas), ge = fe.filter(function (qe) { return qe.papel !== "patamar" && qe.papel !== "viga" || !Rd.lances.length; });
-fe.filter(function (qe) { return qe.papel === "patamar"; }).forEach(function (qe, re) {
-var se = [de(qe, "patamar " + (re + 1))].concat(re ? [] : fe.filter(function (ve) { return Rd.lances.length && ve.papel === "viga"; }).map(function (ve) { return de(ve, "viga do patamar"); }));
-var te = zb(Qd.id + ":patamar" + (re + 1), "IFCSLAB", "Patamar " + (re + 1) + " da escada " + Qd.id, "Patamar", eb(Wd, [0, 0, 0]), rb(se, "SweptSolid"), [i("LANDING")], 0, Vd, { parte: Qd.id, mapa: "patamar" });
-Ab(te, ce); Cb(te, [["Escada", "IFCIDENTIFIER", Qd.id]]);
-var ue = Math.abs(A(qe.pts.map(function (ve) { return [ve.x, ve.z]; }))) * (qe.y1 - qe.y0); te.volume = e(ue); be += ue; ae.push(te.ent);
+var he = d(Td.prismas), ie = he.filter(function (se) { return se.papel !== "patamar" && se.papel !== "viga" || !Td.lances.length; });
+he.filter(function (se) { return se.papel === "patamar"; }).forEach(function (se, te) {
+var ue = [fe(se, "patamar " + (te + 1))].concat(te ? [] : he.filter(function (xe) { return Td.lances.length && xe.papel === "viga"; }).map(function (xe) { return fe(xe, "viga do patamar"); }));
+var ve = zb(Sd.id + ":patamar" + (te + 1), "IFCSLAB", "Patamar " + (te + 1) + " da escada " + Sd.id, "Patamar", eb(Yd, [0, 0, 0]), rb(ue, "SweptSolid"), [i("LANDING")], 0, Xd, { parte: Sd.id, mapa: "patamar" });
+Ab(ve, ee); Cb(ve, [["Escada", "IFCIDENTIFIER", Sd.id]]);
+var we = Math.abs(A(se.pts.map(function (xe) { return [xe.x, xe.z]; }))) * (se.y1 - se.y0); ve.volume = e(we); de += we; ce.push(ve.ent);
 });
-if (ge.length) {
-var he = ge.filter(function (qe) { return qe.papel === "degrau"; }).length, ie = 0; ge.forEach(function (qe) { ie += Math.abs(A(qe.pts.map(function (re) { return [re.x, re.z]; }))) * (qe.y1 - qe.y0); });
-var je = zb(Qd.id + ":curvo", "IFCSTAIRFLIGHT", (Sd.forma === "leque" ? "Degraus em leque" : "Lance curvo") + " da escada " + Qd.id, he + " degraus", eb(Wd, [0, 0, 0]), rb(ge.map(function (qe) { return de(qe, qe.papel); }), "SweptSolid"),
-[String(he + (Rd.lances.length ? 0 : 1)), String(he), g(Td.e), g(Td.p), i(Sd.forma === "caracol" ? "SPIRAL" : (Sd.forma === "leque" ? "WINDER" : "CURVED"))], 0, Vd, { parte: Qd.id, mapa: "lance" });
-Ab(je, ce); Cb(je, [["Escada", "IFCIDENTIFIER", Qd.id]]); je.volume = e(ie); be += ie; ae.push(je.ent);
+if (ie.length) {
+var je = ie.filter(function (se) { return se.papel === "degrau"; }).length, ke = 0; ie.forEach(function (se) { ke += Math.abs(A(se.pts.map(function (te) { return [te.x, te.z]; }))) * (se.y1 - se.y0); });
+var le = zb(Sd.id + ":curvo", "IFCSTAIRFLIGHT", (Ud.forma === "leque" ? "Degraus em leque" : "Lance curvo") + " da escada " + Sd.id, je + " degraus", eb(Yd, [0, 0, 0]), rb(ie.map(function (se) { return fe(se, se.papel); }), "SweptSolid"),
+[String(je + (Td.lances.length ? 0 : 1)), String(je), g(Vd.e), g(Vd.p), i(Ud.forma === "caracol" ? "SPIRAL" : (Ud.forma === "leque" ? "WINDER" : "CURVED"))], 0, Xd, { parte: Sd.id, mapa: "lance" });
+Ab(le, ee); Cb(le, [["Escada", "IFCIDENTIFIER", Sd.id]]); le.volume = e(ke); de += ke; ce.push(le.ent);
 }
-if (Rd.patamar) {
-var ke = Rd.patamar, le = B(d(ke.pts).map(function (qe) { return [qe.x, -qe.z]; })), me = c(ke.y1, 0) - c(ke.y0, 0);
-var ne = qb(Mb(le, null, null, "escada " + Qd.id + ", patamar"), Ob([0, 0, c(ke.y0, 0) - Vd.elevacao]), me);
-kb(ne, ce);
-var oe = zb(Qd.id + ":patamar", "IFCSLAB", "Patamar da escada " + Qd.id, "Patamar", eb(Wd, [0, 0, 0]), rb([ne], "SweptSolid"), [i("LANDING")], 0, Vd, { parte: Qd.id, mapa: "patamar" });
-Ab(oe, ce);
-var pe = Math.abs(A(le));
-Cb(oe, [["Escada", "IFCIDENTIFIER", Qd.id]]);
-oe.volume = e(pe * me); be += pe * me; ae.push(oe.ent);
+if (Td.patamar) {
+var me = Td.patamar, ne = B(d(me.pts).map(function (se) { return [se.x, -se.z]; })), oe = c(me.y1, 0) - c(me.y0, 0);
+var pe = qb(Mb(ne, null, null, "escada " + Sd.id + ", patamar"), Ob([0, 0, c(me.y0, 0) - Xd.elevacao]), oe);
+kb(pe, ee);
+var qe = zb(Sd.id + ":patamar", "IFCSLAB", "Patamar da escada " + Sd.id, "Patamar", eb(Yd, [0, 0, 0]), rb([pe], "SweptSolid"), [i("LANDING")], 0, Xd, { parte: Sd.id, mapa: "patamar" });
+Ab(qe, ee);
+var re = Math.abs(A(ne));
+Cb(qe, [["Escada", "IFCIDENTIFIER", Sd.id]]);
+qe.volume = e(re * oe); de += re * oe; ce.push(qe.ent);
 }
-xa("IFCRELAGGREGATES", [za("rel:escada:" + Qd.id), Ha, "$", "$", k($d.ent), j(ae.map(k))]);
-Ab($d, ce);
-ub($d, "Pset_StairCommon", [["Reference", "IFCIDENTIFIER", _d]]);
-ub($d, "OrcaPRO_Escada", [["Forma", "IFCLABEL", Zd ? Zd[0] : (Xd ? "L" : (Yd ? "U" : "reta"))], ["Blondel", "IFCLENGTHMEASURE", Td.blondel], ["RegraCalculo", "IFCLABEL", Td.regra === "blondel" ? "Blondel RA" : "Regras do tipo"]]);
-Bb($d, d(Qd.servicos).map(function (qe) { return qe.codigo; })); Cb($d, [["Modelador", "IFCLABEL", "B2"]]);
-$d.volume = e(be); $d.partes = ae.length; $d.semGeometriaPropria = true;
+xa("IFCRELAGGREGATES", [za("rel:escada:" + Sd.id), Ha, "$", "$", k(be.ent), j(ce.map(k))]);
+Ab(be, ee);
+ub(be, "Pset_StairCommon", [["Reference", "IFCIDENTIFIER", ae]]);
+ub(be, "OrcaPRO_Escada", [["Forma", "IFCLABEL", $d ? $d[0] : (Zd ? "L" : (_d ? "U" : "reta"))], ["Blondel", "IFCLENGTHMEASURE", Vd.blondel], ["RegraCalculo", "IFCLABEL", Vd.regra === "blondel" ? "Blondel RA" : "Regras do tipo"]]);
+Bb(be, d(Sd.servicos).map(function (se) { return se.codigo; })); Cb(be, [["Modelador", "IFCLABEL", "B2"]]);
+be.volume = e(de); be.partes = ce.length; be.semGeometriaPropria = true;
 }
-function zc(Qd) {
-var Rd = Qd.rampa, Sd = Rd.par || {}, Td = Rd.calc || {};
-var Ud = _a(Qd, c(Sd.base, Qd.cy - Qd.altura / 2)), Vd = eb(Ud.pl, [0, 0, 0]), Wd = Sd.forma === "U";
-var Xd = "Rampa " + String(c(Td.inclinacao, 0)).replace(".", ",") + " % " + (Wd ? "em U" : (Sd.forma === "L" ? "em L" : (Sd.forma === "curva" ? "em curva" : "reta")));
-var Yd = zb(Qd.id, "IFCRAMP", "Rampa " + Qd.id, Xd, Vd, null, [i(Sd.forma === "curva" ? "SPIRAL_RAMP" : Sd.forma === "L" ? (Rd.lances.length === 2 ? "QUARTER_TURN_RAMP" : "TWO_QUARTER_TURN_RAMP") : Wd ? "HALF_TURN_RAMP" : (Rd.lances.length === 2 ? "TWO_STRAIGHT_RUN_RAMP" : "STRAIGHT_RUN_RAMP"))], 0, Ud, { mapa: "rampa" });
-var Zd = [], _d = 0, $d = Sd.material === "aco" ? "Aço" : "Concreto armado";
-Rd.lances.forEach(function (ae, be) {
-var ce = [Math.cos(ae.ang), 0, Math.sin(ae.ang)], de = [-Math.sin(ae.ang), 0, Math.cos(ae.ang)], ee = c(ae.largura, 0);
-var fe = $a([ae.x - ee / 2 * de[0], ae.y, ae.z - ee / 2 * de[2]], Ud);
-if (ae.malha) {
-var ge = Pb(ae.malha.map(function (me) { return me.map(function (ne) { return $a(ne, Ud); }); })); kb(ge, $d);
-var he = zb(Qd.id + ":seg" + (be + 1), "IFCRAMPFLIGHT", "Segmento " + (be + 1) + " da rampa " + Qd.id, "Segmento " + (be + 1), eb(Vd, [0, 0, 0]), rb([ge], "Brep"), [i("SPIRAL")], 0, Ud, { parte: Qd.id, mapa: "lanceRampa" });
-Ab(he, $d); wb(he, "Qto_RampFlightBaseQuantities", [["Length", "L", c(Td.comprimentoSegmento, 0)], ["Width", "L", ee], ["GrossVolume", "V", ae.volume], ["NetVolume", "V", ae.volume]]); Cb(he, [["Rampa", "IFCIDENTIFIER", Qd.id]]);
-he.volume = ae.volume; _d += ae.volume; Zd.push(he.ent); return;
+function Bc(Sd) {
+var Td = Sd.rampa, Ud = Td.par || {}, Vd = Td.calc || {};
+var Wd = _a(Sd, c(Ud.base, Sd.cy - Sd.altura / 2)), Xd = eb(Wd.pl, [0, 0, 0]), Yd = Ud.forma === "U";
+var Zd = "Rampa " + String(c(Vd.inclinacao, 0)).replace(".", ",") + " % " + (Yd ? "em U" : (Ud.forma === "L" ? "em L" : (Ud.forma === "curva" ? "em curva" : "reta")));
+var _d = zb(Sd.id, "IFCRAMP", "Rampa " + Sd.id, Zd, Xd, null, [i(Ud.forma === "curva" ? "SPIRAL_RAMP" : Ud.forma === "L" ? (Td.lances.length === 2 ? "QUARTER_TURN_RAMP" : "TWO_QUARTER_TURN_RAMP") : Yd ? "HALF_TURN_RAMP" : (Td.lances.length === 2 ? "TWO_STRAIGHT_RUN_RAMP" : "STRAIGHT_RUN_RAMP"))], 0, Wd, { mapa: "rampa" });
+var $d = [], ae = 0, be = Ud.material === "aco" ? "Aço" : "Concreto armado";
+Td.lances.forEach(function (ce, de) {
+var ee = [Math.cos(ce.ang), 0, Math.sin(ce.ang)], fe = [-Math.sin(ce.ang), 0, Math.cos(ce.ang)], ge = c(ce.largura, 0);
+var he = $a([ce.x - ge / 2 * fe[0], ce.y, ce.z - ge / 2 * fe[2]], Wd);
+if (ce.malha) {
+var ie = Pb(ce.malha.map(function (oe) { return oe.map(function (pe) { return $a(pe, Wd); }); })); kb(ie, be);
+var je = zb(Sd.id + ":seg" + (de + 1), "IFCRAMPFLIGHT", "Segmento " + (de + 1) + " da rampa " + Sd.id, "Segmento " + (de + 1), eb(Xd, [0, 0, 0]), rb([ie], "Brep"), [i("SPIRAL")], 0, Wd, { parte: Sd.id, mapa: "lanceRampa" });
+Ab(je, be); wb(je, "Qto_RampFlightBaseQuantities", [["Length", "L", c(Vd.comprimentoSegmento, 0)], ["Width", "L", ge], ["GrossVolume", "V", ce.volume], ["NetVolume", "V", ce.volume]]); Cb(je, [["Rampa", "IFCIDENTIFIER", Sd.id]]);
+je.volume = ce.volume; ae += ce.volume; $d.push(je.ent); return;
 }
-var ie = U(d(ae.perfil).map(function (me) { return [me.u, me.y]; })), je = Math.abs(A(ie));
-var ke = qb(Mb(ie, null, null, "rampa " + Qd.id + ", segmento " + (be + 1)), Ob(fe, r(de), r(ce)), ee);
-kb(ke, $d);
-var le = zb(Qd.id + ":seg" + (be + 1), "IFCRAMPFLIGHT", "Segmento " + (be + 1) + " da rampa " + Qd.id, "Segmento " + (be + 1), eb(Vd, [0, 0, 0]), rb([ke], "SweptSolid"), [i("STRAIGHT")], 0, Ud, { parte: Qd.id, mapa: "lanceRampa" });
-Ab(le, $d);
-wb(le, "Qto_RampFlightBaseQuantities", [["Length", "L", c(Td.comprimentoSegmento, 0)], ["Width", "L", ee], ["GrossVolume", "V", je * ee], ["NetVolume", "V", je * ee]]);
-Cb(le, [["Rampa", "IFCIDENTIFIER", Qd.id]]);
-le.volume = e(je * ee); _d += je * ee; Zd.push(le.ent);
+var ke = U(d(ce.perfil).map(function (oe) { return [oe.u, oe.y]; })), le = Math.abs(A(ke));
+var me = qb(Mb(ke, null, null, "rampa " + Sd.id + ", segmento " + (de + 1)), Ob(he, r(fe), r(ee)), ge);
+kb(me, be);
+var ne = zb(Sd.id + ":seg" + (de + 1), "IFCRAMPFLIGHT", "Segmento " + (de + 1) + " da rampa " + Sd.id, "Segmento " + (de + 1), eb(Xd, [0, 0, 0]), rb([me], "SweptSolid"), [i("STRAIGHT")], 0, Wd, { parte: Sd.id, mapa: "lanceRampa" });
+Ab(ne, be);
+wb(ne, "Qto_RampFlightBaseQuantities", [["Length", "L", c(Vd.comprimentoSegmento, 0)], ["Width", "L", ge], ["GrossVolume", "V", le * ge], ["NetVolume", "V", le * ge]]);
+Cb(ne, [["Rampa", "IFCIDENTIFIER", Sd.id]]);
+ne.volume = e(le * ge); ae += le * ge; $d.push(ne.ent);
 });
-d(Rd.patamares).forEach(function (ae, be) {
-var ce = B(d(ae.pts).map(function (he) { return [he.x, -he.z]; })), de = c(ae.y1, 0) - c(ae.y0, 0);
-var ee = qb(Mb(ce, null, null, "rampa " + Qd.id + ", patamar " + (be + 1)), Ob([0, 0, c(ae.y0, 0) - Ud.elevacao]), de);
-kb(ee, $d);
-var fe = zb(Qd.id + ":patamar" + (be + 1), "IFCSLAB", "Patamar " + (be + 1) + " da rampa " + Qd.id, "Patamar", eb(Vd, [0, 0, 0]), rb([ee], "SweptSolid"), [i("LANDING")], 0, Ud, { parte: Qd.id, mapa: "patamarRampa" });
-Ab(fe, $d);
-var ge = Math.abs(A(ce));
-wb(fe, "Qto_SlabBaseQuantities", [["Width", "L", de], ["NetArea", "A", ge], ["NetVolume", "V", ge * de]]);
-Cb(fe, [["Rampa", "IFCIDENTIFIER", Qd.id]]);
-fe.volume = e(ge * de); _d += ge * de; Zd.push(fe.ent);
+d(Td.patamares).forEach(function (ce, de) {
+var ee = B(d(ce.pts).map(function (je) { return [je.x, -je.z]; })), fe = c(ce.y1, 0) - c(ce.y0, 0);
+var ge = qb(Mb(ee, null, null, "rampa " + Sd.id + ", patamar " + (de + 1)), Ob([0, 0, c(ce.y0, 0) - Wd.elevacao]), fe);
+kb(ge, be);
+var he = zb(Sd.id + ":patamar" + (de + 1), "IFCSLAB", "Patamar " + (de + 1) + " da rampa " + Sd.id, "Patamar", eb(Xd, [0, 0, 0]), rb([ge], "SweptSolid"), [i("LANDING")], 0, Wd, { parte: Sd.id, mapa: "patamarRampa" });
+Ab(he, be);
+var ie = Math.abs(A(ee));
+wb(he, "Qto_SlabBaseQuantities", [["Width", "L", fe], ["NetArea", "A", ie], ["NetVolume", "V", ie * fe]]);
+Cb(he, [["Rampa", "IFCIDENTIFIER", Sd.id]]);
+he.volume = e(ie * fe); ae += ie * fe; $d.push(he.ent);
 });
-xa("IFCRELAGGREGATES", [za("rel:rampa:" + Qd.id), Ha, "$", "$", k(Yd.ent), j(Zd.map(k))]);
-Ab(Yd, $d);
-ub(Yd, "Pset_RampCommon", [["Reference", "IFCIDENTIFIER", Xd]]);
-ub(Yd, "OrcaPRO_Rampa", [["Forma", "IFCLABEL", Wd ? "U" : (Sd.forma === "L" || Sd.forma === "curva" ? Sd.forma : "reta")], ["Inclinacao", "IFCPOSITIVERATIOMEASURE", c(Td.inclinacao, 0) / 100], ["DesnivelPorSegmento", "IFCLENGTHMEASURE", Td.h], ["Norma", "IFCLABEL", "NBR 9050:2020 (limites a conferir)"]]);
-Bb(Yd, d(Qd.servicos).map(function (ae) { return ae.codigo; })); Cb(Yd, [["Modelador", "IFCLABEL", "P9"]]);
-Yd.volume = e(_d); Yd.partes = Zd.length; Yd.semGeometriaPropria = true;
+xa("IFCRELAGGREGATES", [za("rel:rampa:" + Sd.id), Ha, "$", "$", k(_d.ent), j($d.map(k))]);
+Ab(_d, be);
+ub(_d, "Pset_RampCommon", [["Reference", "IFCIDENTIFIER", Zd]]);
+ub(_d, "OrcaPRO_Rampa", [["Forma", "IFCLABEL", Yd ? "U" : (Ud.forma === "L" || Ud.forma === "curva" ? Ud.forma : "reta")], ["Inclinacao", "IFCPOSITIVERATIOMEASURE", c(Vd.inclinacao, 0) / 100], ["DesnivelPorSegmento", "IFCLENGTHMEASURE", Vd.h], ["Norma", "IFCLABEL", "NBR 9050:2020 (limites a conferir)"]]);
+Bb(_d, d(Sd.servicos).map(function (ce) { return ce.codigo; })); Cb(_d, [["Modelador", "IFCLABEL", "P9"]]);
+_d.volume = e(ae); _d.partes = $d.length; _d.semGeometriaPropria = true;
 }
-function Ac(Qd) {
-var Rd = Qd.guarda, Sd = Rd.par || {}, Td = c(Sd.altura, 1.1), Ud = c(Sd.secMontante, 0.04), Vd = c(Sd.secCorrimao, 0.05), Wd = Qd.medidas || {};
-var Xd = Math.min.apply(null, d(Rd.pts).map(function (de) { return c(de.y, 0); }).concat([Qd.cy - Qd.altura / 2]));
-var Yd = _a(Qd, Xd), Zd = eb(Yd.pl, [0, 0, 0]), _d = [], $d = 0, ae = G.guarda;
-Rd.montantes.forEach(function (de) {
-var ee = qb(ob(Ud, Ud), Ob($a([de.x, de.y, de.z], Yd)), Td);
-kb(ee, ae); _d.push(ee); $d += Ud * Ud * Td;
+function Cc(Sd) {
+var Td = Sd.guarda, Ud = Td.par || {}, Vd = c(Ud.altura, 1.1), Wd = c(Ud.secMontante, 0.04), Xd = c(Ud.secCorrimao, 0.05), Yd = Sd.medidas || {};
+var Zd = Math.min.apply(null, d(Td.pts).map(function (fe) { return c(fe.y, 0); }).concat([Sd.cy - Sd.altura / 2]));
+var _d = _a(Sd, Zd), $d = eb(_d.pl, [0, 0, 0]), ae = [], be = 0, ce = G.guarda;
+Td.montantes.forEach(function (fe) {
+var ge = qb(ob(Wd, Wd), Ob($a([fe.x, fe.y, fe.z], _d)), Vd);
+kb(ge, ce); ae.push(ge); be += Wd * Wd * Vd;
 });
-d(Rd.corrimao).concat(d(Rd.corrimaos)).forEach(function (de) {
-var ee = [de.a.x, de.a.y, de.a.z], fe = [de.b.x, de.b.y, de.b.z], ge = z(s(fe, ee));
-if (!(ge > 1e-6)) return;
-var he = x(s(fe, ee)), ie = D([1, 0, 0], he, [0, 1, 0]);
-var je = qb(ob(Vd, Vd), Ob($a(ee, Yd), r(he), r(ie)), ge);
-kb(je, ae); _d.push(je); $d += Vd * Vd * ge;
+d(Td.corrimao).concat(d(Td.corrimaos)).forEach(function (fe) {
+var ge = [fe.a.x, fe.a.y, fe.a.z], he = [fe.b.x, fe.b.y, fe.b.z], ie = z(s(he, ge));
+if (!(ie > 1e-6)) return;
+var je = x(s(he, ge)), ke = D([1, 0, 0], je, [0, 1, 0]);
+var le = qb(ob(Xd, Xd), Ob($a(ge, _d), r(je), r(ke)), ie);
+kb(le, ce); ae.push(le); be += Xd * Xd * ie;
 });
-d(Rd.balaustres).forEach(function (de) { var ee = qb(Nb(0.00635), Ob($a([de.x, de.y, de.z], Yd)), Td - 0.10); kb(ee, ae); _d.push(ee); $d += Math.PI * 0.00635 * 0.00635 * (Td - 0.10); });
-d(Rd.travessas).map(function (de) { return [de, 0.015]; }).concat(d(Rd.guias).map(function (de) { return [de, 0.025, 1]; }), d(Rd.suportes).map(function (de) { return [de, 0.007]; })).forEach(function (de) {
-var ee = [de[0].a.x, de[0].a.y, de[0].a.z], fe = [de[0].b.x, de[0].b.y, de[0].b.z], ge = z(s(fe, ee)); if (!(ge > 1e-6)) return; var he = x(s(fe, ee)), ie = D([1, 0, 0], he, [0, 1, 0]);
-var je = qb(Nb(de[1]), Ob($a(ee, Yd), r(he), r(ie)), ge); kb(je, ae); _d.push(je); if (!de[2]) $d += Math.PI * de[1] * de[1] * ge;
+d(Td.balaustres).forEach(function (fe) { var ge = qb(Nb(0.00635), Ob($a([fe.x, fe.y, fe.z], _d)), Vd - 0.10); kb(ge, ce); ae.push(ge); be += Math.PI * 0.00635 * 0.00635 * (Vd - 0.10); });
+d(Td.travessas).map(function (fe) { return [fe, 0.015]; }).concat(d(Td.guias).map(function (fe) { return [fe, 0.025, 1]; }), d(Td.suportes).map(function (fe) { return [fe, 0.007]; })).forEach(function (fe) {
+var ge = [fe[0].a.x, fe[0].a.y, fe[0].a.z], he = [fe[0].b.x, fe[0].b.y, fe[0].b.z], ie = z(s(he, ge)); if (!(ie > 1e-6)) return; var je = x(s(he, ge)), ke = D([1, 0, 0], je, [0, 1, 0]);
+var le = qb(Nb(fe[1]), Ob($a(ge, _d), r(je), r(ke)), ie); kb(le, ce); ae.push(le); if (!fe[2]) be += Math.PI * fe[1] * fe[1] * ie;
 });
-var be = "Guarda-corpo h = " + String(Math.round(Td * 100)) + " cm";
-var ce = zb(Qd.id, "IFCRAILING", "Guarda-corpo " + Qd.id, be, Zd, rb(_d, "SweptSolid"), [i("GUARDRAIL")], Xd, Yd, { mapa: "guarda" });
-Ab(ce, ae);
-ub(ce, "Pset_RailingCommon", [["Reference", "IFCIDENTIFIER", be], ["Height", "IFCPOSITIVELENGTHMEASURE", Td]]);
-ub(ce, "OrcaPRO_GuardaCorpo", [["SecaoMontante", "IFCPOSITIVELENGTHMEASURE", Ud], ["SecaoCorrimao", "IFCPOSITIVELENGTHMEASURE", Vd]]);
-Bb(ce, d(Qd.servicos).map(function (de) { return de.codigo; })); Cb(ce, [["Modelador", "IFCLABEL", "B2"]]);
-ce.volumeGeometria = e($d);
+var de = "Guarda-corpo h = " + String(Math.round(Vd * 100)) + " cm";
+var ee = zb(Sd.id, "IFCRAILING", "Guarda-corpo " + Sd.id, de, $d, rb(ae, "SweptSolid"), [i("GUARDRAIL")], Zd, _d, { mapa: "guarda" });
+Ab(ee, ce);
+ub(ee, "Pset_RailingCommon", [["Reference", "IFCIDENTIFIER", de], ["Height", "IFCPOSITIVELENGTHMEASURE", Vd]]);
+ub(ee, "OrcaPRO_GuardaCorpo", [["SecaoMontante", "IFCPOSITIVELENGTHMEASURE", Wd], ["SecaoCorrimao", "IFCPOSITIVELENGTHMEASURE", Xd]]);
+Bb(ee, d(Sd.servicos).map(function (fe) { return fe.codigo; })); Cb(ee, [["Modelador", "IFCLABEL", "B2"]]);
+ee.volumeGeometria = e(be);
 }
-d(Db.caixas).forEach(ib(function (Qd) {
-if (Qd.b2 || Qd.contorno || Qd.perfil || Qd.tipo === "escada" || Qd.tipo === "guarda") { if (fc(Qd)) return; }
-var Rd = Qd.cy - Qd.altura / 2, Sd = Qd.cy + Qd.altura / 2, Td = Za(Qd.tipo === "laje" || Qd.tipo === "viga" ? Sd : Rd), Ud = c(Qd.rotY, 0), Vd = [Math.cos(Ud), Math.sin(Ud), 0];
-var Wd = r([Qd.cx, Rd, Qd.cz]); Wd[2] -= Td.elevacao;
-var Xd = (F[Qd.tipo] || "Elemento") + " " + Qd.id, Yd, Zd, _d, $d, ae;
-var be = d(Qd.servicos).map(function (ue) { return ue.codigo; });
-if (Qd.tipo === "viga") {
-var ce = t(Wd, u(Vd, -Qd.comprimento / 2)); ce[2] += Qd.altura / 2;
-_d = eb(Td.pl, ce, [0, 0, 1], Vd);
-var de = xa("IFCAXIS2PLACEMENT3D", [k(Ia), k(bb([1, 0, 0])), k(bb([0, 1, 0]))]);
-var ee = qb(ob(Qd.espessura, Qd.altura), de, Qd.comprimento);
-kb(ee, G.viga); Zd = rb([ee], "SweptSolid");
-ae = "Viga " + Math.round(Qd.espessura * 100) + " × " + Math.round(Qd.altura * 100);
-var fe = zb(Qd.id, "IFCBEAM", Xd, ae, _d, Zd, [i("BEAM")], Rd, Td);
-Ab(fe, G.viga);
-ub(fe, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", ae]]);
-var ge = c(Qd.comprimentoViga, Qd.comprimento);
-wb(fe, "Qto_BeamBaseQuantities", [["CrossSectionArea", "A", Qd.espessura * Qd.altura], ["OuterSurfaceArea", "A", 2 * (Qd.espessura + Qd.altura) * ge], ["GrossVolume", "V", Qd.volume]]);
-Bb(fe, be); Cb(fe);
-fe.volume = e(Qd.volume);
+d(Db.caixas).forEach(ib(function (Sd) {
+if (Sd.b2 || Sd.contorno || Sd.perfil || Sd.tipo === "escada" || Sd.tipo === "guarda") { if (fc(Sd)) return; }
+var Td = Sd.cy - Sd.altura / 2, Ud = Sd.cy + Sd.altura / 2, Vd = Za(Sd.tipo === "laje" || Sd.tipo === "viga" ? Ud : Td), Wd = c(Sd.rotY, 0), Xd = [Math.cos(Wd), Math.sin(Wd), 0];
+var Yd = r([Sd.cx, Td, Sd.cz]); Yd[2] -= Vd.elevacao;
+var Zd = (F[Sd.tipo] || "Elemento") + " " + Sd.id, _d, $d, ae, be, ce;
+var de = d(Sd.servicos).map(function (we) { return we.codigo; });
+if (Sd.tipo === "viga") {
+var ee = t(Yd, u(Xd, -Sd.comprimento / 2)); ee[2] += Sd.altura / 2;
+ae = eb(Vd.pl, ee, [0, 0, 1], Xd);
+var fe = xa("IFCAXIS2PLACEMENT3D", [k(Ia), k(bb([1, 0, 0])), k(bb([0, 1, 0]))]);
+var ge = qb(ob(Sd.espessura, Sd.altura), fe, Sd.comprimento);
+kb(ge, G.viga); $d = rb([ge], "SweptSolid");
+ce = "Viga " + Math.round(Sd.espessura * 100) + " × " + Math.round(Sd.altura * 100);
+var he = zb(Sd.id, "IFCBEAM", Zd, ce, ae, $d, [i("BEAM")], Td, Vd);
+Ab(he, G.viga);
+ub(he, "Pset_BeamCommon", [["Reference", "IFCIDENTIFIER", ce]]);
+var ie = c(Sd.comprimentoViga, Sd.comprimento);
+wb(he, "Qto_BeamBaseQuantities", [["CrossSectionArea", "A", Sd.espessura * Sd.altura], ["OuterSurfaceArea", "A", 2 * (Sd.espessura + Sd.altura) * ie], ["GrossVolume", "V", Sd.volume]]);
+Bb(he, de); Cb(he);
+he.volume = e(Sd.volume);
 return;
 }
-_d = eb(Td.pl, Wd, [0, 0, 1], Vd);
-var he = qb(ob(Qd.comprimento, Qd.espessura), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), Qd.altura);
-var ie = G[Qd.tipo] || "Concreto"; kb(he, ie);
-if (Qd.tipo === "parede") {
-var je = xa("IFCCARTESIANPOINT", [m([-Qd.comprimento / 2, 0])]), ke = xa("IFCCARTESIANPOINT", [m([Qd.comprimento / 2, 0])]);
-var le = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(je), k(ke)])]))])]);
-Zd = rb([he], "SweptSolid", [le]);
-ae = "Parede " + String(Math.round(Qd.espessura * 1000) / 10).replace(".", ",") + " cm";
-var me = zb(Qd.id, "IFCWALL", Xd, ae, _d, Zd, [i("NOTDEFINED")], Rd, Td);
-Ab(me, ie);
-ub(me, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", ae]]);
-var ne = Fb[Qd.id], oe = ne ? ne.areaVaos : 0, pe = Qd.comprimento * Qd.altura;
-wb(me, "Qto_WallBaseQuantities", [["GrossVolume", "V", pe * Qd.espessura]]);
-Bb(me, be); Cb(me);
-me.volume = e((pe - oe) * Qd.espessura); me.volumeBruto = e(pe * Qd.espessura);
-Jb[Qd.id] = { el: me, pl: _d, c: Qd, nivel: Td, conflitos: ne ? ne.conflitos : [] };
+ae = eb(Vd.pl, Yd, [0, 0, 1], Xd);
+var je = qb(ob(Sd.comprimento, Sd.espessura), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), Sd.altura);
+var ke = G[Sd.tipo] || "Concreto"; kb(je, ke);
+if (Sd.tipo === "parede") {
+var le = xa("IFCCARTESIANPOINT", [m([-Sd.comprimento / 2, 0])]), me = xa("IFCCARTESIANPOINT", [m([Sd.comprimento / 2, 0])]);
+var ne = xa("IFCSHAPEREPRESENTATION", [k(Qa), f("Axis"), f("Curve2D"), j([k(xa("IFCPOLYLINE", [j([k(le), k(me)])]))])]);
+$d = rb([je], "SweptSolid", [ne]);
+ce = "Parede " + String(Math.round(Sd.espessura * 1000) / 10).replace(".", ",") + " cm";
+var oe = zb(Sd.id, "IFCWALL", Zd, ce, ae, $d, [i("NOTDEFINED")], Td, Vd);
+Ab(oe, ke);
+ub(oe, "Pset_WallCommon", [["Reference", "IFCIDENTIFIER", ce]]);
+var pe = Fb[Sd.id], qe = pe ? pe.areaVaos : 0, re = Sd.comprimento * Sd.altura;
+wb(oe, "Qto_WallBaseQuantities", [["GrossVolume", "V", re * Sd.espessura]]);
+Bb(oe, de); Cb(oe);
+oe.volume = e((re - qe) * Sd.espessura); oe.volumeBruto = e(re * Sd.espessura);
+Jb[Sd.id] = { el: oe, pl: ae, c: Sd, nivel: Vd, conflitos: pe ? pe.conflitos : [] };
 return;
 }
-Zd = rb([he], "SweptSolid");
-if (Qd.tipo === "pilar") {
-ae = "Pilar " + Math.round(Qd.comprimento * 100) + " × " + Math.round(Qd.espessura * 100);
-var qe = zb(Qd.id, "IFCCOLUMN", Xd, ae, _d, Zd, [i("COLUMN")], Rd, Td);
-Ab(qe, ie);
-ub(qe, "Pset_ColumnCommon", [["Reference", "IFCIDENTIFIER", ae]]);
-var re = c(Qd.comprimentoPilar, Qd.altura);
-wb(qe, "Qto_ColumnBaseQuantities", [["CrossSectionArea", "A", Qd.comprimento * Qd.espessura], ["OuterSurfaceArea", "A", 2 * (Qd.comprimento + Qd.espessura) * re], ["GrossVolume", "V", Qd.volume]]);
-Bb(qe, be); Cb(qe);
-qe.volume = e(Qd.volume);
-} else if (Qd.tipo === "laje") {
-ae = "Laje " + String(Math.round(Qd.altura * 1000) / 10).replace(".", ",") + " cm";
-var se = zb(Qd.id, "IFCSLAB", Xd, ae, _d, Zd, [i("FLOOR")], Rd, Td);
-Ab(se, ie);
-ub(se, "Pset_SlabCommon", [["Reference", "IFCIDENTIFIER", ae]]);
-wb(se, "Qto_SlabBaseQuantities", [["GrossArea", "A", Qd.area], ["GrossVolume", "V", Qd.volume]]);
-Bb(se, be); Cb(se);
-se.volume = e(Qd.volume);
+$d = rb([je], "SweptSolid");
+if (Sd.tipo === "pilar") {
+ce = "Pilar " + Math.round(Sd.comprimento * 100) + " × " + Math.round(Sd.espessura * 100);
+var se = zb(Sd.id, "IFCCOLUMN", Zd, ce, ae, $d, [i("COLUMN")], Td, Vd);
+Ab(se, ke);
+ub(se, "Pset_ColumnCommon", [["Reference", "IFCIDENTIFIER", ce]]);
+var te = c(Sd.comprimentoPilar, Sd.altura);
+wb(se, "Qto_ColumnBaseQuantities", [["CrossSectionArea", "A", Sd.comprimento * Sd.espessura], ["OuterSurfaceArea", "A", 2 * (Sd.comprimento + Sd.espessura) * te], ["GrossVolume", "V", Sd.volume]]);
+Bb(se, de); Cb(se);
+se.volume = e(Sd.volume);
+} else if (Sd.tipo === "laje") {
+ce = "Laje " + String(Math.round(Sd.altura * 1000) / 10).replace(".", ",") + " cm";
+var ue = zb(Sd.id, "IFCSLAB", Zd, ce, ae, $d, [i("FLOOR")], Td, Vd);
+Ab(ue, ke);
+ub(ue, "Pset_SlabCommon", [["Reference", "IFCIDENTIFIER", ce]]);
+wb(ue, "Qto_SlabBaseQuantities", [["GrossArea", "A", Sd.area], ["GrossVolume", "V", Sd.volume]]);
+Bb(ue, de); Cb(ue);
+ue.volume = e(Sd.volume);
 } else {
-qa.push("peça " + Qd.id + " (" + (Qd.tipo || "sem tipo") + ") não tem entidade IFC própria no escritor: foi como IfcBuildingElementProxy com a caixa dela");
-var te = zb(Qd.id, "IFCBUILDINGELEMENTPROXY", Xd, Qd.tipo || "Elemento", _d, Zd, [i("ELEMENT")], Rd, Td);
-Ab(te, ie);
-wb(te, "Qto_BuildingElementProxyQuantities", [["NetVolume", "V", Qd.comprimento * Qd.altura * Qd.espessura]]);
-Bb(te, be); Cb(te);
-te.volume = e(Qd.comprimento * Qd.altura * Qd.espessura);
+qa.push("peça " + Sd.id + " (" + (Sd.tipo || "sem tipo") + ") não tem entidade IFC própria no escritor: foi como IfcBuildingElementProxy com a caixa dela");
+var ve = zb(Sd.id, "IFCBUILDINGELEMENTPROXY", Zd, Sd.tipo || "Elemento", ae, $d, [i("ELEMENT")], Td, Vd);
+Ab(ve, ke);
+wb(ve, "Qto_BuildingElementProxyQuantities", [["NetVolume", "V", Sd.comprimento * Sd.altura * Sd.espessura]]);
+Bb(ve, de); Cb(ve);
+ve.volume = e(Sd.comprimento * Sd.altura * Sd.espessura);
 }
 }));
-var Bc = b("BimUniao", "./bimuniao.js"), Cc = 0;
-if (Bc && Bc.conexoes) {
-Bc.conexoes(d(Db.caixas).filter(function (Qd) { return Qd && Qd.tipo === "parede" && Jb[Qd.id]; })).forEach(function (Qd) {
-var Rd = Jb[Qd.a], Sd = Jb[Qd.b]; if (!Rd || !Sd) return;
-var Td = { L: "Canto em L", T: "Encontro em T", X: "Cruzamento em X", I: "Emenda" }[Qd.tipo] || "Junta";
-xa("IFCRELCONNECTSPATHELEMENTS", [za("uniao:" + Qd.a + "|" + Qd.b), Ha, f(Td + (Qd.modo ? " (" + Qd.modo + ")" : "")), f("Parede " + Qd.a + " × parede " + Qd.b), "$",
-k(Rd.el.ent), k(Sd.el.ent), "()", "()", i(Qd.ondeB), i(Qd.ondeA)]);
-Cc++;
+var Dc = b("BimUniao", "./bimuniao.js"), Ec = 0;
+if (Dc && Dc.conexoes) {
+Dc.conexoes(d(Db.caixas).filter(function (Sd) { return Sd && Sd.tipo === "parede" && Jb[Sd.id]; })).forEach(function (Sd) {
+var Td = Jb[Sd.a], Ud = Jb[Sd.b]; if (!Td || !Ud) return;
+var Vd = { L: "Canto em L", T: "Encontro em T", X: "Cruzamento em X", I: "Emenda" }[Sd.tipo] || "Junta";
+xa("IFCRELCONNECTSPATHELEMENTS", [za("uniao:" + Sd.a + "|" + Sd.b), Ha, f(Vd + (Sd.modo ? " (" + Sd.modo + ")" : "")), f("Parede " + Sd.a + " × parede " + Sd.b), "$",
+k(Td.el.ent), k(Ud.el.ent), "()", "()", i(Sd.ondeB), i(Sd.ondeA)]);
+Ec++;
 });
 }
-void Cc;
-d(Db.coberturas).forEach(ib(function (Qd) {
-var Rd = Za(c(Qd.base, 0)), Sd = [];
-d(Qd.planos).forEach(function (Wd) {
-var Xd = y([1, 0, 0], Wd.rotY, Wd.rotX), Yd = y([0, 1, 0], Wd.rotY, Wd.rotX);
-var Zd = r(s([Wd.cx, Wd.cy, Wd.cz], u(Yd, Wd.espessura / 2))); Zd[2] -= Rd.elevacao;
-var _d = xa("IFCAXIS2PLACEMENT3D", [k(cb(Zd)), k(bb(r(Yd))), k(bb(r(Xd)))]);
-var $d = qb(ob(Wd.comprimento, Wd.largura), _d, Wd.espessura);
-kb($d, G.cobertura); Sd.push($d);
+void Ec;
+d(Db.coberturas).forEach(ib(function (Sd) {
+var Td = Za(c(Sd.base, 0)), Ud = [];
+d(Sd.planos).forEach(function (Yd) {
+var Zd = y([1, 0, 0], Yd.rotY, Yd.rotX), _d = y([0, 1, 0], Yd.rotY, Yd.rotX);
+var $d = r(s([Yd.cx, Yd.cy, Yd.cz], u(_d, Yd.espessura / 2))); $d[2] -= Td.elevacao;
+var ae = xa("IFCAXIS2PLACEMENT3D", [k(cb($d)), k(bb(r(_d))), k(bb(r(Zd)))]);
+var be = qb(ob(Yd.comprimento, Yd.largura), ae, Yd.espessura);
+kb(be, G.cobertura); Ud.push(be);
 });
-if (!Sd.length) return;
-var Td = eb(Rd.pl, [0, 0, 0]);
-var Ud = "Cobertura " + (Qd.aguas === 1 ? "1 água" : "2 águas") + " " + String(Qd.inclinacao).replace(".", ",") + "%";
-var Vd = zb(Qd.id, "IFCROOF", "Cobertura " + Qd.id, Ud, Td, rb(Sd, "SweptSolid"), [i(Qd.aguas === 1 ? "SHED_ROOF" : "GABLE_ROOF")], c(Qd.base, 0), Rd, { mapa: "cobertura" });
-Ab(Vd, G.cobertura);
-ub(Vd, "Pset_RoofCommon", [["Reference", "IFCIDENTIFIER", Ud]]);
-wb(Vd, "Qto_RoofBaseQuantities", [["GrossArea", "A", Qd.area]]);
-Bb(Vd, d(Qd.servicos).map(function (Wd) { return Wd.codigo; })); Cb(Vd);
-Vd.volume = e(Qd.volume);
+if (!Ud.length) return;
+var Vd = eb(Td.pl, [0, 0, 0]);
+var Wd = "Cobertura " + (Sd.aguas === 1 ? "1 água" : "2 águas") + " " + String(Sd.inclinacao).replace(".", ",") + "%";
+var Xd = zb(Sd.id, "IFCROOF", "Cobertura " + Sd.id, Wd, Vd, rb(Ud, "SweptSolid"), [i(Sd.aguas === 1 ? "SHED_ROOF" : "GABLE_ROOF")], c(Sd.base, 0), Td, { mapa: "cobertura" });
+Ab(Xd, G.cobertura);
+ub(Xd, "Pset_RoofCommon", [["Reference", "IFCIDENTIFIER", Wd]]);
+wb(Xd, "Qto_RoofBaseQuantities", [["GrossArea", "A", Sd.area]]);
+Bb(Xd, d(Sd.servicos).map(function (Yd) { return Yd.codigo; })); Cb(Xd);
+Xd.volume = e(Sd.volume);
 }));
-d(Db.familias).forEach(ib(function (Qd) {
-var Rd = Eb(Qd.famId, Qd.tipoId, Qd.inst);
-if (!Rd || !d(Rd.solidos).length) { qa.push("família " + Qd.id + " (" + Qd.famId + ") não está na biblioteca deste aparelho — ficou de fora do IFC"); return; }
-var Sd = (ga.categoriaFam && ga.categoriaFam(Qd.famId)) || "generico";
-var Td = E[Sd] || "IFCBUILDINGELEMENTPROXY";
-var Ud = Rd.mep && ma && ma.DISPOSITIVOS ? ma.DISPOSITIVOS[Rd.mep.peca] : null;
-if (Ud) Td = Ud.ifc;
-var Vd = Rd.importada || null, Wd = Vd && R[Vd.mapaIfc] ? Vd.mapaIfc : null;
-if (Wd) Td = R[Wd].ifc;
-var Xd = !Ud && !Vd ? K(Qd.famId, Rd.valores, ha) : null;
-if (Xd) Td = Xd[0];
-var Yd = Za(c(Qd.y, 0)), Zd = c(Qd.rotY, 0);
-var _d = r([Qd.x, Qd.y, Qd.z]); _d[2] -= Yd.elevacao;
-var $d = eb(Yd.pl, _d, [0, 0, 1], [Math.cos(Zd), Math.sin(Zd), 0]);
-var ae = [], be = 0, ce = {}, de = false, ee = false;
-d(Rd.solidos).forEach(function (We) {
-if (We.marca) return;
-var Xe = c(We.rot, 0) * Math.PI / 180, Ye = [We.x, -We.z, We.y], Ze = null;
-if (We.forma === "malha") {
-var _e = [], $e = We.v, af = We.f;
-for (var bf = 0; bf + 2 < af.length; bf += 3) _e.push([0, 1, 2].map(function (uf) { var vf = af[bf + uf] * 3; return [c(We.x, 0) + $e[vf], -(c(We.z, 0) + $e[vf + 2]), c(We.y, 0) + $e[vf + 1]]; }));
-Ze = Pb(_e);
-if (!Ze) { qa.push("família " + Qd.id + ": a parte \"" + (We.material || We.id) + "\" tem menos de 4 faces — ficou de fora do IFC"); return; }
-de = true; if (We.volume == null) ee = true; else be += c(We.volume, 0);
-var cf = /^#([0-9a-f]{6})$/i.exec(String(We.cor || "")), df = We.material || "Indefinido";
-kb(Ze, df, cf ? parseInt(cf[1], 16) : undefined); ce[df] = (ce[df] || 0) + af.length / 3;
-ae.push(Ze); return;
+d(Db.familias).forEach(ib(function (Sd) {
+var Td = Eb(Sd.famId, Sd.tipoId, Sd.inst);
+if (!Td || !d(Td.solidos).length) { qa.push("família " + Sd.id + " (" + Sd.famId + ") não está na biblioteca deste aparelho — ficou de fora do IFC"); return; }
+var Ud = (ga.categoriaFam && ga.categoriaFam(Sd.famId)) || "generico";
+var Vd = E[Ud] || "IFCBUILDINGELEMENTPROXY";
+var Wd = Td.mep && ma && ma.DISPOSITIVOS ? ma.DISPOSITIVOS[Td.mep.peca] : null;
+if (Wd) Vd = Wd.ifc;
+var Xd = Td.importada || null, Yd = Xd && R[Xd.mapaIfc] ? Xd.mapaIfc : null;
+if (Yd) Vd = R[Yd].ifc;
+var Zd = !Wd && !Xd ? K(Sd.famId, Td.valores, ha) : null;
+if (Zd) Vd = Zd[0];
+var _d = Za(c(Sd.y, 0)), $d = c(Sd.rotY, 0);
+var ae = r([Sd.x, Sd.y, Sd.z]); ae[2] -= _d.elevacao;
+var be = eb(_d.pl, ae, [0, 0, 1], [Math.cos($d), Math.sin($d), 0]);
+var ce = [], de = 0, ee = {}, fe = false, ge = false;
+d(Td.solidos).forEach(function (Ye) {
+if (Ye.marca) return;
+var Ze = c(Ye.rot, 0) * Math.PI / 180, _e = [Ye.x, -Ye.z, Ye.y], $e = null;
+if (Ye.forma === "malha") {
+var af = [], bf = Ye.v, cf = Ye.f;
+for (var df = 0; df + 2 < cf.length; df += 3) af.push([0, 1, 2].map(function (wf) { var xf = cf[df + wf] * 3; return [c(Ye.x, 0) + bf[xf], -(c(Ye.z, 0) + bf[xf + 2]), c(Ye.y, 0) + bf[xf + 1]]; }));
+$e = Pb(af);
+if (!$e) { qa.push("família " + Sd.id + ": a parte \"" + (Ye.material || Ye.id) + "\" tem menos de 4 faces — ficou de fora do IFC"); return; }
+fe = true; if (Ye.volume == null) ge = true; else de += c(Ye.volume, 0);
+var ef = /^#([0-9a-f]{6})$/i.exec(String(Ye.cor || "")), ff = Ye.material || "Indefinido";
+kb($e, ff, ef ? parseInt(ef[1], 16) : undefined); ee[ff] = (ee[ff] || 0) + cf.length / 3;
+ce.push($e); return;
 }
-if (We.forma === "caixa") {
-Ze = qb(ob(We.dx, We.dz), xa("IFCAXIS2PLACEMENT3D", [k(cb(Ye)), k(bb([0, 0, 1])), k(bb([Math.cos(Xe), Math.sin(Xe), 0]))]), We.dy);
-be += We.dx * We.dy * We.dz;
-} else if (We.forma === "cilindro") {
-var ef = xa("IFCCIRCLEPROFILEDEF", [i("AREA"), "$", k(Na), g(We.raio)]);
-var ff = We.eixo === "x" ? [[1, 0, 0], [0, 1, 0]] : (We.eixo === "z" ? [[0, -1, 0], [1, 0, 0]] : [[0, 0, 1], [1, 0, 0]]);
-Ze = qb(ef, xa("IFCAXIS2PLACEMENT3D", [k(cb(Ye)), k(bb(ff[0])), k(bb(ff[1]))]), We.altura);
-be += Math.PI * We.raio * We.raio * We.altura;
+if (Ye.forma === "caixa") {
+$e = qb(ob(Ye.dx, Ye.dz), xa("IFCAXIS2PLACEMENT3D", [k(cb(_e)), k(bb([0, 0, 1])), k(bb([Math.cos(Ze), Math.sin(Ze), 0]))]), Ye.dy);
+de += Ye.dx * Ye.dy * Ye.dz;
+} else if (Ye.forma === "cilindro") {
+var gf = xa("IFCCIRCLEPROFILEDEF", [i("AREA"), "$", k(Na), g(Ye.raio)]);
+var hf = Ye.eixo === "x" ? [[1, 0, 0], [0, 1, 0]] : (Ye.eixo === "z" ? [[0, -1, 0], [1, 0, 0]] : [[0, 0, 1], [1, 0, 0]]);
+$e = qb(gf, xa("IFCAXIS2PLACEMENT3D", [k(cb(_e)), k(bb(hf[0])), k(bb(hf[1]))]), Ye.altura);
+de += Math.PI * Ye.raio * Ye.raio * Ye.altura;
 } else {
-var gf = We.plano === "frente";
-var hf = d(We.contorno).map(function (uf) { return gf ? [uf[0], uf[1]] : [uf[0], -uf[1]]; });
-if (hf.length < 3) return;
-var jf = xa("IFCPOLYLINE", [j(hf.concat([hf[0]]).map(function (uf) { return k(xa("IFCCARTESIANPOINT", [m(uf)])); }))]);
-var kf = xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), "$", k(jf)]);
-var lf = gf ? [Math.sin(Xe), -Math.cos(Xe), 0] : [0, 0, 1], mf = [Math.cos(Xe), Math.sin(Xe), 0];
-Ze = qb(kf, xa("IFCAXIS2PLACEMENT3D", [k(cb(Ye)), k(bb(lf)), k(bb(mf))]), We.altura);
-var nf = 0; for (var pf = 0; pf < hf.length; pf++) { var qf = hf[pf], rf = hf[(pf + 1) % hf.length]; nf += qf[0] * rf[1] - rf[0] * qf[1]; }
-be += Math.abs(nf) / 2 * We.altura;
+var jf = Ye.plano === "frente";
+var kf = d(Ye.contorno).map(function (wf) { return jf ? [wf[0], wf[1]] : [wf[0], -wf[1]]; });
+if (kf.length < 3) return;
+var lf = xa("IFCPOLYLINE", [j(kf.concat([kf[0]]).map(function (wf) { return k(xa("IFCCARTESIANPOINT", [m(wf)])); }))]);
+var mf = xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), "$", k(lf)]);
+var nf = jf ? [Math.sin(Ze), -Math.cos(Ze), 0] : [0, 0, 1], pf = [Math.cos(Ze), Math.sin(Ze), 0];
+$e = qb(mf, xa("IFCAXIS2PLACEMENT3D", [k(cb(_e)), k(bb(nf)), k(bb(pf))]), Ye.altura);
+var qf = 0; for (var rf = 0; rf < kf.length; rf++) { var sf = kf[rf], tf = kf[(rf + 1) % kf.length]; qf += sf[0] * tf[1] - tf[0] * sf[1]; }
+de += Math.abs(qf) / 2 * Ye.altura;
 }
-var sf = We.material || "Indefinido", tf = /^#([0-9a-f]{6})$/i.exec(String(We.cor || ""));
-kb(Ze, sf, tf ? parseInt(tf[1], 16) : undefined); ce[sf] = (ce[sf] || 0) + 1;
-ae.push(Ze);
+var uf = Ye.material || "Indefinido", vf = /^#([0-9a-f]{6})$/i.exec(String(Ye.cor || ""));
+kb($e, uf, vf ? parseInt(vf[1], 16) : undefined); ee[uf] = (ee[uf] || 0) + 1;
+ce.push($e);
 });
-if (!ae.length) { qa.push("família " + Qd.id + " sem sólido exportável"); return; }
-if (ee) be = NaN;
-if (Rd.marcenaria && d(Rd.solidos).length === ae.length) {
-var fe = !!Rd.marcenaria.carpintaria, ge = Rd.marcenaria.modulo ? Rd.marcenaria.modulo.tipo : "";
-var he = Rd.tipo ? Rd.tipo.nome : "", ie = (ga.nomeFam && ga.nomeFam(Qd.famId)) || Qd.famId;
-var je = fe ? [i("NOTDEFINED"), i(Rd.marcenaria.carpintaria === "tesoura" ? "TRUSS" : "NOTDEFINED")] : [i(ge === "prateleira" || ge === "nicho" ? "SHELF" : "NOTDEFINED")];
-var ke = zb(Qd.id, fe ? "IFCELEMENTASSEMBLY" : "IFCFURNITURE", ie + (he ? " : " + he : ""), he || ie, $d, null, je, c(Qd.y, 0), Yd, { mapa: "generico" });
-var le = [], me = 0, ne = {}, oe = { COLUMN: "POST", BEAM: "MEMBER", RAFTER: "RAFTER", CHORD: "CHORD", POST: "POST", STRUT: "STRUT", PLATE: "PLATE" };
-Rd.solidos.forEach(function (We, Xe) {
-var Ye = We.peca || {}, Ze = 0;
-if (We.forma === "caixa") Ze = We.dx * We.dy * We.dz;
-else { var _e = 0, $e = d(We.contorno); for (var af = 0; af < $e.length; af++) { var bf = $e[af], cf = $e[(af + 1) % $e.length]; _e += bf[0] * cf[1] - cf[0] * bf[1]; } Ze = Math.abs(_e) / 2 * c(We.altura, 0); }
-var df = zb(Qd.id + ":pc" + (Xe + 1), fe ? "IFCMEMBER" : "IFCBUILDINGELEMENTPART", We.nome || ("Peça " + (Xe + 1)), Ye.funcao || We.nome || "peça", eb($d, [0, 0, 0]),
-rb([ae[Xe]], "SweptSolid"), [i(fe ? (oe[Ye.ifc] || "MEMBER") : "USERDEFINED")], c(Qd.y, 0), Yd, { parte: Qd.id });
-Ab(df, We.material || "Indefinido"); ne[We.material || "Indefinido"] = (ne[We.material || "Indefinido"] || 0) + 1;
-ub(df, "OrcaPRO_Marcenaria", [["Funcao", "IFCLABEL", Ye.funcao], ["Medidas", "IFCLABEL", Ye.medidas], ["Veio", "IFCBOOLEAN", Ye.veio == null ? null : !!Ye.veio],
-["Fitas", "IFCLABEL", Ye.fitas], ["Secao", "IFCLABEL", Ye.secao], ["Corte1", "IFCLABEL", Ye.corte1], ["Corte2", "IFCLABEL", Ye.corte2], ["Especie", "IFCLABEL", Ye.especie]]);
-Cb(df, [["Movel", "IFCIDENTIFIER", Qd.id]]);
-df.volume = e(Ze); me += Ze; le.push(df.ent);
+if (!ce.length) { qa.push("família " + Sd.id + " sem sólido exportável"); return; }
+if (ge) de = NaN;
+if (Td.marcenaria && d(Td.solidos).length === ce.length) {
+var he = !!Td.marcenaria.carpintaria, ie = Td.marcenaria.modulo ? Td.marcenaria.modulo.tipo : "";
+var je = Td.tipo ? Td.tipo.nome : "", ke = (ga.nomeFam && ga.nomeFam(Sd.famId)) || Sd.famId;
+var le = he ? [i("NOTDEFINED"), i(Td.marcenaria.carpintaria === "tesoura" ? "TRUSS" : "NOTDEFINED")] : [i(ie === "prateleira" || ie === "nicho" ? "SHELF" : "NOTDEFINED")];
+var me = zb(Sd.id, he ? "IFCELEMENTASSEMBLY" : "IFCFURNITURE", ke + (je ? " : " + je : ""), je || ke, be, null, le, c(Sd.y, 0), _d, { mapa: "generico" });
+var ne = [], oe = 0, pe = {}, qe = { COLUMN: "POST", BEAM: "MEMBER", RAFTER: "RAFTER", CHORD: "CHORD", POST: "POST", STRUT: "STRUT", PLATE: "PLATE" };
+Td.solidos.forEach(function (Ye, Ze) {
+var _e = Ye.peca || {}, $e = 0;
+if (Ye.forma === "caixa") $e = Ye.dx * Ye.dy * Ye.dz;
+else { var af = 0, bf = d(Ye.contorno); for (var cf = 0; cf < bf.length; cf++) { var df = bf[cf], ef = bf[(cf + 1) % bf.length]; af += df[0] * ef[1] - ef[0] * df[1]; } $e = Math.abs(af) / 2 * c(Ye.altura, 0); }
+var ff = zb(Sd.id + ":pc" + (Ze + 1), he ? "IFCMEMBER" : "IFCBUILDINGELEMENTPART", Ye.nome || ("Peça " + (Ze + 1)), _e.funcao || Ye.nome || "peça", eb(be, [0, 0, 0]),
+rb([ce[Ze]], "SweptSolid"), [i(he ? (qe[_e.ifc] || "MEMBER") : "USERDEFINED")], c(Sd.y, 0), _d, { parte: Sd.id });
+Ab(ff, Ye.material || "Indefinido"); pe[Ye.material || "Indefinido"] = (pe[Ye.material || "Indefinido"] || 0) + 1;
+ub(ff, "OrcaPRO_Marcenaria", [["Funcao", "IFCLABEL", _e.funcao], ["Medidas", "IFCLABEL", _e.medidas], ["Veio", "IFCBOOLEAN", _e.veio == null ? null : !!_e.veio],
+["Fitas", "IFCLABEL", _e.fitas], ["Secao", "IFCLABEL", _e.secao], ["Corte1", "IFCLABEL", _e.corte1], ["Corte2", "IFCLABEL", _e.corte2], ["Especie", "IFCLABEL", _e.especie]]);
+Cb(ff, [["Movel", "IFCIDENTIFIER", Sd.id]]);
+ff.volume = e($e); oe += $e; ne.push(ff.ent);
 });
-xa("IFCRELAGGREGATES", [za("rel:marcenaria:" + Qd.id), Ha, "$", "$", k(ke.ent), j(le.map(k))]);
-Ab(ke, Object.keys(ne).sort(function (We, Xe) { return ne[Xe] - ne[We]; })[0]);
-var pe = Rd.quantitativo || {};
-ub(ke, "OrcaPRO_Quantitativo", [["Descricao", "IFCTEXT", pe.descricao], ["CodigoOrcamento", "IFCIDENTIFIER", pe.codigo]]);
-ub(ke, "OrcaPRO_Marcenaria", [["Pecas", "IFCINTEGER", le.length], ["Tipo", "IFCLABEL", fe ? Rd.marcenaria.carpintaria : ge]]);
-Bb(ke, [pe.codigo].concat(d(Qd.servicos).map(function (We) { return We.codigo; })), pe.fonte);
-Cb(ke, [["Familia", "IFCLABEL", ie], ["Tipo", "IFCLABEL", he]]);
-ke.volume = e(me); ke.partes = le.length; ke.semGeometriaPropria = true;
-va[Qd.id] = { el: ke, pl: $d, av: Rd };
+xa("IFCRELAGGREGATES", [za("rel:marcenaria:" + Sd.id), Ha, "$", "$", k(me.ent), j(ne.map(k))]);
+Ab(me, Object.keys(pe).sort(function (Ye, Ze) { return pe[Ze] - pe[Ye]; })[0]);
+var re = Td.quantitativo || {};
+ub(me, "OrcaPRO_Quantitativo", [["Descricao", "IFCTEXT", re.descricao], ["CodigoOrcamento", "IFCIDENTIFIER", re.codigo]]);
+ub(me, "OrcaPRO_Marcenaria", [["Pecas", "IFCINTEGER", ne.length], ["Tipo", "IFCLABEL", he ? Td.marcenaria.carpintaria : ie]]);
+Bb(me, [re.codigo].concat(d(Sd.servicos).map(function (Ye) { return Ye.codigo; })), re.fonte);
+Cb(me, [["Familia", "IFCLABEL", ke], ["Tipo", "IFCLABEL", je]]);
+me.volume = e(oe); me.partes = ne.length; me.semGeometriaPropria = true;
+va[Sd.id] = { el: me, pl: be, av: Td };
 return;
 }
-var qe = Rd.tipo ? Rd.tipo.nome : "";
-var re = (ga.nomeFam && ga.nomeFam(Qd.famId)) || Qd.famId;
-var se = [i(Td === "IFCDOOR" ? "DOOR" : Td === "IFCWINDOW" ? "WINDOW" : Td === "IFCCOLUMN" ? "COLUMN" : Td === "IFCBEAM" ? "BEAM" : Td === "IFCSLAB" ? "FLOOR" : Td === "IFCWALL" ? "NOTDEFINED" : "ELEMENT")];
-if (Td === "IFCDOOR" || Td === "IFCWINDOW") {
-var te = Rd.abertura || {};
-se = [te.altura ? g(te.altura) : "$", te.largura ? g(te.largura) : "$", i(Td === "IFCDOOR" ? "DOOR" : "WINDOW"), i("NOTDEFINED"), "$"];
+var se = Td.tipo ? Td.tipo.nome : "";
+var te = (ga.nomeFam && ga.nomeFam(Sd.famId)) || Sd.famId;
+var ue = [i(Vd === "IFCDOOR" ? "DOOR" : Vd === "IFCWINDOW" ? "WINDOW" : Vd === "IFCCOLUMN" ? "COLUMN" : Vd === "IFCBEAM" ? "BEAM" : Vd === "IFCSLAB" ? "FLOOR" : Vd === "IFCWALL" ? "NOTDEFINED" : "ELEMENT")];
+if (Vd === "IFCDOOR" || Vd === "IFCWINDOW") {
+var ve = Td.abertura || {};
+ue = [ve.altura ? g(ve.altura) : "$", ve.largura ? g(ve.largura) : "$", i(Vd === "IFCDOOR" ? "DOOR" : "WINDOW"), i("NOTDEFINED"), "$"];
 }
-if (Ud) se = [i(Ud.pre)];
-var ue = Wd && !/^(IFCDOOR|IFCWINDOW|IFCCOLUMN|IFCBEAM|IFCBUILDINGELEMENTPROXY)$/.test(Td) ? (R[Wd].tipo || "NOTDEFINED") : null;
-if (ue) se = [i(ue)];
-if (Xd) se = [i(Xd[1])];
-var ve = zb(Qd.id, Td, re + (qe ? " : " + qe : ""), qe || re, $d, rb(ae, de ? "Brep" : "SweptSolid"), se, c(Qd.y, 0), Yd, Ud ? { mapa: Rd.mep.peca } : (Wd ? { mapa: Wd } : null));
-va[Qd.id] = { el: ve, pl: $d, av: Rd };
-if (Ud && !ve.reg) Tb(Td, qe || re, Ud.pre, ve);
-if (ue && R[Wd].comTipo && !ve.reg) Tb(Td, qe || re, ue, ve);
-if (Xd && !ve.reg) Tb(Td, qe || re, Xd[1], ve);
-if (Vd && d(Vd.pset).length) ub(ve, String(re).slice(0, 120), Vd.pset);
-var we = Object.keys(ce).sort(function (We, Xe) { return ce[Xe] - ce[We]; })[0];
-Ab(ve, we);
-var xe = Rd.quantitativo || {};
-if (Td === "IFCDOOR" || Td === "IFCWINDOW") {
-ub(ve, Td === "IFCDOOR" ? "Pset_DoorCommon" : "Pset_WindowCommon", [["Reference", "IFCIDENTIFIER", qe]]);
+if (Wd) ue = [i(Wd.pre)];
+var we = Yd && !/^(IFCDOOR|IFCWINDOW|IFCCOLUMN|IFCBEAM|IFCBUILDINGELEMENTPROXY)$/.test(Vd) ? (R[Yd].tipo || "NOTDEFINED") : null;
+if (we) ue = [i(we)];
+if (Zd) ue = [i(Zd[1])];
+var xe = zb(Sd.id, Vd, te + (se ? " : " + se : ""), se || te, be, rb(ce, fe ? "Brep" : "SweptSolid"), ue, c(Sd.y, 0), _d, Wd ? { mapa: Td.mep.peca } : (Yd ? { mapa: Yd } : null));
+va[Sd.id] = { el: xe, pl: be, av: Td };
+if (Wd && !xe.reg) Tb(Vd, se || te, Wd.pre, xe);
+if (we && R[Yd].comTipo && !xe.reg) Tb(Vd, se || te, we, xe);
+if (Zd && !xe.reg) Tb(Vd, se || te, Zd[1], xe);
+if (Xd && d(Xd.pset).length) ub(xe, String(te).slice(0, 120), Xd.pset);
+var ye = Object.keys(ee).sort(function (Ye, Ze) { return ee[Ze] - ee[Ye]; })[0];
+Ab(xe, ye);
+var ze = Td.quantitativo || {};
+if (Vd === "IFCDOOR" || Vd === "IFCWINDOW") {
+ub(xe, Vd === "IFCDOOR" ? "Pset_DoorCommon" : "Pset_WindowCommon", [["Reference", "IFCIDENTIFIER", se]]);
 } else {
-var ye = { IFCCOLUMN: "Pset_ColumnCommon", IFCBEAM: "Pset_BeamCommon", IFCWALL: "Pset_WallCommon", IFCSLAB: "Pset_SlabCommon", IFCBUILDINGELEMENTPROXY: "Pset_BuildingElementProxyCommon" }[Td];
-if (ye || !(Vd || Xd)) ub(ve, ye, [["Reference", "IFCIDENTIFIER", qe]]);
-var ze = { IFCCOLUMN: "Qto_ColumnBaseQuantities", IFCBEAM: "Qto_BeamBaseQuantities", IFCWALL: "Qto_WallBaseQuantities", IFCSLAB: "Qto_SlabBaseQuantities", IFCBUILDINGELEMENTPROXY: "Qto_BuildingElementProxyQuantities" }[Td];
-if (ze || !(Vd || Xd)) wb(ve, ze, [["GrossVolume", "V", Td === "IFCBUILDINGELEMENTPROXY" ? NaN : be], ["NetVolume", "V", be]]);
+var Ae = { IFCCOLUMN: "Pset_ColumnCommon", IFCBEAM: "Pset_BeamCommon", IFCWALL: "Pset_WallCommon", IFCSLAB: "Pset_SlabCommon", IFCBUILDINGELEMENTPROXY: "Pset_BuildingElementProxyCommon" }[Vd];
+if (Ae || !(Xd || Zd)) ub(xe, Ae, [["Reference", "IFCIDENTIFIER", se]]);
+var Be = { IFCCOLUMN: "Qto_ColumnBaseQuantities", IFCBEAM: "Qto_BeamBaseQuantities", IFCWALL: "Qto_WallBaseQuantities", IFCSLAB: "Qto_SlabBaseQuantities", IFCBUILDINGELEMENTPROXY: "Qto_BuildingElementProxyQuantities" }[Vd];
+if (Be || !(Xd || Zd)) wb(xe, Be, [["GrossVolume", "V", Vd === "IFCBUILDINGELEMENTPROXY" ? NaN : de], ["NetVolume", "V", de]]);
 }
-ub(ve, "OrcaPRO_Quantitativo", [["Descricao", "IFCTEXT", xe.descricao], ["CodigoOrcamento", "IFCIDENTIFIER", xe.codigo]]);
-Bb(ve, [xe.codigo].concat(d(Rd.servicos).map(function (We) { return We.codigo; })).concat(d(Qd.servicos).map(function (We) { return We.codigo; })), xe.fonte);
-Cb(ve, [["Familia", "IFCLABEL", re], ["Tipo", "IFCLABEL", qe]]);
-ve.volume = e(be);
-if (Qd.host && Jb[Qd.host.id] && Rd.abertura) {
-var Ae = Jb[Qd.host.id], Be = Ae.c;
-if (Ae.conflitos.indexOf(Qd.id) >= 0) { qa.push(Qd.id + " encavala outro vão na parede " + Be.id + " — vai sem abertura"); return; }
-var Ce = Qd.host.t + (c(Rd.abertura.deslocX, 0) || 0);
-var De = Be.comprimento / 2, Ee = Math.max(-De, Ce - Rd.abertura.largura / 2), Fe = Math.min(De, Ce + Rd.abertura.largura / 2);
-var Ge = Math.max(0, c(Rd.abertura.peitoril, 0)), He = Math.min(Be.altura, c(Rd.abertura.peitoril, 0) + Rd.abertura.altura);
-if (Fe - Ee <= 0.01 || He - Ge <= 0.01) return;
-var Ie = eb(Ae.pl, [(Ee + Fe) / 2, 0, Ge]);
-var Je = Be.espessura, Ke;
-var Le = null; d(Fb[Be.id] && Fb[Be.id].aceitos).forEach(function (We) { if (String(We.id) === String(Qd.id) && We.nicho) Le = We.nicho; });
-if (Le && !(Ae.W && Ae.W.arco)) {
-Je = Le.prof;
-Ke = qb(ob(Fe - Ee, Le.prof + 0.02), xa("IFCAXIS2PLACEMENT3D", [k(cb([0, -(Be.espessura / 2 - Le.prof / 2 + 0.01), 0])), "$", "$"]), He - Ge);
-} else Ke = qb(ob(Fe - Ee, Be.espessura + 0.04), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), He - Ge);
-if (Ae.W && Ae.W.arco) {
-var Me = Ae.W, Ne = Rd.abertura.largura, Oe = Me.pt(c(Qd.host.t, 0), 0), Pe = Me.tan(c(Qd.host.t, 0)), Qe = la.frameDe(Be).y0;
-var Re = Ae.loc($a([Oe[0], Qe, Oe[1]], Ae.nivel)), Se = Ae.loc($a([Oe[0] + Pe[0], Qe, Oe[1] + Pe[1]], Ae.nivel));
-var Te = Math.min(Me.rho(-Be.espessura / 2), Me.rho(Be.espessura / 2)), Ue = Te - Math.sqrt(Math.max(0, Te * Te - Ne * Ne / 4));
-Ee = -Ne / 2; Fe = Ne / 2;
-Ie = eb(Ae.pl, [Re[0], Re[1], Ge], [0, 0, 1], [Se[0] - Re[0], Se[1] - Re[1], 0]);
-Ke = qb(ob(Ne, Be.espessura + 2 * Ue + 0.04), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), He - Ge);
+ub(xe, "OrcaPRO_Quantitativo", [["Descricao", "IFCTEXT", ze.descricao], ["CodigoOrcamento", "IFCIDENTIFIER", ze.codigo]]);
+Bb(xe, [ze.codigo].concat(d(Td.servicos).map(function (Ye) { return Ye.codigo; })).concat(d(Sd.servicos).map(function (Ye) { return Ye.codigo; })), ze.fonte);
+Cb(xe, [["Familia", "IFCLABEL", te], ["Tipo", "IFCLABEL", se]]);
+xe.volume = e(de);
+if (Sd.host && Jb[Sd.host.id] && Td.abertura) {
+var Ce = Jb[Sd.host.id], De = Ce.c;
+if (Ce.conflitos.indexOf(Sd.id) >= 0) { qa.push(Sd.id + " encavala outro vão na parede " + De.id + " — vai sem abertura"); return; }
+var Ee = Sd.host.t + (c(Td.abertura.deslocX, 0) || 0);
+var Fe = De.comprimento / 2, Ge = Math.max(-Fe, Ee - Td.abertura.largura / 2), He = Math.min(Fe, Ee + Td.abertura.largura / 2);
+var Ie = Math.max(0, c(Td.abertura.peitoril, 0)), Je = Math.min(De.altura, c(Td.abertura.peitoril, 0) + Td.abertura.altura);
+if (He - Ge <= 0.01 || Je - Ie <= 0.01) return;
+var Ke = eb(Ce.pl, [(Ge + He) / 2, 0, Ie]);
+var Le = De.espessura, Me;
+var Ne = null; d(Fb[De.id] && Fb[De.id].aceitos).forEach(function (Ye) { if (String(Ye.id) === String(Sd.id) && Ye.nicho) Ne = Ye.nicho; });
+if (Ne && !(Ce.W && Ce.W.arco)) {
+Le = Ne.prof;
+Me = qb(ob(He - Ge, Ne.prof + 0.02), xa("IFCAXIS2PLACEMENT3D", [k(cb([0, -(De.espessura / 2 - Ne.prof / 2 + 0.01), 0])), "$", "$"]), Je - Ie);
+} else Me = qb(ob(He - Ge, De.espessura + 0.04), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), Je - Ie);
+if (Ce.W && Ce.W.arco) {
+var Oe = Ce.W, Pe = Td.abertura.largura, Qe = Oe.pt(c(Sd.host.t, 0), 0), Re = Oe.tan(c(Sd.host.t, 0)), Se = la.frameDe(De).y0;
+var Te = Ce.loc($a([Qe[0], Se, Qe[1]], Ce.nivel)), Ue = Ce.loc($a([Qe[0] + Re[0], Se, Qe[1] + Re[1]], Ce.nivel));
+var Ve = Math.min(Oe.rho(-De.espessura / 2), Oe.rho(De.espessura / 2)), We = Ve - Math.sqrt(Math.max(0, Ve * Ve - Pe * Pe / 4));
+Ge = -Pe / 2; He = Pe / 2;
+Ke = eb(Ce.pl, [Te[0], Te[1], Ie], [0, 0, 1], [Ue[0] - Te[0], Ue[1] - Te[1], 0]);
+Me = qb(ob(Pe, De.espessura + 2 * We + 0.04), xa("IFCAXIS2PLACEMENT3D", [k(Ia), "$", "$"]), Je - Ie);
 }
-var Ve = zb(Qd.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + ve.nome, "Vão", Ie, rb([Ke], "SweptSolid"), [i(Le && !(Ae.W && Ae.W.arco) ? "RECESS" : "OPENING")], 0, Ae.nivel);
-wb(Ve, "Qto_OpeningElementBaseQuantities", [["Width", "L", Fe - Ee], ["Height", "L", He - Ge], ["Depth", "L", Je]]);
-xa("IFCRELVOIDSELEMENT", [za("void:" + Qd.id), Ha, "$", "$", k(Ae.el.ent), k(Ve.ent)]);
-xa("IFCRELFILLSELEMENT", [za("fill:" + Qd.id), Ha, "$", "$", k(Ve.ent), k(ve.ent)]);
-ve.hospedeiro = Be.id;
+var Xe = zb(Sd.id + "-vao", "IFCOPENINGELEMENT", "Vão de " + xe.nome, "Vão", Ke, rb([Me], "SweptSolid"), [i(Ne && !(Ce.W && Ce.W.arco) ? "RECESS" : "OPENING")], 0, Ce.nivel);
+wb(Xe, "Qto_OpeningElementBaseQuantities", [["Width", "L", He - Ge], ["Height", "L", Je - Ie], ["Depth", "L", Le]]);
+xa("IFCRELVOIDSELEMENT", [za("void:" + Sd.id), Ha, "$", "$", k(Ce.el.ent), k(Xe.ent)]);
+xa("IFCRELFILLSELEMENT", [za("fill:" + Sd.id), Ha, "$", "$", k(Xe.ent), k(xe.ent)]);
+xe.hospedeiro = De.id;
 }
 }));
-d(Db.volumes).forEach(ib(function (Qd) {
-var Rd = Qd.malha, Sd = Qd.medidas;
-if (!Rd && ka) {
-var Td = ka.avaliar(Qd.receita, ga.csg || null, ga.cacheVolume || {});
-if (Td.ok) { Rd = Td.malha; Sd = ka.medir(Td.malha, Qd.receita, Td.meta); }
-else { qa.push("volume " + Qd.id + " ficou de fora: " + Td.erro); return; }
+d(Db.volumes).forEach(ib(function (Sd) {
+var Td = Sd.malha, Ud = Sd.medidas;
+if (!Td && ka) {
+var Vd = ka.avaliar(Sd.receita, ga.csg || null, ga.cacheVolume || {});
+if (Vd.ok) { Td = Vd.malha; Ud = ka.medir(Vd.malha, Sd.receita, Vd.meta); }
+else { qa.push("volume " + Sd.id + " ficou de fora: " + Vd.erro); return; }
 }
-if (!Rd || !Rd.f || !Rd.f.length) { qa.push("volume " + Qd.id + " sem geometria — ficou de fora"); return; }
-var Ud = ka ? ka.caixa(Rd) : null, Vd = Ud ? Ud.min[1] : 0, Wd = Za(Vd);
-var Xd = eb(Wd.pl, [0, 0, 0]), Yd, Zd, _d = ka ? ka.prismaDe(Qd.receita) : null;
-if (_d) {
-var $d = r(_d.plano.o); $d[2] -= Wd.elevacao;
-var ae = xa("IFCPOLYLINE", [j(_d.contorno.concat([_d.contorno[0]]).map(function (ke) { return k(xa("IFCCARTESIANPOINT", [m(ke)])); }))]);
-var be = xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), "$", k(ae)]);
-var ce = xa("IFCAXIS2PLACEMENT3D", [k(cb($d)), k(bb(r(_d.plano.n))), k(bb(r(_d.plano.u)))]);
-Yd = qb(be, ce, _d.altura); Zd = "SweptSolid";
+if (!Td || !Td.f || !Td.f.length) { qa.push("volume " + Sd.id + " sem geometria — ficou de fora"); return; }
+var Wd = ka ? ka.caixa(Td) : null, Xd = Wd ? Wd.min[1] : 0, Yd = Za(Xd);
+var Zd = eb(Yd.pl, [0, 0, 0]), _d, $d, ae = ka ? ka.prismaDe(Sd.receita) : null;
+if (ae) {
+var be = r(ae.plano.o); be[2] -= Yd.elevacao;
+var ce = xa("IFCPOLYLINE", [j(ae.contorno.concat([ae.contorno[0]]).map(function (me) { return k(xa("IFCCARTESIANPOINT", [m(me)])); }))]);
+var de = xa("IFCARBITRARYCLOSEDPROFILEDEF", [i("AREA"), "$", k(ce)]);
+var ee = xa("IFCAXIS2PLACEMENT3D", [k(cb(be)), k(bb(r(ae.plano.n))), k(bb(r(ae.plano.u)))]);
+_d = qb(de, ee, ae.altura); $d = "SweptSolid";
 } else {
-Yd = Ec(Rd, Wd.elevacao); Zd = "Brep";
-if (!Yd) { qa.push("volume " + Qd.id + ": malha sem face — ficou de fora"); return; }
+_d = Gc(Td, Yd.elevacao); $d = "Brep";
+if (!_d) { qa.push("volume " + Sd.id + ": malha sem face — ficou de fora"); return; }
 }
-kb(Yd, Qd.material);
-var de = Qd.ifc || "IFCBUILDINGELEMENTPROXY";
-var ee = { IFCWALL: "NOTDEFINED", IFCSLAB: "FLOOR", IFCCOLUMN: "COLUMN", IFCBEAM: "BEAM", IFCROOF: "NOTDEFINED", IFCBUILDINGELEMENTPROXY: "ELEMENT" }[de] || "NOTDEFINED";
-var fe = Qd.nome || ("Volume " + Qd.id);
-var ge = zb(Qd.id, de, fe, "Volume livre (" + (Qd.categoria || "genérico") + ")", Xd, rb([Yd], Zd), [i(ee)], Vd, Wd);
-Ab(ge, Qd.material);
-var he = Sd ? Sd.volume : (ka ? Math.abs(ka.volume(Rd)) : NaN), ie = Sd ? Sd.area : (ka ? ka.area(Rd) : NaN);
-var je = { IFCWALL: "Qto_WallBaseQuantities", IFCSLAB: "Qto_SlabBaseQuantities", IFCCOLUMN: "Qto_ColumnBaseQuantities", IFCBEAM: "Qto_BeamBaseQuantities", IFCROOF: "Qto_RoofBaseQuantities", IFCBUILDINGELEMENTPROXY: "Qto_BuildingElementProxyQuantities" }[de];
-if (de === "IFCROOF") wb(ge, je, [["ProjectedArea", "A", Sd && Sd.areaProjecao != null ? Sd.areaProjecao : NaN]]);
-else if (de === "IFCBUILDINGELEMENTPROXY") wb(ge, je, [["NetSurfaceArea", "A", ie], ["NetVolume", "V", he]]);
-else wb(ge, je, [["GrossVolume", "V", he], ["NetVolume", "V", he]]);
-ub(ge, "OrcaPRO_Volume", [["Forma", "IFCLABEL", Dc(Qd.receita)], ["Volume", "IFCVOLUMEMEASURE", he], ["AreaSuperficie", "IFCAREAMEASURE", ie],
-["Comprimento", "IFCLENGTHMEASURE", Sd && Sd.comprimento != null ? Sd.comprimento : null], ["Altura", "IFCLENGTHMEASURE", Sd && Sd.altura != null ? Sd.altura : null]]);
-Bb(ge, d(Qd.servicos).map(function (ke) { return ke.codigo; })); Cb(ge, [["Categoria", "IFCLABEL", Qd.categoria]]);
-if (Qd.psets && typeof Qd.psets === "object") Object.keys(Qd.psets).forEach(function (ke) { ub(ge, ke, d(Qd.psets[ke])); });
-ge.volume = e(he);
+kb(_d, Sd.material);
+var fe = Sd.ifc || "IFCBUILDINGELEMENTPROXY";
+var ge = { IFCWALL: "NOTDEFINED", IFCSLAB: "FLOOR", IFCCOLUMN: "COLUMN", IFCBEAM: "BEAM", IFCROOF: "NOTDEFINED", IFCBUILDINGELEMENTPROXY: "ELEMENT" }[fe] || "NOTDEFINED";
+var he = Sd.nome || ("Volume " + Sd.id);
+var ie = zb(Sd.id, fe, he, "Volume livre (" + (Sd.categoria || "genérico") + ")", Zd, rb([_d], $d), [i(ge)], Xd, Yd);
+Ab(ie, Sd.material);
+var je = Ud ? Ud.volume : (ka ? Math.abs(ka.volume(Td)) : NaN), ke = Ud ? Ud.area : (ka ? ka.area(Td) : NaN);
+var le = { IFCWALL: "Qto_WallBaseQuantities", IFCSLAB: "Qto_SlabBaseQuantities", IFCCOLUMN: "Qto_ColumnBaseQuantities", IFCBEAM: "Qto_BeamBaseQuantities", IFCROOF: "Qto_RoofBaseQuantities", IFCBUILDINGELEMENTPROXY: "Qto_BuildingElementProxyQuantities" }[fe];
+if (fe === "IFCROOF") wb(ie, le, [["ProjectedArea", "A", Ud && Ud.areaProjecao != null ? Ud.areaProjecao : NaN]]);
+else if (fe === "IFCBUILDINGELEMENTPROXY") wb(ie, le, [["NetSurfaceArea", "A", ke], ["NetVolume", "V", je]]);
+else wb(ie, le, [["GrossVolume", "V", je], ["NetVolume", "V", je]]);
+ub(ie, "OrcaPRO_Volume", [["Forma", "IFCLABEL", Fc(Sd.receita)], ["Volume", "IFCVOLUMEMEASURE", je], ["AreaSuperficie", "IFCAREAMEASURE", ke],
+["Comprimento", "IFCLENGTHMEASURE", Ud && Ud.comprimento != null ? Ud.comprimento : null], ["Altura", "IFCLENGTHMEASURE", Ud && Ud.altura != null ? Ud.altura : null]]);
+Bb(ie, d(Sd.servicos).map(function (me) { return me.codigo; })); Cb(ie, [["Categoria", "IFCLABEL", Sd.categoria]]);
+if (Sd.psets && typeof Sd.psets === "object") Object.keys(Sd.psets).forEach(function (me) { ub(ie, me, d(Sd.psets[me])); });
+ie.volume = e(je);
 }));
-function Dc(Qd) { var Rd = Qd; while (Rd && Rd.forma === "mover") Rd = Rd.base; return Rd ? { extrusao: "Extrusão", revolucao: "Revolução", varredura: "Varredura", bool: Rd.tipo === "subtracao" ? "Subtração" : (Rd.tipo === "uniao" ? "União" : "Interseção"), empurrar: "Empurrar/puxar" }[Rd.forma] || Rd.forma : ""; }
-function Ec(Qd, Rd) {
-var Sd = ka.regioesPlanas(Qd), Td = {}, Ud = [];
-function Vd(Wd) { if (!Td[Wd]) { var Xd = r([Qd.v[3 * Wd], Qd.v[3 * Wd + 1], Qd.v[3 * Wd + 2]]); Xd[2] -= Rd; Td[Wd] = xa("IFCCARTESIANPOINT", [l(Xd)]); } return Td[Wd]; }
-Sd.forEach(function (Wd) {
-var Xd = ka.lacos(Qd, Wd);
-if (Xd && Xd.length) {
-var Yd = x(Math.abs(Wd.n[0]) < 0.9 ? w(Wd.n, [1, 0, 0]) : w(Wd.n, [0, 1, 0])), Zd = w(Wd.n, Yd);
-var _d = Xd.map(function (be) { var ce = 0; for (var de = 0; de < be.length; de++) { var ee = be[de], fe = be[(de + 1) % be.length]; var ge = [Qd.v[3 * ee], Qd.v[3 * ee + 1], Qd.v[3 * ee + 2]], he = [Qd.v[3 * fe], Qd.v[3 * fe + 1], Qd.v[3 * fe + 2]]; ce += v(ge, Yd) * v(he, Zd) - v(he, Yd) * v(ge, Zd); } return Math.abs(ce); });
-var $d = _d.indexOf(Math.max.apply(null, _d));
-var ae = Xd.map(function (be, ce) {
-var de = xa("IFCPOLYLOOP", [j(be.map(function (ee) { return k(Vd(ee)); }))]);
-return xa(ce === $d ? "IFCFACEOUTERBOUND" : "IFCFACEBOUND", [k(de), ".T."]);
+function Fc(Sd) { var Td = Sd; while (Td && Td.forma === "mover") Td = Td.base; return Td ? { extrusao: "Extrusão", revolucao: "Revolução", varredura: "Varredura", bool: Td.tipo === "subtracao" ? "Subtração" : (Td.tipo === "uniao" ? "União" : "Interseção"), empurrar: "Empurrar/puxar" }[Td.forma] || Td.forma : ""; }
+function Gc(Sd, Td) {
+var Ud = ka.regioesPlanas(Sd), Vd = {}, Wd = [];
+function Xd(Yd) { if (!Vd[Yd]) { var Zd = r([Sd.v[3 * Yd], Sd.v[3 * Yd + 1], Sd.v[3 * Yd + 2]]); Zd[2] -= Td; Vd[Yd] = xa("IFCCARTESIANPOINT", [l(Zd)]); } return Vd[Yd]; }
+Ud.forEach(function (Yd) {
+var Zd = ka.lacos(Sd, Yd);
+if (Zd && Zd.length) {
+var _d = x(Math.abs(Yd.n[0]) < 0.9 ? w(Yd.n, [1, 0, 0]) : w(Yd.n, [0, 1, 0])), $d = w(Yd.n, _d);
+var ae = Zd.map(function (de) { var ee = 0; for (var fe = 0; fe < de.length; fe++) { var ge = de[fe], he = de[(fe + 1) % de.length]; var ie = [Sd.v[3 * ge], Sd.v[3 * ge + 1], Sd.v[3 * ge + 2]], je = [Sd.v[3 * he], Sd.v[3 * he + 1], Sd.v[3 * he + 2]]; ee += v(ie, _d) * v(je, $d) - v(je, _d) * v(ie, $d); } return Math.abs(ee); });
+var be = ae.indexOf(Math.max.apply(null, ae));
+var ce = Zd.map(function (de, ee) {
+var fe = xa("IFCPOLYLOOP", [j(de.map(function (ge) { return k(Xd(ge)); }))]);
+return xa(ee === be ? "IFCFACEOUTERBOUND" : "IFCFACEBOUND", [k(fe), ".T."]);
 });
-Ud.push(xa("IFCFACE", [j(ae.map(k))]));
+Wd.push(xa("IFCFACE", [j(ce.map(k))]));
 } else {
-Wd.tris.forEach(function (be) {
-var ce = xa("IFCPOLYLOOP", [j([0, 1, 2].map(function (de) { return k(Vd(Qd.f[3 * be + de])); }))]);
-Ud.push(xa("IFCFACE", [j([k(xa("IFCFACEOUTERBOUND", [k(ce), ".T."]))])]));
+Yd.tris.forEach(function (de) {
+var ee = xa("IFCPOLYLOOP", [j([0, 1, 2].map(function (fe) { return k(Xd(Sd.f[3 * de + fe])); }))]);
+Wd.push(xa("IFCFACE", [j([k(xa("IFCFACEOUTERBOUND", [k(ee), ".T."]))])]));
 });
 }
 });
-if (!Ud.length) return null;
-return xa("IFCFACETEDBREP", [k(xa("IFCCLOSEDSHELL", [j(Ud.map(k))]))]);
+if (!Wd.length) return null;
+return xa("IFCFACETEDBREP", [k(xa("IFCCLOSEDSHELL", [j(Wd.map(k))]))]);
 }
-var Fc = b("BimAmbiente", "./bimambiente.js"), Gc = b("BimAcabamento", "./bimacabamento.js");
-var Hc = {}, Ic = {};
-d(Db.forros).forEach(function (Qd) { if (Qd && Qd.ok !== false && Qd.ambienteId != null) (Ic[String(Qd.ambienteId)] = Ic[String(Qd.ambienteId)] || []).push(Qd); });
-var Jc = d(Db.ambientes).filter(function (Qd) { return Qd && Qd.id != null; });
-if (Jc.length) {
-var Kc = null, Lc = null;
-try { Lc = Gc ? Gc.quantidades(Db, { avaliarFam: Eb, vaos: Fb }) : null; }
-catch (Qd) { qa.push("ambientes: as quantidades do acabamento (js/bimacabamento.js) falharam (" + (Qd && Qd.message) + ") — o OrcaPRO_Acabamento ficou de fora"); }
-Jc.forEach(function (Qd) {
-var Rd = Qd.calc || {}, Sd = String(Qd.nome || "Ambiente");
-if (Rd.estado !== "delimitado") { qa.push("ambiente " + Qd.id + " (" + Sd + "): " + (Rd.estado === "redundante" ? "redundante" : "não delimitado") + " — sem região fechada, ficou de fora do IFC (ambiente sem área não vira IfcSpace)"); return; }
-var Td = Rd;
-if (Rd.regra && Rd.regra !== "face") {
-if (!Kc) Kc = Fc && Fc.calcular ? Fc.calcular(Db, { regra: "face", niveis: ga.niveis }).porId : {};
-Td = Kc[Qd.id] || null;
+var Hc = b("BimAmbiente", "./bimambiente.js"), Ic = b("BimAcabamento", "./bimacabamento.js");
+var Jc = {}, Kc = {};
+d(Db.forros).forEach(function (Sd) { if (Sd && Sd.ok !== false && Sd.ambienteId != null) (Kc[String(Sd.ambienteId)] = Kc[String(Sd.ambienteId)] || []).push(Sd); });
+var Lc = d(Db.ambientes).filter(function (Sd) { return Sd && Sd.id != null; });
+if (Lc.length) {
+var Mc = null, Nc = null;
+try { Nc = Ic ? Ic.quantidades(Db, { avaliarFam: Eb, vaos: Fb }) : null; }
+catch (Sd) { qa.push("ambientes: as quantidades do acabamento (js/bimacabamento.js) falharam (" + (Sd && Sd.message) + ") — o OrcaPRO_Acabamento ficou de fora"); }
+Lc.forEach(function (Sd) {
+var Td = Sd.calc || {}, Ud = String(Sd.nome || "Ambiente");
+if (Td.estado !== "delimitado") { qa.push("ambiente " + Sd.id + " (" + Ud + "): " + (Td.estado === "redundante" ? "redundante" : "não delimitado") + " — sem região fechada, ficou de fora do IFC (ambiente sem área não vira IfcSpace)"); return; }
+var Vd = Td;
+if (Td.regra && Td.regra !== "face") {
+if (!Mc) Mc = Hc && Hc.calcular ? Hc.calcular(Db, { regra: "face", niveis: ga.niveis }).porId : {};
+Vd = Mc[Sd.id] || null;
 }
-var Ud = c(Rd.altura, 0);
-var Vd = isFinite(Number(Rd.alturaVolume)) && Number(Rd.alturaVolume) > 0 && Number(Rd.alturaVolume) < Ud ? Number(Rd.alturaVolume) : Ud;
-if (!Td || d(Td.contorno).length < 3 || !(Ud > 0)) { qa.push("ambiente " + Qd.id + " (" + Sd + "): sem contorno na face ou sem altura — ficou de fora do IFC"); return; }
-var Wd = _a(Qd, c(Rd.base, 0)), Xd = eb(Wd.pl, [0, 0, c(Rd.base, 0) - Wd.elevacao]);
-var Yd = Td.contorno.map(function (fe) { return [fe.x, -fe.z]; }), Zd = d(Td.furos).map(function (fe) { return d(fe).map(function (ge) { return [ge.x, -ge.z]; }); });
-var _d = qb(Mb(Yd, Zd, null, "ambiente " + Qd.id), Ob([0, 0, 0]), Vd);
-var $d = Fc && Fc.numero ? Fc.numero(Qd) : (Qd.numero || Rd.numeroAuto || null);
-var ae = zb(Qd.id, "IFCSPACE", $d || Sd, "Ambiente", Xd, rb([_d], "SweptSolid"), [f(Sd), i("ELEMENT"), i("INTERNAL"), "$"], c(Rd.base, 0), Wd, { mapa: "ambiente", espacial: true });
-var be = ua[Qd.id], ce = be && be.porId && be.porId.ROOM_NUMBER && be.porId.ROOM_NUMBER.valor != null ? String(be.porId.ROOM_NUMBER.valor) : $d;
-ub(ae, "Pset_SpaceCommon", [["Reference", "IFCIDENTIFIER", ce], ["IsExternal", "IFCBOOLEAN", false]]);
-var de = d(Ic[String(Qd.id)]).filter(function (fe) { return !(c(fe.inclinacao, 0) > 0) && isFinite(Number(fe.cota)); });
-if (de.length) wb(ae, "Qto_SpaceBaseQuantities", [["FinishCeilingHeight", "L", Math.min.apply(null, de.map(function (fe) { return Number(fe.cota); })) - c(Rd.base, 0)]]);
-ub(ae, "OrcaPRO_Ambiente", [["Situacao", "IFCLABEL", "Delimitado"], ["RegraArea", "IFCLABEL", Rd.regraNome || null], ["AreaNaFace", "IFCAREAMEASURE", Rd.areaFace], ["PerimetroNaFace", "IFCLENGTHMEASURE", Rd.perimetroFace]]);
-var ee = Lc && Lc.porId ? Lc.porId[String(Qd.id)] : null;
-if (ee && ee.estado === "delimitado") ub(ae, "OrcaPRO_Acabamento", [["AreaPiso", "IFCAREAMEASURE", ee.areaPiso], ["Rodape", "IFCLENGTHMEASURE", ee.rodape], ["AreaParede", "IFCAREAMEASURE", ee.areaParede],
-["AreaTeto", "IFCAREAMEASURE", ee.areaTeto], ["TetoFonte", "IFCLABEL", ee.tetoFonte === "forro" ? "Forro" : "Ambiente"]]);
-Bb(ae, d(Qd.servicos).map(function (fe) { return fe.codigo; })); Cb(ae, [["Modelador", "IFCLABEL", "P2"]]);
-ae.volume = e(c(Td.areaFace, 0) * Vd); ae.alturaSolido = e(Vd); ae.volumeApp = Rd.volume; ae.numero = $d; ae.nomeLongo = Sd;
-Hc[String(Qd.id)] = ae;
+var Wd = c(Td.altura, 0);
+var Xd = isFinite(Number(Td.alturaVolume)) && Number(Td.alturaVolume) > 0 && Number(Td.alturaVolume) < Wd ? Number(Td.alturaVolume) : Wd;
+if (!Vd || d(Vd.contorno).length < 3 || !(Wd > 0)) { qa.push("ambiente " + Sd.id + " (" + Ud + "): sem contorno na face ou sem altura — ficou de fora do IFC"); return; }
+var Yd = _a(Sd, c(Td.base, 0)), Zd = eb(Yd.pl, [0, 0, c(Td.base, 0) - Yd.elevacao]);
+var _d = Vd.contorno.map(function (he) { return [he.x, -he.z]; }), $d = d(Vd.furos).map(function (he) { return d(he).map(function (ie) { return [ie.x, -ie.z]; }); });
+var ae = qb(Mb(_d, $d, null, "ambiente " + Sd.id), Ob([0, 0, 0]), Xd);
+var be = Hc && Hc.numero ? Hc.numero(Sd) : (Sd.numero || Td.numeroAuto || null);
+var ce = zb(Sd.id, "IFCSPACE", be || Ud, "Ambiente", Zd, rb([ae], "SweptSolid"), [f(Ud), i("ELEMENT"), i("INTERNAL"), "$"], c(Td.base, 0), Yd, { mapa: "ambiente", espacial: true });
+var de = ua[Sd.id], ee = de && de.porId && de.porId.ROOM_NUMBER && de.porId.ROOM_NUMBER.valor != null ? String(de.porId.ROOM_NUMBER.valor) : be;
+ub(ce, "Pset_SpaceCommon", [["Reference", "IFCIDENTIFIER", ee], ["IsExternal", "IFCBOOLEAN", false]]);
+var fe = d(Kc[String(Sd.id)]).filter(function (he) { return !(c(he.inclinacao, 0) > 0) && isFinite(Number(he.cota)); });
+if (fe.length) wb(ce, "Qto_SpaceBaseQuantities", [["FinishCeilingHeight", "L", Math.min.apply(null, fe.map(function (he) { return Number(he.cota); })) - c(Td.base, 0)]]);
+ub(ce, "OrcaPRO_Ambiente", [["Situacao", "IFCLABEL", "Delimitado"], ["RegraArea", "IFCLABEL", Td.regraNome || null], ["AreaNaFace", "IFCAREAMEASURE", Td.areaFace], ["PerimetroNaFace", "IFCLENGTHMEASURE", Td.perimetroFace]]);
+var ge = Nc && Nc.porId ? Nc.porId[String(Sd.id)] : null;
+if (ge && ge.estado === "delimitado") ub(ce, "OrcaPRO_Acabamento", [["AreaPiso", "IFCAREAMEASURE", ge.areaPiso], ["Rodape", "IFCLENGTHMEASURE", ge.rodape], ["AreaParede", "IFCAREAMEASURE", ge.areaParede],
+["AreaTeto", "IFCAREAMEASURE", ge.areaTeto], ["TetoFonte", "IFCLABEL", ge.tetoFonte === "forro" ? "Forro" : "Ambiente"]]);
+Bb(ce, d(Sd.servicos).map(function (he) { return he.codigo; })); Cb(ce, [["Modelador", "IFCLABEL", "P2"]]);
+ce.volume = e(c(Vd.areaFace, 0) * Xd); ce.alturaSolido = e(Xd); ce.volumeApp = Td.volume; ce.numero = be; ce.nomeLongo = Ud;
+Jc[String(Sd.id)] = ce;
 });
 }
-d(Db.forros).forEach(ib(function (Qd) {
-if (!Qd || Qd.id == null) return;
-if (!Qd.ok) { qa.push("forro " + Qd.id + ": " + (d(Qd.avisos)[0] || "sem contorno") + " — ficou de fora do IFC"); return; }
-var Rd = Qd.tipoForro || {}, Sd = c(Qd.espessura, 0);
-if (!(Sd > 0) || d(Qd.contorno).length < 3) { qa.push("forro " + Qd.id + ": sem espessura ou sem contorno — ficou de fora do IFC"); return; }
-var Td = _a(Qd, c(Qd.elevNivel, c(Qd.cota, 0)));
-var Ud = c(Qd.inclinacao, 0) * Math.PI / 180, Vd = c(Qd.dirInclinacao, 0) * Math.PI / 180;
-var Wd = Math.cos(Vd), Xd = -Math.sin(Vd), Yd = Math.cos(Ud), Zd = Math.sin(Ud), _d = Ud > 1e-12;
-var $d = c(Qd.cota, 0) - (_d ? c(Qd.projMin, 0) * Math.tan(Ud) : 0) - Td.elevacao;
-var ae = _d ? [Wd * Yd, Xd * Yd, Zd] : [1, 0, 0], be = _d ? [-Wd * Zd, -Xd * Zd, Yd] : [0, 0, 1];
-function ce(ne) { var oe = ne.x, pe = -ne.z; if (!_d) return [oe, pe]; return [(oe * Wd + pe * Xd) / Yd, -oe * Xd + pe * Wd]; }
-var de = eb(Td.pl, [0, 0, $d], be, ae);
-var ee = String(Rd.rotulo || "Forro");
-var fe = qb(Mb(Qd.contorno.map(ce), d(Qd.furos).map(function (ne) { return d(ne && ne.pts).map(ce); }), ee, "forro " + Qd.id), Ob([0, 0, 0]), Sd);
-var ge = d(Rd.camadas), he = String((ge[0] && (ge[0].material || ge[0].rotulo)) || "Forro");
-kb(fe, he);
-var ie = zb(Qd.id, "IFCCOVERING", "Forro " + Qd.id, Q.objectType || ee, de, rb([fe], "SweptSolid"), [i(Q.pre)], c(Qd.cota, 0), Td, { mapa: "forro" });
-ie.forroIfc = Q.chave;
-var je = ge.reduce(function (ne, oe) { return ne + c(oe.e, 0); }, 0);
-if (ge.length && Math.abs(je - Sd) <= 5e-4) {
-var ke = "forro|" + String(Rd.id || ee) + "|" + g(je);
-if (!gc[ke]) gc[ke] = xa("IFCMATERIALLAYERSET", [j(ge.map(function (ne) {
-return k(xa("IFCMATERIALLAYER", [k(jb(String(ne.material || ne.rotulo || "Camada")).m), g(c(ne.e, 0)), "$", f(String(ne.rotulo || ne.material || "Camada")), "$", "$", "$"]));
-})), f(ee), "$"]);
-var le = ke + "|AXIS3";
-if (!hc[le]) hc[le] = { u: xa("IFCMATERIALLAYERSETUSAGE", [k(gc[ke]), i("AXIS3"), i("POSITIVE"), g(0), "$"]), elementos: [] };
-hc[le].elementos.push(ie.ent); ie.material = he; ie.camadas = ge.map(function (ne) { return String(ne.material || ne.rotulo); });
-} else { if (ge.length) qa.push("forro " + Qd.id + ": as camadas do tipo somam " + g(je) + " m e o forro tem " + g(Sd) + " m — foi com o material único"); Ab(ie, he); }
-ub(ie, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", ee]]);
-ub(ie, "OrcaPRO_Forro", [["Modo", "IFCLABEL", Qd.modo === "automatico" ? "Automático (pelas paredes)" : "Desenhado (contorno)"], ["Ambiente", "IFCIDENTIFIER", Qd.ambienteId != null ? String(Qd.ambienteId) : null]]);
-Bb(ie, d(Qd.servicos).map(function (ne) { return ne.codigo; })); Cb(ie, [["Modelador", "IFCLABEL", "P2"]]);
-ie.volume = e(c(Qd.volume, 0)); ie.area = Qd.area;
-var me = Qd.ambienteId != null ? Hc[String(Qd.ambienteId)] : null;
-if (me) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Qd.id), Ha, "$", "$", k(me.ent), j([k(ie.ent)])]); ie.ambiente = String(Qd.ambienteId); }
+d(Db.forros).forEach(ib(function (Sd) {
+if (!Sd || Sd.id == null) return;
+if (!Sd.ok) { qa.push("forro " + Sd.id + ": " + (d(Sd.avisos)[0] || "sem contorno") + " — ficou de fora do IFC"); return; }
+var Td = Sd.tipoForro || {}, Ud = c(Sd.espessura, 0);
+if (!(Ud > 0) || d(Sd.contorno).length < 3) { qa.push("forro " + Sd.id + ": sem espessura ou sem contorno — ficou de fora do IFC"); return; }
+var Vd = _a(Sd, c(Sd.elevNivel, c(Sd.cota, 0)));
+var Wd = c(Sd.inclinacao, 0) * Math.PI / 180, Xd = c(Sd.dirInclinacao, 0) * Math.PI / 180;
+var Yd = Math.cos(Xd), Zd = -Math.sin(Xd), _d = Math.cos(Wd), $d = Math.sin(Wd), ae = Wd > 1e-12;
+var be = c(Sd.cota, 0) - (ae ? c(Sd.projMin, 0) * Math.tan(Wd) : 0) - Vd.elevacao;
+var ce = ae ? [Yd * _d, Zd * _d, $d] : [1, 0, 0], de = ae ? [-Yd * $d, -Zd * $d, _d] : [0, 0, 1];
+function ee(pe) { var qe = pe.x, re = -pe.z; if (!ae) return [qe, re]; return [(qe * Yd + re * Zd) / _d, -qe * Zd + re * Yd]; }
+var fe = eb(Vd.pl, [0, 0, be], de, ce);
+var ge = String(Td.rotulo || "Forro");
+var he = qb(Mb(Sd.contorno.map(ee), d(Sd.furos).map(function (pe) { return d(pe && pe.pts).map(ee); }), ge, "forro " + Sd.id), Ob([0, 0, 0]), Ud);
+var ie = d(Td.camadas), je = String((ie[0] && (ie[0].material || ie[0].rotulo)) || "Forro");
+kb(he, je);
+var ke = zb(Sd.id, "IFCCOVERING", "Forro " + Sd.id, Q.objectType || ge, fe, rb([he], "SweptSolid"), [i(Q.pre)], c(Sd.cota, 0), Vd, { mapa: "forro" });
+ke.forroIfc = Q.chave;
+var le = ie.reduce(function (pe, qe) { return pe + c(qe.e, 0); }, 0);
+if (ie.length && Math.abs(le - Ud) <= 5e-4) {
+var me = "forro|" + String(Td.id || ge) + "|" + g(le);
+if (!gc[me]) gc[me] = xa("IFCMATERIALLAYERSET", [j(ie.map(function (pe) {
+return k(xa("IFCMATERIALLAYER", [k(jb(String(pe.material || pe.rotulo || "Camada")).m), g(c(pe.e, 0)), "$", f(String(pe.rotulo || pe.material || "Camada")), "$", "$", "$"]));
+})), f(ge), "$"]);
+var ne = me + "|AXIS3";
+if (!hc[ne]) hc[ne] = { u: xa("IFCMATERIALLAYERSETUSAGE", [k(gc[me]), i("AXIS3"), i("POSITIVE"), g(0), "$"]), elementos: [] };
+hc[ne].elementos.push(ke.ent); ke.material = je; ke.camadas = ie.map(function (pe) { return String(pe.material || pe.rotulo); });
+} else { if (ie.length) qa.push("forro " + Sd.id + ": as camadas do tipo somam " + g(le) + " m e o forro tem " + g(Ud) + " m — foi com o material único"); Ab(ke, je); }
+ub(ke, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", ge]]);
+ub(ke, "OrcaPRO_Forro", [["Modo", "IFCLABEL", Sd.modo === "automatico" ? "Automático (pelas paredes)" : "Desenhado (contorno)"], ["Ambiente", "IFCIDENTIFIER", Sd.ambienteId != null ? String(Sd.ambienteId) : null]]);
+Bb(ke, d(Sd.servicos).map(function (pe) { return pe.codigo; })); Cb(ke, [["Modelador", "IFCLABEL", "P2"]]);
+ke.volume = e(c(Sd.volume, 0)); ke.area = Sd.area;
+var oe = Sd.ambienteId != null ? Jc[String(Sd.ambienteId)] : null;
+if (oe) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Sd.id), Ha, "$", "$", k(oe.ent), j([k(ke.ent)])]); ke.ambiente = String(Sd.ambienteId); }
 }));
-var Mc = b("BimRodape", "./bimrodape.js");
-if (Mc && Db.rodapeSpecs && !Db.rodapes) { try { Mc.derivar(Db, Fb); } catch (Qd) { qa.push("rodapé: não foi possível derivar os trechos (" + Qd.message + ") — ficou de fora do IFC"); } }
-d(Db.rodapes).forEach(ib(function (Qd) {
-if (!Qd || Qd.id == null || d(Qd.cantos).length < 3 || !(c(Qd.altura, 0) > 0)) return;
-var Rd = Za(c(Qd.y0, 0)), Sd = eb(Rd.pl, [0, 0, c(Qd.y0, 0) - Rd.elevacao], [0, 0, 1], [1, 0, 0]);
-var Td = Qd.cantos.map(function ($d) { return [$d.x, -$d.z]; }), Ud = 0;
-for (var Vd = 0; Vd < Td.length; Vd++) { var Wd = (Vd + 1) % Td.length; Ud += Td[Vd][0] * Td[Wd][1] - Td[Wd][0] * Td[Vd][1]; }
-if (Ud < 0) Td.reverse();
-var Xd = qb(Mb(Td, [], "Rodapé", "rodapé " + Qd.id), Ob([0, 0, 0]), c(Qd.altura, 0));
-var Yd = String(Qd.material || "Rodapé");
-kb(Xd, Yd);
-var Zd = zb(Qd.id, "IFCCOVERING", "Rodapé " + Qd.id, "Rodapé " + (Qd.embutido ? "embutido" : "sobreposto"), Sd, rb([Xd], "SweptSolid"), [i("SKIRTINGBOARD")], c(Qd.y0, 0), Rd, { mapa: "generico" });
-Ab(Zd, Yd);
-ub(Zd, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", "Rodapé"]]);
-ub(Zd, "OrcaPRO_Rodape", [["Altura", "IFCLENGTHMEASURE", Qd.altura], ["Espessura", "IFCLENGTHMEASURE", Qd.espessura], ["Comprimento", "IFCLENGTHMEASURE", Qd.comprimento], ["Volume", "IFCVOLUMEMEASURE", Qd.volume],
-["Embutido", "IFCBOOLEAN", !!Qd.embutido], ["Parede", "IFCIDENTIFIER", String(Qd.paredeId)], ["Face", "IFCLABEL", Qd.face === "fora" ? "Fora" : "Dentro"], ["Ambiente", "IFCIDENTIFIER", Qd.ambienteId != null ? String(Qd.ambienteId) : null],
-["MaterialIgualAoPiso", "IFCBOOLEAN", Qd.materialModo === "piso"]]);
-wb(Zd, "Qto_CoveringBaseQuantities", [["Length", "L", Qd.comprimento], ["Width", "L", Qd.espessura], ["NetArea", "A", Qd.area]]);
-Cb(Zd, [["Modelador", "IFCLABEL", "Rodapé"]]);
-Zd.volume = e(c(Qd.volume, 0)); Zd.area = Qd.area; Zd.comprimento = Qd.comprimento;
-var _d = Qd.ambienteId != null ? Hc[String(Qd.ambienteId)] : null;
-if (_d) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Qd.id), Ha, "$", "$", k(_d.ent), j([k(Zd.ent)])]); Zd.ambiente = String(Qd.ambienteId); }
-}));
-var Nc = b("BimRevestCena", "./bimrevestcena.js"), Oc = b("BimRevest", "./bimrevest.js"), Pc = [], Qc = {}, Rc = {};
-if (Nc && Oc && Nc.formasDe) {
-try { Pc = Nc.trechos(Db, Fb, { ralos: ja && ja.furosDosRalos ? ja.furosDosRalos(Db, Eb) : [] }); } catch (Qd) { qa.push("revestimentos: não foi possível montar as áreas (" + Qd.message + ") — ficaram de fora do IFC"); }
-d(Db.caixas).forEach(function (Qd) { if (Qd && Qd.id != null) Rc[Qd.id] = c(Qd.cy, 0) - c(Qd.altura, 0) / 2; });
-}
-Pc.forEach(function (Qd) {
-if (Qd.liso || !Qd.M) return; if (Qd.arco) { Qc[Qd.id] = 1; return; }
-var Rd = c(Oc.receita(Qd.rev).esp, 0), Sd = Nc.formasDe(Qd); if (!(Rd > 0) || !Sd.length) return;
-var Td = c(Qd.M.ry, 0), Ud = c(Qd.M.rx, 0), Vd = Qd.ambiente ? Qd.M.y : c(Rc[Qd.id], Qd.M.y), Wd = Za(Vd), Xd = "rev:" + Qd.id + ":" + Qd.face + ":" + (Qd.camada || "0") + (Qd.n ? ":" + Qd.n : "");
-var Yd = [Math.cos(Ud) * Math.sin(Td), -Math.cos(Ud) * Math.cos(Td), -Math.sin(Ud)], Zd = [Math.cos(Td), Math.sin(Td), 0], _d = eb(Wd.pl, [Qd.M.x, -Qd.M.z, Qd.M.y - Wd.elevacao], Yd, Zd), $d = String(Qd.material || "Revestimento"), ae = 0;
-var be = Sd.map(function (ee) { var fe = qb(Mb(ee.p, ee.furos, "Revestimento", "revestimento " + $d + " em " + Qd.id), Ob([0, 0, 0]), Rd); kb(fe, $d); [ee.p].concat(ee.furos).forEach(function (ge, he) { var ie = 0; ge.forEach(function (je, ke) { var le = ge[(ke + 1) % ge.length]; ie += je[0] * le[1] - le[0] * je[1]; }); ae += (he ? -1 : 1) * Math.abs(ie) / 2; }); return fe; });
-var ce = zb(Xd, "IFCCOVERING", $d + " em " + Qd.id, $d, _d, rb(be, "SweptSolid"), [i(Qd.ambiente ? (Qd.face === "topo" ? "FLOORING" : "CEILING") : "CLADDING")], Vd, Wd, { mapa: "generico" });
-Ab(ce, $d); ub(ce, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", $d]]);
-ub(ce, "OrcaPRO_Revestimento", [["Material", "IFCLABEL", $d], ["Espessura", "IFCLENGTHMEASURE", Rd], ["Peca", "IFCIDENTIFIER", Qd.ambiente ? null : String(Qd.id)], ["Face", "IFCLABEL", Qd.ambiente ? null : (Qd.face === "fora" ? "Fora" : Qd.face === "dentro" ? "Dentro" : String(Qd.face))], ["Ambiente", "IFCIDENTIFIER", Qd.ambiente ? String(Qd.ambiente) : null]]);
-wb(ce, "Qto_CoveringBaseQuantities", [["Width", "L", Rd], ["NetArea", "A", ae]]); Cb(ce, [["Modelador", "IFCLABEL", "Revestimento"]]); ce.area = e(ae); ce.volume = e(ae * Rd);
-var de = Qd.ambiente ? Hc[String(Qd.ambiente)] : null; if (de) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Xd), Ha, "$", "$", k(de.ent), j([k(ce.ent)])]); ce.ambiente = String(Qd.ambiente); }
-});
-Object.keys(Qc).forEach(function (Qd) { qa.push("revestimento da parede curva " + Qd + ": ficou de fora do IFC (a parede vai sem ele)"); });
-var Sc = Db.terreno, Tc = [];
-var Uc = function (Qd) { Ya.forEach(function (Rd) { var Sd = Rd.contidos.indexOf(Qd.ent); if (Sd >= 0) Rd.contidos.splice(Sd, 1); }); Tc.push(Qd.ent); };
-if (Sc) {
-var Vc = b("BimTerreno", "./bimterreno.js");
-var Wc = function (Qd) { Ya.forEach(function (Rd) { var Sd = Rd.contidos.indexOf(Qd.ent); if (Sd >= 0) Rd.contidos.splice(Sd, 1); }); Tc.push(Qd.ent); };
-var Xc = {};
-d(Sc.subregioes).forEach(function (Qd) { if (Qd && Qd.ok && Qd.topoHost != null) (Xc[Qd.topoHost] = Xc[Qd.topoHost] || []).push(Qd); });
-d(Sc.topos).forEach(function (Qd) {
-if (!Qd || Qd.id == null) return;
-var Rd = Qd.ok && Vc && Vc.superficieDe ? Vc.superficieDe(Db, Qd.id) : null;
-if (!Rd || !Rd.ok || d(Rd.borda).length < 3) { qa.push("sólido topográfico " + Qd.id + ": " + ((Qd.avisos || [])[0] || "sem superfície") + " — ficou de fora do IFC"); return; }
-var Sd = Rd.P.map(function (fe) { return [fe[0], -fe[1], fe[2]]; }), Td = Number(Qd.cotaFundo), Ud = [];
-Rd.T.forEach(function (fe) {
-var ge = Sd[fe[0]], he = Sd[fe[1]], ie = Sd[fe[2]], je = (he[0] - ge[0]) * (ie[1] - ge[1]) - (he[1] - ge[1]) * (ie[0] - ge[0]);
-Ud.push(je > 0 ? [ge, he, ie] : [ge, ie, he]);
-});
-var Vd = Rd.borda.map(function (fe) { return Sd[fe]; }), Wd = 0;
-for (var Xd = 0; Xd < Vd.length; Xd++) { var Yd = Vd[Xd], Zd = Vd[(Xd + 1) % Vd.length]; Wd += Yd[0] * Zd[1] - Zd[0] * Yd[1]; }
+var Oc = b("BimRodape", "./bimrodape.js");
+if (Oc && Db.rodapeSpecs && !Db.rodapes) { try { Oc.derivar(Db, Fb); } catch (Sd) { qa.push("rodapé: não foi possível derivar os trechos (" + Sd.message + ") — ficou de fora do IFC"); } }
+d(Db.rodapes).forEach(ib(function (Sd) {
+if (!Sd || Sd.id == null || d(Sd.cantos).length < 3 || !(c(Sd.altura, 0) > 0)) return;
+var Td = Za(c(Sd.y0, 0)), Ud = eb(Td.pl, [0, 0, c(Sd.y0, 0) - Td.elevacao], [0, 0, 1], [1, 0, 0]);
+var Vd = Sd.cantos.map(function (be) { return [be.x, -be.z]; }), Wd = 0;
+for (var Xd = 0; Xd < Vd.length; Xd++) { var Yd = (Xd + 1) % Vd.length; Wd += Vd[Xd][0] * Vd[Yd][1] - Vd[Yd][0] * Vd[Xd][1]; }
 if (Wd < 0) Vd.reverse();
-var _d = Vd.map(function (fe) { return [fe[0], fe[1], Td]; });
-for (var $d = 0; $d < Vd.length; $d++) { var ae = ($d + 1) % Vd.length; Ud.push([Vd[$d], _d[$d], _d[ae], Vd[ae]]); }
-Ud.push(_d.slice().reverse());
-var be = Pb(Ud);
-if (!be) { qa.push("sólido topográfico " + Qd.id + ": o sólido não fechou — ficou de fora do IFC"); return; }
-var ce = String(Qd.material || "Terra");
-kb(be, ce, 0x8a6d46);
-var de = zb(Qd.id, "IFCGEOGRAPHICELEMENT", String(Qd.nome || "Sólido topográfico " + Qd.id), "Sólido topográfico", eb(Ua, [0, 0, 0]), rb([be], "Brep"), [i("TERRAIN")], 0, Ya[0], { mapa: "topossolido" });
-Wc(de); Ab(de, ce);
-ub(de, "OrcaPRO_Terreno", [["Origem", "IFCLABEL", Qd.origem === "dxf" ? "Curvas de nível (DXF)" : (Qd.origem === "csv" ? "Pontos (CSV)" : "Pontos")], ["Pontos", "IFCINTEGER", Qd.nPontos], ["Triangulos", "IFCINTEGER", Qd.nTriangulos], ["CotaFundo", "IFCLENGTHMEASURE", Td]]);
-var ee = Xc[String(Qd.id)];
-if (ee) ub(de, "OrcaPRO_Subregioes", ee.map(function (fe) { return [String(fe.material || "Sub-região") + " (" + fe.id + ")", "IFCAREAMEASURE", fe.areaSuperficie]; }));
-Bb(de, d(Qd.servicos).map(function (fe) { return fe.codigo; })); Cb(de, [["Modelador", "IFCLABEL", "P11"]]);
-de.volume = Qd.volume; de.areaProjetada = Qd.areaProjetada;
-});
-d(Sc.plataformas).forEach(function (Qd) {
-if (!Qd || Qd.id == null) return;
-if (!Qd.ok || d(Qd.contorno).length < 3) { qa.push("plataforma " + Qd.id + ": " + ((Qd.avisos || [])[0] || "sem contorno") + " — ficou de fora do IFC"); return; }
-var Rd = Qd.contorno.map(function (Vd) { return [Vd.x, -Vd.z]; }), Sd = 0.05;
-var Td = qb(Mb(Rd, [], "Plataforma", "plataforma " + Qd.id), Ob([0, 0, Number(Qd.cota) - Sd]), Sd);
-kb(Td, "Plataforma (terraplenagem)", 0xb59a6a);
-var Ud = zb(Qd.id, "IFCGEOGRAPHICELEMENT", String(Qd.nome || "Plataforma " + Qd.id), "Plataforma", eb(Ua, [0, 0, 0]), rb([Td], "SweptSolid"), [i("USERDEFINED")], 0, Ya[0], { mapa: "plataforma" });
-Wc(Ud); Ab(Ud, "Plataforma (terraplenagem)");
-if (Qd.solo && Qd.solo.furo) ub(Ud, "OrcaPRO_Terraplenagem", [["FuroSondagem", "IFCIDENTIFIER", String(Qd.solo.furo.id)]]);
-Bb(Ud, d(Qd.servicos).map(function (Vd) { return Vd.codigo; })); Cb(Ud, [["Modelador", "IFCLABEL", "P11"]]);
-Ud.corte = Qd.corte; Ud.aterro = Qd.aterro;
-});
-d(Sc.componentes).forEach(function (Qd) {
-if (!Qd || Qd.id == null) return;
-var Rd = (Vc && Vc.TIPOS_COMP && Vc.TIPOS_COMP[Qd.tipoComp]) || { raio: 0.5 }, Sd = Number(Qd.alturaEf) || 1, Td = Math.max(0.05, Math.min(Number(Rd.raio) || 0.5, 3));
-var Ud = qb(Nb(Td), Ob([0, 0, 0]), Sd);
-var Vd = zb(Qd.id, "IFCBUILDINGELEMENTPROXY", String(Qd.rotulo || "Componente de terreno"), String(Qd.rotulo || "Componente de terreno"), eb(Ua, r([Number(Qd.x) || 0, Number(Qd.y) || 0, Number(Qd.z) || 0])), rb([Ud], "SweptSolid"), [i("NOTDEFINED")], 0, Ya[0], { mapa: "generico" });
-Wc(Vd); Ab(Vd, Qd.tipoComp === "arvore" || Qd.tipoComp === "arbusto" ? "Vegetação" : "Componente de terreno");
-Bb(Vd, d(Qd.servicos).map(function (Wd) { return Wd.codigo; })); Cb(Vd, [["Modelador", "IFCLABEL", "P11"]]);
-});
-var Yc = d(Sc.divisas).filter(function (Qd) { return Qd && Qd.ok; }), Zc = Sc.implantacao;
-if (Yc.length) {
-var _c = { ent: Va, chave: "site", entidade: "IFCSITE" };
-var $c = Yc.reduce(function (Qd, Rd) { return Qd + Number(Rd.area || 0); }, 0), ad = Yc.reduce(function (Qd, Rd) { return Qd + Number(Rd.perimetro || 0); }, 0);
-wb(_c, "Qto_SiteBaseQuantities", [["GrossArea", "A", $c], ["GrossPerimeter", "L", ad]]);
-ub(_c, "Pset_SiteCommon", [["TotalArea", "IFCAREAMEASURE", $c]]);
-ub(_c, "OrcaPRO_Divisa", Yc.map(function (Qd) { return ["Divisa " + Qd.id, "IFCLABEL", d(Qd.segmentos).map(function (Rd) { return Rd.de + "-" + Rd.para + " " + Rd.rumo + " " + g(Rd.distancia) + " m"; }).join("; ")]; }));
-yb(_c, "site", true);
+var Zd = qb(Mb(Vd, [], "Rodapé", "rodapé " + Sd.id), Ob([0, 0, 0]), c(Sd.altura, 0));
+var _d = String(Sd.material || "Rodapé");
+kb(Zd, _d);
+var $d = zb(Sd.id, "IFCCOVERING", "Rodapé " + Sd.id, "Rodapé " + (Sd.embutido ? "embutido" : "sobreposto"), Ud, rb([Zd], "SweptSolid"), [i("SKIRTINGBOARD")], c(Sd.y0, 0), Td, { mapa: "generico" });
+Ab($d, _d);
+ub($d, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", "Rodapé"]]);
+ub($d, "OrcaPRO_Rodape", [["Altura", "IFCLENGTHMEASURE", Sd.altura], ["Espessura", "IFCLENGTHMEASURE", Sd.espessura], ["Comprimento", "IFCLENGTHMEASURE", Sd.comprimento], ["Volume", "IFCVOLUMEMEASURE", Sd.volume],
+["Embutido", "IFCBOOLEAN", !!Sd.embutido], ["Parede", "IFCIDENTIFIER", String(Sd.paredeId)], ["Face", "IFCLABEL", Sd.face === "fora" ? "Fora" : "Dentro"], ["Ambiente", "IFCIDENTIFIER", Sd.ambienteId != null ? String(Sd.ambienteId) : null],
+["MaterialIgualAoPiso", "IFCBOOLEAN", Sd.materialModo === "piso"]]);
+wb($d, "Qto_CoveringBaseQuantities", [["Length", "L", Sd.comprimento], ["Width", "L", Sd.espessura], ["NetArea", "A", Sd.area]]);
+Cb($d, [["Modelador", "IFCLABEL", "Rodapé"]]);
+$d.volume = e(c(Sd.volume, 0)); $d.area = Sd.area; $d.comprimento = Sd.comprimento;
+var ae = Sd.ambienteId != null ? Jc[String(Sd.ambienteId)] : null;
+if (ae) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Sd.id), Ha, "$", "$", k(ae.ent), j([k($d.ent)])]); $d.ambiente = String(Sd.ambienteId); }
+}));
+var Pc = b("BimRevestCena", "./bimrevestcena.js"), Qc = b("BimRevest", "./bimrevest.js"), Rc = [], Sc = {}, Tc = {};
+if (Pc && Qc && Pc.formasDe) {
+try { Rc = Pc.trechos(Db, Fb, { ralos: ja && ja.furosDosRalos ? ja.furosDosRalos(Db, Eb) : [] }); } catch (Sd) { qa.push("revestimentos: não foi possível montar as áreas (" + Sd.message + ") — ficaram de fora do IFC"); }
+d(Db.caixas).forEach(function (Sd) { if (Sd && Sd.id != null) Tc[Sd.id] = c(Sd.cy, 0) - c(Sd.altura, 0) / 2; });
 }
-if (Zc) {
-var bd = function (Qd) {
-var Rd = Qd < 0 ? -1 : 1, Sd = Math.abs(Qd), Td = Math.floor(Sd), Ud = (Sd - Td) * 60, Vd = Math.floor(Ud), Wd = (Ud - Vd) * 60, Xd = Math.floor(Wd), Yd = Math.round((Wd - Xd) * 1e6);
-if (Yd >= 1e6) { Yd -= 1e6; Xd++; } if (Xd >= 60) { Xd -= 60; Vd++; } if (Vd >= 60) { Vd -= 60; Td++; }
-return "(" + [Td, Vd, Xd, Yd].map(function (Zd) { return String(Rd * Zd); }).join(",") + ")";
+Rc.forEach(function (Sd) {
+if (Sd.liso || !Sd.M) return; if (Sd.arco) { Sc[Sd.id] = 1; return; }
+var Td = c(Qc.receita(Sd.rev).esp, 0), Ud = Pc.formasDe(Sd); if (!(Td > 0) || !Ud.length) return;
+var Vd = c(Sd.M.ry, 0), Wd = c(Sd.M.rx, 0), Xd = Sd.ambiente ? Sd.M.y : c(Tc[Sd.id], Sd.M.y), Yd = Za(Xd), Zd = "rev:" + Sd.id + ":" + Sd.face + ":" + (Sd.camada || "0") + (Sd.n ? ":" + Sd.n : "");
+var _d = [Math.cos(Wd) * Math.sin(Vd), -Math.cos(Wd) * Math.cos(Vd), -Math.sin(Wd)], $d = [Math.cos(Vd), Math.sin(Vd), 0], ae = eb(Yd.pl, [Sd.M.x, -Sd.M.z, Sd.M.y - Yd.elevacao], _d, $d), be = String(Sd.material || "Revestimento"), ce = 0;
+var de = Ud.map(function (ge) { var he = qb(Mb(ge.p, ge.furos, "Revestimento", "revestimento " + be + " em " + Sd.id), Ob([0, 0, 0]), Td); kb(he, be); [ge.p].concat(ge.furos).forEach(function (ie, je) { var ke = 0; ie.forEach(function (le, me) { var ne = ie[(me + 1) % ie.length]; ke += le[0] * ne[1] - ne[0] * le[1]; }); ce += (je ? -1 : 1) * Math.abs(ke) / 2; }); return he; });
+var ee = zb(Zd, "IFCCOVERING", be + " em " + Sd.id, be, ae, rb(de, "SweptSolid"), [i(Sd.ambiente ? (Sd.face === "topo" ? "FLOORING" : "CEILING") : "CLADDING")], Xd, Yd, { mapa: "generico" });
+Ab(ee, be); ub(ee, "Pset_CoveringCommon", [["Reference", "IFCIDENTIFIER", be]]);
+ub(ee, "OrcaPRO_Revestimento", [["Material", "IFCLABEL", be], ["Espessura", "IFCLENGTHMEASURE", Td], ["Peca", "IFCIDENTIFIER", Sd.ambiente ? null : String(Sd.id)], ["Face", "IFCLABEL", Sd.ambiente ? null : (Sd.face === "fora" ? "Fora" : Sd.face === "dentro" ? "Dentro" : String(Sd.face))], ["Ambiente", "IFCIDENTIFIER", Sd.ambiente ? String(Sd.ambiente) : null]]);
+wb(ee, "Qto_CoveringBaseQuantities", [["Width", "L", Td], ["NetArea", "A", ce]]); Cb(ee, [["Modelador", "IFCLABEL", "Revestimento"]]); ee.area = e(ce); ee.volume = e(ce * Td);
+var fe = Sd.ambiente ? Jc[String(Sd.ambiente)] : null; if (fe) { xa("IFCRELCOVERSSPACES", [za("cobre:" + Zd), Ha, "$", "$", k(fe.ent), j([k(ee.ent)])]); ee.ambiente = String(Sd.ambiente); }
+});
+Object.keys(Sc).forEach(function (Sd) { qa.push("revestimento da parede curva " + Sd + ": ficou de fora do IFC (a parede vai sem ele)"); });
+var Uc = Db.terreno, Vc = [];
+var Wc = function (Sd) { Ya.forEach(function (Td) { var Ud = Td.contidos.indexOf(Sd.ent); if (Ud >= 0) Td.contidos.splice(Ud, 1); }); Vc.push(Sd.ent); };
+if (Uc) {
+var Xc = b("BimTerreno", "./bimterreno.js");
+var Yc = function (Sd) { Ya.forEach(function (Td) { var Ud = Td.contidos.indexOf(Sd.ent); if (Ud >= 0) Td.contidos.splice(Ud, 1); }); Vc.push(Sd.ent); };
+var Zc = {};
+d(Uc.subregioes).forEach(function (Sd) { if (Sd && Sd.ok && Sd.topoHost != null) (Zc[Sd.topoHost] = Zc[Sd.topoHost] || []).push(Sd); });
+d(Uc.topos).forEach(function (Sd) {
+if (!Sd || Sd.id == null) return;
+var Td = Sd.ok && Xc && Xc.superficieDe ? Xc.superficieDe(Db, Sd.id) : null;
+if (!Td || !Td.ok || d(Td.borda).length < 3) { qa.push("sólido topográfico " + Sd.id + ": " + ((Sd.avisos || [])[0] || "sem superfície") + " — ficou de fora do IFC"); return; }
+var Ud = Td.P.map(function (he) { return [he[0], -he[1], he[2]]; }), Vd = Number(Sd.cotaFundo), Wd = [];
+Td.T.forEach(function (he) {
+var ie = Ud[he[0]], je = Ud[he[1]], ke = Ud[he[2]], le = (je[0] - ie[0]) * (ke[1] - ie[1]) - (je[1] - ie[1]) * (ke[0] - ie[0]);
+Wd.push(le > 0 ? [ie, je, ke] : [ie, ke, je]);
+});
+var Xd = Td.borda.map(function (he) { return Ud[he]; }), Yd = 0;
+for (var Zd = 0; Zd < Xd.length; Zd++) { var _d = Xd[Zd], $d = Xd[(Zd + 1) % Xd.length]; Yd += _d[0] * $d[1] - $d[0] * _d[1]; }
+if (Yd < 0) Xd.reverse();
+var ae = Xd.map(function (he) { return [he[0], he[1], Vd]; });
+for (var be = 0; be < Xd.length; be++) { var ce = (be + 1) % Xd.length; Wd.push([Xd[be], ae[be], ae[ce], Xd[ce]]); }
+Wd.push(ae.slice().reverse());
+var de = Pb(Wd);
+if (!de) { qa.push("sólido topográfico " + Sd.id + ": o sólido não fechou — ficou de fora do IFC"); return; }
+var ee = String(Sd.material || "Terra");
+kb(de, ee, 0x8a6d46);
+var fe = zb(Sd.id, "IFCGEOGRAPHICELEMENT", String(Sd.nome || "Sólido topográfico " + Sd.id), "Sólido topográfico", eb(Ua, [0, 0, 0]), rb([de], "Brep"), [i("TERRAIN")], 0, Ya[0], { mapa: "topossolido" });
+Yc(fe); Ab(fe, ee);
+ub(fe, "OrcaPRO_Terreno", [["Origem", "IFCLABEL", Sd.origem === "dxf" ? "Curvas de nível (DXF)" : (Sd.origem === "csv" ? "Pontos (CSV)" : "Pontos")], ["Pontos", "IFCINTEGER", Sd.nPontos], ["Triangulos", "IFCINTEGER", Sd.nTriangulos], ["CotaFundo", "IFCLENGTHMEASURE", Vd]]);
+var ge = Zc[String(Sd.id)];
+if (ge) ub(fe, "OrcaPRO_Subregioes", ge.map(function (he) { return [String(he.material || "Sub-região") + " (" + he.id + ")", "IFCAREAMEASURE", he.areaSuperficie]; }));
+Bb(fe, d(Sd.servicos).map(function (he) { return he.codigo; })); Cb(fe, [["Modelador", "IFCLABEL", "P11"]]);
+fe.volume = Sd.volume; fe.areaProjetada = Sd.areaProjetada;
+});
+d(Uc.plataformas).forEach(function (Sd) {
+if (!Sd || Sd.id == null) return;
+if (!Sd.ok || d(Sd.contorno).length < 3) { qa.push("plataforma " + Sd.id + ": " + ((Sd.avisos || [])[0] || "sem contorno") + " — ficou de fora do IFC"); return; }
+var Td = Sd.contorno.map(function (Xd) { return [Xd.x, -Xd.z]; }), Ud = 0.05;
+var Vd = qb(Mb(Td, [], "Plataforma", "plataforma " + Sd.id), Ob([0, 0, Number(Sd.cota) - Ud]), Ud);
+kb(Vd, "Plataforma (terraplenagem)", 0xb59a6a);
+var Wd = zb(Sd.id, "IFCGEOGRAPHICELEMENT", String(Sd.nome || "Plataforma " + Sd.id), "Plataforma", eb(Ua, [0, 0, 0]), rb([Vd], "SweptSolid"), [i("USERDEFINED")], 0, Ya[0], { mapa: "plataforma" });
+Yc(Wd); Ab(Wd, "Plataforma (terraplenagem)");
+if (Sd.solo && Sd.solo.furo) ub(Wd, "OrcaPRO_Terraplenagem", [["FuroSondagem", "IFCIDENTIFIER", String(Sd.solo.furo.id)]]);
+Bb(Wd, d(Sd.servicos).map(function (Xd) { return Xd.codigo; })); Cb(Wd, [["Modelador", "IFCLABEL", "P11"]]);
+Wd.corte = Sd.corte; Wd.aterro = Sd.aterro;
+});
+d(Uc.componentes).forEach(function (Sd) {
+if (!Sd || Sd.id == null) return;
+var Td = (Xc && Xc.TIPOS_COMP && Xc.TIPOS_COMP[Sd.tipoComp]) || { raio: 0.5 }, Ud = Number(Sd.alturaEf) || 1, Vd = Math.max(0.05, Math.min(Number(Td.raio) || 0.5, 3));
+var Wd = qb(Nb(Vd), Ob([0, 0, 0]), Ud);
+var Xd = zb(Sd.id, "IFCBUILDINGELEMENTPROXY", String(Sd.rotulo || "Componente de terreno"), String(Sd.rotulo || "Componente de terreno"), eb(Ua, r([Number(Sd.x) || 0, Number(Sd.y) || 0, Number(Sd.z) || 0])), rb([Wd], "SweptSolid"), [i("NOTDEFINED")], 0, Ya[0], { mapa: "generico" });
+Yc(Xd); Ab(Xd, Sd.tipoComp === "arvore" || Sd.tipoComp === "arbusto" ? "Vegetação" : "Componente de terreno");
+Bb(Xd, d(Sd.servicos).map(function (Yd) { return Yd.codigo; })); Cb(Xd, [["Modelador", "IFCLABEL", "P11"]]);
+});
+var _c = d(Uc.divisas).filter(function (Sd) { return Sd && Sd.ok; }), $c = Uc.implantacao;
+if (_c.length) {
+var ad = { ent: Va, chave: "site", entidade: "IFCSITE" };
+var bd = _c.reduce(function (Sd, Td) { return Sd + Number(Td.area || 0); }, 0), cd = _c.reduce(function (Sd, Td) { return Sd + Number(Td.perimetro || 0); }, 0);
+wb(ad, "Qto_SiteBaseQuantities", [["GrossArea", "A", bd], ["GrossPerimeter", "L", cd]]);
+ub(ad, "Pset_SiteCommon", [["TotalArea", "IFCAREAMEASURE", bd]]);
+ub(ad, "OrcaPRO_Divisa", _c.map(function (Sd) { return ["Divisa " + Sd.id, "IFCLABEL", d(Sd.segmentos).map(function (Td) { return Td.de + "-" + Td.para + " " + Td.rumo + " " + g(Td.distancia) + " m"; }).join("; ")]; }));
+yb(ad, "site", true);
+}
+if ($c) {
+var dd = function (Sd) {
+var Td = Sd < 0 ? -1 : 1, Ud = Math.abs(Sd), Vd = Math.floor(Ud), Wd = (Ud - Vd) * 60, Xd = Math.floor(Wd), Yd = (Wd - Xd) * 60, Zd = Math.floor(Yd), _d = Math.round((Yd - Zd) * 1e6);
+if (_d >= 1e6) { _d -= 1e6; Zd++; } if (Zd >= 60) { Zd -= 60; Xd++; } if (Xd >= 60) { Xd -= 60; Vd++; }
+return "(" + [Vd, Xd, Zd, _d].map(function ($d) { return String(Td * $d); }).join(",") + ")";
 };
-var cd = isFinite(Number(Zc.lat)) && Zc.lat != null, dd = isFinite(Number(Zc.lon)) && Zc.lon != null;
-oa[Va - 1] = "#" + Va + "=IFCSITE(" + [za("site"), Ha, f(ga.terreno || "Terreno"), "$", "$", k(Ua), "$", Zc.local ? f(String(Zc.local)) : "$", i("ELEMENT"),
-cd ? bd(Number(Zc.lat)) : "$", dd ? bd(Number(Zc.lon)) : "$", isFinite(Number(Zc.elevacao)) && Zc.elevacao != null ? g(Number(Zc.elevacao)) : "$", "$", "$"].join(",") + ");";
-var ed = Number(Zc.anguloNorte) || 0;
-if (ha && cd && dd) gd(Number(Zc.lat), Number(Zc.lon), Number(Zc.elevacao) || 0, ed);
-if (ed) {
-var fd = xa("IFCDIRECTION", [j([g(-Math.sin(ed * Math.PI / 180)), g(Math.cos(ed * Math.PI / 180))])]);
-oa[Oa - 1] = "#" + Oa + "=IFCGEOMETRICREPRESENTATIONCONTEXT(" + ["$", f("Model"), "3", "1.E-05", k(Ma), k(fd)].join(",") + ");";
+var ed = isFinite(Number($c.lat)) && $c.lat != null, fd = isFinite(Number($c.lon)) && $c.lon != null;
+oa[Va - 1] = "#" + Va + "=IFCSITE(" + [za("site"), Ha, f(ga.terreno || "Terreno"), "$", "$", k(Ua), "$", $c.local ? f(String($c.local)) : "$", i("ELEMENT"),
+ed ? dd(Number($c.lat)) : "$", fd ? dd(Number($c.lon)) : "$", isFinite(Number($c.elevacao)) && $c.elevacao != null ? g(Number($c.elevacao)) : "$", "$", "$"].join(",") + ");";
+var gd = Number($c.anguloNorte) || 0;
+if (ha && ed && fd) id(Number($c.lat), Number($c.lon), Number($c.elevacao) || 0, gd);
+if (gd) {
+var hd = xa("IFCDIRECTION", [j([g(-Math.sin(gd * Math.PI / 180)), g(Math.cos(gd * Math.PI / 180))])]);
+oa[Oa - 1] = "#" + Oa + "=IFCGEOMETRICREPRESENTATIONCONTEXT(" + ["$", f("Model"), "3", "1.E-05", k(Ma), k(hd)].join(",") + ");";
 }
 }
 }
-function gd(Qd, Rd, Sd, Td) {
-var Ud = b("IcarGeo", "./icargeo.js");
-if (!Ud || !Ud.utm || Math.abs(Qd) > 84 || Math.abs(Rd) > 180) { qa.push("georreferenciamento: a implantação está fora da faixa do UTM (ou o conversor não carregou) — o IFC saiu só com latitude e longitude no terreno"); return; }
-var Vd = Ud.utm(Qd, Rd), Wd = Ud.utm(Qd + 0.0005, Rd, Vd.fuso), Xd = Wd.e - Vd.e, Yd = Wd.n - Vd.n, Zd = Math.sqrt(Xd * Xd + Yd * Yd);
-Xd /= Zd; Yd /= Zd;
-var _d = Qd > -34.5 && Qd < 6 && Rd > -74.5 && Rd < -28, $d = _d && (Vd.sul ? Vd.fuso >= 18 && Vd.fuso <= 25 : Vd.fuso >= 17 && Vd.fuso <= 22);
-var ae = $d ? (Vd.sul ? 31960 : 31954) + Vd.fuso : (Vd.sul ? 32700 : 32600) + Vd.fuso, be = $d ? "SIRGAS 2000" : "WGS 84", ce = Vd.fuso + (Vd.sul ? "S" : "N");
-var de = xa("IFCPROJECTEDCRS", [f("EPSG:" + ae), f(be + " / UTM " + ce), f(be), "$", f("UTM"), f(ce), k(Ra[0])]);
-var ee = Td * Math.PI / 180, fe = Math.cos(ee) * Yd - Math.sin(ee) * Xd, ge = -Math.cos(ee) * Xd - Math.sin(ee) * Yd;
-xa("IFCMAPCONVERSION", [k(Oa), k(de), g(Vd.e), g(Vd.n), g(Sd), g(fe), g(ge), "$"]);
-ia = { epsg: ae, datum: be, fuso: ce, leste: Vd.e, norte: Vd.n, cota: Sd };
+function id(Sd, Td, Ud, Vd) {
+var Wd = b("IcarGeo", "./icargeo.js");
+if (!Wd || !Wd.utm || Math.abs(Sd) > 84 || Math.abs(Td) > 180) { qa.push("georreferenciamento: a implantação está fora da faixa do UTM (ou o conversor não carregou) — o IFC saiu só com latitude e longitude no terreno"); return; }
+var Xd = Wd.utm(Sd, Td), Yd = Wd.utm(Sd + 0.0005, Td, Xd.fuso), Zd = Yd.e - Xd.e, _d = Yd.n - Xd.n, $d = Math.sqrt(Zd * Zd + _d * _d);
+Zd /= $d; _d /= $d;
+var ae = Sd > -34.5 && Sd < 6 && Td > -74.5 && Td < -28, be = ae && (Xd.sul ? Xd.fuso >= 18 && Xd.fuso <= 25 : Xd.fuso >= 17 && Xd.fuso <= 22);
+var ce = be ? (Xd.sul ? 31960 : 31954) + Xd.fuso : (Xd.sul ? 32700 : 32600) + Xd.fuso, de = be ? "SIRGAS 2000" : "WGS 84", ee = Xd.fuso + (Xd.sul ? "S" : "N");
+var fe = xa("IFCPROJECTEDCRS", [f("EPSG:" + ce), f(de + " / UTM " + ee), f(de), "$", f("UTM"), f(ee), k(Ra[0])]);
+var ge = Vd * Math.PI / 180, he = Math.cos(ge) * _d - Math.sin(ge) * Zd, ie = -Math.cos(ge) * Zd - Math.sin(ge) * _d;
+xa("IFCMAPCONVERSION", [k(Oa), k(fe), g(Xd.e), g(Xd.n), g(Ud), g(he), g(ie), "$"]);
+ia = { epsg: ce, datum: de, fuso: ee, leste: Xd.e, norte: Xd.n, cota: Ud };
 }
-var hd = d(Db.cercas).some(function (Qd) { return Qd && Qd.ok; }) ? b("InfCerca", "./infcerca.js") : null;
-[["contencoes", "seção(ões) de contenção ou talude"], ["pontes", "ponte(s)"], ["bueiros", "bueiro(s)"]].forEach(function (Qd) {
-var Rd = d(Db[Qd[0]]).length; if (Rd) qa.push(Rd + " " + Qd[1] + " do desenho ficaram de fora do IFC (ainda sem exportação)");
+var jd = d(Db.cercas).some(function (Sd) { return Sd && Sd.ok; }) ? b("InfCerca", "./infcerca.js") : null;
+[["contencoes", "seção(ões) de contenção ou talude"], ["pontes", "ponte(s)"], ["bueiros", "bueiro(s)"]].forEach(function (Sd) {
+var Td = d(Db[Sd[0]]).length; if (Td) qa.push(Td + " " + Sd[1] + " do desenho ficaram de fora do IFC (ainda sem exportação)");
 });
-if (d(Db.cercas).length && !hd) qa.push("cerca: o motor js/infcerca.js não carregou — " + d(Db.cercas).length + " cerca(s) ficaram de fora do IFC");
-if (hd) d(Db.cercas).forEach(function (Qd) {
-if (!Qd || !Qd.ok || !Qd._g || !d(Qd._g.postes).length) { if (Qd && !Qd.ok) qa.push("cerca " + Qd.id + ": não pôde ser calculada — ficou de fora do IFC"); return; }
-var Rd = Qd.params || {}, Sd = hd.instancias(Qd), Td = eb(Ua, [0, 0, 0]), Ud = [], Vd = [], Wd, Xd;
-d(Qd._g.arame).forEach(function (ae) {
-var be = ae.seg || [], ce = [];
-for (Xd = 0; Xd + 5 < be.length; Xd += 6) { if (!ce.length) ce.push(r([be[Xd], be[Xd + 1], be[Xd + 2]])); ce.push(r([be[Xd + 3], be[Xd + 4], be[Xd + 5]])); }
-var de = [ce[0]];
-for (Xd = 1; Xd + 1 < ce.length; Xd++) {
-var ee = de[de.length - 1], fe = ce[Xd], ge = ce[Xd + 1], he = ge[0] - ee[0], ie = ge[1] - ee[1], je = ge[2] - ee[2], ke = fe[0] - ee[0], le = fe[1] - ee[1], me = fe[2] - ee[2];
-var ne = he * he + ie * ie + je * je, oe = ne > 0 ? Math.max(0, Math.min(1, (ke * he + le * ie + me * je) / ne)) : 0, pe = ke - oe * he, qe = le - oe * ie, re = me - oe * je;
-if (Math.sqrt(pe * pe + qe * qe + re * re) >= 0.0005) de.push(fe);
+if (d(Db.cercas).length && !jd) qa.push("cerca: o motor js/infcerca.js não carregou — " + d(Db.cercas).length + " cerca(s) ficaram de fora do IFC");
+if (jd) d(Db.cercas).forEach(function (Sd) {
+if (!Sd || !Sd.ok || !Sd._g || !d(Sd._g.postes).length) { if (Sd && !Sd.ok) qa.push("cerca " + Sd.id + ": não pôde ser calculada — ficou de fora do IFC"); return; }
+var Td = Sd.params || {}, Ud = jd.instancias(Sd), Vd = eb(Ua, [0, 0, 0]), Wd = [], Xd = [], Yd, Zd;
+d(Sd._g.arame).forEach(function (ce) {
+var de = ce.seg || [], ee = [];
+for (Zd = 0; Zd + 5 < de.length; Zd += 6) { if (!ee.length) ee.push(r([de[Zd], de[Zd + 1], de[Zd + 2]])); ee.push(r([de[Zd + 3], de[Zd + 4], de[Zd + 5]])); }
+var fe = [ee[0]];
+for (Zd = 1; Zd + 1 < ee.length; Zd++) {
+var ge = fe[fe.length - 1], he = ee[Zd], ie = ee[Zd + 1], je = ie[0] - ge[0], ke = ie[1] - ge[1], le = ie[2] - ge[2], me = he[0] - ge[0], ne = he[1] - ge[1], oe = he[2] - ge[2];
+var pe = je * je + ke * ke + le * le, qe = pe > 0 ? Math.max(0, Math.min(1, (me * je + ne * ke + oe * le) / pe)) : 0, re = me - qe * je, se = ne - qe * ke, te = oe - qe * le;
+if (Math.sqrt(re * re + se * se + te * te) >= 0.0005) fe.push(he);
 }
-if (ce.length > 1) de.push(ce[ce.length - 1]);
-ce = de;
-if (ce.length < 2) return;
-var se = xa("IFCPOLYLINE", [j(ce.map(function (ue) { return k(cb(ue)); }))]), te = xa("IFCSWEPTDISKSOLID", [k(se), g(0.00125), "$", "$", "$"]);
-kb(te, "Arame farpado", 0x8c9399); Vd.push(te);
+if (ee.length > 1) fe.push(ee[ee.length - 1]);
+ee = fe;
+if (ee.length < 2) return;
+var ue = xa("IFCPOLYLINE", [j(ee.map(function (we) { return k(cb(we)); }))]), ve = xa("IFCSWEPTDISKSOLID", [k(ue), g(0.00125), "$", "$", "$"]);
+kb(ve, "Arame farpado", 0x8c9399); Xd.push(ve);
 });
-var Yd = String(Qd.nome || "Cerca"), Zd = zb(Qd.id, "IFCBUILDINGELEMENTPROXY", Yd, Qd.rotuloPlanta || "Cerca de arame farpado", Td, Vd.length ? rb(Vd, "AdvancedSweptSolid") : null, [i("NOTDEFINED")], 0, Ya[0], { mapa: "generico" });
-Uc(Zd); Ab(Zd, "Arame farpado");
-var _d = hd.medidas(Qd);
-ub(Zd, "OrcaPRO_Cerca", [["Tipo", "IFCLABEL", "Cerca rural de arame farpado e mourão de eucalipto roliço"], ["ValoresIniciais", "IFCLABEL", Qd.padrao || null],
-["EspacamentoM", "IFCLENGTHMEASURE", Rd.espacamento], ["ComprimentoMouraoM", "IFCLENGTHMEASURE", Rd.comprimento], ["EnterradoM", "IFCLENGTHMEASURE", Rd.enterrado], ["DiametroMouraoM", "IFCLENGTHMEASURE", Rd.diametro],
-["DiametroEsticadorM", "IFCLENGTHMEASURE", Rd.esticDiametro], ["EsticadorACadaM", "IFCLENGTHMEASURE", Rd.esticCadaM], ["Escora", "IFCBOOLEAN", !!Rd.escora],
-["Fiadas", "IFCINTEGER", Rd.fiadas], ["FiadaBaixoM", "IFCLENGTHMEASURE", Rd.fiadaBaixo], ["FiadaTopoM", "IFCLENGTHMEASURE", Rd.fiadaTopo], ["AlturaLivreM", "IFCLENGTHMEASURE", Qd.alturaLivre],
-["AlturasDasFiadasM", "IFCLABEL", d(Qd.alturas).join("; ")], ["PerdaArame", "IFCRATIOMEASURE", Rd.perdaArame], ["GrampoPorMouraoEFiada", "IFCINTEGER", Rd.grampos],
-["FechadaSobreDivisa", "IFCBOOLEAN", !!Qd.fechada], ["Terreno", "IFCLABEL", Qd.fonteTerreno || null], ["MouroesForaDoTerreno", "IFCINTEGER", Qd.mouroesForaDoTerreno || 0],
-["Mouroes", "IFCINTEGER", Qd.nMouroes], ["Esticadores", "IFCINTEGER", Qd.nEsticadores], ["Escoras", "IFCINTEGER", Qd.nEscoras || 0], ["ComprimentoPlantaM", "IFCLENGTHMEASURE", Qd.comprimentoPlanta],
-["ComprimentoRealM", "IFCLENGTHMEASURE", Qd.comprimentoReal], ["ArameBaseM", "IFCLENGTHMEASURE", Qd.arameBase], ["ArameComPerdaM", "IFCLENGTHMEASURE", Qd.arame], ["GramposEstimados", "IFCINTEGER", Qd.grampos],
-["VolumeMadeiraM3", "IFCVOLUMEMEASURE", Qd.volumeMadeira], ["Observacao", "IFCTEXT", "Os valores iniciais são o padrão do projetista (RA), editáveis; nada aqui cita norma. O fio é desenhado com Ø 2,5 mm só para a visualização; o volume de madeira está nas peças (IfcMember), não neste conjunto."]]
-.concat(d(Qd.avisos).map(function (ae, be) { return ["Aviso" + (be + 1), "IFCTEXT", ae]; })));
-wb(Zd, "Qto_BuildingElementProxyQuantities", [["Length", "L", Qd.comprimentoReal]]);
-Cb(Zd, [["Modelador", "IFCLABEL", "Infra"]]);
-Zd.comprimento = _d.comprimento;
-function $d(ae, be, ce, de, ee, fe, ge, he, ie, je) {
-var ke = qb(Nb(he / 2), je || Ob([0, 0, 0]), ge);
-kb(ke, "Eucalipto roliço", 0xa28060);
-var le = zb(Qd.id + ":" + ae, "IFCMEMBER", be, ce, je ? Td : eb(Td, ie), rb([ke], "SweptSolid"), [i(ee)], 0, Ya[0], { parte: Qd.id, mapa: "membroCerca" });
-Ab(le, "Eucalipto roliço");
-var me = Math.PI * he * he / 4;
-wb(le, "Qto_MemberBaseQuantities", [["Length", "L", ge], ["CrossSectionArea", "A", me], ["NetVolume", "V", me * ge]]);
-ub(le, "OrcaPRO_PecaCerca", [["Papel", "IFCLABEL", fe], ["DiametroM", "IFCLENGTHMEASURE", he], ["ComprimentoM", "IFCLENGTHMEASURE", ge], ["EnterradoM", "IFCLENGTHMEASURE", fe === "Escora" ? null : Rd.enterrado],
-["Cerca", "IFCIDENTIFIER", String(Qd.id)], ["Observacao", "IFCTEXT", "Peça da cerca, parte do conjunto: o volume NÃO se soma ao do conjunto"]]);
-le.volume = e(me * ge); le.comprimento = e(ge); Ud.push(le.ent);
-return le;
+var _d = String(Sd.nome || "Cerca"), $d = zb(Sd.id, "IFCBUILDINGELEMENTPROXY", _d, Sd.rotuloPlanta || "Cerca de arame farpado", Vd, Xd.length ? rb(Xd, "AdvancedSweptSolid") : null, [i("NOTDEFINED")], 0, Ya[0], { mapa: "generico" });
+Wc($d); Ab($d, "Arame farpado");
+var ae = jd.medidas(Sd);
+ub($d, "OrcaPRO_Cerca", [["Tipo", "IFCLABEL", "Cerca rural de arame farpado e mourão de eucalipto roliço"], ["ValoresIniciais", "IFCLABEL", Sd.padrao || null],
+["EspacamentoM", "IFCLENGTHMEASURE", Td.espacamento], ["ComprimentoMouraoM", "IFCLENGTHMEASURE", Td.comprimento], ["EnterradoM", "IFCLENGTHMEASURE", Td.enterrado], ["DiametroMouraoM", "IFCLENGTHMEASURE", Td.diametro],
+["DiametroEsticadorM", "IFCLENGTHMEASURE", Td.esticDiametro], ["EsticadorACadaM", "IFCLENGTHMEASURE", Td.esticCadaM], ["Escora", "IFCBOOLEAN", !!Td.escora],
+["Fiadas", "IFCINTEGER", Td.fiadas], ["FiadaBaixoM", "IFCLENGTHMEASURE", Td.fiadaBaixo], ["FiadaTopoM", "IFCLENGTHMEASURE", Td.fiadaTopo], ["AlturaLivreM", "IFCLENGTHMEASURE", Sd.alturaLivre],
+["AlturasDasFiadasM", "IFCLABEL", d(Sd.alturas).join("; ")], ["PerdaArame", "IFCRATIOMEASURE", Td.perdaArame], ["GrampoPorMouraoEFiada", "IFCINTEGER", Td.grampos],
+["FechadaSobreDivisa", "IFCBOOLEAN", !!Sd.fechada], ["Terreno", "IFCLABEL", Sd.fonteTerreno || null], ["MouroesForaDoTerreno", "IFCINTEGER", Sd.mouroesForaDoTerreno || 0],
+["Mouroes", "IFCINTEGER", Sd.nMouroes], ["Esticadores", "IFCINTEGER", Sd.nEsticadores], ["Escoras", "IFCINTEGER", Sd.nEscoras || 0], ["ComprimentoPlantaM", "IFCLENGTHMEASURE", Sd.comprimentoPlanta],
+["ComprimentoRealM", "IFCLENGTHMEASURE", Sd.comprimentoReal], ["ArameBaseM", "IFCLENGTHMEASURE", Sd.arameBase], ["ArameComPerdaM", "IFCLENGTHMEASURE", Sd.arame], ["GramposEstimados", "IFCINTEGER", Sd.grampos],
+["VolumeMadeiraM3", "IFCVOLUMEMEASURE", Sd.volumeMadeira], ["Observacao", "IFCTEXT", "Os valores iniciais são o padrão do projetista (RA), editáveis; nada aqui cita norma. O fio é desenhado com Ø 2,5 mm só para a visualização; o volume de madeira está nas peças (IfcMember), não neste conjunto."]]
+.concat(d(Sd.avisos).map(function (ce, de) { return ["Aviso" + (de + 1), "IFCTEXT", ce]; })));
+wb($d, "Qto_BuildingElementProxyQuantities", [["Length", "L", Sd.comprimentoReal]]);
+Cb($d, [["Modelador", "IFCLABEL", "Infra"]]);
+$d.comprimento = ae.comprimento;
+function be(ce, de, ee, fe, ge, he, ie, je, ke, le) {
+var me = qb(Nb(je / 2), le || Ob([0, 0, 0]), ie);
+kb(me, "Eucalipto roliço", 0xa28060);
+var ne = zb(Sd.id + ":" + ce, "IFCMEMBER", de, ee, le ? Vd : eb(Vd, ke), rb([me], "SweptSolid"), [i(ge)], 0, Ya[0], { parte: Sd.id, mapa: "membroCerca" });
+Ab(ne, "Eucalipto roliço");
+var oe = Math.PI * je * je / 4;
+wb(ne, "Qto_MemberBaseQuantities", [["Length", "L", ie], ["CrossSectionArea", "A", oe], ["NetVolume", "V", oe * ie]]);
+ub(ne, "OrcaPRO_PecaCerca", [["Papel", "IFCLABEL", he], ["DiametroM", "IFCLENGTHMEASURE", je], ["ComprimentoM", "IFCLENGTHMEASURE", ie], ["EnterradoM", "IFCLENGTHMEASURE", he === "Escora" ? null : Td.enterrado],
+["Cerca", "IFCIDENTIFIER", String(Sd.id)], ["Observacao", "IFCTEXT", "Peça da cerca, parte do conjunto: o volume NÃO se soma ao do conjunto"]]);
+ne.volume = e(oe * ie); ne.comprimento = e(ie); Wd.push(ne.ent);
+return ne;
 }
-Sd.comuns.concat(Sd.esticadores).forEach(function (ae) {
-var be = Sd.esticadores.indexOf(ae) >= 0;
-$d("m" + ae.i, (be ? "Mourão esticador " : "Mourão ") + (ae.i + 1) + " da cerca " + Yd, be ? "Mourão esticador de eucalipto" : "Mourão de eucalipto", ae, "POST", be ? "Mourão esticador" : "Mourão comum", ae.h, ae.d, r([ae.x, ae.yc - ae.h / 2, ae.z]));
+Ud.comuns.concat(Ud.esticadores).forEach(function (ce) {
+var de = Ud.esticadores.indexOf(ce) >= 0;
+be("m" + ce.i, (de ? "Mourão esticador " : "Mourão ") + (ce.i + 1) + " da cerca " + _d, de ? "Mourão esticador de eucalipto" : "Mourão de eucalipto", ce, "POST", de ? "Mourão esticador" : "Mourão comum", ce.h, ce.d, r([ce.x, ce.yc - ce.h / 2, ce.z]));
 });
-d(Sd.escoras).forEach(function (ae, be) {
-var ce = [ae.x + ae.dx * ae.comp / 2, ae.y + ae.dy * ae.comp / 2, ae.z + ae.dz * ae.comp / 2];
-$d("e" + be, "Escora " + (be + 1) + " da cerca " + Yd, "Escora de eucalipto", ae, "BRACE", "Escora", ae.comp, ae.d, null, Ob(r(ce), r([-ae.dx, -ae.dy, -ae.dz])));
+d(Ud.escoras).forEach(function (ce, de) {
+var ee = [ce.x + ce.dx * ce.comp / 2, ce.y + ce.dy * ce.comp / 2, ce.z + ce.dz * ce.comp / 2];
+be("e" + de, "Escora " + (de + 1) + " da cerca " + _d, "Escora de eucalipto", ce, "BRACE", "Escora", ce.comp, ce.d, null, Ob(r(ee), r([-ce.dx, -ce.dy, -ce.dz])));
 });
-if (Ud.length) xa("IFCRELAGGREGATES", [za("rel:cerca:" + Qd.id), Ha, "$", "$", k(Zd.ent), j(Ud.map(k))]);
-Zd.partesCerca = Ud.length;
+if (Wd.length) xa("IFCRELAGGREGATES", [za("rel:cerca:" + Sd.id), Ha, "$", "$", k($d.ent), j(Wd.map(k))]);
+$d.partesCerca = Wd.length;
 });
-var id = d(Db.telhados).length + d(Db.bordas).length + d(Db.fundacoes).length + d(Db.platibandas).filter(function (Qd) { return Qd && Qd.ok; }).length, jd = id ? b("IfcP3", "./ifcp3.js") : null;
-if (id && jd && jd.escrever) jd.escrever({ w: xa, ref: k, S: f, E: i, L: j, R: g, G: za, OH: Ha, dep: b, peca: zb, placement: eb, pos3: Ob, extrudado: qb, perfilPoli: Mb,
+var kd = d(Db.telhados).length + d(Db.bordas).length + d(Db.fundacoes).length + d(Db.platibandas).filter(function (Sd) { return Sd && Sd.ok; }).length, ld = kd ? b("IfcP3", "./ifcp3.js") : null;
+if (kd && ld && ld.escrever) ld.escrever({ w: xa, ref: k, S: f, E: i, L: j, R: g, G: za, OH: Ha, dep: b, peca: zb, placement: eb, pos3: Ob, extrudado: qb, perfilPoli: Mb,
 circulo: Nb, retangulo: ob, forma: rb, brepFaces: Pb, pintar: kb, ligarMaterial: Ab, ligarCodigos: Bb, origemPset: Cb,
 pset: ub, qto: wb, nivelDaPeca: _a, avisos: qa }, Db);
-else if (id) qa.push("telhado/borda/fundação: o escritor js/ifcp3.js não carregou — " + id + " peça(s) ficaram de fora do IFC");
-var kd = null;
-var ld = d(Db.eixos).filter(function (Qd) { return Qd && [Qd.x0, Qd.z0, Qd.x1, Qd.z1].every(function (Rd) { return isFinite(Number(Rd)); }); });
-if (ld.length) {
-var md = Za(0), nd = eb(md.pl, [0, 0, 0]), od = [], pd = [], qd = [], rd = true, sd = [], td = [];
-ld.forEach(function (Qd) {
-var Rd = [Number(Qd.x0), -Number(Qd.z0)], Sd = [Number(Qd.x1), -Number(Qd.z1)];
-var Td = xa("IFCPOLYLINE", [j([k(Kb(Rd)), k(Kb(Sd))])]); qd.push(Td);
-var Ud = xa("IFCGRIDAXIS", [f(Qd.nome || "?"), k(Td), ".T."]);
-if (Math.abs(Sd[0] - Rd[0]) >= Math.abs(Sd[1] - Rd[1])) { od.push(Ud); sd.push(String(Qd.nome)); } else { pd.push(Ud); td.push(String(Qd.nome)); }
-if (Math.abs(Sd[0] - Rd[0]) > 1e-6 && Math.abs(Sd[1] - Rd[1]) > 1e-6) rd = false;
+else if (kd) qa.push("telhado/borda/fundação: o escritor js/ifcp3.js não carregou — " + kd + " peça(s) ficaram de fora do IFC");
+var md = null;
+var nd = d(Db.eixos).filter(function (Sd) { return Sd && [Sd.x0, Sd.z0, Sd.x1, Sd.z1].every(function (Td) { return isFinite(Number(Td)); }); });
+if (nd.length) {
+var od = Za(0), pd = eb(od.pl, [0, 0, 0]), qd = [], rd = [], sd = [], td = true, ud = [], vd = [];
+nd.forEach(function (Sd) {
+var Td = [Number(Sd.x0), -Number(Sd.z0)], Ud = [Number(Sd.x1), -Number(Sd.z1)];
+var Vd = xa("IFCPOLYLINE", [j([k(Kb(Td)), k(Kb(Ud))])]); sd.push(Vd);
+var Wd = xa("IFCGRIDAXIS", [f(Sd.nome || "?"), k(Vd), ".T."]);
+if (Math.abs(Ud[0] - Td[0]) >= Math.abs(Ud[1] - Td[1])) { qd.push(Wd); ud.push(String(Sd.nome)); } else { rd.push(Wd); vd.push(String(Sd.nome)); }
+if (Math.abs(Ud[0] - Td[0]) > 1e-6 && Math.abs(Ud[1] - Td[1]) > 1e-6) td = false;
 });
-if (!od.length || !pd.length) {
-qa.push("eixos: só há eixos numa direção (" + (od.length ? "letras" : "números") + ") — o IFC4 pede eixos U e V; a outra lista repete o 1º eixo (o Revit cria um eixo só)");
-if (ha) (od.length ? pd : od).push(xa("IFCGRIDAXIS", [f(od.length ? sd[0] : td[0]), k(qd[0]), ".T."]));
-else { if (!od.length) od.push(pd[0]); else pd.push(od[0]); }
+if (!qd.length || !rd.length) {
+qa.push("eixos: só há eixos numa direção (" + (qd.length ? "letras" : "números") + ") — o IFC4 pede eixos U e V; a outra lista repete o 1º eixo (o Revit cria um eixo só)");
+if (ha) (qd.length ? rd : qd).push(xa("IFCGRIDAXIS", [f(qd.length ? ud[0] : vd[0]), k(sd[0]), ".T."]));
+else { if (!qd.length) qd.push(rd[0]); else rd.push(qd[0]); }
 }
-var ud = xa("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [f("FootPrint"), f("Model"), "*", "*", "*", "*", k(Oa), "$", i("PLAN_VIEW"), "$"]);
-var vd = xa("IFCSHAPEREPRESENTATION", [k(ud), f("FootPrint"), f("GeometricCurveSet"), j([k(xa("IFCGEOMETRICCURVESET", [j(qd.map(k))]))])]);
-var wd = xa("IFCGRID", [za("el:eixos"), Ha, f("Eixos"), "$", f("Grade de eixos do OrçaPRO"), k(nd), k(xa("IFCPRODUCTDEFINITIONSHAPE", ["$", "$", j([k(vd)])])),
-j(od.map(k)), j(pd.map(k)), "$", i(rd && od.length && pd.length ? "RECTANGULAR" : "IRREGULAR")]);
-md.contidos.push(wd);
+var wd = xa("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [f("FootPrint"), f("Model"), "*", "*", "*", "*", k(Oa), "$", i("PLAN_VIEW"), "$"]);
+var xd = xa("IFCSHAPEREPRESENTATION", [k(wd), f("FootPrint"), f("GeometricCurveSet"), j([k(xa("IFCGEOMETRICCURVESET", [j(sd.map(k))]))])]);
+var yd = xa("IFCGRID", [za("el:eixos"), Ha, f("Eixos"), "$", f("Grade de eixos do OrçaPRO"), k(pd), k(xa("IFCPRODUCTDEFINITIONSHAPE", ["$", "$", j([k(xd)])])),
+j(qd.map(k)), j(rd.map(k)), "$", i(td && qd.length && rd.length ? "RECTANGULAR" : "IRREGULAR")]);
+od.contidos.push(yd);
 ra.IFCGRID = (ra.IFCGRID || 0) + 1;
-kd = { guid: p(ya + "|el:eixos"), nivel: md.nome, u: sd, v: td, mapa: "eixos", revit: R.eixos.revit };
+md = { guid: p(ya + "|el:eixos"), nivel: od.nome, u: ud, v: vd, mapa: "eixos", revit: R.eixos.revit };
 }
-var xd = [], yd = Db.instalacoes || {}, zd = null;
-if (d(yd.trechos).length || d(yd.pecas).length || d(yd.acessorios).length) {
-if (!ma || !ma.rede) qa.push("instalações: o motor js/biminst.js não carregou — " + d(yd.trechos).length + " trecho(s) e " + d(yd.pecas).length + " peça(s) ficaram de fora");
-else Ad();
+var zd = [], Ad = Db.instalacoes || {}, Bd = null;
+if (d(Ad.trechos).length || d(Ad.pecas).length || d(Ad.acessorios).length) {
+if (!ma || !ma.rede) qa.push("instalações: o motor js/biminst.js não carregou — " + d(Ad.trechos).length + " trecho(s) e " + d(Ad.pecas).length + " peça(s) ficaram de fora");
+else Cd();
 }
-function Ad() {
-var Qd = ma.rede(Db, Eb), Rd = {}, Sd = {}, Td = [];
-try { ma.servicosOrc(Db, Eb).forEach(function (we) { if (we && we.codigo && Rd[we.id] == null) Rd[we.id] = String(we.codigo); }); }
-catch (we) { qa.push("instalações: a tabela SINAPI não respondeu (" + (we && we.message) + ") — tubos e peças foram sem código"); }
-function Ud(we, xe) { if (!Sd[we]) { Sd[we] = []; Td.push(we); } Sd[we].push(xe.ent); xe.sistema = we; }
-function Vd(we, xe, ye, ze) {
-var Ae = ma.SISTEMAS[xe] || {}, Be = ma.MATERIAIS[ye];
-ub(we, "OrcaPRO_Instalacao", [["Sistema", "IFCLABEL", Ae.nome], ["SistemaCodigo", "IFCIDENTIFIER", xe], ["Material", "IFCLABEL", Be ? Be.nome : ye], ["Norma", "IFCLABEL", Be ? Be.norma : null]].concat(ze || []));
+function Cd() {
+var Sd = ma.rede(Db, Eb), Td = {}, Ud = {}, Vd = [];
+try { ma.servicosOrc(Db, Eb).forEach(function (ye) { if (ye && ye.codigo && Td[ye.id] == null) Td[ye.id] = String(ye.codigo); }); }
+catch (ye) { qa.push("instalações: a tabela SINAPI não respondeu (" + (ye && ye.message) + ") — tubos e peças foram sem código"); }
+function Wd(ye, ze) { if (!Ud[ye]) { Ud[ye] = []; Vd.push(ye); } Ud[ye].push(ze.ent); ze.sistema = ye; }
+function Xd(ye, ze, Ae, Be) {
+var Ce = ma.SISTEMAS[ze] || {}, De = ma.MATERIAIS[Ae];
+ub(ye, "OrcaPRO_Instalacao", [["Sistema", "IFCLABEL", Ce.nome], ["SistemaCodigo", "IFCIDENTIFIER", ze], ["Material", "IFCLABEL", De ? De.nome : Ae], ["Norma", "IFCLABEL", De ? De.norma : null]].concat(Be || []));
 }
-var Wd = {}; Qd.trechos.forEach(function (we) { Wd[we.id] = we; });
-var Xd = {}, Yd = {}, Zd = {}, _d = {};
-var $d = ga.semFormaConexao ? null : b("HidGeo", "./biminstgeo.js"), ae = {}, be = {}, ce = {};
-var de = ga.lodConexao || ((Qd.trechos.length + Qd.conexoes.length) > 700 ? "longe" : "perto");
-if ($d && $d.no) {
-var ee = {}, fe = [];
-Qd.conexoes.forEach(function (we) { var xe = we.x + "," + we.y + "," + we.z + "|" + we.sistema; if (!ee[xe]) { ee[xe] = []; fe.push(xe); } ee[xe].push(we); });
-fe.forEach(function (we) {
-var xe = ee[we], ye = ma.MATERIAIS[xe[0].material] || {}, ze = null;
-if (ye.secao) return;
-try { ze = $d.no(xe, Wd, { lod: de, tol: ma.TOL }); } catch (Ce) { ze = null; }
-if (!ze) return;
-ze.pecas.forEach(function (Ce) { ae[Ce.id] = Ce; });
-var Ae = {}, Be = true;
+var Yd = {}; Sd.trechos.forEach(function (ye) { Yd[ye.id] = ye; });
+var Zd = {}, _d = {}, $d = {}, ae = {};
+var be = ga.semFormaConexao ? null : b("HidGeo", "./biminstgeo.js"), ce = {}, de = {}, ee = {};
+var fe = ga.lodConexao || ((Sd.trechos.length + Sd.conexoes.length) > 700 ? "longe" : "perto");
+if (be && be.no) {
+var ge = {}, he = [];
+Sd.conexoes.forEach(function (ye) { var ze = ye.x + "," + ye.y + "," + ye.z + "|" + ye.sistema; if (!ge[ze]) { ge[ze] = []; he.push(ze); } ge[ze].push(ye); });
+he.forEach(function (ye) {
+var ze = ge[ye], Ae = ma.MATERIAIS[ze[0].material] || {}, Be = null;
+if (Ae.secao) return;
+try { Be = be.no(ze, Yd, { lod: fe, tol: ma.TOL }); } catch (Ee) { Be = null; }
+if (!Be) return;
+Be.pecas.forEach(function (Ee) { ce[Ee.id] = Ee; });
+var Ce = {}, De = true;
 try {
-xe.forEach(function (Ce) {
-var De = ma.SISTEMAS[Ce.sistema] || {}, Ee = ma.MATERIAIS[Ce.material] || {};
-var Fe = ae[Ce.id] ? ge(ae[Ce.id], [c(Ce.x, 0), c(Ce.y, 0), c(Ce.z, 0)], Ee.nome || Ce.material, parseInt(String(De.cor).slice(1), 16)) : [];
-if (Fe.length) Ae[Ce.id] = Fe; else Be = false;
+ze.forEach(function (Ee) {
+var Fe = ma.SISTEMAS[Ee.sistema] || {}, Ge = ma.MATERIAIS[Ee.material] || {};
+var He = ce[Ee.id] ? ie(ce[Ee.id], [c(Ee.x, 0), c(Ee.y, 0), c(Ee.z, 0)], Ge.nome || Ee.material, parseInt(String(Fe.cor).slice(1), 16)) : [];
+if (He.length) Ce[Ee.id] = He; else De = false;
 });
-} catch (Ce) { Be = false; qa.push("conexão " + xe.map(function (De) { return De.id; }).join("+") + ": a forma de catálogo não pôde ser montada (" + (Ce && Ce.message) + ") — foi no formato simplificado"); }
-if (Be) Object.keys(Ae).forEach(function (Ce) { ce[Ce] = Ae[Ce]; });
-if (Be) Object.keys(ze.recuos || {}).forEach(function (Ce) { be[Ce] = Math.max(be[Ce] || 0, ze.recuos[Ce]); });
+} catch (Ee) { De = false; qa.push("conexão " + ze.map(function (Fe) { return Fe.id; }).join("+") + ": a forma de catálogo não pôde ser montada (" + (Ee && Ee.message) + ") — foi no formato simplificado"); }
+if (De) Object.keys(Ce).forEach(function (Ee) { ee[Ee] = Ce[Ee]; });
+if (De) Object.keys(Be.recuos || {}).forEach(function (Ee) { de[Ee] = Math.max(de[Ee] || 0, Be.recuos[Ee]); });
 });
 }
-Qd.trechos.forEach(function (we) {
-var xe = ma.SISTEMAS[we.sistema], ye = ma.MATERIAIS[we.material] || {}, ze = xe.grupo, Ae = ye.secao === "retangular";
-var Be = ze === "eletrica" ? "eletroduto" : (ze === "bandeja" ? "bandeja" : (ze === "ar" ? (ye.flexivel ? "dutoFlexivel" : "duto") : (ye.flexivel ? "tuboFlexivel" : "tubo")));
-var Ce = R[Be].ifc, De = R[Be].tipo || "RIGIDSEGMENT";
-var Ee = [we.p1.x, we.p1.y, we.p1.z], Fe = [we.p2.x, we.p2.y, we.p2.z], Ge = Za(Math.min(Ee[1], Fe[1]));
-var He = x(s(Fe, Ee)), Ie = Math.abs(He[1]) > 0.99 ? [1, 0, 0] : x(w([0, 1, 0], He)), Je = z(s(Fe, Ee));
-var Ke = eb(Ge.pl, $a(Ee, Ge), r(He), r(Ie));
-var Le = Math.max(c(we.dn, 0) / 2000, 0.008);
-var Me = Ae ? 0 : Math.max(0, be[we.id + ":0"] || 0), Ne = Ae ? 0 : Math.max(0, be[we.id + ":1"] || 0);
-if (Me + Ne > Je - 0.002) { var Oe = Math.max(0, (Je - 0.002) / Math.max(1e-9, Me + Ne)); Me *= Oe; Ne *= Oe; }
-var Pe = Je - Me - Ne;
-var Qe = qb(Ae ? ob(we.larg, we.alt) : Nb(Le), Ob([0, 0, Me]), Pe);
-var Re = ye.nome || we.material; kb(Qe, Re, parseInt(String(xe.cor).slice(1), 16));
-var Se = Ae ? Math.round(we.larg * 100) + "×" + Math.round(we.alt * 100) + " cm" : "DN " + we.dn;
-var Te = zb(we.id, Ce, xe.nome + " · " + Se + " (" + we.id + ")", Re + " " + Se, Ke, rb([Qe], "SweptSolid"), [i(De)], Math.min(Ee[1], Fe[1]), Ge, { mapa: Be });
-Ab(Te, Re);
-if (Be === "eletroduto") Tb(Ce, Re + " " + Se, De, Te);
-if (Be === "bandeja") Tb(Ce, Re + " " + Se, De, Te);
-Xd[we.id] = { el: Te, pl: Ke, L: Je, t: we };
-var Ue = ma.quantidadeTrecho(we), Ve = Ae ? we.larg * we.alt : Math.PI * Le * Le, We = Ae ? 2 * (we.larg + we.alt) : 2 * Math.PI * Le;
-var Xe = Ce === "IFCPIPESEGMENT" ? "Qto_PipeSegmentBaseQuantities" : (Ce === "IFCDUCTSEGMENT" ? "Qto_DuctSegmentBaseQuantities" : "Qto_CableCarrierSegmentBaseQuantities");
-wb(Te, Xe, [["Length", "L", we.comprimento], ["GrossCrossSectionArea", "A", Ve], ["OuterSurfaceArea", "A", Ae ? Ue.quantidade : We * we.comprimento]]);
-Vd(Te, we.sistema, we.material, [["DN", "IFCLABEL", Ae ? null : String(we.dn)], ["Largura", "IFCPOSITIVELENGTHMEASURE", Ae ? we.larg : null], ["Altura", "IFCPOSITIVELENGTHMEASURE", Ae ? we.alt : null],
-["Aplicacao", "IFCLABEL", we.aplicacao], ["Inclinacao", "IFCREAL", we.inclinacao], ["Desnivel", "IFCLENGTHMEASURE", we.desnivel], ["ComprimentoPlanta", "IFCLENGTHMEASURE", we.comprimentoH],
-["PN", "IFCLABEL", we.pn], ["Classe", "IFCLABEL", we.classe], ["Isolamento", "IFCLABEL", we.iso], ["Bitola", "IFCLABEL", we.bitola]]);
-if (!Ae) ub(Te, Ce === "IFCPIPESEGMENT" ? "Pset_PipeSegmentTypeCommon" : (Ce === "IFCDUCTSEGMENT" ? "Pset_DuctSegmentTypeCommon" : "Pset_CableCarrierSegmentTypeConduitSegment"), [["NominalDiameter", "IFCPOSITIVELENGTHMEASURE", we.dn / 1000]]);
-if (Ce === "IFCPIPESEGMENT" && we.inclinacao > 0) ub(Te, "Pset_PipeSegmentOccurrence", [["Gradient", "IFCPOSITIVERATIOMEASURE", we.inclinacao / 100]]);
-ub(Te, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", Ue.unidade], ["Quantidade", "IFCREAL", Ue.quantidade], ["CodigoOrcamento", "IFCIDENTIFIER", Rd[we.id] || null]]);
-if (Rd[we.id]) Bb(Te, [Rd[we.id]], "SINAPI");
-Cb(Te, [["Modelador", "IFCLABEL", "B5"]]);
-Te.comprimento = we.comprimento; Te.inclinacao = we.inclinacao; Te.volumeGeometria = e(Ve * Pe);
-Ud(we.sistema, Te);
+Sd.trechos.forEach(function (ye) {
+var ze = ma.SISTEMAS[ye.sistema], Ae = ma.MATERIAIS[ye.material] || {}, Be = ze.grupo, Ce = Ae.secao === "retangular";
+var De = Be === "eletrica" ? "eletroduto" : (Be === "bandeja" ? "bandeja" : (Be === "ar" ? (Ae.flexivel ? "dutoFlexivel" : "duto") : (Ae.flexivel ? "tuboFlexivel" : "tubo")));
+var Ee = R[De].ifc, Fe = R[De].tipo || "RIGIDSEGMENT";
+var Ge = [ye.p1.x, ye.p1.y, ye.p1.z], He = [ye.p2.x, ye.p2.y, ye.p2.z], Ie = Za(Math.min(Ge[1], He[1]));
+var Je = x(s(He, Ge)), Ke = Math.abs(Je[1]) > 0.99 ? [1, 0, 0] : x(w([0, 1, 0], Je)), Le = z(s(He, Ge));
+var Me = eb(Ie.pl, $a(Ge, Ie), r(Je), r(Ke));
+var Ne = Math.max(c(ye.dn, 0) / 2000, 0.008);
+var Oe = Ce ? 0 : Math.max(0, de[ye.id + ":0"] || 0), Pe = Ce ? 0 : Math.max(0, de[ye.id + ":1"] || 0);
+if (Oe + Pe > Le - 0.002) { var Qe = Math.max(0, (Le - 0.002) / Math.max(1e-9, Oe + Pe)); Oe *= Qe; Pe *= Qe; }
+var Re = Le - Oe - Pe;
+var Se = qb(Ce ? ob(ye.larg, ye.alt) : Nb(Ne), Ob([0, 0, Oe]), Re);
+var Te = Ae.nome || ye.material; kb(Se, Te, parseInt(String(ze.cor).slice(1), 16));
+var Ue = Ce ? Math.round(ye.larg * 100) + "×" + Math.round(ye.alt * 100) + " cm" : "DN " + ye.dn;
+var Ve = zb(ye.id, Ee, ze.nome + " · " + Ue + " (" + ye.id + ")", Te + " " + Ue, Me, rb([Se], "SweptSolid"), [i(Fe)], Math.min(Ge[1], He[1]), Ie, { mapa: De });
+Ab(Ve, Te);
+if (De === "eletroduto") Tb(Ee, Te + " " + Ue, Fe, Ve);
+if (De === "bandeja") Tb(Ee, Te + " " + Ue, Fe, Ve);
+Zd[ye.id] = { el: Ve, pl: Me, L: Le, t: ye };
+var We = ma.quantidadeTrecho(ye), Xe = Ce ? ye.larg * ye.alt : Math.PI * Ne * Ne, Ye = Ce ? 2 * (ye.larg + ye.alt) : 2 * Math.PI * Ne;
+var Ze = Ee === "IFCPIPESEGMENT" ? "Qto_PipeSegmentBaseQuantities" : (Ee === "IFCDUCTSEGMENT" ? "Qto_DuctSegmentBaseQuantities" : "Qto_CableCarrierSegmentBaseQuantities");
+wb(Ve, Ze, [["Length", "L", ye.comprimento], ["GrossCrossSectionArea", "A", Xe], ["OuterSurfaceArea", "A", Ce ? We.quantidade : Ye * ye.comprimento]]);
+Xd(Ve, ye.sistema, ye.material, [["DN", "IFCLABEL", Ce ? null : String(ye.dn)], ["Largura", "IFCPOSITIVELENGTHMEASURE", Ce ? ye.larg : null], ["Altura", "IFCPOSITIVELENGTHMEASURE", Ce ? ye.alt : null],
+["Aplicacao", "IFCLABEL", ye.aplicacao], ["Inclinacao", "IFCREAL", ye.inclinacao], ["Desnivel", "IFCLENGTHMEASURE", ye.desnivel], ["ComprimentoPlanta", "IFCLENGTHMEASURE", ye.comprimentoH],
+["PN", "IFCLABEL", ye.pn], ["Classe", "IFCLABEL", ye.classe], ["Isolamento", "IFCLABEL", ye.iso], ["Bitola", "IFCLABEL", ye.bitola]]);
+if (!Ce) ub(Ve, Ee === "IFCPIPESEGMENT" ? "Pset_PipeSegmentTypeCommon" : (Ee === "IFCDUCTSEGMENT" ? "Pset_DuctSegmentTypeCommon" : "Pset_CableCarrierSegmentTypeConduitSegment"), [["NominalDiameter", "IFCPOSITIVELENGTHMEASURE", ye.dn / 1000]]);
+if (Ee === "IFCPIPESEGMENT" && ye.inclinacao > 0) ub(Ve, "Pset_PipeSegmentOccurrence", [["Gradient", "IFCPOSITIVERATIOMEASURE", ye.inclinacao / 100]]);
+ub(Ve, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", We.unidade], ["Quantidade", "IFCREAL", We.quantidade], ["CodigoOrcamento", "IFCIDENTIFIER", Td[ye.id] || null]]);
+if (Td[ye.id]) Bb(Ve, [Td[ye.id]], "SINAPI");
+Cb(Ve, [["Modelador", "IFCLABEL", "B5"]]);
+Ve.comprimento = ye.comprimento; Ve.inclinacao = ye.inclinacao; Ve.volumeGeometria = e(Xe * Re);
+Wd(ye.sistema, Ve);
 });
-function ge(we, xe, ye, ze) {
-var Ae = [];
-d(we.partes).forEach(function (Be) {
-var Ce = Be && Be.malha; if (!Ce || !Ce.pos || !Ce.idx) return;
-if (Be.decal || Be.papel === "marca") return;
-var De = d(Ce.cascas).length ? Ce.cascas : [[0, Ce.idx.length]];
-var Ee = $d.aparencia ? $d.aparencia(null, null, Be.papel) : null, Fe = Be.papel && Be.papel !== "corpo" && Ee && Ee.chave === Be.papel;
-De.forEach(function (Ge) {
-var He = [], Ie = [], Je = {}, Ke;
-for (Ke = Ge[0]; Ke < Ge[1]; Ke++) {
-var Le = Ce.idx[Ke], Me = Ce.pos[3 * Le] - xe[0], Ne = Ce.pos[3 * Le + 1] - xe[1], Oe = Ce.pos[3 * Le + 2] - xe[2];
-var Pe = Math.round(Me * 1e7) + "," + Math.round(Ne * 1e7) + "," + Math.round(Oe * 1e7);
-if (Je[Pe] == null) { Je[Pe] = He.length / 3; He.push(Me * 1000, Ne * 1000, Oe * 1000); }
-Ie.push(Je[Pe]);
+function ie(ye, ze, Ae, Be) {
+var Ce = [];
+d(ye.partes).forEach(function (De) {
+var Ee = De && De.malha; if (!Ee || !Ee.pos || !Ee.idx) return;
+if (De.decal || De.papel === "marca") return;
+var Fe = d(Ee.cascas).length ? Ee.cascas : [[0, Ee.idx.length]];
+var Ge = be.aparencia ? be.aparencia(null, null, De.papel) : null, He = De.papel && De.papel !== "corpo" && Ge && Ge.chave === De.papel;
+Fe.forEach(function (Ie) {
+var Je = [], Ke = [], Le = {}, Me;
+for (Me = Ie[0]; Me < Ie[1]; Me++) {
+var Ne = Ee.idx[Me], Oe = Ee.pos[3 * Ne] - ze[0], Pe = Ee.pos[3 * Ne + 1] - ze[1], Qe = Ee.pos[3 * Ne + 2] - ze[2];
+var Re = Math.round(Oe * 1e7) + "," + Math.round(Pe * 1e7) + "," + Math.round(Qe * 1e7);
+if (Le[Re] == null) { Le[Re] = Je.length / 3; Je.push(Oe * 1000, Pe * 1000, Qe * 1000); }
+Ke.push(Le[Re]);
 }
-var Qe = [];
-for (Ke = 0; Ke < Ie.length; Ke += 3) if (Ie[Ke] !== Ie[Ke + 1] && Ie[Ke + 1] !== Ie[Ke + 2] && Ie[Ke] !== Ie[Ke + 2]) Qe.push(Ie[Ke], Ie[Ke + 1], Ie[Ke + 2]);
-if (Qe.length < 12) return;
-var Re = Ec({ v: He, f: Qe }, 0); if (!Re) return;
-if (Fe) kb(Re, Ee.nome.charAt(0).toUpperCase() + Ee.nome.slice(1), parseInt(String(Ee.cor).slice(1), 16));
-else kb(Re, ye, ze);
-Ae.push(Re);
+var Se = [];
+for (Me = 0; Me < Ke.length; Me += 3) if (Ke[Me] !== Ke[Me + 1] && Ke[Me + 1] !== Ke[Me + 2] && Ke[Me] !== Ke[Me + 2]) Se.push(Ke[Me], Ke[Me + 1], Ke[Me + 2]);
+if (Se.length < 12) return;
+var Te = Gc({ v: Je, f: Se }, 0); if (!Te) return;
+if (He) kb(Te, Ge.nome.charAt(0).toUpperCase() + Ge.nome.slice(1), parseInt(String(Ge.cor).slice(1), 16));
+else kb(Te, Ae, Be);
+Ce.push(Te);
 });
 });
-return Ae;
+return Ce;
 }
-var he = null;
-function ie(we) {
-var xe = xa("IFCREPRESENTATIONMAP", [k(Ma), k(xa("IFCSHAPEREPRESENTATION", [k(Pa), f("Body"), f("Brep"), j(we.map(k))]))]);
-if (!he) he = xa("IFCCARTESIANTRANSFORMATIONOPERATOR3D", ["$", "$", k(Ia), g(0.001), "$"]);
-return [xa("IFCMAPPEDITEM", [k(xe), k(he)])];
+var je = null;
+function ke(ye) {
+var ze = xa("IFCREPRESENTATIONMAP", [k(Ma), k(xa("IFCSHAPEREPRESENTATION", [k(Pa), f("Body"), f("Brep"), j(ye.map(k))]))]);
+if (!je) je = xa("IFCCARTESIANTRANSFORMATIONOPERATOR3D", ["$", "$", k(Ia), g(0.001), "$"]);
+return [xa("IFCMAPPEDITEM", [k(ze), k(je)])];
 }
-Qd.conexoes.forEach(function (we) {
-var xe = ma.SISTEMAS[we.sistema] || {}, ye = xe.grupo, ze = ma.MATERIAIS[we.material] || {};
-var Ae = ye === "eletrica" ? "conexaoEletroduto" : (ye === "bandeja" ? "conexaoBandeja" : (ye === "ar" ? "conexaoDuto" : "conexaoTubo")), Be = R[Ae].ifc;
-var Ce = ye === "eletrica" || ye === "bandeja";
-var De = (Ce ? M : L)[we.tipo];
-if (!De) { De = "USERDEFINED"; if (we.tipo !== "luva") qa.push("conexão " + we.id + " (" + we.tipo + "): sem PredefinedType IFC — foi como USERDEFINED"); }
-var Ee = Za(we.y), Fe = $a([we.x, we.y, we.z], Ee), Ge = X(we);
-var He = ze.nome || we.material, Ie = parseInt(String(xe.cor).slice(1), 16);
-var Je = ce[we.id] ? ce[we.id].slice() : [], Ke = Je.length ? "MappedRepresentation" : "SweptSolid";
-if (Je.length) Je = ie(Je);
-if (!Je.length) Je = Y(we, Wd).map(function (Pe) {
-var Qe = r(Pe), Re = Math.abs(Qe[2]) < 0.9 ? x(w([0, 0, 1], Qe)) : [1, 0, 0];
-var Se = qb(Nb(Ge), Ob(u(Qe, -Ge), Qe, Re), Ge + W * Ge);
-kb(Se, He, Ie); return Se;
+Sd.conexoes.forEach(function (ye) {
+var ze = ma.SISTEMAS[ye.sistema] || {}, Ae = ze.grupo, Be = ma.MATERIAIS[ye.material] || {};
+var Ce = Ae === "eletrica" ? "conexaoEletroduto" : (Ae === "bandeja" ? "conexaoBandeja" : (Ae === "ar" ? "conexaoDuto" : "conexaoTubo")), De = R[Ce].ifc;
+var Ee = Ae === "eletrica" || Ae === "bandeja";
+var Fe = (Ee ? M : L)[ye.tipo];
+if (!Fe) { Fe = "USERDEFINED"; if (ye.tipo !== "luva") qa.push("conexão " + ye.id + " (" + ye.tipo + "): sem PredefinedType IFC — foi como USERDEFINED"); }
+var Ge = Za(ye.y), He = $a([ye.x, ye.y, ye.z], Ge), Ie = X(ye);
+var Je = Be.nome || ye.material, Ke = parseInt(String(ze.cor).slice(1), 16);
+var Le = ee[ye.id] ? ee[ye.id].slice() : [], Me = Le.length ? "MappedRepresentation" : "SweptSolid";
+if (Le.length) Le = ke(Le);
+if (!Le.length) Le = Y(ye, Yd).map(function (Re) {
+var Se = r(Re), Te = Math.abs(Se[2]) < 0.9 ? x(w([0, 0, 1], Se)) : [1, 0, 0];
+var Ue = qb(Nb(Ie), Ob(u(Se, -Ie), Se, Te), Ie + W * Ie);
+kb(Ue, Je, Ke); return Ue;
 });
-var Le = (we.nome || we.tipo) + " DN " + we.dn + (we.dn2 ? " × " + we.dn2 : "");
-var Me = "cx:" + we.sistema + "@" + g(we.x) + "," + g(we.y) + "," + g(we.z) + ":" + we.tipo + ":" + we.dn + ":" + (we.dn2 || 0);
-var Ne = eb(Ee.pl, Fe);
-var Oe = zb(we.id, Be, Le + " (conexão automática)", Le, Ne, rb(Je, Ke), [i(De)], we.y, Ee, { semente: Me, mapa: Ae });
-Oe._pl = Ne;
-Ab(Oe, He);
-Tb(Be, Le, De, Oe);
-Vd(Oe, we.sistema, we.material, [["Conexao", "IFCLABEL", we.nome], ["Tipo", "IFCIDENTIFIER", we.tipo], ["DN", "IFCLABEL", String(we.dn)], ["DN2", "IFCLABEL", we.dn2 ? String(we.dn2) : null],
-["Aplicacao", "IFCLABEL", we.aplicacao], ["Trechos", "IFCLABEL", d(we.ramos).join(", ")], ["Deduzida", "IFCBOOLEAN", true]]);
-ub(Oe, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Rd[we.id] || null]]);
-if (Rd[we.id]) Bb(Oe, [Rd[we.id]], "SINAPI");
-Cb(Oe, [["Modelador", "IFCLABEL", "B5"]]);
-Oe.tipoConexao = we.tipo;
-Yd[we.id] = { el: Oe, pl: Oe._pl };
-Ud(we.sistema, Oe);
+var Ne = (ye.nome || ye.tipo) + " DN " + ye.dn + (ye.dn2 ? " × " + ye.dn2 : "");
+var Oe = "cx:" + ye.sistema + "@" + g(ye.x) + "," + g(ye.y) + "," + g(ye.z) + ":" + ye.tipo + ":" + ye.dn + ":" + (ye.dn2 || 0);
+var Pe = eb(Ge.pl, He);
+var Qe = zb(ye.id, De, Ne + " (conexão automática)", Ne, Pe, rb(Le, Me), [i(Fe)], ye.y, Ge, { semente: Oe, mapa: Ce });
+Qe._pl = Pe;
+Ab(Qe, Je);
+Tb(De, Ne, Fe, Qe);
+Xd(Qe, ye.sistema, ye.material, [["Conexao", "IFCLABEL", ye.nome], ["Tipo", "IFCIDENTIFIER", ye.tipo], ["DN", "IFCLABEL", String(ye.dn)], ["DN2", "IFCLABEL", ye.dn2 ? String(ye.dn2) : null],
+["Aplicacao", "IFCLABEL", ye.aplicacao], ["Trechos", "IFCLABEL", d(ye.ramos).join(", ")], ["Deduzida", "IFCBOOLEAN", true]]);
+ub(Qe, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Td[ye.id] || null]]);
+if (Td[ye.id]) Bb(Qe, [Td[ye.id]], "SINAPI");
+Cb(Qe, [["Modelador", "IFCLABEL", "B5"]]);
+Qe.tipoConexao = ye.tipo;
+_d[ye.id] = { el: Qe, pl: Qe._pl };
+Wd(ye.sistema, Qe);
 });
-Qd.pecas.forEach(function (we) {
-var xe = ma.PECAS[we.peca], ye = ma.SISTEMAS[we.sistema] || {};
-if (!xe) { qa.push("peça " + we.id + " (" + we.peca + ") sem mapeamento IFC — ficou de fora"); return; }
-var ze = T[we.peca] || (xe.sistemas[0] === "eletrica" ? "caixaEletrica" : "pecaHidro"), Ae = R[ze].ifc;
-var Be = (ze === "pecaHidro" && R[ze].tipo) || J[we.peca] || "NOTDEFINED", Ce = xe.sistemas[0] === "eletrica";
-var De = Ae === "IFCFLOWTERMINAL" ? [] : [i(Be)];
-var Ee = Za(we.y), Fe = c(we.rotY, 0), Ge, He;
-if (xe.forma === "caixa") { He = $a([we.x, we.y - xe.hh / 2, we.z], Ee); Ge = qb(ob(xe.w, xe.d), Ob([0, 0, 0]), xe.hh); }
-else { He = $a([we.x, we.y - xe.h, we.z], Ee); Ge = qb(Nb(xe.r), Ob([0, 0, 0]), xe.h); }
-var Ie = Ce ? (we.material === "metalica" ? "Aço galvanizado (caixa elétrica)" : "PVC (caixa elétrica)") : "PVC";
-kb(Ge, Ie, parseInt(String(Ce ? ma.COR_CAIXA_ELETRICA : ye.cor).slice(1), 16));
-var Je = xe.nome + (we.dn && we.dn !== "-" ? " " + String(we.dn).replace(/x/g, "×") : "");
-var Ke = eb(Ee.pl, He, [0, 0, 1], [Math.cos(Fe), Math.sin(Fe), 0]);
-var Le = zb(we.id, Ae, Je + " (" + we.id + ")", Je, Ke, rb([Ge], "SweptSolid"), De, we.y, Ee, { mapa: ze });
-Zd[we.id] = { el: Le, pl: Ke };
-Ab(Le, Ie);
-if (ze === "pecaHidro" && Ae !== "IFCFLOWTERMINAL") Tb(Ae, Je, Be, Le);
-var Me = xe.ifc ? ({ IFCWASTETERMINAL: "IfcWasteTerminal", IFCJUNCTIONBOX: "IfcJunctionBox", IFCSANITARYTERMINAL: "IfcSanitaryTerminal" }[xe.ifc] || String(xe.ifc)) : null;
-Vd(Le, we.sistema, we.material, [["Peca", "IFCLABEL", xe.nome], ["ClasseIFC4", "IFCLABEL", Me ? Me + (J[we.peca] ? "." + J[we.peca] : "") : null],
-["DN", "IFCLABEL", we.dn && we.dn !== "-" ? String(we.dn) : null], ["Aplicacao", "IFCLABEL", we.aplicacao],
-["AlturaDoPiso", "IFCLENGTHMEASURE", we.alturaPiso], ["TubosLigados", "IFCINTEGER", (Qd.ligacoesPeca || {})[we.id] || 0]]);
-ub(Le, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Rd[we.id] || null]]);
-if (Rd[we.id]) Bb(Le, [Rd[we.id]], "SINAPI");
-Cb(Le, [["Modelador", "IFCLABEL", "B5"]]);
-Ud(we.sistema, Le);
+Sd.pecas.forEach(function (ye) {
+var ze = ma.PECAS[ye.peca], Ae = ma.SISTEMAS[ye.sistema] || {};
+if (!ze) { qa.push("peça " + ye.id + " (" + ye.peca + ") sem mapeamento IFC — ficou de fora"); return; }
+var Be = T[ye.peca] || (ze.sistemas[0] === "eletrica" ? "caixaEletrica" : "pecaHidro"), Ce = R[Be].ifc;
+var De = (Be === "pecaHidro" && R[Be].tipo) || J[ye.peca] || "NOTDEFINED", Ee = ze.sistemas[0] === "eletrica";
+var Fe = Ce === "IFCFLOWTERMINAL" ? [] : [i(De)];
+var Ge = Za(ye.y), He = c(ye.rotY, 0), Ie, Je;
+if (ze.forma === "caixa") { Je = $a([ye.x, ye.y - ze.hh / 2, ye.z], Ge); Ie = qb(ob(ze.w, ze.d), Ob([0, 0, 0]), ze.hh); }
+else { Je = $a([ye.x, ye.y - ze.h, ye.z], Ge); Ie = qb(Nb(ze.r), Ob([0, 0, 0]), ze.h); }
+var Ke = Ee ? (ye.material === "metalica" ? "Aço galvanizado (caixa elétrica)" : "PVC (caixa elétrica)") : "PVC";
+kb(Ie, Ke, parseInt(String(Ee ? ma.COR_CAIXA_ELETRICA : Ae.cor).slice(1), 16));
+var Le = ze.nome + (ye.dn && ye.dn !== "-" ? " " + String(ye.dn).replace(/x/g, "×") : "");
+var Me = eb(Ge.pl, Je, [0, 0, 1], [Math.cos(He), Math.sin(He), 0]);
+var Ne = zb(ye.id, Ce, Le + " (" + ye.id + ")", Le, Me, rb([Ie], "SweptSolid"), Fe, ye.y, Ge, { mapa: Be });
+$d[ye.id] = { el: Ne, pl: Me };
+Ab(Ne, Ke);
+if (Be === "pecaHidro" && Ce !== "IFCFLOWTERMINAL") Tb(Ce, Le, De, Ne);
+var Oe = ze.ifc ? ({ IFCWASTETERMINAL: "IfcWasteTerminal", IFCJUNCTIONBOX: "IfcJunctionBox", IFCSANITARYTERMINAL: "IfcSanitaryTerminal" }[ze.ifc] || String(ze.ifc)) : null;
+Xd(Ne, ye.sistema, ye.material, [["Peca", "IFCLABEL", ze.nome], ["ClasseIFC4", "IFCLABEL", Oe ? Oe + (J[ye.peca] ? "." + J[ye.peca] : "") : null],
+["DN", "IFCLABEL", ye.dn && ye.dn !== "-" ? String(ye.dn) : null], ["Aplicacao", "IFCLABEL", ye.aplicacao],
+["AlturaDoPiso", "IFCLENGTHMEASURE", ye.alturaPiso], ["TubosLigados", "IFCINTEGER", (Sd.ligacoesPeca || {})[ye.id] || 0]]);
+ub(Ne, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Td[ye.id] || null]]);
+if (Td[ye.id]) Bb(Ne, [Td[ye.id]], "SINAPI");
+Cb(Ne, [["Modelador", "IFCLABEL", "B5"]]);
+Wd(ye.sistema, Ne);
 });
-d(Qd.acessorios).forEach(function (we) {
-var xe = ma.ACESSORIOS[we.acessorio], ye = ma.SISTEMAS[we.sistema] || {}, ze = xe.variantes[we.variante] || {};
-var Ae = [we.a.x, we.a.y, we.a.z], Be = x([we.dir.x, we.dir.y, we.dir.z]), Ce = Math.abs(Be[1]) > 0.99 ? [1, 0, 0] : x(w([0, 1, 0], Be)), De = Za(we.centro.y);
-var Ee = eb(De.pl, $a(Ae, De), r(Be), r(Ce));
-var Fe = Math.max(c(we.dn, 25) / 2000 * 1.7, 0.012), Ge = qb(Nb(Fe), Ob([0, 0, 0]), we.comprimento);
-var He = ze.material === "latao" ? "Latão" : (ze.material === "bronze" ? "Bronze" : "PVC"); kb(Ge, He, parseInt(String(ye.cor).slice(1), 16));
-var Ie = xe.nome + " DN " + we.dn;
-var Je = zb(we.id, R.acessorioTubo.ifc, Ie + " (" + we.id + ")", Ie + " — " + ze.rot, Ee, rb([Ge], "SweptSolid"), [i(xe.pre)], we.centro.y, De, { mapa: "acessorioTubo" });
-Ab(Je, He);
-Tb("IFCVALVE", xe.nome + " — " + ze.rot, xe.pre, Je);
-Vd(Je, we.sistema, we.material, [["Acessorio", "IFCLABEL", xe.nome], ["Variante", "IFCLABEL", ze.rot], ["DN", "IFCLABEL", String(we.dn)], ["FaceAFace", "IFCPOSITIVELENGTHMEASURE", we.comprimento],
-["Trechos", "IFCLABEL", [we.trecho, we.novoId].filter(function (Ke) { return Ke != null; }).join(", ")]]);
-ub(Je, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Rd[we.id] || null]]);
-if (Rd[we.id]) Bb(Je, [Rd[we.id]], "SINAPI");
-Cb(Je, [["Modelador", "IFCLABEL", "P12"]]);
-_d[we.id] = { el: Je, pl: Ee, L: we.comprimento };
-Ud(we.sistema, Je);
+d(Sd.acessorios).forEach(function (ye) {
+var ze = ma.ACESSORIOS[ye.acessorio], Ae = ma.SISTEMAS[ye.sistema] || {}, Be = ze.variantes[ye.variante] || {};
+var Ce = [ye.a.x, ye.a.y, ye.a.z], De = x([ye.dir.x, ye.dir.y, ye.dir.z]), Ee = Math.abs(De[1]) > 0.99 ? [1, 0, 0] : x(w([0, 1, 0], De)), Fe = Za(ye.centro.y);
+var Ge = eb(Fe.pl, $a(Ce, Fe), r(De), r(Ee));
+var He = Math.max(c(ye.dn, 25) / 2000 * 1.7, 0.012), Ie = qb(Nb(He), Ob([0, 0, 0]), ye.comprimento);
+var Je = Be.material === "latao" ? "Latão" : (Be.material === "bronze" ? "Bronze" : "PVC"); kb(Ie, Je, parseInt(String(Ae.cor).slice(1), 16));
+var Ke = ze.nome + " DN " + ye.dn;
+var Le = zb(ye.id, R.acessorioTubo.ifc, Ke + " (" + ye.id + ")", Ke + " — " + Be.rot, Ge, rb([Ie], "SweptSolid"), [i(ze.pre)], ye.centro.y, Fe, { mapa: "acessorioTubo" });
+Ab(Le, Je);
+Tb("IFCVALVE", ze.nome + " — " + Be.rot, ze.pre, Le);
+Xd(Le, ye.sistema, ye.material, [["Acessorio", "IFCLABEL", ze.nome], ["Variante", "IFCLABEL", Be.rot], ["DN", "IFCLABEL", String(ye.dn)], ["FaceAFace", "IFCPOSITIVELENGTHMEASURE", ye.comprimento],
+["Trechos", "IFCLABEL", [ye.trecho, ye.novoId].filter(function (Me) { return Me != null; }).join(", ")]]);
+ub(Le, "OrcaPRO_Quantitativo", [["Unidade", "IFCLABEL", "un"], ["Quantidade", "IFCREAL", 1], ["CodigoOrcamento", "IFCIDENTIFIER", Td[ye.id] || null]]);
+if (Td[ye.id]) Bb(Le, [Td[ye.id]], "SINAPI");
+Cb(Le, [["Modelador", "IFCLABEL", "P12"]]);
+ae[ye.id] = { el: Le, pl: Ge, L: ye.comprimento };
+Wd(ye.sistema, Le);
 });
-var je = {}, ke = {}, le = {}, me = 0, ne = 0;
-function oe(we) { var xe = (ma.SISTEMAS[we] || {}).grupo; return xe === "eletrica" || xe === "bandeja" ? "CABLECARRIER" : (xe === "ar" ? "DUCT" : "PIPE"); }
-function pe(we, xe, ye, ze) {
-if (!we || !we.pl) return null;
-var Ae = je[we.el.chave] || (je[we.el.chave] = { el: we.el, lista: [] }), Be = Ae.lista.length;
-var Ce = p(ya + "|porta:" + we.el.chave + ":" + (ze || Be));
-var De = xa("IFCDISTRIBUTIONPORT", [f(Ce), Ha, f("Port_" + we.el.chave + "_" + Be), f("Flow"), "$", k(eb(we.pl, xe)), "$", i("SOURCEANDSINK"), i(oe(ye)), i(I[ye] || "NOTDEFINED")]);
-var Ee = { ent: De, guid: Ce }; Ae.lista.push(Ee); me++;
-return Ee;
+var le = {}, me = {}, ne = {}, oe = 0, pe = 0;
+function qe(ye) { var ze = (ma.SISTEMAS[ye] || {}).grupo; return ze === "eletrica" || ze === "bandeja" ? "CABLECARRIER" : (ze === "ar" ? "DUCT" : "PIPE"); }
+function re(ye, ze, Ae, Be) {
+if (!ye || !ye.pl) return null;
+var Ce = le[ye.el.chave] || (le[ye.el.chave] = { el: ye.el, lista: [] }), De = Ce.lista.length;
+var Ee = p(ya + "|porta:" + ye.el.chave + ":" + (Be || De));
+var Fe = xa("IFCDISTRIBUTIONPORT", [f(Ee), Ha, f("Port_" + ye.el.chave + "_" + De), f("Flow"), "$", k(eb(ye.pl, ze)), "$", i("SOURCEANDSINK"), i(qe(Ae)), i(I[Ae] || "NOTDEFINED")]);
+var Ge = { ent: Fe, guid: Ee }; Ce.lista.push(Ge); oe++;
+return Ge;
 }
-function qe(we, xe) {
-if (!we || !xe) return;
-var ye = we.guid < xe.guid ? we.guid + "|" + xe.guid : xe.guid + "|" + we.guid; if (ke[ye]) return;
-if (le[we.guid] || le[xe.guid]) return; ke[ye] = 1; le[we.guid] = le[xe.guid] = 1;
-xa("IFCRELCONNECTSPORTS", [za("ligaporta:" + ye), Ha, f(ye), f("Flow"), k(we.ent), k(xe.ent), "$"]); ne++;
+function se(ye, ze) {
+if (!ye || !ze) return;
+var Ae = ye.guid < ze.guid ? ye.guid + "|" + ze.guid : ze.guid + "|" + ye.guid; if (me[Ae]) return;
+if (ne[ye.guid] || ne[ze.guid]) return; me[Ae] = 1; ne[ye.guid] = ne[ze.guid] = 1;
+xa("IFCRELCONNECTSPORTS", [za("ligaporta:" + Ae), Ha, f(Ae), f("Flow"), k(ye.ent), k(ze.ent), "$"]); pe++;
 }
-var re = {};
-function se(we, xe) {
-var ye = we + ":" + xe; if (re[ye]) return re[ye];
-var ze = Xd[we]; if (!ze) return null;
-return (re[ye] = pe(ze, xe ? [0, 0, ze.L] : [0, 0, 0], ze.t.sistema, xe ? "fim" : "inicio"));
+var te = {};
+function ue(ye, ze) {
+var Ae = ye + ":" + ze; if (te[Ae]) return te[Ae];
+var Be = Zd[ye]; if (!Be) return null;
+return (te[Ae] = re(Be, ze ? [0, 0, Be.L] : [0, 0, 0], Be.t.sistema, ze ? "fim" : "inicio"));
 }
-function te(we, xe) {
-var ye = Xd[we]; if (!ye) return null;
-var ze = Math.hypot(ye.t.p1.x - xe.x, ye.t.p1.y - xe.y, ye.t.p1.z - xe.z), Ae = Math.hypot(ye.t.p2.x - xe.x, ye.t.p2.y - xe.y, ye.t.p2.z - xe.z);
-if (Math.min(ze, Ae) > 0.035) return null;
-return ze <= Ae ? 0 : 1;
+function ve(ye, ze) {
+var Ae = Zd[ye]; if (!Ae) return null;
+var Be = Math.hypot(Ae.t.p1.x - ze.x, Ae.t.p1.y - ze.y, Ae.t.p1.z - ze.z), Ce = Math.hypot(Ae.t.p2.x - ze.x, Ae.t.p2.y - ze.y, Ae.t.p2.z - ze.z);
+if (Math.min(Be, Ce) > 0.035) return null;
+return Be <= Ce ? 0 : 1;
 }
-var ue = {};
-Qd.conexoes.forEach(function (we) {
-var xe = Yd[we.id]; if (!xe) return;
-d(we.ramos).forEach(function (ye) { var ze = te(ye, we); if (ze == null) return; ue[ye + ":" + ze] = 1; qe(se(ye, ze), pe(xe, [0, 0, 0], we.sistema, ye)); });
+var we = {};
+Sd.conexoes.forEach(function (ye) {
+var ze = _d[ye.id]; if (!ze) return;
+d(ye.ramos).forEach(function (Ae) { var Be = ve(Ae, ye); if (Be == null) return; we[Ae + ":" + Be] = 1; se(ue(Ae, Be), re(ze, [0, 0, 0], ye.sistema, Ae)); });
 });
-Qd.ligacoes.forEach(function (we) {
-var xe = te(we.trecho, we); if (xe == null) return;
-var ye = null, ze = (Xd[we.trecho] || {}).t ? Xd[we.trecho].t.sistema : null;
-if (we.tipo === "peca") ye = Zd[we.alvo] ? pe(Zd[we.alvo], [0, 0, 0], ze, we.trecho) : null;
-else if (we.tipo === "acessorio") { var Ae = _d[we.famInst]; if (Ae) ye = pe(Ae, /:s$/.test(we.alvo) ? [0, 0, Ae.L] : [0, 0, 0], ze, we.alvo); }
-else if (we.tipo === "aparelho") {
-var Be = va[we.famInst], Ce = String(we.alvo).split(":").slice(1).join(":");
-var De = Be && d(Be.av.conectores).filter(function (Ee) { return Ee.id === Ce; })[0];
-if (Be && De) ye = pe(Be, [De.x, -De.z, De.y], ze, we.alvo);
+Sd.ligacoes.forEach(function (ye) {
+var ze = ve(ye.trecho, ye); if (ze == null) return;
+var Ae = null, Be = (Zd[ye.trecho] || {}).t ? Zd[ye.trecho].t.sistema : null;
+if (ye.tipo === "peca") Ae = $d[ye.alvo] ? re($d[ye.alvo], [0, 0, 0], Be, ye.trecho) : null;
+else if (ye.tipo === "acessorio") { var Ce = ae[ye.famInst]; if (Ce) Ae = re(Ce, /:s$/.test(ye.alvo) ? [0, 0, Ce.L] : [0, 0, 0], Be, ye.alvo); }
+else if (ye.tipo === "aparelho") {
+var De = va[ye.famInst], Ee = String(ye.alvo).split(":").slice(1).join(":");
+var Fe = De && d(De.av.conectores).filter(function (Ge) { return Ge.id === Ee; })[0];
+if (De && Fe) Ae = re(De, [Fe.x, -Fe.z, Fe.y], Be, ye.alvo);
 }
-if (ye) { ue[we.trecho + ":" + xe] = 1; qe(se(we.trecho, xe), ye); }
+if (Ae) { we[ye.trecho + ":" + ze] = 1; se(ue(ye.trecho, ze), Ae); }
 });
-var ve = [];
-Qd.trechos.forEach(function (we) { [0, 1].forEach(function (xe) { if (!ue[we.id + ":" + xe]) ve.push({ t: we, lado: xe, p: xe ? we.p2 : we.p1 }); }); });
-ve.forEach(function (we, xe) {
-for (var ye = xe + 1; ye < ve.length; ye++) {
-var ze = ve[ye]; if (ze.t.id === we.t.id || ze.t.sistema !== we.t.sistema) continue;
-if (Math.hypot(we.p.x - ze.p.x, we.p.y - ze.p.y, we.p.z - ze.p.z) <= 0.02) qe(se(we.t.id, we.lado), se(ze.t.id, ze.lado));
+var xe = [];
+Sd.trechos.forEach(function (ye) { [0, 1].forEach(function (ze) { if (!we[ye.id + ":" + ze]) xe.push({ t: ye, lado: ze, p: ze ? ye.p2 : ye.p1 }); }); });
+xe.forEach(function (ye, ze) {
+for (var Ae = ze + 1; Ae < xe.length; Ae++) {
+var Be = xe[Ae]; if (Be.t.id === ye.t.id || Be.t.sistema !== ye.t.sistema) continue;
+if (Math.hypot(ye.p.x - Be.p.x, ye.p.y - Be.p.y, ye.p.z - Be.p.z) <= 0.02) se(ue(ye.t.id, ye.lado), ue(Be.t.id, Be.lado));
 }
 });
-Qd.pontasLivres.forEach(function (we) { var xe = te(we.trecho, we); if (xe != null) se(we.trecho, xe); });
-Object.keys(je).forEach(function (we) {
-var xe = je[we];
-xa("IFCRELNESTS", [za("ninhoportas:" + we), Ha, f("NestedPorts"), f("Flow"), k(xe.el.ent), j(xe.lista.map(function (ye) { return k(ye.ent); }))]);
+Sd.pontasLivres.forEach(function (ye) { var ze = ve(ye.trecho, ye); if (ze != null) ue(ye.trecho, ze); });
+Object.keys(le).forEach(function (ye) {
+var ze = le[ye];
+xa("IFCRELNESTS", [za("ninhoportas:" + ye), Ha, f("NestedPorts"), f("Flow"), k(ze.el.ent), j(ze.lista.map(function (Ae) { return k(Ae.ent); }))]);
 });
-zd = { portas: me, ligacoes: ne, pecas: Object.keys(je).length };
-Td.forEach(function (we) {
-var xe = ma.SISTEMAS[we] || { nome: we, abrev: we };
-var ye = xa("IFCDISTRIBUTIONSYSTEM", [za("sistema:" + we), Ha, f(xe.nome), "$", f("Sistema " + xe.abrev + " do OrçaPRO"), f(xe.abrev), i(I[we] || "NOTDEFINED")]);
-xa("IFCRELASSIGNSTOGROUP", [za("grupo:" + we), Ha, "$", "$", j(Sd[we].map(k)), "$", k(ye)]);
-xa("IFCRELSERVICESBUILDINGS", [za("serve:" + we), Ha, "$", "$", k(ye), j([k(Xa)])]);
-xd.push({ sistema: we, nome: xe.nome, n: Sd[we].length, guid: p(ya + "|sistema:" + we) });
+Bd = { portas: oe, ligacoes: pe, pecas: Object.keys(le).length };
+Vd.forEach(function (ye) {
+var ze = ma.SISTEMAS[ye] || { nome: ye, abrev: ye };
+var Ae = xa("IFCDISTRIBUTIONSYSTEM", [za("sistema:" + ye), Ha, f(ze.nome), "$", f("Sistema " + ze.abrev + " do OrçaPRO"), f(ze.abrev), i(I[ye] || "NOTDEFINED")]);
+xa("IFCRELASSIGNSTOGROUP", [za("grupo:" + ye), Ha, "$", "$", j(Ud[ye].map(k)), "$", k(Ae)]);
+xa("IFCRELSERVICESBUILDINGS", [za("serve:" + ye), Ha, "$", "$", k(Ae), j([k(Xa)])]);
+zd.push({ sistema: ye, nome: ze.nome, n: Ud[ye].length, guid: p(ya + "|sistema:" + ye) });
 });
 }
 if (d(Db.anotacoes).length) qa.push(d(Db.anotacoes).length + " anotação(ões) do editor não vão no IFC (são notas da tela, não peças)");
 if (d(Db.cotas).length) qa.push(d(Db.cotas).length + " cota(s) do modelador não vão no IFC (são desenho da tela; refaça as cotas no programa que abrir o IFC)");
-var Bd = { "Pset_WallCommon.IsExternal": "IFCBOOLEAN", "OrcaPRO_Quantitativo.CodigoOrcamento": "IFCIDENTIFIER", "Pset_RailingCommon.Height": "IFCPOSITIVELENGTHMEASURE",
+var Dd = { "Pset_WallCommon.IsExternal": "IFCBOOLEAN", "OrcaPRO_Quantitativo.CodigoOrcamento": "IFCIDENTIFIER", "Pset_RailingCommon.Height": "IFCPOSITIVELENGTHMEASURE",
 "Pset_StairCommon.NumberOfRiser": "IFCCOUNTMEASURE", "Pset_StairCommon.NumberOfTreads": "IFCCOUNTMEASURE", "Pset_StairCommon.RiserHeight": "IFCPOSITIVELENGTHMEASURE", "Pset_StairCommon.TreadLength": "IFCPOSITIVELENGTHMEASURE",
 "Pset_StairFlightCommon.NumberOfRiser": "IFCCOUNTMEASURE", "Pset_StairFlightCommon.NumberOfTreads": "IFCCOUNTMEASURE", "Pset_StairFlightCommon.RiserHeight": "IFCPOSITIVELENGTHMEASURE", "Pset_StairFlightCommon.TreadLength": "IFCPOSITIVELENGTHMEASURE" };
-var Cd = { comprimento: "IFCLENGTHMEASURE", area: "IFCAREAMEASURE", volume: "IFCVOLUMEMEASURE", massa: "IFCMASSMEASURE", inteiro: "IFCINTEGER", numero: "IFCREAL",
+var Ed = { comprimento: "IFCLENGTHMEASURE", area: "IFCAREAMEASURE", volume: "IFCVOLUMEMEASURE", massa: "IFCMASSMEASURE", inteiro: "IFCINTEGER", numero: "IFCREAL",
 angulo: "IFCPLANEANGLEMEASURE", inclinacao: "IFCREAL", secao: "IFCREAL", simnao: "IFCBOOLEAN" };
-var Dd = { comprimento: "L", area: "A", volume: "V", massa: "W", inteiro: "C", secao: "A" };
-var Ed = { "cm²": 1e-4, "cm³": 1e-6, "cm⁴": 1e-8, "cm⁶": 1e-12 };
-function Fd(Qd, Rd) {
-if (typeof Rd === "boolean" || Rd == null || Rd === "") return null;
-var Sd = Number(Rd); if (!isFinite(Sd)) return null;
-if (Ed[Qd.un]) Sd *= Ed[Qd.un];
-if (Qd.dado === "angulo") Sd *= Math.PI / 180;
-return Sd;
+var Fd = { comprimento: "L", area: "A", volume: "V", massa: "W", inteiro: "C", secao: "A" };
+var Gd = { "cm²": 1e-4, "cm³": 1e-6, "cm⁴": 1e-8, "cm⁶": 1e-12 };
+function Hd(Sd, Td) {
+if (typeof Td === "boolean" || Td == null || Td === "") return null;
+var Ud = Number(Td); if (!isFinite(Ud)) return null;
+if (Gd[Sd.un]) Ud *= Gd[Sd.un];
+if (Sd.dado === "angulo") Ud *= Math.PI / 180;
+return Ud;
 }
-function Gd(Qd, Rd, Sd, Td, Ud) {
-var Vd = Bd[Sd + "." + Td] || Ud || Cd[Qd.dado] || "IFCLABEL";
-if (Vd === "IFCBOOLEAN") return { tipo: Vd, valor: typeof Rd === "string" ? (Rd === "Exterior" || Rd === "Sim") : !!Rd };
-if (/MEASURE|IFCREAL|IFCINTEGER/.test(Vd)) { var Wd = Fd(Qd, Rd); return Wd == null ? null : { tipo: Vd, valor: Wd }; }
-return { tipo: Vd, valor: String(Rd) };
+function Id(Sd, Td, Ud, Vd, Wd) {
+var Xd = Dd[Ud + "." + Vd] || Wd || Ed[Sd.dado] || "IFCLABEL";
+if (Xd === "IFCBOOLEAN") return { tipo: Xd, valor: typeof Td === "string" ? (Td === "Exterior" || Td === "Sim") : !!Td };
+if (/MEASURE|IFCREAL|IFCINTEGER/.test(Xd)) { var Yd = Hd(Sd, Td); return Yd == null ? null : { tipo: Xd, valor: Yd }; }
+return { tipo: Xd, valor: String(Td) };
 }
-var Hd = { IFCWALLTYPE: "STANDARD", IFCCOLUMNTYPE: "COLUMN", IFCBEAMTYPE: "BEAM", IFCRAILINGTYPE: "GUARDRAIL", IFCDOORTYPE: "DOOR", IFCWINDOWTYPE: "WINDOW", IFCSTAIRFLIGHTTYPE: "STRAIGHT" };
-function Id(Qd) { if (Qd.classe === "IFCCOVERINGTYPE" && Q.tipo) return Q.tipo; if (Hd[Qd.classe]) return Hd[Qd.classe]; var Rd = Object.keys(Qd.pres); return Rd.length === 1 ? Rd[0] : "NOTDEFINED"; }
-var Jd = {}, Kd = [], Ld = [];
-ta.forEach(function (Qd) {
-var Rd = Qd.reg; if (!Rd) return;
-var Sd = null;
-if (Rd.tipoId != null && Rd.tipoId !== "" && !(Qd.entidade === "IFCCOVERING" && !Q.tipo)) {
-var Td = Rd.categoria + ":" + Rd.tipoId;
-Sd = Jd[Td];
-if (!Sd) {
-var Ud = Rd.porId.ELEM_FAMILY_PARAM ? Rd.porId.ELEM_FAMILY_PARAM.valor : null;
-Sd = Jd[Td] = { chave: Td, classe: Qd.entidade + "TYPE", categoria: Rd.categoria, tipoId: String(Rd.tipoId), nome: (Ud ? Ud + ":" : "") + (Rd.tipoNome || Rd.tipoId), els: [], pres: {}, primeiro: Qd };
-Kd.push(Td);
+var Jd = { IFCWALLTYPE: "STANDARD", IFCCOLUMNTYPE: "COLUMN", IFCBEAMTYPE: "BEAM", IFCRAILINGTYPE: "GUARDRAIL", IFCDOORTYPE: "DOOR", IFCWINDOWTYPE: "WINDOW", IFCSTAIRFLIGHTTYPE: "STRAIGHT" };
+function Kd(Sd) { if (Sd.classe === "IFCCOVERINGTYPE" && Q.tipo) return Q.tipo; if (Jd[Sd.classe]) return Jd[Sd.classe]; var Td = Object.keys(Sd.pres); return Td.length === 1 ? Td[0] : "NOTDEFINED"; }
+var Ld = {}, Md = [], Nd = [];
+ta.forEach(function (Sd) {
+var Td = Sd.reg; if (!Td) return;
+var Ud = null;
+if (Td.tipoId != null && Td.tipoId !== "" && !(Sd.entidade === "IFCCOVERING" && !Q.tipo)) {
+var Vd = Td.categoria + ":" + Td.tipoId;
+Ud = Ld[Vd];
+if (!Ud) {
+var Wd = Td.porId.ELEM_FAMILY_PARAM ? Td.porId.ELEM_FAMILY_PARAM.valor : null;
+Ud = Ld[Vd] = { chave: Vd, classe: Sd.entidade + "TYPE", categoria: Td.categoria, tipoId: String(Td.tipoId), nome: (Wd ? Wd + ":" : "") + (Td.tipoNome || Td.tipoId), els: [], pres: {}, primeiro: Sd };
+Md.push(Vd);
 }
-if (Sd.classe !== Qd.entidade + "TYPE") { qa.push(Qd.chave + ": o tipo " + Sd.nome + " já é " + Sd.classe + " e a peça é " + Qd.entidade + " — foi sem tipo"); Sd = null; }
-else { Sd.els.push(Qd.ent); Sd.pres[Qd.pre || "NOTDEFINED"] = 1; Qd.tipoIfc = Sd.classe; Qd.tipoGuid = p(ya + "|tipo:" + Td); Qd.tipoNome = Sd.nome; }
+if (Ud.classe !== Sd.entidade + "TYPE") { qa.push(Sd.chave + ": o tipo " + Ud.nome + " já é " + Ud.classe + " e a peça é " + Sd.entidade + " — foi sem tipo"); Ud = null; }
+else { Ud.els.push(Sd.ent); Ud.pres[Sd.pre || "NOTDEFINED"] = 1; Sd.tipoIfc = Ud.classe; Sd.tipoGuid = p(ya + "|tipo:" + Vd); Sd.tipoNome = Ud.nome; }
 }
-Rd.params.forEach(function (Vd) {
-var Wd = Vd.def, Xd = Vd.valor;
-if (Xd == null || Xd === "" || (Wd.ifc && Wd.ifc.atributo)) return;
-if (Wd.ifc && Wd.ifc.omitir != null && Xd === Wd.ifc.omitir) return;
-var Yd = Wd.ifc && Wd.ifc.pset ? Wd.ifc.pset : (Vd.usuario ? (Wd.fonte === "projeto" ? "Pset_OrcaPRO_Projeto" : "Pset_OrcaPRO") : null);
-if (!Yd) return;
-var Zd = Wd.ifc && Wd.ifc.prop ? Wd.ifc.prop : Wd.nome;
-if (/^Qto_/.test(Yd)) {
-var _d = Fd(Wd, Xd), $d = Dd[Wd.dado];
-if (_d != null && $d) tb(sb(Qd, Yd, true), Zd, $d, _d, Wd.id);
+Td.params.forEach(function (Xd) {
+var Yd = Xd.def, Zd = Xd.valor;
+if (Zd == null || Zd === "" || (Yd.ifc && Yd.ifc.atributo)) return;
+if (Yd.ifc && Yd.ifc.omitir != null && Zd === Yd.ifc.omitir) return;
+var _d = Yd.ifc && Yd.ifc.pset ? Yd.ifc.pset : (Xd.usuario ? (Yd.fonte === "projeto" ? "Pset_OrcaPRO_Projeto" : "Pset_OrcaPRO") : null);
+if (!_d) return;
+var $d = Yd.ifc && Yd.ifc.prop ? Yd.ifc.prop : Yd.nome;
+if (/^Qto_/.test(_d)) {
+var ae = Hd(Yd, Zd), be = Fd[Yd.dado];
+if (ae != null && be) tb(sb(Sd, _d, true), $d, be, ae, Yd.id);
 return;
 }
-var ae = Qd.conj && Qd.conj.por[Yd], be = ae ? ae.props[Zd] : null;
-var ce = Gd(Wd, Xd, Yd, Zd, be ? be.tipo : null); if (!ce) return;
-if (Wd.lado === "tipo" && Sd) {
-if (Sd.primeiro === Qd) tb(sb(Sd, Yd, false), Zd, ce.tipo, ce.valor, Wd.id);
-if (be) tb(ae, Zd, ce.tipo, ce.valor, Wd.id);
-} else tb(sb(Qd, Yd, false), Zd, ce.tipo, ce.valor, Wd.id);
+var ce = Sd.conj && Sd.conj.por[_d], de = ce ? ce.props[$d] : null;
+var ee = Id(Yd, Zd, _d, $d, de ? de.tipo : null); if (!ee) return;
+if (Yd.lado === "tipo" && Ud) {
+if (Ud.primeiro === Sd) tb(sb(Ud, _d, false), $d, ee.tipo, ee.valor, Yd.id);
+if (de) tb(ce, $d, ee.tipo, ee.valor, Yd.id);
+} else tb(sb(Sd, _d, false), $d, ee.tipo, ee.valor, Yd.id);
 });
 });
 ec();
-Kd.forEach(function (Qd) {
-var Rd = Jd[Qd], Sd = yb(Rd, "tipo:" + Qd, false);
-var Td = Id(Rd);
-var Ud = [za("tipo:" + Qd), Ha, f(Rd.nome), "$", "$", Sd.length ? j(Sd.map(k)) : "$", "$", f(Rd.tipoId), Td === "USERDEFINED" ? f(Rd.nome) : "$", i(Td)];
-if (Rd.classe === "IFCDOORTYPE" || Rd.classe === "IFCWINDOWTYPE") Ud.push(i("NOTDEFINED"), "$", "$");
-if (Rd.classe === "IFCFURNITURETYPE") Ud.splice(9, 0, i("NOTDEFINED"));
-Rd.ent = xa(Rd.classe, Ud);
-xa("IFCRELDEFINESBYTYPE", [za("rdtipo:" + Qd), Ha, "$", "$", j(Rd.els.map(k)), k(Rd.ent)]);
-Ld.push({ chave: Qd, classe: Rd.classe, nome: Rd.nome, categoria: Rd.categoria, tipoId: Rd.tipoId, guid: p(ya + "|tipo:" + Qd), n: Rd.els.length, predefinido: Id(Rd),
-propriedades: d(Rd.conj && Rd.conj.ordem).map(function (Vd) { return Vd + ":" + Rd.conj.por[Vd].ordem.join(","); }) });
+Md.forEach(function (Sd) {
+var Td = Ld[Sd], Ud = yb(Td, "tipo:" + Sd, false);
+var Vd = Kd(Td);
+var Wd = [za("tipo:" + Sd), Ha, f(Td.nome), "$", "$", Ud.length ? j(Ud.map(k)) : "$", "$", f(Td.tipoId), Vd === "USERDEFINED" ? f(Td.nome) : "$", i(Vd)];
+if (Td.classe === "IFCDOORTYPE" || Td.classe === "IFCWINDOWTYPE") Wd.push(i("NOTDEFINED"), "$", "$");
+if (Td.classe === "IFCFURNITURETYPE") Wd.splice(9, 0, i("NOTDEFINED"));
+Td.ent = xa(Td.classe, Wd);
+xa("IFCRELDEFINESBYTYPE", [za("rdtipo:" + Sd), Ha, "$", "$", j(Td.els.map(k)), k(Td.ent)]);
+Nd.push({ chave: Sd, classe: Td.classe, nome: Td.nome, categoria: Td.categoria, tipoId: Td.tipoId, guid: p(ya + "|tipo:" + Sd), n: Td.els.length, predefinido: Kd(Td),
+propriedades: d(Td.conj && Td.conj.ordem).map(function (Xd) { return Xd + ":" + Td.conj.por[Xd].ordem.join(","); }) });
 });
-ta.forEach(function (Qd) { yb(Qd, Qd.chave, true); });
-Sb.forEach(function (Qd) {
-var Rd = Rb[Qd]; xa("IFCRELDEFINESBYTYPE", [za("rdt:" + Qd), Ha, "$", "$", j(Rd.els.map(k)), k(Rd.t)]);
+ta.forEach(function (Sd) { yb(Sd, Sd.chave, true); });
+Sb.forEach(function (Sd) {
+var Td = Rb[Sd]; xa("IFCRELDEFINESBYTYPE", [za("rdt:" + Sd), Ha, "$", "$", j(Td.els.map(k)), k(Td.t)]);
 });
-Ya.forEach(function (Qd) {
-if (Qd.contidos.length) xa("IFCRELCONTAINEDINSPATIALSTRUCTURE", [za("cont:" + Qd.ent), Ha, "$", "$", j(Qd.contidos.map(k)), k(Qd.ent)]);
-if (d(Qd.espacos).length) xa("IFCRELAGGREGATES", [za("espacos:" + (Qd.id != null ? Qd.id : Qd.nome + "@" + Qd.elevacao)), Ha, "$", "$", k(Qd.ent), j(Qd.espacos.map(k))]);
+Ya.forEach(function (Sd) {
+if (Sd.contidos.length) xa("IFCRELCONTAINEDINSPATIALSTRUCTURE", [za("cont:" + Sd.ent), Ha, "$", "$", j(Sd.contidos.map(k)), k(Sd.ent)]);
+if (d(Sd.espacos).length) xa("IFCRELAGGREGATES", [za("espacos:" + (Sd.id != null ? Sd.id : Sd.nome + "@" + Sd.elevacao)), Ha, "$", "$", k(Sd.ent), j(Sd.espacos.map(k))]);
 });
-if (Tc.length) xa("IFCRELCONTAINEDINSPATIALSTRUCTURE", [za("cont:site"), Ha, "$", "$", j(Tc.map(k)), k(Va)]);
-Object.keys(fb).forEach(function (Qd) {
-var Rd = fb[Qd]; if (Rd.elementos.length) xa("IFCRELASSOCIATESMATERIAL", [za("mat:" + Qd), Ha, "$", "$", j(Rd.elementos.map(k)), k(Rd.m)]);
+if (Vc.length) xa("IFCRELCONTAINEDINSPATIALSTRUCTURE", [za("cont:site"), Ha, "$", "$", j(Vc.map(k)), k(Va)]);
+Object.keys(fb).forEach(function (Sd) {
+var Td = fb[Sd]; if (Td.elementos.length) xa("IFCRELASSOCIATESMATERIAL", [za("mat:" + Sd), Ha, "$", "$", j(Td.elementos.map(k)), k(Td.m)]);
 });
-Object.keys(hc).forEach(function (Qd) {
-var Rd = hc[Qd]; if (Rd.elementos.length) xa("IFCRELASSOCIATESMATERIAL", [za("camadas:" + Qd), Ha, "$", "$", j(Rd.elementos.map(k)), k(Rd.u)]);
+Object.keys(hc).forEach(function (Sd) {
+var Td = hc[Sd]; if (Td.elementos.length) xa("IFCRELASSOCIATESMATERIAL", [za("camadas:" + Sd), Ha, "$", "$", j(Td.elementos.map(k)), k(Td.u)]);
 });
-Object.keys(mb).forEach(function (Qd) {
-var Rd = mb[Qd]; if (Rd.elementos.length) xa("IFCRELASSOCIATESCLASSIFICATION", [za("cls:" + Qd), Ha, "$", "$", j(Rd.elementos.map(k)), k(Rd.r)]);
+Object.keys(mb).forEach(function (Sd) {
+var Td = mb[Sd]; if (Td.elementos.length) xa("IFCRELASSOCIATESCLASSIFICATION", [za("cls:" + Sd), Ha, "$", "$", j(Td.elementos.map(k)), k(Td.r)]);
 });
-var Md = String(ga.arquivo || "modelo-orcapro.ifc");
-var Nd = Aa.toISOString().slice(0, 19);
-var Od = [
+var Od = String(ga.arquivo || "modelo-orcapro.ifc");
+var Pd = Aa.toISOString().slice(0, 19);
+var Qd = [
 "ISO-10303-21;", "HEADER;",
 "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');",
-"FILE_NAME(" + f(Md) + "," + f(Nd) + ",(" + f(ga.autor || "Usuário OrçaPRO") + "),(" + f(ga.empresa || "OrçaPRO") + ")," + f("OrçaPRO IfcSaida 1.0") + "," + f("OrçaPRO " + (ga.versaoApp || "")) + ",'');",
+"FILE_NAME(" + f(Od) + "," + f(Pd) + ",(" + f(ga.autor || "Usuário OrçaPRO") + "),(" + f(ga.empresa || "OrçaPRO") + ")," + f("OrçaPRO IfcSaida 1.0") + "," + f("OrçaPRO " + (ga.versaoApp || "")) + ",'');",
 "FILE_SCHEMA(('" + (ha ? "IFC4X3_ADD2" : "IFC4") + "'));", "ENDSEC;", "DATA;"
 ];
-var Pd = Od.concat(oa).concat(["ENDSEC;", "END-ISO-10303-21;", ""]).join("\n");
-return { texto: Pd, resumo: { porEntidade: ra, elementos: sa, niveis: Ya.map(function (Qd) { return { nome: Qd.nome, elevacao: Qd.elevacao, n: Qd.contidos.length }; }), avisos: qa, linhas: pa,
-eixos: kd, sistemas: xd, tipos: Ld, portas: zd, geo: ia } };
+var Rd = Qd.concat(oa).concat(["ENDSEC;", "END-ISO-10303-21;", ""]).join("\n");
+return { texto: Rd, resumo: { porEntidade: ra, elementos: sa, niveis: Ya.map(function (Sd) { return { nome: Sd.nome, elevacao: Sd.elevacao, n: Sd.contidos.length }; }), avisos: qa, linhas: pa,
+eixos: md, sistemas: zd, tipos: Nd, portas: Bd, geo: ia } };
 }
 function ca(fa) {
 var ga = Math.min(fa.length, 65536), ha = "";

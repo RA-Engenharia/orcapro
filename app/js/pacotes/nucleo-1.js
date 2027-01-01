@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.685",
+versao: "1.2.686",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -96431,6 +96431,7 @@ espessuraFora: c(w),
 espessura: c(u + v + w),
 espessuraM: d((u + v + w) / 1000),
 wf: n,
+fech: (f.fech || (g && g.fech)) ? JSON.parse(JSON.stringify(f.fech || g.fech)) : null,
 nota: (g && g.nota) || "",
 interna: f.interna != null ? !!f.interna : !!(g && g.interna)
 };
@@ -97818,6 +97819,7 @@ var P = i(N); return !!(P && /^blocok_/.test(String(P.id || "")));
 }
 function k(N, O) {
 if (!N || N.tipo !== "parede" || j(N)) return null;
+if (N.tipoParede && N.tipoParede.fech) return null;
 if (N.alvFamilia && d() && d().familia(N.alvFamilia)) return String(N.alvFamilia);
 var P = N.tipoParede && N.tipoParede.alv;
 if (P && P.familia && d() && d().familia(P.familia)) return String(P.familia);
