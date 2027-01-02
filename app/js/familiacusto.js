@@ -1,15 +1,15 @@
-/*RA:2497216cf61af4628728910f97f844f7:4acb8bd54b30ebb5a9dbe6719431eb24*/
+/*RA:14e0da8e742793be25e2b40b3aa15e30:0d2b1ac2eb489f5c10a383628939164a*/
 (function (a) {
 "use strict";
-function b(Q, R) { if (a[Q]) return a[Q]; if (typeof require === "function") { try { return require(R); } catch (S) {} } return null; }
+function b(T, U) { if (a[T]) return a[T]; if (typeof require === "function") { try { return require(U); } catch (V) {} } return null; }
 function c() { return b("FamiliaCustoDados", "./familiacustodados.js") || { familias: {}, precos: {} }; }
-function d(Q) { return Q == null ? "" : String(Q).trim(); }
-function e(Q) { var R = Number(Q); return isFinite(R) ? R : 0; }
-function f(Q) { return Array.isArray(Q) ? Q : []; }
-function g(Q) { return Math.round((e(Q) + 1e-9) * 100) / 100; }
-function h(Q) { return Math.round(e(Q) * 1e6) / 1e6; }
-function i(Q) { return "R$ " + g(Q).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
-function j(Q) { return !!Q && (Q.tipoInsumo === "mao_obra" || Q.categoria === "MO" || /COM ENCARGOS COMPLEMENTARES/i.test(d(Q.descricao))); }
+function d(T) { return T == null ? "" : String(T).trim(); }
+function e(T) { var U = Number(T); return isFinite(U) ? U : 0; }
+function f(T) { return Array.isArray(T) ? T : []; }
+function g(T) { return Math.round((e(T) + 1e-9) * 100) / 100; }
+function h(T) { return Math.round(e(T) * 1e6) / 1e6; }
+function i(T) { return "R$ " + g(T).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+function j(T) { return !!T && (T.tipoInsumo === "mao_obra" || T.categoria === "MO" || /COM ENCARGOS COMPLEMENTARES/i.test(d(T.descricao))); }
 var k = { "sa:20": "89371", "sa:25": "89378", "sa:32": "89386", "sa:40": "103988", "sa:50": "103995", "sa:60": "89597", "sa:75": "89611", "sa:85": "89614", "sa:110": "94671",
 "se:40": "89752", "se:50": "89753", "se:75": "89774", "se:100": "89778", "se:150": "95693", "se:200": "95693",
 "ae:40": "89752", "ae:50": "89753", "ae:75": "89774", "ae:100": "89778", "ae:150": "95693", "ae:200": "95693",
@@ -19,196 +19,214 @@ var n = { "38383": "lixa", "20083": "solução limpadora", "122": "adesivo", "11
 "20078": "pasta lubrificante", "296": "anel", "297": "anel", "298": "anel", "299": "anel", "300": "anel", "301": "anel", "303": "anel", "305": "anel", "306": "anel", "20085": "anel",
 "39897": "pasta de solda", "12732": "solda", "13388": "solda", "39961": "silicone" };
 var o = null, p = null;
-function q(Q, R, S) { return ("PROP-" + S + "-" + Q.replace(/^ra-(hid-)?/, "") + "-" + R).toUpperCase().replace(/\./g, "_").replace(/[^A-Z0-9_\-]/g, "-"); }
+function q(T, U, V) { return ("PROP-" + V + "-" + T.replace(/^ra-(hid-)?/, "") + "-" + U).toUpperCase().replace(/\./g, "_").replace(/[^A-Z0-9_\-]/g, "-"); }
 function r() {
-var Q = c(); if (o && p === Q) return o;
-o = {}; p = Q;
-Object.keys(Q.familias).forEach(function (R) { var S = Q.familias[R]; Object.keys(S.t).forEach(function (T) { var U = S.t[T]; if (!U.comp && !U.incluso) o[q(R, T, S.g)] = { fam: R, tipo: T, F: S, e: U }; }); });
+var T = c(); if (o && p === T) return o;
+o = {}; p = T;
+Object.keys(T.familias).forEach(function (U) { var V = T.familias[U]; Object.keys(V.t).forEach(function (W) { var X = V.t[W]; if (!X.comp && !X.incluso) o[q(U, W, V.g)] = { fam: U, tipo: W, F: V, e: X }; }); });
 return o;
 }
-function s(Q, R) { var S = c().familias[d(Q)], T = S && S.t[d(R)]; return T ? { F: S, e: T } : null; }
-function t(Q, R) {
-var S = s(Q, R); if (!S) return null;
-var T = S.e, U = { familia: Q, tipoFamilia: R, unidade: S.F.u, confere: T.confere || "", estimativa: T.estimativa || "" };
-if (T.incluso) { U.tipo = "incluso"; U.codigo = ""; U.motivo = T.incluso; return U; }
-if (T.comp) { U.tipo = "sinapi"; U.codigo = T.comp; U.aplicacao = T.aplicacao || ""; U.outras = T.outras || {}; return U; }
-U.tipo = "propria"; U.codigo = q(Q, R, S.F.g); return U;
+function s(T, U) { var V = c().familias[d(T)], W = V && V.t[d(U)]; return W ? { F: V, e: W } : null; }
+function t(T, U) {
+var V = s(T, U); if (!V) return null;
+var W = V.e, X = { familia: T, tipoFamilia: U, unidade: V.F.u, confere: W.confere || "", estimativa: W.estimativa || "" };
+if (W.incluso) { X.tipo = "incluso"; X.codigo = ""; X.motivo = W.incluso; return X; }
+if (W.comp) { X.tipo = "sinapi"; X.codigo = W.comp; X.aplicacao = W.aplicacao || ""; X.outras = W.outras || {}; return X; }
+X.tipo = "propria"; X.codigo = q(T, U, V.F.g); return X;
 }
-function u(Q, R) { var S = t(Q, R); return S && S.tipo === "sinapi" ? [S.codigo].concat(Object.keys(S.outras).map(function (T) { return S.outras[T]; })) : []; }
-function v(Q) { var R = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(d(Q)); return R ? (R[3] ? R[3] + "/" : "") + R[2] + "/" + R[1] : d(Q); }
-function w(Q, R) {
-var S = /^(soma|dif|prog):(.+)$/.exec(d(Q)), T, U;
-if (S) {
-T = (S[1] === "dif" ? S[2].split("-") : S[2].split(",")); var V = S[1] === "prog" ? e(T[2]) : 0; if (S[1] === "prog") T = T.slice(0, 2);
-U = T.map(function (Z) { return w(Z, R); }); if (U.some(function (Z) { return !Z; })) return null;
-var W = S[1] === "soma" ? U.reduce(function (Z, _) { return Z + _.valor; }, 0) : (S[1] === "dif" ? U[0].valor - U[1].valor : U[1].valor + V * (U[1].valor - U[0].valor));
-if (!(W > 0)) return null;
-return { codigo: "", valor: g(W), descricao: U[0].descricao, unidade: U[0].unidade, instalado: false, fonte: U.map(function (Z) { return Z.fonte; }).filter(function (Z, _, $) { return $.indexOf(Z) === _; }).join(S[1] === "soma" ? " + " : " e ") };
+function u(T, U) { return typeof T === "number" && typeof U === "number" ? Math.abs(T - U) <= 0.02 * Math.max(Math.abs(T), Math.abs(U)) + 1e-9 : d(T) === d(U); }
+function v(T, U, V) {
+var W = c().familias[d(T)], X = W && W.m, Y = d(U), Z = { id: Y, nome: W && W.t[Y] ? W.t[Y].n : "", exato: true, desenhada: "" };
+if (!X || !V || !W.t[Y] || !X.t[Y]) return Z;
+var _ = function (ca) { var da = 0; X.k.forEach(function (ea, fa) { var ga = V[ea], ha = X.t[ca][fa]; if (ga == null || ha == null || u(ga, ha)) return; da += typeof ga === "number" && typeof ha === "number" ? Math.abs(ga - ha) / Math.max(Math.abs(ga), Math.abs(ha)) : 0.5; }); return da; };
+var $ = Y, aa = _(Y); if (!(aa > 0)) return Z;
+Object.keys(X.t).forEach(function (ca) { if (!W.t[ca]) return; var da = _(ca); if (da < aa - 1e-9) { aa = da; $ = ca; } });
+var ba = X.k.filter(function (ca, da) { return typeof V[ca] === "number" && typeof X.t[$][da] === "number" && !u(V[ca], X.t[$][da]); });
+return { id: $, nome: W.t[$].n, exato: !ba.length, desenhada: ba.map(function (ca) { return ca.replace(/_/g, " ").toLowerCase() + " " + String(h(V[ca])).replace(".", ","); }).join(", ") };
 }
-if (d(Q).indexOf(":") < 0) {
-var X = R && R.obter ? R.obter(d(Q)) : null; if (!X || !(e(X.custoUnitario) > 0)) return null;
-return { codigo: d(Q), valor: e(X.custoUnitario), descricao: X.descricao, unidade: X.unidade, instalado: false, sinapi: true, fonte: "insumo SINAPI " + Q };
+function w(T, U) {
+var V = c().familias[d(T)], W = U || {};
+return f(V && V.mais).map(function (X) {
+var Y = X.n ? Math.round(e(W[X.n])) : 1; if (X.se && !W[X.se]) Y = 0; if (X.aPartir && e(W[X.aPartir[0]]) < X.aPartir[1] - 1e-9) Y = 0;
+f(X.menosSem).slice(0, Math.max(0, Y)).forEach(function (Z) { if (/^sem /i.test(d(W[Z]))) Y--; });
+return { codigo: X.codigo, quantidade: h(Math.max(0, Y) * (e(X.q) || 1)), papel: X.papel, porque: X.porque || "" };
+}).filter(function (X) { return X.quantidade > 0; });
 }
-var Y = c().precos[Q]; if (!Y) return null;
-return { codigo: Y.b === "MERCADO" ? "" : Y.c, valor: Y.p, descricao: Y.d, unidade: Y.u, instalado: Y.k === "C", base: Y.b, url: Y.url || "", umaFonte: Y.b === "MERCADO" && Y.n === 1,
-fonte: Y.b === "MERCADO" ? (Y.est ? "estimativa de mercado" : "preço de loja, " + Y.loja + ", " + v(Y.m) + (Y.n === 1 ? ", 1 fonte" : "")) : Y.b + "-" + Y.uf + " " + Y.c + ", " + (/^\d+\.\d/.test(Y.m) ? "tabela " : "") + v(Y.m) + (Y.div ? ", barra de " + Y.div + " m" : "") };
+function x(T, U) { var V = t(T, U); return V && V.tipo === "sinapi" ? [V.codigo].concat(Object.keys(V.outras).map(function (W) { return V.outras[W]; })) : []; }
+function y(T) { var U = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(d(T)); return U ? (U[3] ? U[3] + "/" : "") + U[2] + "/" + U[1] : d(T); }
+function z(T, U) {
+var V = /^(soma|dif|prog):(.+)$/.exec(d(T)), W, X;
+if (V) {
+W = (V[1] === "dif" ? V[2].split("-") : V[2].split(",")); var Y = V[1] === "prog" ? e(W[2]) : 0; if (V[1] === "prog") W = W.slice(0, 2);
+X = W.map(function (aa) { return z(aa, U); }); if (X.some(function (aa) { return !aa; })) return null;
+var Z = V[1] === "soma" ? X.reduce(function (aa, ba) { return aa + ba.valor; }, 0) : (V[1] === "dif" ? X[0].valor - X[1].valor : X[1].valor + Y * (X[1].valor - X[0].valor));
+if (!(Z > 0)) return null;
+return { codigo: "", valor: g(Z), descricao: X[0].descricao, unidade: X[0].unidade, instalado: false, fonte: X.map(function (aa) { return aa.fonte; }).filter(function (aa, ba, ca) { return ca.indexOf(aa) === ba; }).join(V[1] === "soma" ? " + " : " e ") };
 }
-function x(Q, R, S, T) {
-if (!(S > 0)) return;
-var U = Q.por[R.codigo];
-if (U) { U.coeficiente = h(U.coeficiente + S); return; }
-U = { tipo: R.tipo || "INSUMO", codigo: d(R.codigo), descricao: d(R.descricao), unidade: d(R.unidade), coeficiente: h(S), custoUnitario: e(R.custoUnitario), tipoInsumo: j(R) ? "mao_obra" : (R.tipoInsumo || "material"), categoria: j(R) ? "MO" : (R.categoria || "MAT"), fonte: "SINAPI", memoria: T };
-Q.por[R.codigo] = U; Q.l.push(U);
+if (d(T).indexOf(":") < 0) {
+var _ = U && U.obter ? U.obter(d(T)) : null; if (!_ || !(e(_.custoUnitario) > 0)) return null;
+return { codigo: d(T), valor: e(_.custoUnitario), descricao: _.descricao, unidade: _.unidade, instalado: false, sinapi: true, fonte: "insumo SINAPI " + T };
 }
-function y(Q, R, S) {
-var T = f(R.juntas), U = true;
-T.forEach(function (V) {
-var W = S.obter(k[V]), X = l[V] ? S.obter(l[V]) : null; if (!W || W._semPrecoUF || !f(W.insumos).length || (l[V] && !X)) { U = false; return; }
-f(W.insumos).forEach(function (Y) { if (j(Y)) x(Q, Y, e(Y.coeficiente) * e(R.mo) / T.length, "mão de obra da luva " + k[V] + " × " + String(R.mo).replace(".", ",")); });
-f((X || W).insumos).forEach(function (Y) {
-if (!n[Y.codigo]) return;
-var Z = (m[V] || {})[Y.codigo], _ = Y; if (Z) { _ = S.obter(Z); if (!_) { U = false; return; } _ = { codigo: Z, descricao: _.descricao, unidade: _.unidade, custoUnitario: _.custoUnitario }; }
-x(Q, _, e(Y.coeficiente) / 2, "uma junta é metade da " + (X ? "composição " + l[V] : "luva " + k[V]));
+var $ = c().precos[T]; if (!$) return null;
+return { codigo: $.b === "MERCADO" ? "" : $.c, valor: $.p, descricao: $.d, unidade: $.u, instalado: $.k === "C", base: $.b, url: $.url || "", umaFonte: $.b === "MERCADO" && $.n === 1,
+fonte: $.b === "MERCADO" ? ($.est ? "estimativa de mercado" : "preço de loja, " + $.loja + ", " + y($.m) + ($.n === 1 ? ", 1 fonte" : "")) : $.b + "-" + $.uf + " " + $.c + ", " + (/^\d+\.\d/.test($.m) ? "tabela " : "") + y($.m) + ($.div ? ", barra de " + $.div + " m" : "") };
+}
+function A(T, U, V, W) {
+if (!(V > 0)) return;
+var X = T.por[U.codigo];
+if (X) { X.coeficiente = h(X.coeficiente + V); return; }
+X = { tipo: U.tipo || "INSUMO", codigo: d(U.codigo), descricao: d(U.descricao), unidade: d(U.unidade), coeficiente: h(V), custoUnitario: e(U.custoUnitario), tipoInsumo: j(U) ? "mao_obra" : (U.tipoInsumo || "material"), categoria: j(U) ? "MO" : (U.categoria || "MAT"), fonte: "SINAPI", memoria: W };
+T.por[U.codigo] = X; T.l.push(X);
+}
+function B(T, U, V) {
+var W = f(U.juntas), X = true;
+W.forEach(function (Y) {
+var Z = V.obter(k[Y]), _ = l[Y] ? V.obter(l[Y]) : null; if (!Z || Z._semPrecoUF || !f(Z.insumos).length || (l[Y] && !_)) { X = false; return; }
+f(Z.insumos).forEach(function ($) { if (j($)) A(T, $, e($.coeficiente) * e(U.mo) / W.length, "mão de obra da luva " + k[Y] + " × " + String(U.mo).replace(".", ",")); });
+f((_ || Z).insumos).forEach(function ($) {
+if (!n[$.codigo]) return;
+var aa = (m[Y] || {})[$.codigo], ba = $; if (aa) { ba = V.obter(aa); if (!ba) { X = false; return; } ba = { codigo: aa, descricao: ba.descricao, unidade: ba.unidade, custoUnitario: ba.custoUnitario }; }
+A(T, ba, e($.coeficiente) / 2, "uma junta é metade da " + (_ ? "composição " + l[Y] : "luva " + k[Y]));
 });
 });
-return U;
+return X;
 }
-function z(Q, R, S) {
-var T = R.e, U = { l: [], por: {} }, V = 0, W = [], X = false, Y, Z, _;
-for (Y = 0; Y < T.usa.length; Y++) {
-var $ = d(T.usa[Y][0]), aa = e(T.usa[Y][1]), ba, ca;
-if ($.indexOf(":") > 0) {
-ba = w($, S); if (!ba) return null; X = X || ba.umaFonte; ca = ba.fonte; V += g(ba.valor) * aa;
-x(U, { codigo: $, descricao: d(ba.descricao) + " (" + ba.fonte + (ba.instalado ? ", já instalado" : "") + ")", unidade: ba.unidade, custoUnitario: g(ba.valor), tipoInsumo: "material", categoria: "MAT" }, aa, ba.fonte); U.por[$].fonte = ba.base || "RA";
+function C(T, U, V) {
+var W = U.e, X = { l: [], por: {} }, Y = 0, Z = [], _ = false, $, aa, ba;
+for ($ = 0; $ < W.usa.length; $++) {
+var ca = d(W.usa[$][0]), da = e(W.usa[$][1]), ea, fa;
+if (ca.indexOf(":") > 0) {
+ea = z(ca, V); if (!ea) return null; _ = _ || ea.umaFonte; fa = ea.fonte; Y += g(ea.valor) * da;
+A(X, { codigo: ca, descricao: d(ea.descricao) + " (" + ea.fonte + (ea.instalado ? ", já instalado" : "") + ")", unidade: ea.unidade, custoUnitario: g(ea.valor), tipoInsumo: "material", categoria: "MAT" }, da, ea.fonte); X.por[ca].fonte = ea.base || "RA";
 } else {
-ba = S.obter($); if (!ba || ba._semPrecoUF || !(e(ba.custoUnitario) > 0)) return null; ca = "SINAPI " + $; V += e(ba.custoUnitario) * aa;
-if (f(ba.insumos).length) f(ba.insumos).forEach(function (ga) { x(U, ga, e(ga.coeficiente) * aa, "SINAPI " + $ + " × " + String(h(aa)).replace(".", ",")); });
-else x(U, { codigo: $, descricao: ba.descricao, unidade: ba.unidade, custoUnitario: ba.custoUnitario, tipoInsumo: ba.tipoInsumo, categoria: ba.categoria }, aa, "insumo SINAPI " + $);
+ea = V.obter(ca); if (!ea || ea._semPrecoUF || !(e(ea.custoUnitario) > 0)) return null; fa = "SINAPI " + ca; Y += e(ea.custoUnitario) * da;
+if (f(ea.insumos).length) f(ea.insumos).forEach(function (ja) { A(X, ja, e(ja.coeficiente) * da, "SINAPI " + ca + " × " + String(h(da)).replace(".", ",")); });
+else A(X, { codigo: ca, descricao: ea.descricao, unidade: ea.unidade, custoUnitario: ea.custoUnitario, tipoInsumo: ea.tipoInsumo, categoria: ea.categoria }, da, "insumo SINAPI " + ca);
 }
-W.push(ca + (aa === 1 ? "" : " × " + String(h(aa)).replace(".", ",")));
+Z.push(fa + (da === 1 ? "" : " × " + String(h(da)).replace(".", ",")));
 }
-var da = B(U.l), ea = (R.F.n + " " + R.e.n).replace(/\s+/g, " ").trim(), fa = d(T.estimativa);
-Z = da.mo; _ = da.eq; V = g(V);
-return C(Q, R, ea, fa, { total: V, mo: Z, eq: _, mat: g(V - Z - _) }, U.l, W.join(" + "), d(T.nota), X);
+var ga = E(X.l), ha = (U.F.n + " " + U.e.n).replace(/\s+/g, " ").trim(), ia = d(W.estimativa);
+aa = ga.mo; ba = ga.eq; Y = g(Y);
+return F(T, U, ha, ia, { total: Y, mo: aa, eq: ba, mat: g(Y - aa - ba) }, X.l, Z.join(" + "), d(W.nota), _);
 }
-function A(Q, R, S) {
-var T = R.e, U = S.obter(T.base), V = { l: [], por: {} }, W = ["SINAPI " + T.base], X = false, Y = false, Z = T.precos || {};
-if (!U || !f(U.insumos).length) return null;
-f(U.insumos).forEach(function ($) {
-var aa = Z[$.codigo], ba, ca; if (!aa) { if (!(e($.custoUnitario) > 0)) Y = true; else x(V, $, e($.coeficiente), "SINAPI " + T.base); return; }
-ba = w(aa[0], S); if (!ba) { Y = true; return; }
-ca = g(ba.valor * e(aa[1])); X = X || ba.umaFonte; W.push(ba.fonte + (e(aa[1]) === 1 ? "" : " × " + String(h(aa[1])).replace(".", ",")));
-x(V, { codigo: Q + "-" + $.codigo, descricao: d($.descricao) + " (" + ba.fonte + ")", unidade: $.unidade, custoUnitario: ca, tipoInsumo: "material", categoria: "MAT" }, e($.coeficiente), ba.fonte);
-V.por[Q + "-" + $.codigo].fonte = ba.base || "RA"; V.por[Q + "-" + $.codigo].url = ba.url || "";
+function D(T, U, V) {
+var W = U.e, X = V.obter(W.base), Y = { l: [], por: {} }, Z = ["SINAPI " + W.base], _ = false, $ = false, aa = W.precos || {};
+if (!X || !f(X.insumos).length) return null;
+f(X.insumos).forEach(function (ca) {
+var da = aa[ca.codigo], ea, fa; if (!da) { if (!(e(ca.custoUnitario) > 0)) $ = true; else A(Y, ca, e(ca.coeficiente), "SINAPI " + W.base); return; }
+ea = z(da[0], V); if (!ea) { $ = true; return; }
+fa = g(ea.valor * e(da[1])); _ = _ || ea.umaFonte; Z.push(ea.fonte + (e(da[1]) === 1 ? "" : " × " + String(h(da[1])).replace(".", ",")));
+A(Y, { codigo: T + "-" + ca.codigo, descricao: d(ca.descricao) + " (" + ea.fonte + ")", unidade: ca.unidade, custoUnitario: fa, tipoInsumo: "material", categoria: "MAT" }, e(ca.coeficiente), ea.fonte);
+Y.por[T + "-" + ca.codigo].fonte = ea.base || "RA"; Y.por[T + "-" + ca.codigo].url = ea.url || "";
 });
-if (Y) return null;
-var _ = B(V.l); _.total = g(_.mo + _.mat + _.eq);
-return C(Q, R, (R.F.n + " " + R.e.n).replace(/\s+/g, " ").trim(), d(T.estimativa), _, V.l, W.join(" + "), d(T.nota) || "mão de obra da SINAPI " + T.base + ", publicada sem o preço do material", X);
+if ($) return null;
+var ba = E(Y.l); ba.total = g(ba.mo + ba.mat + ba.eq);
+return F(T, U, (U.F.n + " " + U.e.n).replace(/\s+/g, " ").trim(), d(W.estimativa), ba, Y.l, Z.join(" + "), d(W.nota) || "mão de obra da SINAPI " + W.base + ", publicada sem o preço do material", _);
 }
-function B(Q) {
-var R = 0, S = 0, T = 0;
-Q.forEach(function (U) { U.custoTotal = Math.round(U.coeficiente * U.custoUnitario * 1e4) / 1e4; if (U.categoria === "MO") { R += U.custoTotal; U.custoMO = U.custoUnitario; U.custoMAT = 0; } else if (/EQ/.test(U.categoria)) T += U.custoTotal; else { S += U.custoTotal; U.custoMAT = U.custoUnitario; U.custoMO = 0; } });
-return { mo: g(R), mat: g(S), eq: g(T) };
+function E(T) {
+var U = 0, V = 0, W = 0;
+T.forEach(function (X) { X.custoTotal = Math.round(X.coeficiente * X.custoUnitario * 1e4) / 1e4; if (X.categoria === "MO") { U += X.custoTotal; X.custoMO = X.custoUnitario; X.custoMAT = 0; } else if (/EQ/.test(X.categoria)) W += X.custoTotal; else { V += X.custoTotal; X.custoMAT = X.custoUnitario; X.custoMO = 0; } });
+return { mo: g(U), mat: g(V), eq: g(W) };
 }
-function C(Q, R, S, T, U, V, W, X, Y) {
-return { codigo: d(Q).toUpperCase(), descricao: S.toUpperCase() + " - FORNECIMENTO E INSTALAÇÃO (COMPOSIÇÃO PRÓPRIA RA" + (T ? ", PREÇO ESTIMADO" : "") + ")", unidade: d(R.F.u).toUpperCase(),
-custoUnitario: U.total, custoMO: U.mo, custoMAT: U.mat, custoEQ: U.eq, insumos: V, origem: "PROPRIA", fonte: "PROPRIA", tipoItem: "composicao", grupo: "Composições próprias RA",
-fontePreco: W, referencia: X, estimativa: T, provisorio: T || (Y ? "1 fonte de preço: conferir" : ""), confere: d(R.e.confere), observacao: "Composição própria da RA, não é SINAPI. Preço da peça: " + W + "." + (X ? " " + X.charAt(0).toUpperCase() + X.slice(1) + "." : "") + (T ? " ESTIMATIVA: " + T + "." : "") };
+function F(T, U, V, W, X, Y, Z, _, $) {
+return { codigo: d(T).toUpperCase(), descricao: V.toUpperCase() + " - FORNECIMENTO E INSTALAÇÃO (COMPOSIÇÃO PRÓPRIA RA" + (W ? ", PREÇO ESTIMADO" : "") + ")", unidade: d(U.F.u).toUpperCase(),
+custoUnitario: X.total, custoMO: X.mo, custoMAT: X.mat, custoEQ: X.eq, insumos: Y, origem: "PROPRIA", fonte: "PROPRIA", tipoItem: "composicao", grupo: "Composições próprias RA",
+fontePreco: Z, referencia: _, estimativa: W, provisorio: W || ($ ? "1 fonte de preço: conferir" : ""), confere: d(U.e.confere), observacao: "Composição própria da RA, não é SINAPI. Preço da peça: " + Z + "." + (_ ? " " + _.charAt(0).toUpperCase() + _.slice(1) + "." : "") + (W ? " ESTIMATIVA: " + W + "." : "") };
 }
-function D(Q, R) {
-var S = r()[Q.replace(/-TROCA$/, "")], T, U, V; if (!S || !S.e.troca) return null;
-T = w(S.e.peca, R); U = w(S.e.troca, R); if (!T || !U) return null;
-V = g(T.valor - U.valor); if (!(V > 0)) return null;
-var W = (S.F.n + " " + S.e.n).replace(/\s+/g, " ").trim() + " no lugar da fechadura comum", X = [{ tipo: "INSUMO", codigo: Q + "-PECA", descricao: W + " (" + T.fonte + " menos " + U.fonte + ")", unidade: "UN", coeficiente: 1, custoUnitario: V, tipoInsumo: "material", categoria: "MAT", fonte: T.base || "RA", memoria: i(T.valor) + " menos " + i(U.valor), url: T.url || "" }], Y = B(X);
-Y.total = Y.mat; var Z = C(Q, S, W, d(S.e.estimativa), Y, X, T.fonte + ", menos " + U.fonte, "só a diferença da peça: a fechadura comum e a instalação já estão na composição da porta", T.umaFonte);
-Z.descricao = Z.descricao.replace("FORNECIMENTO E INSTALAÇÃO", "DIFERENÇA DE FORNECIMENTO"); return Z;
+function G(T, U) {
+var V = r()[T.replace(/-TROCA$/, "")], W, X, Y; if (!V || !V.e.troca) return null;
+W = z(V.e.peca, U); X = z(V.e.troca, U); if (!W || !X) return null;
+Y = g(W.valor - X.valor); if (!(Y > 0)) return null;
+var Z = (V.F.n + " " + V.e.n).replace(/\s+/g, " ").trim() + " no lugar da fechadura comum", _ = [{ tipo: "INSUMO", codigo: T + "-PECA", descricao: Z + " (" + W.fonte + " menos " + X.fonte + ")", unidade: "UN", coeficiente: 1, custoUnitario: Y, tipoInsumo: "material", categoria: "MAT", fonte: W.base || "RA", memoria: i(W.valor) + " menos " + i(X.valor), url: W.url || "" }], $ = E(_);
+$.total = $.mat; var aa = F(T, V, Z, d(V.e.estimativa), $, _, W.fonte + ", menos " + X.fonte, "só a diferença da peça: a fechadura comum e a instalação já estão na composição da porta", W.umaFonte);
+aa.descricao = aa.descricao.replace("FORNECIMENTO E INSTALAÇÃO", "DIFERENÇA DE FORNECIMENTO"); return aa;
 }
-function E(Q) {
-return f(Q).map(function (R) { var S = t(R.fam, R.tipo); return S && S.codigo ? { codigo: S.codigo + (R.troca ? "-TROCA" : ""), quantidade: e(R.qtd) || 1, familia: R.fam } : null; }).filter(Boolean);
+function H(T) {
+return f(T).map(function (U) { var V = t(U.fam, U.tipo); return V && V.codigo ? { codigo: V.codigo + (U.troca ? "-TROCA" : ""), quantidade: e(U.qtd) || 1, familia: U.fam } : null; }).filter(Boolean);
 }
-function F(Q, R) {
-if (/-TROCA$/i.test(d(Q)) && R && typeof R.obter === "function") return D(d(Q).toUpperCase(), R);
-var S = r()[d(Q).toUpperCase()]; if (!S || !R || typeof R.obter !== "function") return null;
-if (S.e.usa) return z(Q, S, R);
-if (S.e.base) return A(Q, S, R);
-var T = S.e, U = { l: [], por: {} }, V = w(T.peca, R), W = 1, X = ""; if (!V) return null;
-if (T.juntas) { if (!y(U, T, R)) return null; X = "junta pela luva SINAPI " + f(T.juntas).map(function (ha) { return k[ha]; }).filter(function (ha, ia, ja) { return ja.indexOf(ha) === ia; }).join(", ") + (f(T.juntas).some(function (ha) { return /:200$/.test(ha); }) ? " (DN 200 pela de 150 mm, a maior da SINAPI)" : ""); }
-if (T.como) {
-var Y = T.como.split("-"), Z = R.obter(Y[0]); if (!Z || Z._semPrecoUF || !f(Z.insumos).length) return null;
-var _ = false; Z.insumos.forEach(function (ha) { if (ha.codigo === Y[1]) { W = e(ha.coeficiente) || 1; _ = true; } else x(U, ha, e(ha.coeficiente) * (j(ha) ? e(T.vezesMo) || 1 : 1), "como na SINAPI " + Y[0]); });
-if (!_) return null;
-X = "montagem igual à SINAPI " + Y[0];
+function I(T, U) {
+if (/-TROCA$/i.test(d(T)) && U && typeof U.obter === "function") return G(d(T).toUpperCase(), U);
+var V = r()[d(T).toUpperCase()]; if (!V || !U || typeof U.obter !== "function") return null;
+if (V.e.usa) return C(T, V, U);
+if (V.e.base) return D(T, V, U);
+var W = V.e, X = { l: [], por: {} }, Y = z(W.peca, U), Z = 1, _ = ""; if (!Y) return null;
+if (W.juntas) { if (!B(X, W, U)) return null; _ = "junta pela luva SINAPI " + f(W.juntas).map(function (ka) { return k[ka]; }).filter(function (ka, la, ma) { return ma.indexOf(ka) === la; }).join(", ") + (f(W.juntas).some(function (ka) { return /:200$/.test(ka); }) ? " (DN 200 pela de 150 mm, a maior da SINAPI)" : ""); }
+if (W.como) {
+var $ = W.como.split("-"), aa = U.obter($[0]); if (!aa || aa._semPrecoUF || !f(aa.insumos).length) return null;
+var ba = false; aa.insumos.forEach(function (ka) { if (ka.codigo === $[1]) { Z = e(ka.coeficiente) || 1; ba = true; } else A(X, ka, e(ka.coeficiente) * (j(ka) ? e(W.vezesMo) || 1 : 1), "como na SINAPI " + $[0]); });
+if (!ba) return null;
+_ = "montagem igual à SINAPI " + $[0];
 }
-if (T.mao) {
-var $ = R.obter(T.mao[0]), aa = R.obter(T.mao[1]); if (!$ || !aa) return null;
-var ba = {}; f(aa.insumos).forEach(function (ha) { if (j(ha)) ba[ha.codigo] = e(ha.coeficiente); });
-f($.insumos).forEach(function (ha) { if (j(ha)) x(U, ha, e(ha.coeficiente) - (ba[ha.codigo] || 0), "SINAPI " + T.mao[0] + " menos " + T.mao[1]); });
-X = "mão de obra pela diferença entre as SINAPI " + T.mao.join(" e ");
+if (W.mao) {
+var ca = U.obter(W.mao[0]), da = U.obter(W.mao[1]); if (!ca || !da) return null;
+var ea = {}; f(da.insumos).forEach(function (ka) { if (j(ka)) ea[ka.codigo] = e(ka.coeficiente); });
+f(ca.insumos).forEach(function (ka) { if (j(ka)) A(X, ka, e(ka.coeficiente) - (ea[ka.codigo] || 0), "SINAPI " + W.mao[0] + " menos " + W.mao[1]); });
+_ = "mão de obra pela diferença entre as SINAPI " + W.mao.join(" e ");
 }
-var ca = V.valor;
-if (V.instalado) {
-var da = (V.valor - U.l.reduce(function (ha, ia) { return ha + ia.coeficiente * ia.custoUnitario; }, 0)) / W;
-if (da > 0) ca = da; else { U.l = []; W = 1; X = ""; }
+var fa = Y.valor;
+if (Y.instalado) {
+var ga = (Y.valor - X.l.reduce(function (ka, la) { return ka + la.coeficiente * la.custoUnitario; }, 0)) / Z;
+if (ga > 0) fa = ga; else { X.l = []; Z = 1; _ = ""; }
 }
-var ea = (S.F.n + " " + S.e.n).replace(/\s+/g, " ").trim(), fa = d(T.estimativa);
-U.l.push({ tipo: "INSUMO", codigo: V.sinapi ? V.codigo : Q + "-PECA", descricao: ea + (V.sinapi ? " (" + d(V.descricao) + ")" : " (" + V.fonte + ")"), unidade: d(S.F.u).toUpperCase(), coeficiente: h(W), custoUnitario: V.sinapi ? V.valor : g(ca),
-tipoInsumo: "material", categoria: "MAT", fonte: V.sinapi ? "SINAPI" : (V.base || "RA"), memoria: V.fonte + (V.instalado ? " (" + i(V.valor) + " já instalado; aqui só o que sobra para a peça)" : ""), url: V.url || "" });
-var ga = B(U.l);
-if (V.instalado) ga.mat = g(V.valor - ga.mo - ga.eq);
-ga.total = g(ga.mo + ga.mat + ga.eq);
-return C(Q, S, ea, fa, ga, U.l, V.fonte, X, V.umaFonte);
+var ha = (V.F.n + " " + V.e.n).replace(/\s+/g, " ").trim(), ia = d(W.estimativa);
+X.l.push({ tipo: "INSUMO", codigo: Y.sinapi ? Y.codigo : T + "-PECA", descricao: ha + (Y.sinapi ? " (" + d(Y.descricao) + ")" : " (" + Y.fonte + ")"), unidade: d(V.F.u).toUpperCase(), coeficiente: h(Z), custoUnitario: Y.sinapi ? Y.valor : g(fa),
+tipoInsumo: "material", categoria: "MAT", fonte: Y.sinapi ? "SINAPI" : (Y.base || "RA"), memoria: Y.fonte + (Y.instalado ? " (" + i(Y.valor) + " já instalado; aqui só o que sobra para a peça)" : ""), url: Y.url || "" });
+var ja = E(X.l);
+if (Y.instalado) ja.mat = g(Y.valor - ja.mo - ja.eq);
+ja.total = g(ja.mo + ja.mat + ja.eq);
+return F(T, V, ha, ia, ja, X.l, Y.fonte, _, Y.umaFonte);
 }
-function G() {
-var Q = a.OrcModelo, R = a.Analitico, S = a.Sinapi;
-return Q && Q.baseComPreco && R && R.carregado ? Q.baseComPreco(R, S && S.obter ? S : null, null) : null;
+function J() {
+var T = a.OrcModelo, U = a.Analitico, V = a.Sinapi;
+return T && T.baseComPreco && U && U.carregado ? T.baseComPreco(U, V && V.obter ? V : null, null) : null;
 }
-function H(Q) { return r()[d(Q).toUpperCase().replace(/-TROCA$/, "")] ? F(Q, G()) : null; }
-function I(Q, R) {
-var S = c().vida || { regras: {}, familias: {} }, T = S.familias[d(Q)], U = S.regras[T] || null, V = (R && R.padrao) || {}, W = V.vidaUtil, X;
-X = { regra: T || "", nome: U ? U.nome : "", anos: U && U.vida ? U.vida.anos : null, fonte: U && U.vida ? U.vida.fonte : "", minimoNorma: !!(U && U.vida), nota: U ? U.nota : "sem regra para esta família", tarefas: U ? U.tarefas : [] };
-if (W && e(W.valor) > 0 && d(W.fonte)) { X.anos = e(W.valor); X.fonte = d(W.fonte); X.minimoNorma = false; }
-var Y = f(V.manutencao).filter(function (Z) { return d(Z.tarefa) && d(Z.fonte); }); if (Y.length) X.tarefas = Y;
-return X;
+function K(T) { return r()[d(T).toUpperCase().replace(/-TROCA$/, "")] ? I(T, J()) : null; }
+function L(T, U) {
+var V = c().vida || { regras: {}, familias: {} }, W = V.familias[d(T)], X = V.regras[W] || null, Y = (U && U.padrao) || {}, Z = Y.vidaUtil, _;
+_ = { regra: W || "", nome: X ? X.nome : "", anos: X && X.vida ? X.vida.anos : null, fonte: X && X.vida ? X.vida.fonte : "", minimoNorma: !!(X && X.vida), nota: X ? X.nota : "sem regra para esta família", tarefas: X ? X.tarefas : [] };
+if (Z && e(Z.valor) > 0 && d(Z.fonte)) { _.anos = e(Z.valor); _.fonte = d(Z.fonte); _.minimoNorma = false; }
+var $ = f(Y.manutencao).filter(function (aa) { return d(aa.tarefa) && d(aa.fonte); }); if ($.length) _.tarefas = $;
+return _;
 }
-function J(Q) { return String(h(Q)).replace(".", ","); }
-function K(Q, R, S) {
-var T = t(Q.id, R), U = a.OrcModelo, V = a.Familia, W = S || G(), X = [], Y = [], Z = 0;
-if (T && T.tipo === "incluso") return [["No orçamento", "Não gera linha", T.motivo]];
-if (!W || !U || !V) return [["No orçamento", T ? (T.tipo === "sinapi" ? "SINAPI " + T.codigo : "Composição própria da RA, não é SINAPI") : "Pendente", "carregue a base SINAPI para ver o valor"]];
-try { Y = U.doModelo({ instalacoes: { trechos: [], pecas: [] }, familias: [{ id: "ficha", famId: Q.id, tipoId: R, x: 0, y: 0, z: 0, inst: {} }] }, function (_, $, aa) { return V.avaliar(Q, $, aa || {}); }, W, {}).porComposicao; } catch (_) { Y = []; }
-Y.forEach(function (_) {
-var $ = W.obter ? W.obter(_.codigo) : null, aa = /^PROP-/.test(d(_.codigo)), ba = _.status === "ok" && !(!aa && $ && $._semPrecoUF);
-if (!ba) { X.push(["No orçamento", "Pendente", f(_.avisos)[0] || "sem composição com preço para esta peça: cotar"]); Z = NaN; return; }
-Z += _.custo.total;
-X.push(["No orçamento", aa ? "Composição própria da RA, não é SINAPI" : /^\d+$/.test(_.codigo) ? "SINAPI " + _.codigo : d(_.codigo), aa ? _.codigo : d(_.descricao)]);
-if (aa && $) { X.push(["Fonte do preço", $.fontePreco, $.referencia || ""]); if ($.estimativa) X.push(["Preço estimado", "Precisa de cotação", $.estimativa]); else if ($.provisorio) X.push(["Preço a conferir", $.provisorio, ""]); }
-N(_.codigo, W).forEach(function (ca) { X.push(["Já incluído: " + ca.papel, J(ca.quantidade) + " " + ca.unidade.toLowerCase() + " por " + (/^un$/i.test(d(_.unidade)) ? "peça" : d(_.unidade).toLowerCase()), ca.descricao]); });
+function M(T) { return String(h(T)).replace(".", ","); }
+function N(T, U, V) {
+var W = t(T.id, U), X = a.OrcModelo, Y = a.Familia, Z = V || J(), _ = [], $ = [], aa = 0;
+if (W && W.tipo === "incluso") return [["No orçamento", "Não gera linha", W.motivo]];
+if (!Z || !X || !Y) return [["No orçamento", W ? (W.tipo === "sinapi" ? "SINAPI " + W.codigo : "Composição própria da RA, não é SINAPI") : "Pendente", "carregue a base SINAPI para ver o valor"]];
+try { $ = X.doModelo({ instalacoes: { trechos: [], pecas: [] }, familias: [{ id: "ficha", famId: T.id, tipoId: U, x: 0, y: 0, z: 0, inst: {} }] }, function (ba, ca, da) { return Y.avaliar(T, ca, da || {}); }, Z, {}).porComposicao; } catch (ba) { $ = []; }
+$.forEach(function (ba) {
+var ca = Z.obter ? Z.obter(ba.codigo) : null, da = /^PROP-/.test(d(ba.codigo)), ea = ba.status === "ok" && !(!da && ca && ca._semPrecoUF);
+if (!ea) { _.push(["No orçamento", "Pendente", f(ba.avisos)[0] || "sem composição com preço para esta peça: cotar"]); aa = NaN; return; }
+aa += ba.custo.total;
+_.push(["No orçamento", da ? "Composição própria da RA, não é SINAPI" : /^\d+$/.test(ba.codigo) ? "SINAPI " + ba.codigo : d(ba.codigo), da ? ba.codigo : d(ba.descricao)]);
+if (da && ca) { _.push(["Fonte do preço", ca.fontePreco, ca.referencia || ""]); if (ca.estimativa) _.push(["Preço estimado", "Precisa de cotação", ca.estimativa]); else if (ca.provisorio) _.push(["Preço a conferir", ca.provisorio, ""]); }
+Q(ba.codigo, Z).forEach(function (fa) { _.push(["Já incluído: " + fa.papel, M(fa.quantidade) + " " + fa.unidade.toLowerCase() + " por " + (/^un$/i.test(d(ba.unidade)) ? "peça" : d(ba.unidade).toLowerCase()), fa.descricao]); });
 });
-if (!Y.length) X.push(["No orçamento", "Não gera linha", "a peça está marcada como ambientação"]);
-else if (Z === Z) X.push(["Custo direto desta peça", i(Z), "material e mão de obra pela base carregada, sem BDI"]);
-return X;
+if (!$.length) _.push(["No orçamento", "Não gera linha", "a peça está marcada como ambientação"]);
+else if (aa === aa) _.push(["Custo direto desta peça", i(aa), "material e mão de obra pela base carregada, sem BDI"]);
+return _;
 }
-function L(Q) {
-var R = I(Q.id, Q), S = [];
-S.push(R.anos ? [R.minimoNorma ? "Vida útil de projeto, mínimo da norma" : "Vida útil", J(R.anos) + " anos", R.fonte + (R.nota ? ". " + R.nota.charAt(0).toUpperCase() + R.nota.slice(1) : "")] : ["Vida útil", "Pendente", R.nota || "sem fonte"]);
-f(R.tarefas).forEach(function (T) { var U = T.cadaMeses || T.cadaDias; S.push([T.tarefa, "a cada " + U + (T.cadaMeses ? (U === 1 ? " mês" : " meses") : U === 1 ? " dia" : " dias"), T.fonte]); });
-if (!f(R.tarefas).length) S.push(["Manutenção", "Pendente", "sem prazo publicado pela norma nem pelo fabricante"]);
-return S;
+function O(T) {
+var U = L(T.id, T), V = [];
+V.push(U.anos ? [U.minimoNorma ? "Vida útil de projeto, mínimo da norma" : "Vida útil", M(U.anos) + " anos", U.fonte + (U.nota ? ". " + U.nota.charAt(0).toUpperCase() + U.nota.slice(1) : "")] : ["Vida útil", "Pendente", U.nota || "sem fonte"]);
+f(U.tarefas).forEach(function (W) { var X = W.cadaMeses || W.cadaDias; V.push([W.tarefa, "a cada " + X + (W.cadaMeses ? (X === 1 ? " mês" : " meses") : X === 1 ? " dia" : " dias"), W.fonte]); });
+if (!f(U.tarefas).length) V.push(["Manutenção", "Pendente", "sem prazo publicado pela norma nem pelo fabricante"]);
+return V;
 }
-function M(Q, R, S) { return Q && Q.id ? [{ nome: "Custo no orçamento", linhas: K(Q, R, S) }, { nome: "Vida útil e manutenção", linhas: L(Q) }] : []; }
-function N(Q, R) {
-var S = R && R.obter ? R.obter(Q) : null;
-return f(S && S.insumos).filter(function (T) { return n[T.codigo]; }).map(function (T) { return { papel: n[T.codigo], codigo: T.codigo, descricao: T.descricao, unidade: T.unidade, quantidade: e(T.coeficiente), custo: Math.round(e(T.coeficiente) * e(T.custoUnitario) * 1e4) / 1e4, incluso: true }; });
+function P(T, U, V) { return T && T.id ? [{ nome: "Custo no orçamento", linhas: N(T, U, V) }, { nome: "Vida útil e manutenção", linhas: O(T) }] : []; }
+function Q(T, U) {
+var V = U && U.obter ? U.obter(T) : null;
+return f(V && V.insumos).filter(function (W) { return n[W.codigo]; }).map(function (W) { return { papel: n[W.codigo], codigo: W.codigo, descricao: W.descricao, unidade: W.unidade, quantidade: e(W.coeficiente), custo: Math.round(e(W.coeficiente) * e(W.custoUnitario) * 1e4) / 1e4, incluso: true }; });
 }
-function O(Q, R) {
-var S = {}, T = [];
-f(Q).forEach(function (U) { if (!U || !(e(U.quantidade) > 0) || (U.status && U.status !== "ok")) return; N(U.codigo, R).forEach(function (V) {
-var W = S[V.codigo]; if (!W) { W = S[V.codigo] = { papel: V.papel, codigo: V.codigo, descricao: V.descricao, unidade: V.unidade, quantidade: 0, custo: 0, jaIncluso: true }; T.push(W); }
-W.quantidade = h(W.quantidade + V.quantidade * e(U.quantidade)); W.custo = Math.round((W.custo + V.custo * e(U.quantidade)) * 1e4) / 1e4;
+function R(T, U) {
+var V = {}, W = [];
+f(T).forEach(function (X) { if (!X || !(e(X.quantidade) > 0) || (X.status && X.status !== "ok")) return; Q(X.codigo, U).forEach(function (Y) {
+var Z = V[Y.codigo]; if (!Z) { Z = V[Y.codigo] = { papel: Y.papel, codigo: Y.codigo, descricao: Y.descricao, unidade: Y.unidade, quantidade: 0, custo: 0, jaIncluso: true }; W.push(Z); }
+Z.quantidade = h(Z.quantidade + Y.quantidade * e(X.quantidade)); Z.custo = Math.round((Z.custo + Y.custo * e(X.quantidade)) * 1e4) / 1e4;
 }); });
-return T;
+return W;
 }
-var P = { linha: t, daFerragem: E, equivale: u, compor: F, obter: H, vida: I, ficha: M, precoDe: w, consumiveis: N, listaConsumiveis: O, codigos: function () { return Object.keys(r()); }, temFamilia: function (Q) { return !!c().familias[d(Q)]; }, LUVA: k, ANEL: l, CONSUMIVEL: n };
-a.FamiliaCusto = P;
-if (typeof module !== "undefined" && module.exports) module.exports = P;
+var S = { linha: t, tipoReal: v, mais: w, daFerragem: H, equivale: x, compor: I, obter: K, vida: L, ficha: P, precoDe: z, consumiveis: Q, listaConsumiveis: R, codigos: function () { return Object.keys(r()); }, temFamilia: function (T) { return !!c().familias[d(T)]; }, LUVA: k, ANEL: l, CONSUMIVEL: n };
+a.FamiliaCusto = S;
+if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
