@@ -1,507 +1,525 @@
-/*RA:87929ff727831f644ed1b792537b9a47:fe13ff77fac70dc195ce818a44fac9ba*/
+/*RA:97170beec1c4ebc52daf4dc4566fd039:1cff4c60a0c4aef465491c57500450a0*/
 (function (a) {
 "use strict";
 var b = 9.80665;
 var c = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
-function d(fa) { return fa == null ? "" : String(fa).trim(); }
-function e(fa, ga) { var ha = Number(fa); return isFinite(ha) ? ha : (ga == null ? 0 : ga); }
-function f(fa) { return Array.isArray(fa) ? fa : []; }
-function g(fa) { return Math.round((e(fa) + 1e-9) * 100) / 100; }
-function h(fa) { return Math.round(e(fa) * 10000) / 10000; }
-function i(fa) { return d(fa).normalize ? d(fa).normalize("NFD").replace(/[̀-ͯ]/g, "") : d(fa); }
-function j(fa, ga) {
-if (a[fa]) return a[fa];
-if (typeof require === "function") { try { return require(ga); } catch (ha) {} }
+function d(ga) { return ga == null ? "" : String(ga).trim(); }
+function e(ga, ha) { var ia = Number(ga); return isFinite(ia) ? ia : (ha == null ? 0 : ha); }
+function f(ga) { return Array.isArray(ga) ? ga : []; }
+function g(ga) { return Math.round((e(ga) + 1e-9) * 100) / 100; }
+function h(ga) { return Math.round(e(ga) * 10000) / 10000; }
+function i(ga) { return d(ga).normalize ? d(ga).normalize("NFD").replace(/[̀-ͯ]/g, "") : d(ga); }
+function j(ga, ha) {
+if (a[ga]) return a[ga];
+if (typeof require === "function") { try { return require(ha); } catch (ia) {} }
 return null;
 }
-function k(fa) {
-var ga = a.Util;
-if (ga && typeof ga.unidadeChave === "function") return ga.unidadeChave(fa);
-var ha = i(fa).toLowerCase().replace(/²/g, "2").replace(/³/g, "3").replace(/[^a-z0-9]/g, "");
-if (ha === "und" || ha === "unid" || ha === "uni" || ha === "unidade") return "un";
-if (ha === "hora" || ha === "hr") return "h";
-return ha;
-}
-function l(fa, ga) { return !!d(fa) && k(fa) === k(ga); }
-function m(fa) {
-var ga = d(fa).toUpperCase().replace(c, "").replace(/\s+/g, " ").trim();
-if (!ga) return "Mão de obra";
-return ga.charAt(0) + ga.slice(1).toLowerCase();
-}
-function n(fa) { return i(fa).toUpperCase().replace(/\s+/g, " ").trim(); }
-function o(fa) {
-return fa && (fa.tipoInsumo === "mao_obra" || c.test(d(fa.descricao).toUpperCase()) || (fa.tipo === "INSUMO" && fa.categoria === "MO"));
-}
-function p(fa, ga, ha, ia, ja, ka, la, ma) {
-f(fa && fa.insumos).forEach(function (na) {
-var oa = e(na.coeficiente, 0);
-if (!(oa > 0)) return;
-if (o(na)) {
-var pa = m(na.descricao), qa = n(pa);
-if (k(na.unidade) !== "h") {
-var ra = "mão de obra em " + d(na.unidade) + " não vira horas: " + pa + (la ? " (dentro de " + la + ")" : "");
-if (ja.indexOf(ra) < 0) ja.push(ra);
-return;
-}
-var sa = ia[qa] || (ia[qa] = { funcao: pa, h: 0, direta: 0, via: {} });
-sa.h += oa * ga;
-if (la) sa.via[la] = 1; else sa.direta += oa * ga;
-return;
-}
-if (na.tipo !== "COMPOSICAO") return;
-var ta = d(na.codigo);
-if (ka[ta] || ma > 8) return;
-var ua = ha && typeof ha.obter === "function" ? ha.obter(ta) : null;
-if (!ua) {
-var va = "subcomposição " + ta + " não está na base analítica: a mão de obra dela não foi contada";
-if (ja.indexOf(va) < 0) ja.push(va);
-return;
-}
-ka[ta] = 1;
-p(ua, ga * oa, ha, ia, ja, ka, la || ta, ma + 1);
-delete ka[ta];
-});
-}
-function q(fa, ga) {
-var ha = (fa && fa.equipe) || {}, ia = null;
-Object.keys(ha).forEach(function (ja) { if (n(ja) === ga) ia = e(ha[ja], 0); });
-return ia > 0 ? ia : 1;
-}
-function r(fa) { var ga = e(fa && fa.horasDia, 8); return ga > 0 && ga <= 24 ? ga : 8; }
-function s(fa, ga) {
-var ha = r(ga), ia = [], ja = null, ka = 0, la = 0;
-Object.keys(fa).forEach(function (ma) {
-var na = fa[ma], oa = q(ga, ma), pa = na.h / (oa * ha);
-la += na.h;
-ia.push({ funcao: na.funcao, chave: ma, h: g(na.h), direta: g(na.direta), via: Object.keys(na.via || {}), pessoas: oa, dias: g(pa) });
-if (pa > ka + 1e-12) { ka = pa; ja = na.funcao; }
-});
-ia.sort(function (ma, na) { return na.h - ma.h || ma.funcao.localeCompare(na.funcao); });
-return { horas: ia, horasTotal: g(la), duracaoDias: g(ka), funcaoCritica: ja, horasDia: ha };
-}
-function t(fa, ga, ha) {
-fa = fa || {};
-var ia = d(fa.codigo), ja = e(fa.quantidade, 0), ka = d(fa.unidade);
-var la = { codigo: ia, descricao: d(fa.descricao), unidade: "", unidadeQto: ka, quantidade: h(ja), status: "ok",
-custo: null, unitario: null, horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [],
-servico: fa.id || null, rotulo: d(fa.rotulo) };
-if (!ia) { la.status = "sem-codigo"; la.avisos.push("sem código de composição: não entra no orçamento"); return la; }
-if (/^FORA-ESCOPO$/i.test(ia)) {
-la.codigo = "FORA-ESCOPO"; la.status = "fora-escopo"; la.unidade = ka || "UN"; la.custo = null; la.unitario = null;
-la.motivo = d(fa.rotulo) || "fora do escopo da obra";
-la.descricao = "Fora do escopo da obra — " + la.motivo;
-la.avisos.push("fora do escopo da obra: " + la.motivo);
-return la;
-}
-if (!ga || typeof ga.obter !== "function") { la.status = "sem-base"; la.avisos.push("a base analítica não está carregada"); return la; }
-var ma = ga.obter(ia);
-if (!ma) { la.status = "pendente"; la.avisos.push("o código " + ia + " não existe na base analítica carregada — pendente (nunca se inventa composição)"); return la; }
-la.descricao = d(ma.descricao) || la.descricao;
-la.unidade = d(ma.unidade);
-la.grupo = d(ma.grupo);
-if (!l(ma.unidade, ka)) {
-la.status = "unidade";
-la.avisos.push("a composição " + ia + " é em " + d(ma.unidade) + " e a quantidade do modelo é em " + (ka || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
-return la;
-}
-if (ma._semPrecoUF && fa.semPrecoPendente) {
-la.status = "pendente"; la.semPrecoUF = true;
-la.avisos.push("a composição " + ia + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
-return la;
-}
-if (!(ja > 0)) la.avisos.push("quantidade zero: confira as medidas da peça");
-var na = e(ma.custoMO), oa = e(ma.custoMAT), pa = e(ma.custoEQ), qa = e(ma.custoUnitario, na + oa + pa);
-la.unitario = { mo: na, mat: oa, eq: pa, total: qa };
-la.custo = { mo: na * ja, mat: oa * ja, eq: pa * ja, total: qa * ja };
-if (ma._precoAviso) la.avisos.push(ma._precoAviso);
-var ra = {};
-p(ma, ja, ga, ra, la.avisos, (function () { var ta = {}; ta[ia] = 1; return ta; })(), "", 0);
-var sa = s(ra, ha);
-la.horas = sa.horas; la.horasTotal = sa.horasTotal; la.duracaoDias = sa.duracaoDias; la.funcaoCritica = sa.funcaoCritica;
-return la;
-}
-function u(fa) {
-if (!fa) return 0;
-if (fa.forma === "caixa") return e(fa.dx) * e(fa.dy) * e(fa.dz);
-if (fa.forma === "cilindro") return Math.PI * e(fa.raio) * e(fa.raio) * e(fa.altura);
-var ga = f(fa.contorno), ha = 0;
-for (var ia = 0; ia < ga.length; ia++) { var ja = ga[ia], ka = ga[(ia + 1) % ga.length]; ha += e(ja[0]) * e(ka[1]) - e(ka[0]) * e(ja[1]); }
-return Math.abs(ha) / 2 * e(fa.altura);
-}
-function v(fa) {
-var ga = j("BimPeso", "./bimpeso.js");
-if (!ga || !ga.casarMaterial) return null;
-return ga.casarMaterial(fa);
-}
-function w(fa) {
-var ga = [], ha = {}, ia = 0, ja = 0;
-f(fa).forEach(function (la) {
-var ma = u(la); if (!(ma > 0)) return;
-ja++;
-var na = d(la.material) || "(sem material)", oa = d(la.material) ? v(la.material) : null;
-if (!oa) { if (ga.indexOf(na) < 0) ga.push(na); return; }
-var pa = ha[oa.id] || (ha[oa.id] = { material: na, entrada: oa.id, kNm3: oa.kNm3, ref: oa.ref, volume: 0, kN: 0 });
-pa.volume += ma; pa.kN += ma * oa.kNm3; ia += ma * oa.kNm3;
-});
-if (!ja) return { ok: false, motivo: "a peça não tem volume", kg: null, kN: null, porMaterial: [] };
-var ka = Object.keys(ha).map(function (la) { var ma = ha[la]; return { material: ma.material, entrada: ma.entrada, kNm3: ma.kNm3, ref: ma.ref, volume: h(ma.volume), kg: g(ma.kN * 1000 / b) }; });
-if (ga.length) return { ok: false, motivo: "material sem peso específico na NBR 6120: " + ga.join(", ") + " (informe o material com a espécie/tipo)", kg: null, kN: null, porMaterial: ka };
-return { ok: true, kg: g(ia * 1000 / b), kN: h(ia), porMaterial: ka, motivo: "" };
-}
-function x(fa, ga, ha) {
-var ia = e(fa, 0);
-if (!(ia > 0)) return { ok: false, motivo: "sem volume", kg: null };
-if (ha && !/^(alvenaria|concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ha)) return { ok: false, motivo: "o serviço principal não é de volume (" + ha + "): o peso da peça não sai dele", kg: null };
-if (!ha && !/^(ALVENARIA|CONCRETAGEM|CONCRETO)/i.test(d(ga))) return { ok: false, motivo: "o serviço principal não é de alvenaria nem de concreto: o peso da peça não sai dele", kg: null };
-var ja = ha ? /^(concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ha) : /^CONCRETAGEM/i.test(d(ga));
-var ka = v(ja ? "Concreto armado" : ga);
-if (!ka) return { ok: false, motivo: "a descrição do serviço não casa com material da NBR 6120", kg: null };
-var la = ia * ka.kNm3;
-return { ok: true, kg: g(la * 1000 / b), kN: h(la), porMaterial: [{ material: ka.nome, entrada: ka.id, kNm3: ka.kNm3, ref: ka.ref, volume: h(ia), kg: g(la * 1000 / b) }], motivo: "" };
-}
-function y(fa, ga) {
-var ha = { mo: 0, mat: 0, eq: 0, total: 0 }, ia = {}, ja = 0, ka = 0, la = [];
-f(fa).forEach(function (na) {
-if (na.status !== "ok") { la.push(na); return; }
-ka++;
-ha.mo += na.custo.mo; ha.mat += na.custo.mat; ha.eq += na.custo.eq; ha.total += na.custo.total;
-ja += e(na.duracaoDias);
-f(na.horas).forEach(function (oa) {
-var pa = ia[oa.chave] || (ia[oa.chave] = { funcao: oa.funcao, h: 0, direta: 0, via: {} });
-pa.h += e(oa.h); pa.direta += e(oa.direta); f(oa.via).forEach(function (qa) { pa.via[qa] = 1; });
-});
-});
-var ma = s(ia, ga);
-return { custo: { mo: g(ha.mo), mat: g(ha.mat), eq: g(ha.eq), total: g(ha.total) }, horas: ma.horas, horasTotal: ma.horasTotal,
-prazoParaleloDias: ma.duracaoDias, funcaoCritica: ma.funcaoCritica, prazoSequencialDias: g(ja), horasDia: ma.horasDia,
-linhasOk: ka, problemas: la.length };
-}
-function z(fa, ga, ha) {
-var ia = fa.moDe, ja = h(e(fa.quantidade, 0));
-var ka = t({ id: fa.id, codigo: ia.codigo, unidade: ia.unidade || "UN", quantidade: ja, descricao: ia.descricao, rotulo: fa.rotulo }, ga, ha);
-if (ka.status !== "ok" || !ka.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + d(fa.rotulo), unidade: "", unidadeQto: fa.unidade, quantidade: ja, status: "pendente", horas: [], servico: fa.id,
-avisos: [(ia.unidade ? "instalação: a mão de obra da composição " + ia.codigo + " não saiu da base carregada (" + (ka.status || "?") + ")" : "instalação: a composição análoga " + ia.codigo + " (" + d(ia.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
-var la = e(ka.unitario.mo, 0);
-return { codigo: "MO-ANAL:" + ia.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + ia.codigo + (ia.unidade ? "" : " (peça análoga)") + " — " + d(ka.descricao), unidade: ia.unidade || "UN", unidadeQto: fa.unidade, quantidade: ja, status: "ok",
-horas: ka.horas, horasTotal: ka.horasTotal, duracaoDias: ka.duracaoDias, funcaoCritica: ka.funcaoCritica, servico: fa.id, unitario: { mo: la, mat: 0, eq: 0, total: la }, custo: { mo: la * ja, mat: 0, eq: 0, total: la * ja },
-codigoOrigem: "mo-analoga", moAnaloga: ia, avisos: ["instalação de " + d(fa.rotulo) + ": só a mão de obra da composição " + ia.codigo + " (" + d(ia.observacao) + "); o material está na linha da peça"] };
-}
-function A(fa, ga) {
-var ha = fa.moDe, ia = [];
-if (!ha || !f(ha.insumos).length || !ga || typeof ga.obter !== "function") return ia;
-var ja = ga.obter(ha.codigo); if (!ja) return ia;
-f(ha.insumos).forEach(function (ka) { f(ja.insumos).forEach(function (la) {
-if (String(la.codigo) !== String(ka)) return;
-var ma = h(e(fa.quantidade, 0) * e(la.coeficiente, 1)), na = e(la.custoUnitario, 0);
-ia.push({ codigo: "INS-ANAL:" + ka, descricao: "Material de fixação pela composição SINAPI " + ha.codigo + " — " + d(la.descricao), unidade: d(la.unidade) || "UN", unidadeQto: fa.unidade, quantidade: ma, status: "ok", horas: [], horasTotal: 0, duracaoDias: 0, servico: fa.id,
-unitario: { mo: 0, mat: na, eq: 0, total: na }, custo: { mo: 0, mat: na * ma, eq: 0, total: na * ma }, codigoOrigem: "insumo-analogo", avisos: ["fixação de " + d(fa.rotulo) + ": insumo " + ka + " da composição " + ha.codigo + " (" + d(ha.observacao) + ")"] });
-}); });
+function k(ga) {
+var ha = a.Util;
+if (ha && typeof ha.unidadeChave === "function") return ha.unidadeChave(ga);
+var ia = i(ga).toLowerCase().replace(/²/g, "2").replace(/³/g, "3").replace(/[^a-z0-9]/g, "");
+if (ia === "und" || ia === "unid" || ia === "uni" || ia === "unidade") return "un";
+if (ia === "hora" || ia === "hr") return "h";
 return ia;
 }
-function B(fa, ga, ha) { return [C(z(fa, ga, ha))].concat(A(fa, ga).map(C)); }
-function C(fa) {
-if (fa.custo) fa.custo = { mo: g(fa.custo.mo), mat: g(fa.custo.mat), eq: g(fa.custo.eq), total: g(fa.custo.total) };
-return fa;
+function l(ga, ha) { return !!d(ga) && k(ga) === k(ha); }
+function m(ga) {
+var ha = d(ga).toUpperCase().replace(c, "").replace(/\s+/g, " ").trim();
+if (!ha) return "Mão de obra";
+return ha.charAt(0) + ha.slice(1).toLowerCase();
 }
-function D(fa) {
-var ga = /\(([^)]*)\)/.exec(fa || ""), ha = ga ? ga[1] : "";
-if (/sob consulta/i.test(ha)) return "fabricante " + ha + ", sem preço público; valor = o maior preço de varejo lido da categoria";
-return "peça sem preço público; valor = o maior preço lido na categoria" + (ha ? " (" + ha + ")" : "");
+function n(ga) { return i(ga).toUpperCase().replace(/\s+/g, " ").trim(); }
+function o(ga) {
+return ga && (ga.tipoInsumo === "mao_obra" || c.test(d(ga.descricao).toUpperCase()) || (ga.tipo === "INSUMO" && ga.categoria === "MO"));
 }
-function E(fa, ga, ha, ia, ja) {
-var ka = j("HidPrecoMercado", "./hidprecomercado.js"), la = h(e(ha.quantidade, 1)), ma = d(fa.tipo && fa.tipo.nome), na = e(ga.Ref_acab_qtd, 0);
-var oa = [{ id: d(ga.Ref_mercado), n: 1, acab: false }];
-if (d(ga.Ref_acab) && na > 0) oa.push({ id: d(ga.Ref_acab), n: na, acab: true });
-var pa = oa.map(function (sa) { return ka && ka.ref ? ka.ref(sa.id) : null; });
-if (pa.some(function (sa) { return !sa; })) {
-var qa = { codigo: "", descricao: d(ha.descricao) + " — " + ma, unidade: "", unidadeQto: ha.unidade, quantidade: la, status: "pendente", horas: [], servico: "principal",
-avisos: [ka ? "a referência de mercado desta peça não está na tabela: cotar" : "a referência de mercado desta peça não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"] };
-if (!ka) qa.faltaMercado = true;
-return [qa];
-}
-var ra = oa.map(function (sa, ta) {
-var ua = pa[ta], va = h(la * sa.n), wa = sa.acab && sa.n > 1;
-var xa = ua.estimativa ? "ESTIMATIVA: " + d(ua.nota) : d(ua.texto) + (ua.nFontes === 1 ? " — 1 fonte, conferir" : "");
-var ya = !sa.acab ? "Misturador de embutir, bruto " + d(ga.Codigo) + " (" + ma + ") — " + xa
-: (wa ? "Acabamento para registro " + d(ua.fabricante) + " " + d(ua.modelo) + " " + d(ua.codigoFabricante) + ", " + sa.n + " por misturador de embutir — acabamento de referência — troque pela linha escolhida — " + xa
-: "Acabamento do misturador de embutir " + d(ga.Codigo) + " (" + d(ua.fabricante) + " " + d(ua.modelo) + " " + d(ua.codigoFabricante) + ") — " + xa);
-var za = g(e(ua.valor) * va), Aa = {}; Object.keys(ua).forEach(function (Ca) { Aa[Ca] = ua[Ca]; }); Aa.texto = xa;
-var Ba = { codigo: "REF-MERC:" + ua.id, descricao: ya, unidade: (d(ua.unidade) || "UN").toUpperCase(), unidadeQto: ha.unidade, quantidade: va, status: "ok", horas: [], horasTotal: 0, servico: "principal",
-unitario: g(e(ua.valor)), custo: { mo: 0, mat: za, eq: 0, total: za }, codigoOrigem: "mercado", referenciaMercado: Aa, rotulo: sa.acab ? "Acabamento do misturador" : "Fornecimento do misturador",
-avisos: ["sem composição SINAPI: " + xa + " — " + d(ua.criterio)] };
-if (wa) Ba.provisorio = { motivo: "acabamento de referência — troque pela linha escolhida" };
-else if (ua.estimativa) Ba.provisorio = { motivo: xa };
-else if (e(ua.nFontes, 0) === 1) Ba.provisorio = { motivo: "1 fonte — conferir" };
-return Ba;
-});
-if (d(ga.Mo_composicao)) ra.push(C(z({ id: "principal", rotulo: "Instalação do misturador de embutir", unidade: ha.unidade, quantidade: la,
-moDe: { codigo: d(ga.Mo_composicao), unidade: "UN", descricao: "misturador monocomando de chuveiro", observacao: "a composição do misturador de chuveiro, a mais próxima: só a mão de obra" } }, ia, ja)));
-return ra;
-}
-function F(fa, ga, ha, ia, ja) {
-if (!fa || !fa.quantitativo) return { linhas: [], resumo: y([], ha), peso: { ok: false, motivo: "família não avaliada", kg: null } };
-var ka = fa.quantitativo, la = [];
-var ma = j("BimParam", "./bimparam.js"), na = ja && ma && ma.quantidade ? ma.quantidade(ja, "quantidade") : null;
-if (na) {
-var oa = ja.porId && ja.porId.RA_FAM_UNIDADE ? ja.porId.RA_FAM_UNIDADE.valor : ka.unidade, pa = {};
-Object.keys(ka).forEach(function (La) { pa[La] = ka[La]; });
-pa.quantidade = na.valorOrc != null ? na.valorOrc : na.valor; pa.unidade = oa; pa.param = na.def.id; ka = pa;
-}
-var qa = {}, ra = [];
-f(ia).forEach(function (La) {
-var Ma = /^servico:(.+)$/.exec(d(La.medida));
-if (Ma) qa[Ma[1].toLowerCase()] = La; else ra.push(La);
-});
-if (ka.ambientacao === true && !f(ia).length) return { linhas: [], resumo: y([], ha), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
-function sa(La) { return f(La).length > 0 && f(ia).some(function (Ma) { return f(La).indexOf(d(Ma.codigo)) >= 0 && e(Ma.fator, 1) > 0 && ta(Ma.codigo); }); }
-function ta(La) { return t({ id: "eq", codigo: d(La), unidade: ka.unidade, quantidade: 1 }, ga, ha).status === "ok"; }
-var ua = sa(ka.equivale);
-la.push(t({ id: "principal", codigo: ua ? "" : ka.codigo, unidade: ka.unidade, quantidade: ka.quantidade, descricao: ka.descricao, rotulo: "Quantitativo da família" }, ga, ha));
-la[0].codigoOrigem = ka.codigoOrigem || "";
-if (ka.param) la[0].param = ka.param;
-var va = fa.valores || {}, wa = e(va.Preco_unitario, 0);
-if (la[0].status === "sem-codigo" && wa > 0 && d(va.Fonte_preco) && d(va.Peca_catalogo) && k(ka.unidade) === "un") {
-var xa = d(va.Peca_catalogo), ya = h(e(ka.quantidade, 1)), za = g(wa * ya);
-var Aa = d(va.Fonte_preco).replace(/\s*-?\s*DUVIDAS[-A-Z_]*/gi, "").trim();
-var Ba = Aa + (d(va.Data_preco) && Aa.indexOf(d(va.Data_preco)) < 0 ? " (" + d(va.Data_preco) + ")" : "");
-var Ca = va.Preco_provisorio === true || /^\s*provis/i.test(d(va.Fonte_preco));
-var Da = Ca ? (d(va.Motivo_preco) || D(d(va.Fonte_preco))) : "";
-var Ea = { id: "MOB:" + xa, valor: wa, unidade: "un", texto: Ba, data: d(va.Data_preco), criterio: "preço público da peça (fornecimento, sem montagem e sem frete)", url: d(va.Url_ficha) };
-if (Ca) { Ea.provisorio = true; Ea.motivo = Da; }
-la[0] = { codigo: "REF-MERC:" + Ea.id, descricao: d(ka.descricao) + " — " + d(fa.tipo && fa.tipo.nome) + (Ca ? " — PREÇO PROVISÓRIO, cotar com o fornecedor (" + Da + (d(va.Data_preco) ? "; " + d(va.Data_preco) : "") + ")" : " — preço: " + Ba),
-unidade: "UN", unidadeQto: ka.unidade, quantidade: ya, status: "ok", horas: [], horasTotal: 0, servico: "principal",
-unitario: g(wa), custo: { mo: 0, mat: za, eq: 0, total: za }, codigoOrigem: "mercado", referenciaMercado: Ea, rotulo: "Fornecimento da peça",
-avisos: [(Ca ? "PREÇO PROVISÓRIO — cotar com o fornecedor (" + Da + "): " : "peça de varejo sem composição: ") + Ba] };
-if (Ca) la[0].provisorio = { motivo: Da };
-if (/^INC-EXT-/.test(xa)) B({ id: "montagem", quantidade: ya, unidade: "un", rotulo: "Montagem do extintor (suporte e fixação na parede)", moDe: { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar e 2 buchas com parafuso para o suporte", insumos: ["4350"] } }, ga, ha).forEach(function (La) { la.push(La); });
-else if (/^INC-PLACA-/.test(xa)) {
-var Fa = g(e(va.Ref_fixacao_valor, 0)), Ga = d(va.Ref_fixacao_fonte);
-if (Fa > 0 && Ga) {
-var Ha = g(Math.max(0, Fa - wa)) * ya, Ia = g(Ha);
-var Ja = { codigo: "REF-MERC:" + d(va.Ref_fixacao_cod), descricao: "Fixação da placa — referência " + Ga + " (R$ " + String(Fa).replace(".", ",") + " por unidade, inclusive fixação)" + (Ia > 0 ? ": diferencial sobre o preço da peça" : ": já coberta pelo preço da peça (R$ " + String(wa).replace(".", ",") + " ≥ referência)"),
-unidade: "UN", unidadeQto: "un", quantidade: ya, status: "ok", horas: [], horasTotal: 0, servico: "montagem", rotulo: "Fixação da placa", unitario: g(Ia / (ya || 1)), custo: { mo: 0, mat: Ia, eq: 0, total: Ia },
-codigoOrigem: "mercado", provisorio: { motivo: "fixação pela referência SETOP-MG (sem composição SINAPI de fixação de placa de emergência)" }, avisos: ["PROVISÓRIO: " + Ga + " — a SINAPI 06/2026 não tem composição de fixação de placa de emergência"] };
-la.push(Ja);
-} else la.push({ codigo: "", descricao: "Fixação da placa de sinalização de emergência (" + d(fa.tipo && fa.tipo.nome) + ")", unidade: "", unidadeQto: "un", quantidade: ya, status: "pendente", horas: [], servico: "montagem", rotulo: "Fixação da placa", avisos: ["sem referência de fixação no catálogo deste tipo de placa: cotar"] });
-}
-}
-f(fa.servicos).forEach(function (La) {
-var Ma = qa[String(La.id).toLowerCase()], Na = Ma ? d(Ma.codigo) : d(La.codigo);
-if (Ma) delete qa[String(La.id).toLowerCase()];
-if (!Na) {
-if (La.falta && La.quantidade > 0 && !ua) la.push({ codigo: "", descricao: La.descricao, unidade: "", unidadeQto: La.unidade, quantidade: La.quantidade, status: "pendente", horas: [], servico: La.id, rotulo: La.descricao, avisos: [La.falta] });
+function p(ga, ha, ia, ja, ka, la, ma, na) {
+f(ga && ga.insumos).forEach(function (oa) {
+var pa = e(oa.coeficiente, 0);
+if (!(pa > 0)) return;
+if (o(oa)) {
+var qa = m(oa.descricao), ra = n(qa);
+if (k(oa.unidade) !== "h") {
+var sa = "mão de obra em " + d(oa.unidade) + " não vira horas: " + qa + (ma ? " (dentro de " + ma + ")" : "");
+if (ka.indexOf(sa) < 0) ka.push(sa);
 return;
 }
-if (!Ma && (ua || sa(La.equivale))) return;
-if (La.alternativa === true && !Ma && !(La.quantidade > 0)) return;
-var Oa = t({ id: La.id, codigo: Na, unidade: La.unidade, quantidade: La.quantidade * (Ma ? e(Ma.fator, 1) : 1), descricao: La.descricao, rotulo: La.descricao }, ga, ha);
-Oa.codigoOrigem = Ma ? "instancia" : La.codigoOrigem; Oa.medida = "servico:" + La.id; la.push(Oa);
-});
-Object.keys(qa).forEach(function (La) {
-var Ma = t({ id: "inst-" + La, codigo: qa[La].codigo, unidade: "", quantidade: 0 }, null, ha);
-Ma.status = "unidade"; Ma.avisos = ["a família não tem mais o serviço \"" + La + "\""]; la.push(Ma);
-});
-ra.forEach(function (La, Ma) {
-if (La.medida === "un") {
-var Na = t({ id: "inst" + Ma, codigo: La.codigo, unidade: "un", quantidade: e(La.fator, 1), rotulo: La.rotulo || "Peça (contagem)" }, ga, ha);
-Na.codigoOrigem = "instancia"; Na.medida = "un"; Na.fator = e(La.fator, 1); la.push(Na); return;
+var ta = ja[ra] || (ja[ra] = { funcao: qa, h: 0, direta: 0, via: {} });
+ta.h += pa * ha;
+if (ma) ta.via[ma] = 1; else ta.direta += pa * ha;
+return;
 }
-if (La.medida !== "quantidade") {
-var Oa = t({ id: "inst" + Ma, codigo: La.codigo, unidade: "", quantidade: 0 }, null, ha);
-Oa.status = "unidade"; Oa.avisos = ["família colocada só aceita a medida \"quantidade da família\" ou um serviço dela"]; la.push(Oa); return;
+if (oa.tipo !== "COMPOSICAO") return;
+var ua = d(oa.codigo);
+if (la[ua] || na > 8) return;
+var va = ia && typeof ia.obter === "function" ? ia.obter(ua) : null;
+if (!va) {
+var wa = "subcomposição " + ua + " não está na base analítica: a mão de obra dela não foi contada";
+if (ka.indexOf(wa) < 0) ka.push(wa);
+return;
 }
-var Pa = t({ id: "inst" + Ma, codigo: La.codigo, unidade: ka.unidade, quantidade: ka.quantidade * e(La.fator, 1), rotulo: La.rotulo || "Camada da peça" }, ga, ha);
-Pa.codigoOrigem = "instancia"; Pa.medida = "quantidade"; Pa.fator = e(La.fator, 1); if (ka.param) Pa.param = ka.param; la.push(Pa);
+la[ua] = 1;
+p(va, ha * pa, ia, ja, ka, la, ma || ua, na + 1);
+delete la[ua];
 });
-if (ka.porServicos && la[0] && la[0].status === "sem-codigo" && la.slice(1).some(function (La) { return La.status === "ok"; })) la.shift();
-else if (la[0] && la[0].status === "sem-codigo" && la[0].servico === "principal" && f(ia).length &&
-la.slice(1).some(function (La) { return La.status === "ok" && La.codigoOrigem === "instancia"; })) la.shift();
-if (la[0] && la[0].status === "sem-codigo" && la[0].servico === "principal" && d(va.Ref_mercado) && k(ka.unidade) === "un")
-la = E(fa, va, ka, ga, ha).concat(la.slice(1));
-la.forEach(C);
-var Ka = { linhas: la, resumo: y(la, ha), peso: w(fa.solidos) };
-if (ua) Ka.pecaDaInstancia = true;
-return Ka;
 }
-function G(fa, ga, ha, ia) {
-var ja = j("Marmoraria", "./marmoraria.js"), ka = j("MarmPrecos", "./marmprecos.js");
-if (!ja || !ka || !ha || !ha.tabela || !ja.ehMarmoraria(fa.famId) || !ga || !ga.valores) return null;
-var la; try { la = ja.montar(ga.valores, { ambiente: /cozinha/.test(fa.famId) ? "cozinha" : "banheiro" }); } catch (ra) { return null; }
-var ma = ka.orcar([{ rotulo: String(fa.id), id: fa.id, def: la }], ha.tabela, { km: ha.km }), na = ma.bancadas[0], oa = [];
-f(na && na.itens).forEach(function (ra) {
-var sa = ra.quantidadeCobrada != null ? ra.quantidadeCobrada : ra.quantidade, ta = ra.unidade, ua = !ra.pendente && ra.total != null;
-oa.push({ codigo: "MARM:" + ra.chave, descricao: "Marmoraria — " + ra.descricao + (ra.obs ? " (" + ra.obs + ")" : ""), unidade: ta, unidadeQto: ta, quantidade: h(sa),
-status: ua ? "ok" : "pendente", custo: ua ? { mo: 0, mat: g(ra.total), eq: 0, total: g(ra.total) } : null, unitario: ua ? { mo: 0, mat: ra.unitario, eq: 0, total: ra.unitario } : null,
-horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: ua ? f(ma.avisos).filter(function (va) { return /^pedra:/.test(ra.chave); }) : ["preencha o preço na Tabela de preços da marmoraria"], servico: ra.chave, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+function q(ga, ha) {
+var ia = (ga && ga.equipe) || {}, ja = null;
+Object.keys(ia).forEach(function (ka) { if (n(ka) === ha) ja = e(ia[ka], 0); });
+return ja > 0 ? ja : 1;
+}
+function r(ga) { var ha = e(ga && ga.horasDia, 8); return ha > 0 && ha <= 24 ? ha : 8; }
+function s(ga, ha) {
+var ia = r(ha), ja = [], ka = null, la = 0, ma = 0;
+Object.keys(ga).forEach(function (na) {
+var oa = ga[na], pa = q(ha, na), qa = oa.h / (pa * ia);
+ma += oa.h;
+ja.push({ funcao: oa.funcao, chave: na, h: g(oa.h), direta: g(oa.direta), via: Object.keys(oa.via || {}), pessoas: pa, dias: g(qa) });
+if (qa > la + 1e-12) { la = qa; ka = oa.funcao; }
 });
-var pa = { perdaModo: 1, perdaPct: 1, instalacaoModo: 1, instalacaoValor: 1 };
-function qa(ra, sa, ta) {
-oa.push({ codigo: ra, descricao: "Marmoraria — " + sa, unidade: "un", unidadeQto: "un", quantidade: 0, status: "pendente", custo: null, unitario: null,
-horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [ta], servico: ra, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+ja.sort(function (na, oa) { return oa.h - na.h || na.funcao.localeCompare(oa.funcao); });
+return { horas: ja, horasTotal: g(ma), duracaoDias: g(la), funcaoCritica: ka, horasDia: ia };
 }
-f(ma.pendencias).forEach(function (ra) { if (ra.chave === "_param" && pa[ra.campo]) qa("MARM:_param:" + ra.campo, ra.texto, ra.texto); });
-f(ma.naoIncluso).forEach(function (ra) { if (ra !== "Frete") qa("MARM:fora:" + ra, ra + " — não fornecido pela marmoraria (tabela)", "orçar à parte: a tabela da marmoraria marca \"não fornecemos\""); });
-return { linhas: oa, resumo: y(oa, ia), peso: w(ga.solidos), rotulo: "bancada " + fa.id };
+function t(ga, ha, ia) {
+ga = ga || {};
+var ja = d(ga.codigo), ka = e(ga.quantidade, 0), la = d(ga.unidade);
+var ma = { codigo: ja, descricao: d(ga.descricao), unidade: "", unidadeQto: la, quantidade: h(ka), status: "ok",
+custo: null, unitario: null, horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [],
+servico: ga.id || null, rotulo: d(ga.rotulo) };
+if (!ja) { ma.status = "sem-codigo"; ma.avisos.push("sem código de composição: não entra no orçamento"); return ma; }
+if (/^FORA-ESCOPO$/i.test(ja)) {
+ma.codigo = "FORA-ESCOPO"; ma.status = "fora-escopo"; ma.unidade = la || "UN"; ma.custo = null; ma.unitario = null;
+ma.motivo = d(ga.rotulo) || "fora do escopo da obra";
+ma.descricao = "Fora do escopo da obra — " + ma.motivo;
+ma.avisos.push("fora do escopo da obra: " + ma.motivo);
+return ma;
+}
+if (!ha || typeof ha.obter !== "function") { ma.status = "sem-base"; ma.avisos.push("a base analítica não está carregada"); return ma; }
+var na = ha.obter(ja);
+if (!na) { ma.status = "pendente"; ma.avisos.push("o código " + ja + " não existe na base analítica carregada — pendente (nunca se inventa composição)"); return ma; }
+ma.descricao = d(na.descricao) || ma.descricao;
+ma.unidade = d(na.unidade);
+ma.grupo = d(na.grupo);
+if (!l(na.unidade, la)) {
+ma.status = "unidade";
+ma.avisos.push("a composição " + ja + " é em " + d(na.unidade) + " e a quantidade do modelo é em " + (la || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
+return ma;
+}
+if (na._semPrecoUF && ga.semPrecoPendente) {
+ma.status = "pendente"; ma.semPrecoUF = true;
+ma.avisos.push("a composição " + ja + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
+return ma;
+}
+if (!(ka > 0)) ma.avisos.push("quantidade zero: confira as medidas da peça");
+var oa = e(na.custoMO), pa = e(na.custoMAT), qa = e(na.custoEQ), ra = e(na.custoUnitario, oa + pa + qa);
+ma.unitario = { mo: oa, mat: pa, eq: qa, total: ra };
+ma.custo = { mo: oa * ka, mat: pa * ka, eq: qa * ka, total: ra * ka };
+if (na._precoAviso) ma.avisos.push(na._precoAviso);
+var sa = {};
+p(na, ka, ha, sa, ma.avisos, (function () { var ua = {}; ua[ja] = 1; return ua; })(), "", 0);
+var ta = s(sa, ia);
+ma.horas = ta.horas; ma.horasTotal = ta.horasTotal; ma.duracaoDias = ta.duracaoDias; ma.funcaoCritica = ta.funcaoCritica;
+return ma;
+}
+function u(ga) {
+if (!ga) return 0;
+if (ga.forma === "caixa") return e(ga.dx) * e(ga.dy) * e(ga.dz);
+if (ga.forma === "cilindro") return Math.PI * e(ga.raio) * e(ga.raio) * e(ga.altura);
+var ha = f(ga.contorno), ia = 0;
+for (var ja = 0; ja < ha.length; ja++) { var ka = ha[ja], la = ha[(ja + 1) % ha.length]; ia += e(ka[0]) * e(la[1]) - e(la[0]) * e(ka[1]); }
+return Math.abs(ia) / 2 * e(ga.altura);
+}
+function v(ga) {
+var ha = j("BimPeso", "./bimpeso.js");
+if (!ha || !ha.casarMaterial) return null;
+return ha.casarMaterial(ga);
+}
+function w(ga) {
+var ha = [], ia = {}, ja = 0, ka = 0;
+f(ga).forEach(function (ma) {
+var na = u(ma); if (!(na > 0)) return;
+ka++;
+var oa = d(ma.material) || "(sem material)", pa = d(ma.material) ? v(ma.material) : null;
+if (!pa) { if (ha.indexOf(oa) < 0) ha.push(oa); return; }
+var qa = ia[pa.id] || (ia[pa.id] = { material: oa, entrada: pa.id, kNm3: pa.kNm3, ref: pa.ref, volume: 0, kN: 0 });
+qa.volume += na; qa.kN += na * pa.kNm3; ja += na * pa.kNm3;
+});
+if (!ka) return { ok: false, motivo: "a peça não tem volume", kg: null, kN: null, porMaterial: [] };
+var la = Object.keys(ia).map(function (ma) { var na = ia[ma]; return { material: na.material, entrada: na.entrada, kNm3: na.kNm3, ref: na.ref, volume: h(na.volume), kg: g(na.kN * 1000 / b) }; });
+if (ha.length) return { ok: false, motivo: "material sem peso específico na NBR 6120: " + ha.join(", ") + " (informe o material com a espécie/tipo)", kg: null, kN: null, porMaterial: la };
+return { ok: true, kg: g(ja * 1000 / b), kN: h(ja), porMaterial: la, motivo: "" };
+}
+function x(ga, ha, ia) {
+var ja = e(ga, 0);
+if (!(ja > 0)) return { ok: false, motivo: "sem volume", kg: null };
+if (ia && !/^(alvenaria|concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ia)) return { ok: false, motivo: "o serviço principal não é de volume (" + ia + "): o peso da peça não sai dele", kg: null };
+if (!ia && !/^(ALVENARIA|CONCRETAGEM|CONCRETO)/i.test(d(ha))) return { ok: false, motivo: "o serviço principal não é de alvenaria nem de concreto: o peso da peça não sai dele", kg: null };
+var ka = ia ? /^(concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ia) : /^CONCRETAGEM/i.test(d(ha));
+var la = v(ka ? "Concreto armado" : ha);
+if (!la) return { ok: false, motivo: "a descrição do serviço não casa com material da NBR 6120", kg: null };
+var ma = ja * la.kNm3;
+return { ok: true, kg: g(ma * 1000 / b), kN: h(ma), porMaterial: [{ material: la.nome, entrada: la.id, kNm3: la.kNm3, ref: la.ref, volume: h(ja), kg: g(ma * 1000 / b) }], motivo: "" };
+}
+function y(ga, ha) {
+var ia = { mo: 0, mat: 0, eq: 0, total: 0 }, ja = {}, ka = 0, la = 0, ma = [];
+f(ga).forEach(function (oa) {
+if (oa.status !== "ok") { ma.push(oa); return; }
+la++;
+ia.mo += oa.custo.mo; ia.mat += oa.custo.mat; ia.eq += oa.custo.eq; ia.total += oa.custo.total;
+ka += e(oa.duracaoDias);
+f(oa.horas).forEach(function (pa) {
+var qa = ja[pa.chave] || (ja[pa.chave] = { funcao: pa.funcao, h: 0, direta: 0, via: {} });
+qa.h += e(pa.h); qa.direta += e(pa.direta); f(pa.via).forEach(function (ra) { qa.via[ra] = 1; });
+});
+});
+var na = s(ja, ha);
+return { custo: { mo: g(ia.mo), mat: g(ia.mat), eq: g(ia.eq), total: g(ia.total) }, horas: na.horas, horasTotal: na.horasTotal,
+prazoParaleloDias: na.duracaoDias, funcaoCritica: na.funcaoCritica, prazoSequencialDias: g(ka), horasDia: na.horasDia,
+linhasOk: la, problemas: ma.length };
+}
+function z(ga, ha, ia) {
+var ja = ga.moDe, ka = h(e(ga.quantidade, 0));
+var la = t({ id: ga.id, codigo: ja.codigo, unidade: ja.unidade || "UN", quantidade: ka, descricao: ja.descricao, rotulo: ga.rotulo }, ha, ia);
+if (la.status !== "ok" || !la.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + d(ga.rotulo), unidade: "", unidadeQto: ga.unidade, quantidade: ka, status: "pendente", horas: [], servico: ga.id,
+avisos: [(ja.unidade ? "instalação: a mão de obra da composição " + ja.codigo + " não saiu da base carregada (" + (la.status || "?") + ")" : "instalação: a composição análoga " + ja.codigo + " (" + d(ja.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
+var ma = e(la.unitario.mo, 0);
+return { codigo: "MO-ANAL:" + ja.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + ja.codigo + (ja.unidade ? "" : " (peça análoga)") + " — " + d(la.descricao), unidade: ja.unidade || "UN", unidadeQto: ga.unidade, quantidade: ka, status: "ok",
+horas: la.horas, horasTotal: la.horasTotal, duracaoDias: la.duracaoDias, funcaoCritica: la.funcaoCritica, servico: ga.id, unitario: { mo: ma, mat: 0, eq: 0, total: ma }, custo: { mo: ma * ka, mat: 0, eq: 0, total: ma * ka },
+codigoOrigem: "mo-analoga", moAnaloga: ja, avisos: ["instalação de " + d(ga.rotulo) + ": só a mão de obra da composição " + ja.codigo + " (" + d(ja.observacao) + "); o material está na linha da peça"] };
+}
+function A(ga, ha) {
+var ia = ga.moDe, ja = [];
+if (!ia || !f(ia.insumos).length || !ha || typeof ha.obter !== "function") return ja;
+var ka = ha.obter(ia.codigo); if (!ka) return ja;
+f(ia.insumos).forEach(function (la) { f(ka.insumos).forEach(function (ma) {
+if (String(ma.codigo) !== String(la)) return;
+var na = h(e(ga.quantidade, 0) * e(ma.coeficiente, 1)), oa = e(ma.custoUnitario, 0);
+ja.push({ codigo: "INS-ANAL:" + la, descricao: "Material de fixação pela composição SINAPI " + ia.codigo + " — " + d(ma.descricao), unidade: d(ma.unidade) || "UN", unidadeQto: ga.unidade, quantidade: na, status: "ok", horas: [], horasTotal: 0, duracaoDias: 0, servico: ga.id,
+unitario: { mo: 0, mat: oa, eq: 0, total: oa }, custo: { mo: 0, mat: oa * na, eq: 0, total: oa * na }, codigoOrigem: "insumo-analogo", avisos: ["fixação de " + d(ga.rotulo) + ": insumo " + la + " da composição " + ia.codigo + " (" + d(ia.observacao) + ")"] });
+}); });
+return ja;
+}
+function B(ga, ha, ia) { return [C(z(ga, ha, ia))].concat(A(ga, ha).map(C)); }
+function C(ga) {
+if (ga.custo) ga.custo = { mo: g(ga.custo.mo), mat: g(ga.custo.mat), eq: g(ga.custo.eq), total: g(ga.custo.total) };
+return ga;
+}
+function D(ga) {
+var ha = /\(([^)]*)\)/.exec(ga || ""), ia = ha ? ha[1] : "";
+if (/sob consulta/i.test(ia)) return "fabricante " + ia + ", sem preço público; valor = o maior preço de varejo lido da categoria";
+return "peça sem preço público; valor = o maior preço lido na categoria" + (ia ? " (" + ia + ")" : "");
+}
+function E(ga, ha, ia, ja, ka) {
+var la = j("HidPrecoMercado", "./hidprecomercado.js"), ma = h(e(ia.quantidade, 1)), na = d(ga.tipo && ga.tipo.nome), oa = e(ha.Ref_acab_qtd, 0);
+var pa = [{ id: d(ha.Ref_mercado), n: 1, acab: false }];
+if (d(ha.Ref_acab) && oa > 0) pa.push({ id: d(ha.Ref_acab), n: oa, acab: true });
+var qa = pa.map(function (ta) { return la && la.ref ? la.ref(ta.id) : null; });
+if (qa.some(function (ta) { return !ta; })) {
+var ra = { codigo: "", descricao: d(ia.descricao) + " — " + na, unidade: "", unidadeQto: ia.unidade, quantidade: ma, status: "pendente", horas: [], servico: "principal",
+avisos: [la ? "a referência de mercado desta peça não está na tabela: cotar" : "a referência de mercado desta peça não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"] };
+if (!la) ra.faltaMercado = true;
+return [ra];
+}
+var sa = pa.map(function (ta, ua) {
+var va = qa[ua], wa = h(ma * ta.n), xa = ta.acab && ta.n > 1;
+var ya = va.estimativa ? "ESTIMATIVA: " + d(va.nota) : d(va.texto) + (va.nFontes === 1 ? " — 1 fonte, conferir" : "");
+var za = !ta.acab ? "Misturador de embutir, bruto " + d(ha.Codigo) + " (" + na + ") — " + ya
+: (xa ? "Acabamento para registro " + d(va.fabricante) + " " + d(va.modelo) + " " + d(va.codigoFabricante) + ", " + ta.n + " por misturador de embutir — acabamento de referência — troque pela linha escolhida — " + ya
+: "Acabamento do misturador de embutir " + d(ha.Codigo) + " (" + d(va.fabricante) + " " + d(va.modelo) + " " + d(va.codigoFabricante) + ") — " + ya);
+var Aa = g(e(va.valor) * wa), Ba = {}; Object.keys(va).forEach(function (Da) { Ba[Da] = va[Da]; }); Ba.texto = ya;
+var Ca = { codigo: "REF-MERC:" + va.id, descricao: za, unidade: (d(va.unidade) || "UN").toUpperCase(), unidadeQto: ia.unidade, quantidade: wa, status: "ok", horas: [], horasTotal: 0, servico: "principal",
+unitario: g(e(va.valor)), custo: { mo: 0, mat: Aa, eq: 0, total: Aa }, codigoOrigem: "mercado", referenciaMercado: Ba, rotulo: ta.acab ? "Acabamento do misturador" : "Fornecimento do misturador",
+avisos: ["sem composição SINAPI: " + ya + " — " + d(va.criterio)] };
+if (xa) Ca.provisorio = { motivo: "acabamento de referência — troque pela linha escolhida" };
+else if (va.estimativa) Ca.provisorio = { motivo: ya };
+else if (e(va.nFontes, 0) === 1) Ca.provisorio = { motivo: "1 fonte — conferir" };
+return Ca;
+});
+if (d(ha.Mo_composicao)) sa.push(C(z({ id: "principal", rotulo: "Instalação do misturador de embutir", unidade: ia.unidade, quantidade: ma,
+moDe: { codigo: d(ha.Mo_composicao), unidade: "UN", descricao: "misturador monocomando de chuveiro", observacao: "a composição do misturador de chuveiro, a mais próxima: só a mão de obra" } }, ja, ka)));
+return sa;
+}
+function F(ga, ha, ia, ja, ka) {
+if (!ga || !ga.quantitativo) return { linhas: [], resumo: y([], ia), peso: { ok: false, motivo: "família não avaliada", kg: null } };
+var la = ga.quantitativo, ma = [];
+var na = j("BimParam", "./bimparam.js"), oa = ka && na && na.quantidade ? na.quantidade(ka, "quantidade") : null;
+if (oa) {
+var pa = ka.porId && ka.porId.RA_FAM_UNIDADE ? ka.porId.RA_FAM_UNIDADE.valor : la.unidade, qa = {};
+Object.keys(la).forEach(function (Ua) { qa[Ua] = la[Ua]; });
+qa.quantidade = oa.valorOrc != null ? oa.valorOrc : oa.valor; qa.unidade = pa; qa.param = oa.def.id; la = qa;
+}
+var ra = {}, sa = [];
+f(ja).forEach(function (Ua) {
+var Va = /^servico:(.+)$/.exec(d(Ua.medida));
+if (Va) ra[Va[1].toLowerCase()] = Ua; else sa.push(Ua);
+});
+if (la.ambientacao === true && !f(ja).length) return { linhas: [], resumo: y([], ia), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
+function ta(Ua) { return f(Ua).length > 0 && f(ja).some(function (Va) { return f(Ua).indexOf(d(Va.codigo)) >= 0 && e(Va.fator, 1) > 0 && ua(Va.codigo); }); }
+function ua(Ua) { return t({ id: "eq", codigo: d(Ua), unidade: la.unidade, quantidade: 1 }, ha, ia).status === "ok"; }
+var va = ta(la.equivale);
+ma.push(t({ id: "principal", codigo: va ? "" : la.codigo, unidade: la.unidade, quantidade: la.quantidade, descricao: la.descricao, rotulo: "Quantitativo da família" }, ha, ia));
+ma[0].codigoOrigem = la.codigoOrigem || "";
+if (la.param) ma[0].param = la.param;
+var wa = ga.valores || {}, xa = e(wa.Preco_unitario, 0);
+if (ma[0].status === "sem-codigo" && xa > 0 && d(wa.Fonte_preco) && d(wa.Peca_catalogo) && k(la.unidade) === "un") {
+var ya = d(wa.Peca_catalogo), za = h(e(la.quantidade, 1)), Aa = g(xa * za);
+var Ba = d(wa.Fonte_preco).replace(/\s*-?\s*DUVIDAS[-A-Z_]*/gi, "").trim();
+var Ca = Ba + (d(wa.Data_preco) && Ba.indexOf(d(wa.Data_preco)) < 0 ? " (" + d(wa.Data_preco) + ")" : "");
+var Da = wa.Preco_provisorio === true || /^\s*provis/i.test(d(wa.Fonte_preco));
+var Ea = Da ? (d(wa.Motivo_preco) || D(d(wa.Fonte_preco))) : "";
+var Fa = { id: "MOB:" + ya, valor: xa, unidade: "un", texto: Ca, data: d(wa.Data_preco), criterio: "preço público da peça (fornecimento, sem montagem e sem frete)", url: d(wa.Url_ficha) };
+if (Da) { Fa.provisorio = true; Fa.motivo = Ea; }
+ma[0] = { codigo: "REF-MERC:" + Fa.id, descricao: d(la.descricao) + " — " + d(ga.tipo && ga.tipo.nome) + (Da ? " — PREÇO PROVISÓRIO, cotar com o fornecedor (" + Ea + (d(wa.Data_preco) ? "; " + d(wa.Data_preco) : "") + ")" : " — preço: " + Ca),
+unidade: "UN", unidadeQto: la.unidade, quantidade: za, status: "ok", horas: [], horasTotal: 0, servico: "principal",
+unitario: g(xa), custo: { mo: 0, mat: Aa, eq: 0, total: Aa }, codigoOrigem: "mercado", referenciaMercado: Fa, rotulo: "Fornecimento da peça",
+avisos: [(Da ? "PREÇO PROVISÓRIO — cotar com o fornecedor (" + Ea + "): " : "peça de varejo sem composição: ") + Ca] };
+if (Da) ma[0].provisorio = { motivo: Ea };
+if (/^INC-EXT-/.test(ya)) B({ id: "montagem", quantidade: za, unidade: "un", rotulo: "Montagem do extintor (suporte e fixação na parede)", moDe: { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar e 2 buchas com parafuso para o suporte", insumos: ["4350"] } }, ha, ia).forEach(function (Ua) { ma.push(Ua); });
+else if (/^INC-PLACA-/.test(ya)) {
+var Ga = g(e(wa.Ref_fixacao_valor, 0)), Ha = d(wa.Ref_fixacao_fonte);
+if (Ga > 0 && Ha) {
+var Ia = g(Math.max(0, Ga - xa)) * za, Ja = g(Ia);
+var Ka = { codigo: "REF-MERC:" + d(wa.Ref_fixacao_cod), descricao: "Fixação da placa — referência " + Ha + " (R$ " + String(Ga).replace(".", ",") + " por unidade, inclusive fixação)" + (Ja > 0 ? ": diferencial sobre o preço da peça" : ": já coberta pelo preço da peça (R$ " + String(xa).replace(".", ",") + " ≥ referência)"),
+unidade: "UN", unidadeQto: "un", quantidade: za, status: "ok", horas: [], horasTotal: 0, servico: "montagem", rotulo: "Fixação da placa", unitario: g(Ja / (za || 1)), custo: { mo: 0, mat: Ja, eq: 0, total: Ja },
+codigoOrigem: "mercado", provisorio: { motivo: "fixação pela referência SETOP-MG (sem composição SINAPI de fixação de placa de emergência)" }, avisos: ["PROVISÓRIO: " + Ha + " — a SINAPI 06/2026 não tem composição de fixação de placa de emergência"] };
+ma.push(Ka);
+} else ma.push({ codigo: "", descricao: "Fixação da placa de sinalização de emergência (" + d(ga.tipo && ga.tipo.nome) + ")", unidade: "", unidadeQto: "un", quantidade: za, status: "pendente", horas: [], servico: "montagem", rotulo: "Fixação da placa", avisos: ["sem referência de fixação no catálogo deste tipo de placa: cotar"] });
+}
+}
+f(ga.servicos).forEach(function (Ua) {
+var Va = ra[String(Ua.id).toLowerCase()], Wa = Va ? d(Va.codigo) : d(Ua.codigo);
+if (Va) delete ra[String(Ua.id).toLowerCase()];
+if (!Wa) {
+if (Ua.falta && Ua.quantidade > 0 && !va) ma.push({ codigo: "", descricao: Ua.descricao, unidade: "", unidadeQto: Ua.unidade, quantidade: Ua.quantidade, status: "pendente", horas: [], servico: Ua.id, rotulo: Ua.descricao, avisos: [Ua.falta] });
+return;
+}
+if (!Va && (va || ta(Ua.equivale))) return;
+if (Ua.alternativa === true && !Va && !(Ua.quantidade > 0)) return;
+var Xa = t({ id: Ua.id, codigo: Wa, unidade: Ua.unidade, quantidade: Ua.quantidade * (Va ? e(Va.fator, 1) : 1), descricao: Ua.descricao, rotulo: Ua.descricao }, ha, ia);
+Xa.codigoOrigem = Va ? "instancia" : Ua.codigoOrigem; Xa.medida = "servico:" + Ua.id; ma.push(Xa);
+});
+Object.keys(ra).forEach(function (Ua) {
+var Va = t({ id: "inst-" + Ua, codigo: ra[Ua].codigo, unidade: "", quantidade: 0 }, null, ia);
+Va.status = "unidade"; Va.avisos = ["a família não tem mais o serviço \"" + Ua + "\""]; ma.push(Va);
+});
+sa.forEach(function (Ua, Va) {
+if (Ua.medida === "un") {
+var Wa = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: "un", quantidade: e(Ua.fator, 1), rotulo: Ua.rotulo || "Peça (contagem)" }, ha, ia);
+Wa.codigoOrigem = "instancia"; Wa.medida = "un"; Wa.fator = e(Ua.fator, 1); ma.push(Wa); return;
+}
+if (Ua.medida !== "quantidade") {
+var Xa = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: "", quantidade: 0 }, null, ia);
+Xa.status = "unidade"; Xa.avisos = ["família colocada só aceita a medida \"quantidade da família\" ou um serviço dela"]; ma.push(Xa); return;
+}
+var Ya = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: la.unidade, quantidade: la.quantidade * e(Ua.fator, 1), rotulo: Ua.rotulo || "Camada da peça" }, ha, ia);
+Ya.codigoOrigem = "instancia"; Ya.medida = "quantidade"; Ya.fator = e(Ua.fator, 1); if (la.param) Ya.param = la.param; ma.push(Ya);
+});
+if (la.porServicos && ma[0] && ma[0].status === "sem-codigo" && ma.slice(1).some(function (Ua) { return Ua.status === "ok"; })) ma.shift();
+else if (ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && f(ja).length &&
+ma.slice(1).some(function (Ua) { return Ua.status === "ok" && Ua.codigoOrigem === "instancia"; })) ma.shift();
+if (ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && d(wa.Ref_mercado) && k(la.unidade) === "un")
+ma = E(ga, wa, la, ha, ia).concat(ma.slice(1));
+var La = ma.slice(1).some(function (Ua) { return Ua.status === "fora-escopo"; });
+var Ma = j("FamiliaCusto", "./familiacusto.js"), Na = Ma && !va && ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && !la.ambientacao && !La ? Ma.linha(ga.famId, ga.tipo && ga.tipo.id) : null, Oa = "";
+if (Na && Na.tipo === "incluso") { Oa = Na.motivo; ma.shift(); }
+else if (Na) {
+var Pa = la.param, Qa = t({ id: "principal", codigo: Na.codigo, unidade: la.unidade, quantidade: la.quantidade, descricao: la.descricao, rotulo: "Custo do tipo da família" }, ha, ia);
+Qa.codigoOrigem = "familia-custo"; if (Pa) Qa.param = Pa;
+var Ra = Na.tipo === "propria" && Qa.status === "ok" ? ha.obter(Na.codigo) : null;
+if (Ra && Ra.provisorio) Qa.provisorio = { motivo: Ra.provisorio };
+if (Ra && Ra.observacao) Qa.avisos.push(Ra.observacao);
+ma[0] = Qa;
+}
+var Sa = Ma && !va && !La && ma[0] && ma[0].status === "ok" && (wa.Ferragem || wa.Olho_magico) ? j("FerragemPorta", "./ferragemporta.js") : null;
+if (Sa && Sa.itens) Ma.daFerragem(Sa.itens(ga.famId, wa)).forEach(function (Ua) {
+var Va = t({ id: "ferragem", codigo: Ua.codigo, unidade: "un", quantidade: Ua.quantidade * (la.unidade && k(la.unidade) === "un" ? e(la.quantidade) || 1 : 1), descricao: "", rotulo: "Ferragem escolhida na porta" }, ha, ia), Wa = Va.status === "ok" ? ha.obter(Ua.codigo) : null;
+Va.codigoOrigem = "familia-custo"; if (Wa && Wa.provisorio) Va.provisorio = { motivo: Wa.provisorio }; if (Wa && Wa.observacao) Va.avisos.push(Wa.observacao);
+ma.push(Va);
+});
+ma.forEach(C);
+var Ta = { linhas: ma, resumo: y(ma, ia), peso: w(ga.solidos) };
+if (va) Ta.pecaDaInstancia = true;
+if (Oa) Ta.incluso = Oa;
+return Ta;
+}
+function G(ga, ha, ia, ja) {
+var ka = j("Marmoraria", "./marmoraria.js"), la = j("MarmPrecos", "./marmprecos.js");
+if (!ka || !la || !ia || !ia.tabela || !ka.ehMarmoraria(ga.famId) || !ha || !ha.valores) return null;
+var ma; try { ma = ka.montar(ha.valores, { ambiente: /cozinha/.test(ga.famId) ? "cozinha" : "banheiro" }); } catch (sa) { return null; }
+var na = la.orcar([{ rotulo: String(ga.id), id: ga.id, def: ma }], ia.tabela, { km: ia.km }), oa = na.bancadas[0], pa = [];
+f(oa && oa.itens).forEach(function (sa) {
+var ta = sa.quantidadeCobrada != null ? sa.quantidadeCobrada : sa.quantidade, ua = sa.unidade, va = !sa.pendente && sa.total != null;
+pa.push({ codigo: "MARM:" + sa.chave, descricao: "Marmoraria — " + sa.descricao + (sa.obs ? " (" + sa.obs + ")" : ""), unidade: ua, unidadeQto: ua, quantidade: h(ta),
+status: va ? "ok" : "pendente", custo: va ? { mo: 0, mat: g(sa.total), eq: 0, total: g(sa.total) } : null, unitario: va ? { mo: 0, mat: sa.unitario, eq: 0, total: sa.unitario } : null,
+horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: va ? f(na.avisos).filter(function (wa) { return /^pedra:/.test(sa.chave); }) : ["preencha o preço na Tabela de preços da marmoraria"], servico: sa.chave, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+});
+var qa = { perdaModo: 1, perdaPct: 1, instalacaoModo: 1, instalacaoValor: 1 };
+function ra(sa, ta, ua) {
+pa.push({ codigo: sa, descricao: "Marmoraria — " + ta, unidade: "un", unidadeQto: "un", quantidade: 0, status: "pendente", custo: null, unitario: null,
+horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [ua], servico: sa, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+}
+f(na.pendencias).forEach(function (sa) { if (sa.chave === "_param" && qa[sa.campo]) ra("MARM:_param:" + sa.campo, sa.texto, sa.texto); });
+f(na.naoIncluso).forEach(function (sa) { if (sa !== "Frete") ra("MARM:fora:" + sa, sa + " — não fornecido pela marmoraria (tabela)", "orçar à parte: a tabela da marmoraria marca \"não fornecemos\""); });
+return { linhas: pa, resumo: y(pa, ja), peso: w(ha.solidos), rotulo: "bancada " + ga.id };
 }
 var H = { parede: "parede", laje: "laje", pilar: "pilar", viga: "viga", escada: "escada", guarda: "guarda", cobertura: "cobertura", rampa: "rampa", forro: "forro", ambiente: "ambiente" };
 var I = { topossolido: "topossolido", subregiao: "subregiao", plataforma: "plataforma", divisa: "divisa", compTerreno: "componente_terreno" };
 var J = { topossolido: "topos", subregiao: "subregioes", plataforma: "plataformas", divisa: "divisas", componente_terreno: "componentes" };
-Object.keys(I).forEach(function (fa) { H[fa] = I[fa]; });
+Object.keys(I).forEach(function (ga) { H[ga] = I[ga]; });
 H.telhado = "telhado"; H.borda = "borda"; H.fundacao = "fundacao";
 var K = { cobertura: 1, guarda: 1, forro: 1, ambiente: 1, topossolido: 1, subregiao: 1, plataforma: 1, divisa: 1, componente_terreno: 1, telhado: 1, borda: 1 };
 var L = ["area", "areaBruta", "volume", "comprimento", "areaForma", "areaProjecao", "un", "kgPorM3", "areaFora", "areaDentro", "massa", "corte", "aterro", "areaEspelho", "comprimentoCorrimao",
 "espigao", "rincao", "beiral", "empena", "acoKg", "contraventoKg", "calcoKg", "contrarrufoM", "escavacao", "reaterro", "lastro", "lastroArea", "aco", "estacas", "volumeEstacas", "acoEstacas"];
-function M(fa) { if (!fa || fa.tipo === "volume") return null; return fa.planos ? "cobertura" : (H[fa.tipo] || null); }
-function N(fa, ga, ha) {
-var ia = j("BimParam", "./bimparam.js"), ja = ha || M(fa);
-if (!ia || !ia.resolver || !ja || !fa) return null;
-var ka = fa;
-if (fa.id == null) { ka = {}; Object.keys(fa).forEach(function (pa) { ka[pa] = fa[pa]; }); ka.id = "peca"; }
-if (J[ja]) {
-var la = { caixas: [], coberturas: [], familias: [], terreno: { topos: [], subregioes: [], plataformas: [], divisas: [], componentes: [] } };
-la.terreno[J[ja]].push(ka);
-return ia.resolver(la, {}).porId[String(ka.id)] || null;
+function M(ga) { if (!ga || ga.tipo === "volume") return null; return ga.planos ? "cobertura" : (H[ga.tipo] || null); }
+function N(ga, ha, ia) {
+var ja = j("BimParam", "./bimparam.js"), ka = ia || M(ga);
+if (!ja || !ja.resolver || !ka || !ga) return null;
+var la = ga;
+if (ga.id == null) { la = {}; Object.keys(ga).forEach(function (qa) { la[qa] = ga[qa]; }); la.id = "peca"; }
+if (J[ka]) {
+var ma = { caixas: [], coberturas: [], familias: [], terreno: { topos: [], subregioes: [], plataformas: [], divisas: [], componentes: [] } };
+ma.terreno[J[ka]].push(la);
+return ja.resolver(ma, {}).porId[String(la.id)] || null;
 }
-var ma = ja === "cobertura" ? { caixas: [], coberturas: [ka], familias: [] } : (ja === "forro" ? { caixas: [], coberturas: [], familias: [], forros: [ka] }
-: (ja === "ambiente" ? { caixas: [], coberturas: [], familias: [], ambientes: [ka] } : { caixas: [ka], coberturas: [], familias: [] }));
-var na = { telhado: "telhados", borda: "bordas", fundacao: "fundacoes" };
-if (na[ja]) { ma = { caixas: [], coberturas: [], familias: [] }; ma[na[ja]] = [ka]; }
-var oa = {}; oa[String(ka.id)] = e(ga, 0);
-return ia.resolver(ma, { areaVaos: oa }).porId[String(ka.id)] || null;
+var na = ka === "cobertura" ? { caixas: [], coberturas: [la], familias: [] } : (ka === "forro" ? { caixas: [], coberturas: [], familias: [], forros: [la] }
+: (ka === "ambiente" ? { caixas: [], coberturas: [], familias: [], ambientes: [la] } : { caixas: [la], coberturas: [], familias: [] }));
+var oa = { telhado: "telhados", borda: "bordas", fundacao: "fundacoes" };
+if (oa[ka]) { na = { caixas: [], coberturas: [], familias: [] }; na[oa[ka]] = [la]; }
+var pa = {}; pa[String(la.id)] = e(ha, 0);
+return ja.resolver(na, { areaVaos: pa }).porId[String(la.id)] || null;
 }
-function O(fa, ga) {
-var ha = j("BimParam", "./bimparam.js"), ia = H[fa];
-if (!ha || !ha.medidasOrc || !ia) return null;
-var ja = {}; ha.medidasOrc(ia, !!(ga && ga.conjunto)).forEach(function (ka) { ja[ka] = 1; });
-ja.un = 1; if (ja.volume && !K[ia]) ja.kgPorM3 = 1;
-return L.filter(function (ka) { return ja[ka]; });
+function O(ga, ha) {
+var ia = j("BimParam", "./bimparam.js"), ja = H[ga];
+if (!ia || !ia.medidasOrc || !ja) return null;
+var ka = {}; ia.medidasOrc(ja, !!(ha && ha.conjunto)).forEach(function (la) { ka[la] = 1; });
+ka.un = 1; if (ka.volume && !K[ja]) ka.kgPorM3 = 1;
+return L.filter(function (la) { return ka[la]; });
 }
-function P(fa, ga) {
-var ha = j("BimParam", "./bimparam.js"), ia = {};
-ha.medidasOrc(ga, true).forEach(function (ja) { var ka = ha.quantidade(fa, ja); if (ka) ia[ja] = { valor: ka.valorOrc != null ? ka.valorOrc : ka.valor, exato: ka.valor, def: ka.def }; });
-ia.un = { valor: 1, def: null };
-return ia;
+function P(ga, ha) {
+var ia = j("BimParam", "./bimparam.js"), ja = {};
+ia.medidasOrc(ha, true).forEach(function (ka) { var la = ia.quantidade(ga, ka); if (la) ja[ka] = { valor: la.valorOrc != null ? la.valorOrc : la.valor, exato: la.valor, def: la.def }; });
+ja.un = { valor: 1, def: null };
+return ja;
 }
-function Q(fa, ga, ha, ia, ja) {
-var ka = j("BimEdit", "./bimedit.js"), la = [];
-var ma = (ka && ka.MEDIDAS_ORC) || {}, na = M(fa);
-var oa = na ? (ja || N(fa, ga)) : null, pa = null, qa = {};
-if (oa) { pa = P(oa, na); Object.keys(pa).forEach(function (va) { qa[va] = pa[va].valor; }); }
-else if (na) {
-var ra = t({ id: "s0", codigo: "", unidade: "", quantidade: 0 }, null, ia);
-ra.status = "sem-base"; ra.avisos = ["o registro de parâmetros (js/bimparam.js) não carregou: sem ele o orçamento da peça não sai (a quantidade é do registro)"];
-return { linhas: f(fa && fa.servicos).length ? [ra] : [], resumo: y([], ia), peso: { ok: false, motivo: "registro de parâmetros não carregado", kg: null }, medidas: qa };
-} else qa = ka && ka.medidasDe ? ka.medidasDe(fa, ga) : {};
-f(ka && ka.limparServicos ? ka.limparServicos(fa && fa.servicos) : fa && fa.servicos).forEach(function (va, wa) {
-var xa = va.medida, ya = e(va.fator, 1), za = xa === "kgPorM3" ? "volume" : xa, Aa;
-var Ba = pa && pa[za] ? pa[za].def : null;
-var Ca = xa === "kgPorM3" ? ma.kgPorM3 : (Ba ? Ba.un : ma[xa]);
-if (!ma[xa] || qa[za] == null) {
-var Da = t({ id: "s" + wa, codigo: va.codigo, unidade: "", quantidade: 0 }, null, ia);
-Da.status = "unidade"; Da.avisos = ["a medida \"" + xa + "\" não existe para " + (fa && fa.tipo ? fa.tipo : "este elemento")]; Da.medida = xa; la.push(Da); return;
+function Q(ga, ha, ia, ja, ka) {
+var la = j("BimEdit", "./bimedit.js"), ma = [];
+var na = (la && la.MEDIDAS_ORC) || {}, oa = M(ga);
+var pa = oa ? (ka || N(ga, ha)) : null, qa = null, ra = {};
+if (pa) { qa = P(pa, oa); Object.keys(qa).forEach(function (wa) { ra[wa] = qa[wa].valor; }); }
+else if (oa) {
+var sa = t({ id: "s0", codigo: "", unidade: "", quantidade: 0 }, null, ja);
+sa.status = "sem-base"; sa.avisos = ["o registro de parâmetros (js/bimparam.js) não carregou: sem ele o orçamento da peça não sai (a quantidade é do registro)"];
+return { linhas: f(ga && ga.servicos).length ? [sa] : [], resumo: y([], ja), peso: { ok: false, motivo: "registro de parâmetros não carregado", kg: null }, medidas: ra };
+} else ra = la && la.medidasDe ? la.medidasDe(ga, ha) : {};
+f(la && la.limparServicos ? la.limparServicos(ga && ga.servicos) : ga && ga.servicos).forEach(function (wa, xa) {
+var ya = wa.medida, za = e(wa.fator, 1), Aa = ya === "kgPorM3" ? "volume" : ya, Ba;
+var Ca = qa && qa[Aa] ? qa[Aa].def : null;
+var Da = ya === "kgPorM3" ? na.kgPorM3 : (Ca ? Ca.un : na[ya]);
+if (!na[ya] || ra[Aa] == null) {
+var Ea = t({ id: "s" + xa, codigo: wa.codigo, unidade: "", quantidade: 0 }, null, ja);
+Ea.status = "unidade"; Ea.avisos = ["a medida \"" + ya + "\" não existe para " + (ga && ga.tipo ? ga.tipo : "este elemento")]; Ea.medida = ya; ma.push(Ea); return;
 }
-Aa = e(qa[za]) * ya;
-var Ea = t({ id: "s" + wa, codigo: va.codigo, unidade: Ca, quantidade: Aa, rotulo: va.rotulo || "" }, ha, ia);
-Ea.medida = xa; Ea.fator = ya; Ea.codigoOrigem = "elemento";
-if (Ba) { Ea.param = Ba.id; Ea.paramNome = Ba.nome; } else if (oa && xa === "un") Ea.param = "CONTAGEM";
-la.push(C(Ea));
+Ba = e(ra[Aa]) * za;
+var Fa = t({ id: "s" + xa, codigo: wa.codigo, unidade: Da, quantidade: Ba, rotulo: wa.rotulo || "" }, ia, ja);
+Fa.medida = ya; Fa.fator = za; Fa.codigoOrigem = "elemento";
+if (Ca) { Fa.param = Ca.id; Fa.paramNome = Ca.nome; } else if (pa && ya === "un") Fa.param = "CONTAGEM";
+ma.push(C(Fa));
 });
-var sa = ia && typeof ia.classeDe === "function" ? ia.classeDe : null;
-var ta = la[0], ua;
-if (ta && ta.status === "ok") ua = x(qa.volume, ta.descricao, sa ? sa(ta.codigo) : null);
-else ua = { ok: false, motivo: la.length ? "o serviço principal não está orçado" : "sem serviço (dê um código à peça)", kg: null };
-return { linhas: la, resumo: y(la, ia), peso: ua, medidas: qa };
+var ta = ja && typeof ja.classeDe === "function" ? ja.classeDe : null;
+var ua = ma[0], va;
+if (ua && ua.status === "ok") va = x(ra.volume, ua.descricao, ta ? ta(ua.codigo) : null);
+else va = { ok: false, motivo: ma.length ? "o serviço principal não está orçado" : "sem serviço (dê um código à peça)", kg: null };
+return { linhas: ma, resumo: y(ma, ja), peso: va, medidas: ra };
 }
 var R = { area: "Área", comprimento: "Perímetro", volume: "Volume" };
-function S(fa, ga, ha, ia, ja) {
-var ka = j("BimEdit", "./bimedit.js"), la = j("BimAcabamento", "./bimacabamento.js"), ma = j("BimParam", "./bimparam.js"), na = [];
-var oa = (ka && ka.MEDIDAS_AMBIENTE) || { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2" };
-var pa = (ka && ka.MEDIDAS_AMBIENTE_REG) || { area: "m2", comprimento: "m", volume: "m3" };
-var qa = ka && ka.limparServicosAmbiente ? ka.limparServicosAmbiente(fa && fa.servicos) : [];
-var ra = !!(ga && ga.estado === "delimitado") || (!ga && fa && fa.calc && fa.calc.estado === "delimitado"), sa = d(fa && fa.nome) || "Ambiente";
-var ta = null;
-if (qa.some(function (ua) { return pa[ua.medida] && !oa[ua.medida]; })) ta = ja || (fa ? N(fa, 0, "ambiente") : null);
-qa.forEach(function (ua, va) {
-var wa = !!pa[ua.medida] && !oa[ua.medida], xa = wa && ta && ma && ma.quantidade ? ma.quantidade(ta, ua.medida) : null;
-var ya = wa ? (xa ? xa.def.un : pa[ua.medida]) : oa[ua.medida], za = e(ua.fator, 1), Aa = !wa && la ? la.itemDoServico(ua) : null;
-var Ba = (ua.rotulo || (Aa && Aa.rotulo) || (wa ? R[ua.medida] + " do ambiente" : ua.medida)) + " — " + sa, Ca;
-var Da = !!(ga && ga.partesPiso) && ua.medida === "areaPiso" && !(Aa && Aa.id === "contrapiso");
-var Ea = !ra ? null : (wa ? (xa ? (xa.valorOrc != null ? xa.valorOrc : xa.valor) : null) : (ga ? ga[Da ? "areaPisoBase" : ua.medida] : null));
-if (Ea == null) {
-var Fa = !ra ? ((ga && ga.avisos && ga.avisos[0]) || "ambiente sem região fechada: sem quantidade — pendente")
-: (wa && !ma ? "o registro de parâmetros (js/bimparam.js) não carregou: sem ele a medida do ambiente não sai"
-: ua.medida === "pecasPiso" || ua.medida === "pecasParede" ? "sem paginação " + (ua.medida === "pecasPiso" ? "de piso" : "de revestimento") + " aplicada neste ambiente: pagine em Acabamentos › Piso e revestimento — pendente"
-: "a medida \"" + ua.medida + "\" não existe para este ambiente — pendente");
-Ca = { codigo: ua.codigo, descricao: Ba, unidade: "", unidadeQto: ya, quantidade: 0, status: "pendente", horas: [], servico: "a" + va, rotulo: Ba, avisos: [Fa] };
+function S(ga, ha, ia, ja, ka) {
+var la = j("BimEdit", "./bimedit.js"), ma = j("BimAcabamento", "./bimacabamento.js"), na = j("BimParam", "./bimparam.js"), oa = [];
+var pa = (la && la.MEDIDAS_AMBIENTE) || { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2" };
+var qa = (la && la.MEDIDAS_AMBIENTE_REG) || { area: "m2", comprimento: "m", volume: "m3" };
+var ra = la && la.limparServicosAmbiente ? la.limparServicosAmbiente(ga && ga.servicos) : [];
+var sa = !!(ha && ha.estado === "delimitado") || (!ha && ga && ga.calc && ga.calc.estado === "delimitado"), ta = d(ga && ga.nome) || "Ambiente";
+var ua = null;
+if (ra.some(function (va) { return qa[va.medida] && !pa[va.medida]; })) ua = ka || (ga ? N(ga, 0, "ambiente") : null);
+ra.forEach(function (va, wa) {
+var xa = !!qa[va.medida] && !pa[va.medida], ya = xa && ua && na && na.quantidade ? na.quantidade(ua, va.medida) : null;
+var za = xa ? (ya ? ya.def.un : qa[va.medida]) : pa[va.medida], Aa = e(va.fator, 1), Ba = !xa && ma ? ma.itemDoServico(va) : null;
+var Ca = (va.rotulo || (Ba && Ba.rotulo) || (xa ? R[va.medida] + " do ambiente" : va.medida)) + " — " + ta, Da;
+var Ea = !!(ha && ha.partesPiso) && va.medida === "areaPiso" && !(Ba && Ba.id === "contrapiso");
+var Fa = !sa ? null : (xa ? (ya ? (ya.valorOrc != null ? ya.valorOrc : ya.valor) : null) : (ha ? ha[Ea ? "areaPisoBase" : va.medida] : null));
+if (Fa == null) {
+var Ga = !sa ? ((ha && ha.avisos && ha.avisos[0]) || "ambiente sem região fechada: sem quantidade — pendente")
+: (xa && !na ? "o registro de parâmetros (js/bimparam.js) não carregou: sem ele a medida do ambiente não sai"
+: va.medida === "pecasPiso" || va.medida === "pecasParede" ? "sem paginação " + (va.medida === "pecasPiso" ? "de piso" : "de revestimento") + " aplicada neste ambiente: pagine em Acabamentos › Piso e revestimento — pendente"
+: "a medida \"" + va.medida + "\" não existe para este ambiente — pendente");
+Da = { codigo: va.codigo, descricao: Ca, unidade: "", unidadeQto: za, quantidade: 0, status: "pendente", horas: [], servico: "a" + wa, rotulo: Ca, avisos: [Ga] };
 } else {
-Ca = C(t({ id: "a" + va, codigo: ua.codigo, unidade: ya, quantidade: e(Ea) * za, rotulo: Ba }, ha, ia));
-if (xa) { Ca.param = xa.def.id; Ca.paramNome = xa.def.nome; }
-if (Da && !(e(Ea) > 0)) Ca.avisos.push("as partes delimitadas cobrem o piso inteiro (" + sa + "): nada sobrou para este acabamento");
+Da = C(t({ id: "a" + wa, codigo: va.codigo, unidade: za, quantidade: e(Fa) * Aa, rotulo: Ca }, ia, ja));
+if (ya) { Da.param = ya.def.id; Da.paramNome = ya.def.nome; }
+if (Ea && !(e(Fa) > 0)) Da.avisos.push("as partes delimitadas cobrem o piso inteiro (" + ta + "): nada sobrou para este acabamento");
 }
-if (ga && ga.partesPiso && ga.partesPiso.length && ua.medida === "pecasPiso") Ca.avisos.push("a paginação conta o piso inteiro, sem descontar as partes delimitadas (" + sa + "): confira as peças");
-Ca.medida = ua.medida; Ca.fator = za; Ca.codigoOrigem = "ambiente"; if (ua.acab) Ca.acab = ua.acab;
-var Ga = ga && ga.paginacao, Ha = ua.medida === "areaPiso" || ua.medida === "pecasPiso", Ia = ua.medida === "areaParede" || ua.medida === "pecasParede";
-if (Ga && (Aa ? Aa.id !== "contrapiso" : true) && (Ha || Ia)) {
-if (Ha && Ga.piso) Ca.paginacao = { pecas: Ga.piso.pecas, perdaPct: Ga.piso.perdaPct, reservaPct: Ga.piso.reservaPct, cortadas: Ga.piso.cortadas, peca: Ga.piso.peca, m2Compra: Ga.piso.m2Compra, estado: Ga.piso.estado };
-if (Ia && Ga.paredes.length) Ca.paginacao = { pecas: Ga.pecasParede, faces: Ga.paredes.length, peca: Ga.paredes.map(function (Ja) { return Ja.peca; }).filter(function (Ja, Ka, La) { return La.indexOf(Ja) === Ka; }).join(", "), estado: Ga.paredes.every(function (Ja) { return Ja.estado === "ok"; }) ? "ok" : "desatualizada" };
-(Ha ? [Ga.piso && Ga.piso.estado !== "ok" ? "paginação do piso " + (Ga.piso.estado === "desatualizada" ? "desatualizada — repaginar" : "sem contorno") + " (" + sa + "): " + Ga.piso.motivo : null]
-: Ga.paredes.filter(function (Ja) { return Ja.estado !== "ok"; }).map(function (Ja) { return "paginação da parede " + Ja.chave + " " + (Ja.estado === "desatualizada" ? "desatualizada — repaginar" : "sem face") + " (" + sa + "): " + Ja.motivo; }))
-.forEach(function (Ja) { if (Ja && Ca.avisos.indexOf(Ja) < 0) Ca.avisos.push(Ja); });
+if (ha && ha.partesPiso && ha.partesPiso.length && va.medida === "pecasPiso") Da.avisos.push("a paginação conta o piso inteiro, sem descontar as partes delimitadas (" + ta + "): confira as peças");
+Da.medida = va.medida; Da.fator = Aa; Da.codigoOrigem = "ambiente"; if (va.acab) Da.acab = va.acab;
+var Ha = ha && ha.paginacao, Ia = va.medida === "areaPiso" || va.medida === "pecasPiso", Ja = va.medida === "areaParede" || va.medida === "pecasParede";
+if (Ha && (Ba ? Ba.id !== "contrapiso" : true) && (Ia || Ja)) {
+if (Ia && Ha.piso) Da.paginacao = { pecas: Ha.piso.pecas, perdaPct: Ha.piso.perdaPct, reservaPct: Ha.piso.reservaPct, cortadas: Ha.piso.cortadas, peca: Ha.piso.peca, m2Compra: Ha.piso.m2Compra, estado: Ha.piso.estado };
+if (Ja && Ha.paredes.length) Da.paginacao = { pecas: Ha.pecasParede, faces: Ha.paredes.length, peca: Ha.paredes.map(function (Ka) { return Ka.peca; }).filter(function (Ka, La, Ma) { return Ma.indexOf(Ka) === La; }).join(", "), estado: Ha.paredes.every(function (Ka) { return Ka.estado === "ok"; }) ? "ok" : "desatualizada" };
+(Ia ? [Ha.piso && Ha.piso.estado !== "ok" ? "paginação do piso " + (Ha.piso.estado === "desatualizada" ? "desatualizada — repaginar" : "sem contorno") + " (" + ta + "): " + Ha.piso.motivo : null]
+: Ha.paredes.filter(function (Ka) { return Ka.estado !== "ok"; }).map(function (Ka) { return "paginação da parede " + Ka.chave + " " + (Ka.estado === "desatualizada" ? "desatualizada — repaginar" : "sem face") + " (" + ta + "): " + Ka.motivo; }))
+.forEach(function (Ka) { if (Ka && Da.avisos.indexOf(Ka) < 0) Da.avisos.push(Ka); });
 }
-na.push(Ca);
+oa.push(Da);
 });
-f(ga && ga.partesPiso).forEach(function (ua) {
-var va = "Piso (parte: " + ua.material + ") — " + sa, wa = C(t({ id: ua.id, codigo: ua.codigo, unidade: "m2", quantidade: e(ua.area), rotulo: va, descricao: va }, ha, ia));
-wa.servico = "parte:" + ua.id; wa.medida = "areaPiso"; wa.fator = 1; wa.codigoOrigem = "ambiente"; wa.acab = "piso"; wa.parte = ua.id;
-na.push(wa);
+f(ha && ha.partesPiso).forEach(function (va) {
+var wa = "Piso (parte: " + va.material + ") — " + ta, xa = C(t({ id: va.id, codigo: va.codigo, unidade: "m2", quantidade: e(va.area), rotulo: wa, descricao: wa }, ia, ja));
+xa.servico = "parte:" + va.id; xa.medida = "areaPiso"; xa.fator = 1; xa.codigoOrigem = "ambiente"; xa.acab = "piso"; xa.parte = va.id;
+oa.push(xa);
 });
-f(la && la.ACABS).forEach(function (ua) {
-var va = d(fa && fa[ua.campo]); if (!va) return;
-if (qa.some(function (wa) { return wa.acab === ua.id || (!wa.acab && wa.medida === ua.medida); })) return;
-na.push({ codigo: "", descricao: ua.nome + " \"" + va + "\" sem composição", unidade: "", unidadeQto: oa[ua.medida], quantidade: 0, status: "sem-codigo", horas: [], servico: "acab:" + ua.id,
+f(ma && ma.ACABS).forEach(function (va) {
+var wa = d(ga && ga[va.campo]); if (!wa) return;
+if (ra.some(function (xa) { return xa.acab === va.id || (!xa.acab && xa.medida === va.medida); })) return;
+oa.push({ codigo: "", descricao: va.nome + " \"" + wa + "\" sem composição", unidade: "", unidadeQto: pa[va.medida], quantidade: 0, status: "sem-codigo", horas: [], servico: "acab:" + va.id,
 avisos: ["escolha a composição em Propriedades do ambiente › Acabamentos e clique Aplicar por ambiente"] });
 });
-return { linhas: na, resumo: y(na, ia), peso: false, quantidades: ga || null };
+return { linhas: oa, resumo: y(oa, ja), peso: false, quantidades: ha || null };
 }
-function T(fa) {
-var ga = {}, ha = [];
-function ia(ka, la) {
-var ma = la.status === "ok" ? la.codigo + "|" + k(la.unidade) : "~" + la.status + "|" + la.codigo + "|" + la.descricao + "|" + k(la.unidadeQto);
-if (la.bloco) ma = la.bloco + "#" + ma;
-var na = /ESTIMATIVA/.test(d(la.rotulo)) ? d(la.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
-if (na) ma = "est#" + ma;
-var oa = ga[ma];
-if (!oa) {
-oa = ga[ma] = { chave: ma, codigo: la.codigo, descricao: la.descricao, unidade: la.unidade || la.unidadeQto, status: la.status, quantidade: 0, bloco: la.bloco || null,
-custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: la.unitario, horasAcc: {}, elementos: [], avisos: [] };
-ha.push(ma);
+function T(ga) {
+var ha = {}, ia = [];
+function ja(la, ma) {
+var na = ma.status === "ok" ? ma.codigo + "|" + k(ma.unidade) : "~" + ma.status + "|" + ma.codigo + "|" + ma.descricao + "|" + k(ma.unidadeQto);
+if (ma.bloco) na = ma.bloco + "#" + na;
+var oa = /ESTIMATIVA/.test(d(ma.rotulo)) ? d(ma.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
+if (oa) na = "est#" + na;
+var pa = ha[na];
+if (!pa) {
+pa = ha[na] = { chave: na, codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade || ma.unidadeQto, status: ma.status, quantidade: 0, bloco: ma.bloco || null,
+custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: ma.unitario, horasAcc: {}, elementos: [], avisos: [] };
+ia.push(na);
 }
-if (la.provisorio) oa.provisorio = la.provisorio;
-if (la.semPrecoBase) oa.semPrecoBase = true;
-if (na) oa.estimativa = na;
-oa.quantidade += e(la.quantidade);
-if (oa.elementos.indexOf(ka) < 0) oa.elementos.push(ka);
-la.avisos.forEach(function (pa) { if (oa.avisos.indexOf(pa) < 0) oa.avisos.push(pa); });
-if (la.status === "ok") {
-oa.custo.mo += la.custo.mo; oa.custo.mat += la.custo.mat; oa.custo.eq += la.custo.eq; oa.custo.total += la.custo.total;
-la.horas.forEach(function (pa) { var qa = oa.horasAcc[pa.chave] || (oa.horasAcc[pa.chave] = { funcao: pa.funcao, h: 0, direta: 0, via: {} }); qa.h += pa.h; qa.direta += pa.direta; pa.via.forEach(function (ra) { qa.via[ra] = 1; }); });
+if (ma.provisorio) pa.provisorio = ma.provisorio;
+if (ma.semPrecoBase) pa.semPrecoBase = true;
+if (oa) pa.estimativa = oa;
+pa.quantidade += e(ma.quantidade);
+if (pa.elementos.indexOf(la) < 0) pa.elementos.push(la);
+ma.avisos.forEach(function (qa) { if (pa.avisos.indexOf(qa) < 0) pa.avisos.push(qa); });
+if (ma.status === "ok") {
+pa.custo.mo += ma.custo.mo; pa.custo.mat += ma.custo.mat; pa.custo.eq += ma.custo.eq; pa.custo.total += ma.custo.total;
+ma.horas.forEach(function (qa) { var ra = pa.horasAcc[qa.chave] || (pa.horasAcc[qa.chave] = { funcao: qa.funcao, h: 0, direta: 0, via: {} }); ra.h += qa.h; ra.direta += qa.direta; qa.via.forEach(function (sa) { ra.via[sa] = 1; }); });
 }
 }
-function ja() {
-var ka = ha.map(function (la) {
-var ma = ga[la], na = s(ma.horasAcc, fa);
-return { codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade, status: ma.status, quantidade: h(ma.quantidade),
-custo: ma.status === "ok" ? { mo: g(ma.custo.mo), mat: g(ma.custo.mat), eq: g(ma.custo.eq), total: g(ma.custo.total) } : null,
-unitario: ma.unitario, horas: na.horas, horasTotal: na.horasTotal, duracaoDias: na.duracaoDias, funcaoCritica: na.funcaoCritica,
-elementos: ma.elementos, avisos: ma.avisos, bloco: ma.bloco || undefined, provisorio: ma.provisorio || undefined, estimativa: ma.estimativa || undefined,
-semPrecoBase: ma.semPrecoBase || undefined };
+function ka() {
+var la = ia.map(function (ma) {
+var na = ha[ma], oa = s(na.horasAcc, ga);
+return { codigo: na.codigo, descricao: na.descricao, unidade: na.unidade, status: na.status, quantidade: h(na.quantidade),
+custo: na.status === "ok" ? { mo: g(na.custo.mo), mat: g(na.custo.mat), eq: g(na.custo.eq), total: g(na.custo.total) } : null,
+unitario: na.unitario, horas: oa.horas, horasTotal: oa.horasTotal, duracaoDias: oa.duracaoDias, funcaoCritica: oa.funcaoCritica,
+elementos: na.elementos, avisos: na.avisos, bloco: na.bloco || undefined, provisorio: na.provisorio || undefined, estimativa: na.estimativa || undefined,
+semPrecoBase: na.semPrecoBase || undefined };
 });
-ka.forEach(function (la) { if (!la.semPrecoBase) delete la.semPrecoBase; });
-ka.forEach(function (la) { if (!la.provisorio) delete la.provisorio; if (!la.estimativa) delete la.estimativa; });
-ka.forEach(function (la) { if (!la.bloco) delete la.bloco; });
-return ka;
+la.forEach(function (ma) { if (!ma.semPrecoBase) delete ma.semPrecoBase; });
+la.forEach(function (ma) { if (!ma.provisorio) delete ma.provisorio; if (!ma.estimativa) delete ma.estimativa; });
+la.forEach(function (ma) { if (!ma.bloco) delete ma.bloco; });
+return la;
 }
-return { soma: ia, fechar: ja };
+return { soma: ja, fechar: ka };
 }
 var U = [["infra", "Terreno e infraestrutura", "Infraestrutura"], ["fundacao", "Fundação", "Estrutura"], ["estrutura", "Estrutura", "Estrutura"], ["paredes", "Paredes", "Arquitetura"], ["cobertura", "Cobertura", "Arquitetura"],
 ["esquadrias", "Esquadrias e guarda-corpos", "Arquitetura"], ["acabamento", "Revestimentos, pisos, forros, impermeabilização e pintura", "Arquitetura"],
@@ -511,461 +529,492 @@ var U = [["infra", "Terreno e infraestrutura", "Infraestrutura"], ["fundacao", "
 ["industrial", "Fluidos industriais", "Industrial"], ["piscina", "Piscina", "Piscina"], ["mobiliario", "Mobiliário e equipamentos", "Mobiliário"], ["outros", "Outros serviços", "Outros"], ["demolicao", "Demolição (reforma)", "Demolição"]];
 var V = { agua_fria: "hid_af", agua_quente: "hid_aq", esgoto: "hid_es", ventilacao: "hid_es", pluvial: "hid_ap", gas: "gas", incendio: "incendio", industrial: "industrial", piscina: "piscina", ar: "clima", frigorigeno: "clima", dreno: "clima", bandeja: "ele_infra" };
 var W = { parede: "paredes", laje: "estrutura", pilar: "estrutura", viga: "estrutura", escada: "estrutura", rampa: "estrutura", guarda: "esquadrias", forro: "acabamento", fundacao: "fundacao", telhado: "cobertura", borda: "cobertura", cobertura: "cobertura", platibanda: "cobertura" };
-function X(fa) { return fa && fa.cob ? "cobertura" : W[fa && fa.tipo] || "outros"; }
-function Y(fa) {
-if (fa.pecaOrc === "cabo") return "ele_fiacao"; var ga = V[fa.sistema]; if (ga) return ga;
-if (fa.sistema === "eletrica") return !fa.pecaOrc || /^(caixa|passante|rasgo|condulete|conexao)/.test(fa.pecaOrc) ? "ele_infra" : "ele_pontos";
+function X(ga) { return ga && ga.cob ? "cobertura" : W[ga && ga.tipo] || "outros"; }
+function Y(ga) {
+if (ga.pecaOrc === "cabo") return "ele_fiacao"; var ha = V[ga.sistema]; if (ha) return ha;
+if (ga.sistema === "eletrica") return !ga.pecaOrc || /^(caixa|passante|rasgo|condulete|conexao)/.test(ga.pecaOrc) ? "ele_infra" : "ele_pontos";
 return "outros";
 }
-function Z(fa, ga) {
-var ha = d(fa), ia = d(ga);
-if (/^(porta|janela|guarda_corpo)$/.test(ia)) return "esquadrias"; if (/piscina|dry-pump/.test(ha)) return "piscina"; if (/^ra-telhado/.test(ha)) return "cobertura"; if (/^(ra-caixa-dagua|ra-bomb|acs-)/.test(ha)) return "hid_loucas"; if (/^ele-eq-/.test(ha)) return "mobiliario"; if (/^(ra-)?gas-/.test(ha)) return "gas"; if (/^(ra-)?inc-/.test(ha)) return "incendio"; if (/^(ra-)?clim-/.test(ha)) return "clima";
-if (/^ele-/.test(ha) || /^(luminaria|dispositivo_eletrico|equipamento_eletrico)$/.test(ia)) return "ele_pontos"; if (/^hid-/.test(ha) || /^(loucas|aparelho|acessorio_tubo|conexao_tubo)$/.test(ia)) return "hid_loucas";
-if (/^(pilar|viga|laje|escada)$/.test(ia)) return "estrutura"; if (ia === "alvenaria") return "paredes"; if (ia === "piso") return "acabamento"; if (W[ia]) return W[ia]; if (/^(mobiliario|planejado|cozinha|banho|lazer|equipamento)$/.test(ia)) return "mobiliario"; return "outros";
+function Z(ga, ha) {
+var ia = d(ga), ja = d(ha);
+if (/^(porta|janela|guarda_corpo)$/.test(ja)) return "esquadrias"; if (/piscina|dry-pump/.test(ia)) return "piscina"; if (/^ra-telhado/.test(ia)) return "cobertura"; if (/^(ra-caixa-dagua|ra-bomb|acs-)/.test(ia)) return "hid_loucas"; if (/^ele-eq-/.test(ia)) return "mobiliario"; if (/^(ra-)?gas-/.test(ia)) return "gas"; if (/^(ra-)?inc-/.test(ia)) return "incendio"; if (/^(ra-)?clim-/.test(ia)) return "clima";
+if (/^ele-/.test(ia) || /^(luminaria|dispositivo_eletrico|equipamento_eletrico)$/.test(ja)) return "ele_pontos"; if (/^hid-/.test(ia) || /^(loucas|aparelho|acessorio_tubo|conexao_tubo)$/.test(ja)) return "hid_loucas";
+if (/^(pilar|viga|laje|escada)$/.test(ja)) return "estrutura"; if (ja === "alvenaria") return "paredes"; if (ja === "piso") return "acabamento"; if (W[ja]) return W[ja]; if (/^(mobiliario|planejado|cozinha|banho|lazer|equipamento)$/.test(ja)) return "mobiliario"; return "outros";
 }
 var _ = [["infra", /^(PLANTIO|EXECUCAO DE (PASSEIO|PAVIMENTO|ESCORAS)|ASSENTAMENTO DE GUIA|ESCAVACAO|REATERRO|ATERRO)/], ["cobertura", /^(TELHAMENTO|TRAMA DE|RUFO|CALHA|CUMEEIRA|SUBCOBERTURA|FABRICACAO E INSTALACAO DE (TESOURA|ESTRUTURA PONTALETADA))/],
 ["esquadrias", /^(JANELA|PORTA|KIT DE PORTA|GUARDA-CORPO|CORRIMAO|PORTAO|GRADIL)/], ["paredes", /^(ALVENARIA|PAREDE )/],
 ["acabamento", /^(REVESTIMENTO|ACABAMENTO|FORRO|PISO|CONTRAPISO|CHAPISCO|EMBOCO|MASSA UNICA|REBOCO|PINTURA|APLICACAO (MANUAL|MECANICA) DE (FUNDO|PINTURA|MASSA)|FUNDO SELADOR|TEXTURA|IMPERMEABILIZACAO|PROTECAO MECANICA|RODAPE|SOLEIRA|PEITORIL|CHAPIM)/],
-["estrutura", /^(CONCRETAGEM|ARMACAO|MONTAGEM E DESMONTAGEM DE FORMA|FABRICACAO DE FORMA|LASTRO|(VIGA|PILAR|LAJE|ESCADA) )/]];
-function $(fa) {
-var ga = d(fa).toUpperCase(); if (ga.normalize) ga = ga.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-for (var ha = 0; ha < _.length; ha++) if (_[ha][1].test(ga)) return _[ha][0]; return "outros";
+["estrutura", /^(CONCRETAGEM|ARMACAO|MONTAGEM E DESMONTAGEM DE FORMA|FABRICACAO DE FORMA|LASTRO|(VIGA|PILAR|LAJE|ESCADA) |ESTRUTURA METALICA|CHAPAS DE ACO PARA LIGACOES|PARAFUSO ESTRUTURAL|JOGO DE 4 PORCAS|CHUMBADOR DE ACO|GALVANIZACAO A FOGO)/]];
+function $(ga) {
+var ha = d(ga).toUpperCase(); if (ha.normalize) ha = ha.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+for (var ia = 0; ia < _.length; ia++) if (_[ia][1].test(ha)) return _[ia][0]; return "outros";
 }
-function aa(fa, ga) {
-var ha = {}; f(fa && fa.elementos).forEach(function (ia) { f(ia.linhas).forEach(function (ja) { var ka = ja.bloco === "demolicao" ? "demolicao" : ia.etapa || "outros"; if (ka === "outros") ka = $(ja.descricao); (ha[ka] = ha[ka] || T(ga)).soma(ia.id, ja); }); });
-return U.filter(function (ia) { return ha[ia[0]]; }).map(function (ia) {
-var ja = ha[ia[0]].fechar(), ka = { mo: 0, mat: 0, eq: 0, total: 0 }; ja.forEach(function (la) { if (la.status === "ok") Object.keys(ka).forEach(function (ma) { ka[ma] = g(ka[ma] + la.custo[ma]); }); });
-return { id: ia[0], nome: ia[1], disciplina: ia[2], porComposicao: ja, custo: ka };
+function aa(ga, ha) {
+var ia = {}; f(ga && ga.elementos).forEach(function (ja) { f(ja.linhas).forEach(function (ka) { var la = ka.bloco === "demolicao" ? "demolicao" : ja.etapa || "outros"; if (la === "outros") la = $(ka.descricao); (ia[la] = ia[la] || T(ha)).soma(ja.id, ka); }); });
+return U.filter(function (ja) { return ia[ja[0]]; }).map(function (ja) {
+var ka = ia[ja[0]].fechar(), la = { mo: 0, mat: 0, eq: 0, total: 0 }; ka.forEach(function (ma) { if (ma.status === "ok") Object.keys(la).forEach(function (na) { la[na] = g(la[na] + ma.custo[na]); }); });
+return { id: ja[0], nome: ja[1], disciplina: ja[2], porComposicao: ka, custo: la };
 });
 }
-function ba(fa, ga, ha, ia) {
-var ja = j("BimEdit", "./bimedit.js");
-var ka = j("BimOpcoes", "./bimopcoes.js"), la = j("BimFases", "./bimfases.js");
-if (ka && ka.filtrar && fa && fa.opcoes) fa = ka.filtrar(fa, ia && ia.escolhaOpcoes);
-var ma = la && la.paraOrcamento ? la.paraOrcamento(fa, ia) : null, na = fa;
-if (ma) fa = ma.estado;
-var oa = na;
-if (ma && ma.fora && ma.fora.length && Array.isArray(na.familias)) {
-var pa = {};
-ma.fora.forEach(function (ob) { pa[String(ob.id)] = true; });
-oa = {};
-Object.keys(na).forEach(function (ob) { oa[ob] = na[ob]; });
-oa.familias = na.familias.filter(function (ob) { return !ob || ob.id == null || !pa[String(ob.id)]; });
+function ba(ga, ha, ia, ja) { var ka = ca(ga, ha, ia, ja); while (ka.passo()) { } return ka.saida; }
+function ca(ga, ha, ia, ja) {
+var ka = [], la = null, ma = 40;
+function na(Za) { ka.push(Za); }
+function oa(Za, _a, $a) {
+var ab = [];
+for (var bb = 0; bb < Za.length; bb += ma) ab.push((function (cb) { return function () { if (_a) Ha = _a; for (var db = cb; db < Math.min(cb + ma, Za.length); db++) $a(Za[db], db); }; })(bb));
+ka = ab.concat(ka);
 }
-var qa = (ja && ja.vaosDasParedes) ? ja.vaosDasParedes(oa, ga) : {};
-var ra = j("BimParam", "./bimparam.js"), sa = null;
-if (ra && ra.resolver) sa = ra.resolver(oa, { avaliarFam: typeof ga === "function" ? ga : null, categoriaFam: ia && ia.categoriaFam, niveis: ia && ia.niveis });
-function ta(ob) { return sa && sa.porId ? sa.porId[String(ob)] || null : null; }
-var ua = [], va = [], wa = T(ia), xa = 0, ya = 0, za = 0, Aa = "outros";
-function Ba(ob, pb, qb) {
-if (qb && qb.linhas && qb.linhas.some(function (tb) { return tb.status === "fora-escopo"; })) {
-var rb = qb.linhas.filter(function (tb) { return tb.status !== "sem-codigo"; }), sb = rb.some(function (tb) { return tb.status === "ok"; });
-qb = { linhas: rb, resumo: sb ? y(rb, ia) : null, peso: sb ? qb.peso : false };
+function pa() { var Za = ka.shift(); if (Za) Za(); return ka.length > 0; }
+var qa = j("BimEdit", "./bimedit.js");
+var ra = j("BimOpcoes", "./bimopcoes.js"), sa = j("BimFases", "./bimfases.js");
+if (ra && ra.filtrar && ga && ga.opcoes) ga = ra.filtrar(ga, ja && ja.escolhaOpcoes);
+var ta = sa && sa.paraOrcamento ? sa.paraOrcamento(ga, ja) : null, ua = ga;
+if (ta) ga = ta.estado;
+var va = ua;
+if (ta && ta.fora && ta.fora.length && Array.isArray(ua.familias)) {
+var wa = {};
+ta.fora.forEach(function (Za) { wa[String(Za.id)] = true; });
+va = {};
+Object.keys(ua).forEach(function (Za) { va[Za] = ua[Za]; });
+va.familias = ua.familias.filter(function (Za) { return !Za || Za.id == null || !wa[String(Za.id)]; });
 }
-ua.push({ id: ob, etapa: Aa, rotulo: pb, linhas: qb.linhas, resumo: qb.resumo, peso: qb.peso });
-if (qb.peso && qb.peso.ok) { xa += qb.peso.kg; ya++; } else if (qb.peso !== false) za++;
-qb.linhas.forEach(function (tb) {
-va.push(tb); wa.soma(ob, tb);
+var xa = {};
+na(function () { if (qa && qa.vaosDasParedes) xa = qa.vaosDasParedes(va, ha); });
+var ya = j("BimParam", "./bimparam.js"), za = null;
+na(function () { if (ya && ya.resolver) za = ya.resolver(va, { avaliarFam: typeof ha === "function" ? ha : null, categoriaFam: ja && ja.categoriaFam, niveis: ja && ja.niveis }); });
+function Aa(Za) { return za && za.porId ? za.porId[String(Za)] || null : null; }
+var Ba = [], Ca = [], Da = T(ja), Ea = 0, Fa = 0, Ga = 0, Ha = "outros";
+function Ia(Za, _a, $a) {
+if ($a && $a.linhas && $a.linhas.some(function (cb) { return cb.status === "fora-escopo"; })) {
+var ab = $a.linhas.filter(function (cb) { return cb.status !== "sem-codigo"; }), bb = ab.some(function (cb) { return cb.status === "ok"; });
+$a = { linhas: ab, resumo: bb ? y(ab, ja) : null, peso: bb ? $a.peso : false };
+}
+Ba.push({ id: Za, etapa: Ha, rotulo: _a, linhas: $a.linhas, resumo: $a.resumo, peso: $a.peso });
+if ($a.peso && $a.peso.ok) { Ea += $a.peso.kg; Fa++; } else if ($a.peso !== false) Ga++;
+$a.linhas.forEach(function (cb) {
+Ca.push(cb); Da.soma(Za, cb);
 });
 }
-var Ca = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rampa: "Rampa", telhado: "Telhado", borda: "Borda do telhado", fundacao: "Fundação" };
-function Da(ob, pb) {
-var qb = (Ca[pb] || "Cobertura") + " sem composição";
-return { linhas: [{ codigo: "", descricao: qb, unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["dê uma composição à peça em Propriedades › Orçamento"], horas: [], servico: "principal" }],
-resumo: null, peso: pb === "forro" ? false : { ok: false, kg: null, motivo: "sem serviço (dê um código à peça)" } };
+var Ja = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rampa: "Rampa", telhado: "Telhado", borda: "Borda do telhado", fundacao: "Fundação" };
+function Ka(Za, _a) {
+var $a = (Ja[_a] || "Cobertura") + " sem composição";
+return { linhas: [{ codigo: "", descricao: $a, unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["dê uma composição à peça em Propriedades › Orçamento"], horas: [], servico: "principal" }],
+resumo: null, peso: _a === "forro" ? false : { ok: false, kg: null, motivo: "sem serviço (dê um código à peça)" } };
 }
-var Ea = {}; f(fa && fa.telhados).forEach(function (ob) { if (ob && ob.id != null && f(ob.servicos).length) Ea[String(ob.id)] = 1; });
-f(fa && fa.caixas).forEach(function (ob) {
-if (!f(ob.servicos).length && ob.cob && ob.cob.telhado != null && Ea[String(ob.cob.telhado)]) return;
-Aa = X(ob);
-if (!f(ob.servicos).length) { Ba(ob.id, (ob.tipo || "elemento") + " " + ob.id, Da(ob, ob.tipo)); return; }
-Ba(ob.id, (ob.tipo || "elemento") + " " + ob.id, Q(ob, qa[ob.id] ? qa[ob.id].areaVaos : 0, ha, ia, ta(ob.id)));
+var La = {}; f(ga && ga.telhados).forEach(function (Za) { if (Za && Za.id != null && f(Za.servicos).length) La[String(Za.id)] = 1; });
+na(function () { oa(f(ga && ga.caixas), null, function (Za) {
+if (!f(Za.servicos).length && Za.cob && Za.cob.telhado != null && La[String(Za.cob.telhado)]) return;
+Ha = X(Za);
+if (!f(Za.servicos).length) { Ia(Za.id, (Za.tipo || "elemento") + " " + Za.id, Ka(Za, Za.tipo)); return; }
+Ia(Za.id, (Za.tipo || "elemento") + " " + Za.id, Q(Za, xa[Za.id] ? xa[Za.id].areaVaos : 0, ia, ja, Aa(Za.id)));
+}); });
+var Ma = j("BimPintar", "./bimpintar.js");
+var Na = {};
+function Oa(Za) {
+if (Na.hasOwnProperty(Za)) return Na[Za];
+var _a = j("SinapiMapa", "./sinapimapa.js"), $a = null;
+if (_a && _a.porClasse && _a.porClasse[Za] && ia && typeof ia.obter === "function") {
+_a.porClasse[Za].forEach(function (ab) {
+var bb = ia.obter(ab); if (!bb || !l(bb.unidade, "m2")) return;
+var cb = e(bb.custoUnitario, e(bb.custoMO) + e(bb.custoMAT) + e(bb.custoEQ));
+if (cb > 0 && (!$a || cb > $a.cu)) $a = { codigo: ab, cu: cb };
 });
-Aa = "acabamento";
-var Fa = j("BimPintar", "./bimpintar.js");
-var Ga = {};
-function Ha(ob) {
-if (Ga.hasOwnProperty(ob)) return Ga[ob];
-var pb = j("SinapiMapa", "./sinapimapa.js"), qb = null;
-if (pb && pb.porClasse && pb.porClasse[ob] && ha && typeof ha.obter === "function") {
-pb.porClasse[ob].forEach(function (rb) {
-var sb = ha.obter(rb); if (!sb || !l(sb.unidade, "m2")) return;
-var tb = e(sb.custoUnitario, e(sb.custoMO) + e(sb.custoMAT) + e(sb.custoEQ));
-if (tb > 0 && (!qb || tb > qb.cu)) qb = { codigo: rb, cu: tb };
-});
 }
-return (Ga[ob] = qb);
+return (Na[Za] = $a);
 }
-if (Fa && Fa.servicosOrc) Fa.servicosOrc(fa, qa).forEach(function (ob) {
-var pb, qb = !ob.codigo && ob.aOrcar ? Ha(ob.servicoTipo === "Pintura" ? "pintura_parede" : "revestimento_parede") : null;
-if (qb) {
-pb = C(t({ id: ob.id, codigo: qb.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "pintura-referencia";
-pb.provisorio = { motivo: "PROVISÓRIO — composição de referência " + qb.codigo + " (maior preço público da classe); cotar o material " + ob.material };
-(pb.avisos = pb.avisos || []).push(pb.provisorio.motivo);
+na(function () { Ha = "acabamento"; if (Ma && Ma.servicosOrc) Ma.servicosOrc(ga, xa).forEach(function (Za) {
+var _a, $a = !Za.codigo && Za.aOrcar ? Oa(Za.servicoTipo === "Pintura" ? "pintura_parede" : "revestimento_parede") : null;
+if ($a) {
+_a = C(t({ id: Za.id, codigo: $a.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "pintura-referencia";
+_a.provisorio = { motivo: "PROVISÓRIO — composição de referência " + $a.codigo + " (maior preço público da classe); cotar o material " + Za.material };
+(_a.avisos = _a.avisos || []).push(_a.provisorio.motivo);
 }
-else if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "pintura"; }
-else pb = { codigo: "", descricao: (ob.servicoTipo || "Pintura") + " \"" + ob.material + "\" sem composição", unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "sem-codigo", horas: [], servico: ob.id,
-avisos: [ob.aOrcar ? "a orçar: o sistema ainda não tem composição própria para este acabamento — informe o código na barra de opções do Pintar ou oriente pela regra do orçamento (maior preço público, marcado provisório)"
+else if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "pintura"; }
+else _a = { codigo: "", descricao: (Za.servicoTipo || "Pintura") + " \"" + Za.material + "\" sem composição", unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "sem-codigo", horas: [], servico: Za.id,
+avisos: [Za.aOrcar ? "a orçar: o sistema ainda não tem composição própria para este acabamento — informe o código na barra de opções do Pintar ou oriente pela regra do orçamento (maior preço público, marcado provisório)"
 : "escolha a composição na barra de opções do Pintar (ou pinte de novo a face com o código)"] };
-pb.medida = "pintura"; pb.face = ob.face; pb.regiao = ob.regiao; pb.material = ob.material;
-if (ob.aOrcar) pb.aOrcar = true;
-if (ob.servicoTipo) pb.servicoTipo = ob.servicoTipo;
-if (ob.premissa) { pb.premissa = ob.premissa; (pb.avisos = pb.avisos || []).push("Premissa: " + ob.premissa); }
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
-Aa = "paredes";
-var Ia = j("BimGraute", "./bimgraute.js");
-if (Ia && Ia.servicosOrc) Ia.servicosOrc(fa, qa).forEach(function (ob) {
-var pb;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, descricao: ob.descricao, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = ob.origemCodigo === "projeto" ? "projeto" : "graute"; }
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-pb.medida = ob.medida;
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
-Aa = "cobertura";
-f(fa && fa.coberturas).forEach(function (ob) {
-if (!f(ob.servicos).length) { Ba(ob.id, "cobertura " + ob.id, Da(ob, "cobertura")); return; }
-Ba(ob.id, "cobertura " + ob.id, Q(ob, 0, ha, ia, ta(ob.id)));
-});
-Aa = "acabamento";
-f(fa && fa.forros).forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = "forro " + (d(ob.tipoForro && ob.tipoForro.rotulo) || "") + " " + ob.id;
-if (!f(ob.servicos).length) { Ba(ob.id, pb, Da(ob, "forro")); return; }
-if (ob.ok === false) {
-var qb = "forro sem contorno (" + (f(ob.avisos)[0] || "região não fechada") + "): sem quantidade — pendente";
-Ba(ob.id, pb, { linhas: (ja && ja.limparServicos ? ja.limparServicos(ob.servicos) : []).map(function (sb, tb) {
-return { codigo: sb.codigo, descricao: "Forro " + ob.id, unidade: "", unidadeQto: (ja.MEDIDAS_ORC || {})[sb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + tb, medida: sb.medida, avisos: [qb] };
+_a.medida = "pintura"; _a.face = Za.face; _a.regiao = Za.regiao; _a.material = Za.material;
+if (Za.aOrcar) _a.aOrcar = true;
+if (Za.servicoTipo) _a.servicoTipo = Za.servicoTipo;
+if (Za.premissa) { _a.premissa = Za.premissa; (_a.avisos = _a.avisos || []).push("Premissa: " + Za.premissa); }
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
+}); });
+var Pa = j("BimGraute", "./bimgraute.js");
+na(function () { Ha = "paredes"; if (Pa && Pa.servicosOrc) Pa.servicosOrc(ga, xa).forEach(function (Za) {
+var _a;
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = Za.origemCodigo === "projeto" ? "projeto" : "graute"; }
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+_a.medida = Za.medida;
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
+}); });
+na(function () { Ha = "cobertura";
+f(ga && ga.coberturas).forEach(function (Za) {
+if (!f(Za.servicos).length) { Ia(Za.id, "cobertura " + Za.id, Ka(Za, "cobertura")); return; }
+Ia(Za.id, "cobertura " + Za.id, Q(Za, 0, ia, ja, Aa(Za.id)));
+}); });
+na(function () { Ha = "acabamento";
+f(ga && ga.forros).forEach(function (Za) {
+if (!Za || Za.id == null) return;
+var _a = "forro " + (d(Za.tipoForro && Za.tipoForro.rotulo) || "") + " " + Za.id;
+if (!f(Za.servicos).length) { Ia(Za.id, _a, Ka(Za, "forro")); return; }
+if (Za.ok === false) {
+var $a = "forro sem contorno (" + (f(Za.avisos)[0] || "região não fechada") + "): sem quantidade — pendente";
+Ia(Za.id, _a, { linhas: (qa && qa.limparServicos ? qa.limparServicos(Za.servicos) : []).map(function (bb, cb) {
+return { codigo: bb.codigo, descricao: "Forro " + Za.id, unidade: "", unidadeQto: (qa.MEDIDAS_ORC || {})[bb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + cb, medida: bb.medida, avisos: [$a] };
 }), resumo: null, peso: false });
 return;
 }
-var rb = Q(ob, 0, ha, ia, ta(ob.id)); rb.peso = false;
-Ba(ob.id, pb, rb);
-});
-Aa = "infra";
-var Ja = fa && fa.terreno;
-function Ka(ob, pb) { return (Math.round(ob * Math.pow(10, pb)) / Math.pow(10, pb)).toFixed(pb).replace(".", ","); }
-function La(ob) {
-var pb = [], qb = function (zb) { return f(ob.servicos).some(function (Ab) { return Ab && Ab.medida === zb; }); };
-function rb(zb, Ab, Bb, Cb, Db, Eb) {
-if (!(Cb > 0) || qb(zb)) return;
-var Fb = { codigo: "", descricao: Ab, unidade: "", unidadeQto: Bb, quantidade: h(Cb), status: "pendente", avisos: Db, horas: [], servico: zb, medida: zb };
-if (Eb) Fb.chave = Eb;
-pb.push(Fb);
+var ab = Q(Za, 0, ia, ja, Aa(Za.id)); ab.peso = false;
+Ia(Za.id, _a, ab);
+}); });
+na(function () { Ha = "infra";
+var Za = ga && ga.terreno;
+function _a(pb, qb) { return (Math.round(pb * Math.pow(10, qb)) / Math.pow(10, qb)).toFixed(qb).replace(".", ","); }
+function $a(pb) {
+var qb = [], rb = function (Ab) { return f(pb.servicos).some(function (Bb) { return Bb && Bb.medida === Ab; }); };
+function sb(Ab, Bb, Cb, Db, Eb, Fb) {
+if (!(Db > 0) || rb(Ab)) return;
+var Gb = { codigo: "", descricao: Bb, unidade: "", unidadeQto: Cb, quantidade: h(Db), status: "pendente", avisos: Eb, horas: [], servico: Ab, medida: Ab };
+if (Fb) Gb.chave = Fb;
+qb.push(Gb);
 }
-var sb = "escolha a composição em Propriedades da plataforma › Orçamento (candidatos da base SINAPI carregada) — sem composição, pendente";
-if (ob.areaTalude != null) {
-rb("areaTalude", "Terraplenagem: proteção do talude (área)", "m2", e(ob.areaTalude, 0), ["área de talude medida pela malha (m²); " + sb]);
-rb("areaLimpeza", "Terraplenagem: limpeza do terreno (área dentro do pé do talude)", "m2", e(ob.areaLimpeza, 0), [sb]);
-if (ob.vegetal && e(ob.vegetal.volume, 0) > 0) rb("vegetal", "Terraplenagem: camada vegetal removida (" + Ka(e(ob.vegetal.espessura, 0), 2) + " m de espessura)", "m3", e(ob.vegetal.volume, 0), ["a base SINAPI não tem composição de camada vegetal em m³ (a de limpeza é em m²): sem candidato, pendente"]);
+var tb = "escolha a composição em Propriedades da plataforma › Orçamento (candidatos da base SINAPI carregada) — sem composição, pendente";
+if (pb.areaTalude != null) {
+sb("areaTalude", "Terraplenagem: proteção do talude (área)", "m2", e(pb.areaTalude, 0), ["área de talude medida pela malha (m²); " + tb]);
+sb("areaLimpeza", "Terraplenagem: limpeza do terreno (área dentro do pé do talude)", "m2", e(pb.areaLimpeza, 0), [tb]);
+if (pb.vegetal && e(pb.vegetal.volume, 0) > 0) sb("vegetal", "Terraplenagem: camada vegetal removida (" + _a(e(pb.vegetal.espessura, 0), 2) + " m de espessura)", "m3", e(pb.vegetal.volume, 0), ["a base SINAPI não tem composição de camada vegetal em m³ (a de limpeza é em m²): sem candidato, pendente"]);
 }
-var tb = ob.transporte;
-if (tb && tb.quantidade > 0 && tb.chave) {
-var ub = tb.unidade === "m3" ? "transporteVol" : "transporteMomento", vb = Ka(tb.dmt_m, 2);
-var wb = ["DMT " + vb + " m pelos centros de massa (método declarado no memorial); faixa: " + tb.faixaRotulo + (tb.unidade === "m3" ? "" : "; quantidade = m³ × km (" + Ka(tb.volume, 3) + " m³ × " + Ka(tb.dmt_m / 1000, 4) + " km)"),
-"chave estável: escav_carga_transp, dmt_m = " + vb + ", faixa = " + tb.faixa, sb,
+var ub = pb.transporte;
+if (ub && ub.quantidade > 0 && ub.chave) {
+var vb = ub.unidade === "m3" ? "transporteVol" : "transporteMomento", wb = _a(ub.dmt_m, 2);
+var xb = ["DMT " + wb + " m pelos centros de massa (método declarado no memorial); faixa: " + ub.faixaRotulo + (ub.unidade === "m3" ? "" : "; quantidade = m³ × km (" + _a(ub.volume, 3) + " m³ × " + _a(ub.dmt_m / 1000, 4) + " km)"),
+"chave estável: escav_carga_transp, dmt_m = " + wb + ", faixa = " + ub.faixa, tb,
 "cuidado com a duplicidade: se a composição de escavação do corte já inclui carga e transporte até essa DMT, esta linha não se soma a ela"];
-rb(ub, "Terraplenagem: transporte do corte aos aterros (DMT " + vb + " m)", tb.unidade, tb.quantidade, wb, tb.chave);
+sb(vb, "Terraplenagem: transporte do corte aos aterros (DMT " + wb + " m)", ub.unidade, ub.quantidade, xb, ub.chave);
 }
-if (tb && tb.botaFora > 1e-6) {
-var xb = tb.botaForaDmt_m;
-rb("botaFora", "Terraplenagem: bota-fora (sobra de corte)", "m3", tb.botaFora, [xb == null ? "DMT até o bota-fora NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + Ka(xb, 0) + " m — escolha a composição de transporte dessa faixa", sb]);
+if (ub && ub.botaFora > 1e-6) {
+var yb = ub.botaForaDmt_m;
+sb("botaFora", "Terraplenagem: bota-fora (sobra de corte)", "m3", ub.botaFora, [yb == null ? "DMT até o bota-fora NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + _a(yb, 0) + " m — escolha a composição de transporte dessa faixa", tb]);
 }
-if (tb && tb.emprestimo > 1e-6) {
-var yb = tb.emprestimoDmt_m;
-rb("emprestimo", "Terraplenagem: empréstimo (aterro a complementar de jazida)", "m3", tb.emprestimo, [yb == null ? "DMT até a jazida NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + Ka(yb, 0) + " m — escolha a composição de transporte dessa faixa", sb]);
+if (ub && ub.emprestimo > 1e-6) {
+var zb = ub.emprestimoDmt_m;
+sb("emprestimo", "Terraplenagem: empréstimo (aterro a complementar de jazida)", "m3", ub.emprestimo, [zb == null ? "DMT até a jazida NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + _a(zb, 0) + " m — escolha a composição de transporte dessa faixa", tb]);
 }
-return pb;
+return qb;
 }
-if (Ja) {
-f(Ja.plataformas).forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = "plataforma " + (d(ob.nome) || ob.id);
-if (!f(ob.servicos).length || ob.ok === false) {
-var qb = [];
-[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (sb) {
-var tb = e(ob[sb[0]], 0);
-var ub = ob.ok === false ? "plataforma sem terreno medido embaixo (" + (f(ob.avisos)[0] || "sem topossólido") + "): sem quantidade — pendente"
-: "escolha a composição de " + sb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente";
-if (ob.ok !== false && !(tb > 0)) return;
-qb.push({ codigo: "", descricao: sb[1], unidade: "", unidadeQto: "m3", quantidade: h(tb), status: "pendente", avisos: [ub], horas: [], servico: sb[0], medida: sb[0] });
+if (Za) {
+f(Za.plataformas).forEach(function (pb) {
+if (!pb || pb.id == null) return;
+var qb = "plataforma " + (d(pb.nome) || pb.id);
+if (!f(pb.servicos).length || pb.ok === false) {
+var rb = [];
+[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (tb) {
+var ub = e(pb[tb[0]], 0);
+var vb = pb.ok === false ? "plataforma sem terreno medido embaixo (" + (f(pb.avisos)[0] || "sem topossólido") + "): sem quantidade — pendente"
+: "escolha a composição de " + tb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente";
+if (pb.ok !== false && !(ub > 0)) return;
+rb.push({ codigo: "", descricao: tb[1], unidade: "", unidadeQto: "m3", quantidade: h(ub), status: "pendente", avisos: [vb], horas: [], servico: tb[0], medida: tb[0] });
 });
-if (ob.ok !== false) La(ob).forEach(function (sb) { qb.push(sb); });
-if (qb.length) Ba(ob.id, pb, { linhas: qb, resumo: null, peso: false });
+if (pb.ok !== false) $a(pb).forEach(function (tb) { rb.push(tb); });
+if (rb.length) Ia(pb.id, qb, { linhas: rb, resumo: null, peso: false });
 return;
 }
-var rb = Q(ob, 0, ha, ia, ta(ob.id)); rb.peso = false;
-[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (sb) {
-var tb = e(ob[sb[0]], 0);
-if (!(tb > 0) || f(ob.servicos).some(function (ub) { return ub && ub.medida === sb[0]; })) return;
-rb.linhas.push({ codigo: "", descricao: sb[1], unidade: "", unidadeQto: "m3", quantidade: h(tb), status: "pendente", horas: [], servico: sb[0], medida: sb[0],
-avisos: ["escolha a composição de " + sb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente"] });
+var sb = Q(pb, 0, ia, ja, Aa(pb.id)); sb.peso = false;
+[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (tb) {
+var ub = e(pb[tb[0]], 0);
+if (!(ub > 0) || f(pb.servicos).some(function (vb) { return vb && vb.medida === tb[0]; })) return;
+sb.linhas.push({ codigo: "", descricao: tb[1], unidade: "", unidadeQto: "m3", quantidade: h(ub), status: "pendente", horas: [], servico: tb[0], medida: tb[0],
+avisos: ["escolha a composição de " + tb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente"] });
 });
-La(ob).forEach(function (sb) { rb.linhas.push(sb); });
-Ba(ob.id, pb, rb);
+$a(pb).forEach(function (tb) { sb.linhas.push(tb); });
+Ia(pb.id, qb, sb);
 });
-[].concat(f(Ja.topos), f(Ja.subregioes), f(Ja.divisas), f(Ja.componentes)).forEach(function (ob) {
-if (!ob || ob.id == null || !f(ob.servicos).length) return;
-var pb = Q(ob, 0, ha, ia, ta(ob.id)); pb.peso = false;
-Ba(ob.id, (d(ob.nome) || ob.tipo) + " " + ob.id, pb);
+[].concat(f(Za.topos), f(Za.subregioes), f(Za.divisas), f(Za.componentes)).forEach(function (pb) {
+if (!pb || pb.id == null || !f(pb.servicos).length) return;
+var qb = Q(pb, 0, ia, ja, Aa(pb.id)); qb.peso = false;
+Ia(pb.id, (d(pb.nome) || pb.tipo) + " " + pb.id, qb);
 });
 }
-var Ma = j("InfViaOps", "./infviaops.js"), Na = (fa && fa.infVias) ? fa : (na && na.infVias ? na : null);
-if (Ma && Na) {
-var Oa = [];
+var ab = j("InfViaOps", "./infviaops.js"), bb = (ga && ga.infVias) ? ga : (ua && ua.infVias ? ua : null);
+if (ab && bb) {
+var cb = [];
 try {
-var Pa = (typeof window !== "undefined" && window.Analitico) || null, Qa = Pa && Pa.carregado && Pa._porCodigo ? Object.keys(Pa._porCodigo).map(function (ob) { return Pa._porCodigo[ob]; }) : null;
-Oa = Ma.linhasOrcDe({ infVias: Na.infVias, terreno: fa.terreno || (na && na.terreno) }, Qa);
-} catch (ob) { Oa = []; }
-if (Oa.length) Ba("infvias", "vias (corredores, interseções e famílias)", { linhas: Oa.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var db = (typeof window !== "undefined" && window.Analitico) || null, eb = db && db.carregado && db._porCodigo ? Object.keys(db._porCodigo).map(function (pb) { return db._porCodigo[pb]; }) : null;
+cb = ab.linhasOrcDe({ infVias: bb.infVias, terreno: ga.terreno || (ua && ua.terreno) }, eb);
+} catch (pb) { cb = []; }
+if (cb.length) Ia("infvias", "vias (corredores, interseções e famílias)", { linhas: cb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-var Ra = j("InfCerca", "./infcerca.js"), Sa = (fa && fa.cercas) ? fa.cercas : (na && na.cercas ? na.cercas : null);
-if (Ra && Ra.linhasOrc && Sa && Sa.length) {
-var Ta = [];
+var fb = j("InfCerca", "./infcerca.js"), gb = (ga && ga.cercas) ? ga.cercas : (ua && ua.cercas ? ua.cercas : null);
+if (fb && fb.linhasOrc && gb && gb.length) {
+var hb = [];
 try {
-var Ua = (typeof window !== "undefined" && window.Analitico) || null, Va = Ua && Ua.carregado && Ua._porCodigo ? Object.keys(Ua._porCodigo).map(function (ob) { return Ua._porCodigo[ob]; }) : null;
-Ta = Ra.linhasOrc(Sa, Va);
-} catch (ob) { Ta = []; }
-if (Ta.length) Ba("infcercas", "cercas", { linhas: Ta.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var ib = (typeof window !== "undefined" && window.Analitico) || null, jb = ib && ib.carregado && ib._porCodigo ? Object.keys(ib._porCodigo).map(function (pb) { return ib._porCodigo[pb]; }) : null;
+hb = fb.linhasOrc(gb, jb);
+} catch (pb) { hb = []; }
+if (hb.length) Ia("infcercas", "cercas", { linhas: hb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-var Wa = j("InfBueiro", "./infbueiro.js"), Xa = (fa && fa.bueiros) ? fa.bueiros : (na && na.bueiros ? na.bueiros : null);
-if (Wa && Wa.linhasOrc && Xa && Xa.length) {
-var Ya = [];
+var kb = j("InfBueiro", "./infbueiro.js"), lb = (ga && ga.bueiros) ? ga.bueiros : (ua && ua.bueiros ? ua.bueiros : null);
+if (kb && kb.linhasOrc && lb && lb.length) {
+var mb = [];
 try {
-var Za = (typeof window !== "undefined" && window.Analitico) || null, _a = Za && Za.carregado && Za._porCodigo ? Object.keys(Za._porCodigo).map(function (ob) { return Za._porCodigo[ob]; }) : null;
-Ya = Wa.linhasOrc(Xa, _a);
-} catch (ob) { Ya = []; }
-if (Ya.length) Ba("infbueiros", "bueiros", { linhas: Ya.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var nb = (typeof window !== "undefined" && window.Analitico) || null, ob = nb && nb.carregado && nb._porCodigo ? Object.keys(nb._porCodigo).map(function (pb) { return nb._porCodigo[pb]; }) : null;
+mb = kb.linhasOrc(lb, ob);
+} catch (pb) { mb = []; }
+if (mb.length) Ia("infbueiros", "bueiros", { linhas: mb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-[["InfIlum", "./infilum.js", "infIlum", "infilum"], ["InfSinal", "./infsinal.js", "infSinal", "infsinal"]].forEach(function (ob) {
-var pb = j(ob[0], ob[1]), qb = (fa && fa[ob[2]]) ? fa : (na && na[ob[2]] ? na : null), rb = [];
-if (!pb || !pb.linhasOrcDe || !qb) return;
+[["InfIlum", "./infilum.js", "infIlum", "infilum"], ["InfSinal", "./infsinal.js", "infSinal", "infsinal"]].forEach(function (pb) {
+var qb = j(pb[0], pb[1]), rb = (ga && ga[pb[2]]) ? ga : (ua && ua[pb[2]] ? ua : null), sb = [];
+if (!qb || !qb.linhasOrcDe || !rb) return;
 try {
-var sb = (typeof window !== "undefined" && window.Analitico) || null, tb = sb && sb.carregado && sb._porCodigo ? Object.keys(sb._porCodigo).map(function (ub) { return sb._porCodigo[ub]; }) : null;
-rb = pb.linhasOrcDe(qb, tb);
-} catch (ub) { rb = []; }
-if (rb.length) Ba(ob[3], ob[3] === "infilum" ? "iluminação viária" : "sinalização viária", { linhas: rb.map(function (ub) { ub.horas = []; return ub; }), resumo: null, peso: false });
-});
-[["telhados", "telhado"], ["bordas", "borda"], ["fundacoes", "fundacao"]].forEach(function (ob) {
-f(fa && fa[ob[0]]).forEach(function (pb) {
-if (!pb || pb.id == null) return;
-Aa = W[ob[1]];
-var qb = Ca[ob[1]].toLowerCase() + " " + pb.id;
-if (!f(pb.servicos).length) {
-var rb = Da(pb, ob[1]); if (ob[1] !== "fundacao") rb.peso = false;
-if (ob[1] === "borda" && pb.tipoBorda === "testeira" && pb.ok && e(pb.comprimento, 0) > 0 && f(fa && fa.telhados).some(function (ub) { return ub && String(ub.id) === String(pb.telhado) && ub.conjunto; })) {
-rb.linhas[0].descricao = "Testeira do conjunto (" + String(Math.round(e(pb.alturaEf, 0) * 1000) / 10).replace(".", ",") + " cm de altura) sem composição";
-rb.linhas[0].unidadeQto = "m"; rb.linhas[0].quantidade = e(pb.comprimento, 0); rb.linhas[0].medida = "comprimento";
-rb.linhas[0].avisos = ["FORA do total: não há composição para a testeira (o 100327 é rufo de corte de 33 cm e a testeira tem a altura acima mais as dobras, desenvolvimento não conferido); a quantidade está aqui para o orçamentista compor"];
+var tb = (typeof window !== "undefined" && window.Analitico) || null, ub = tb && tb.carregado && tb._porCodigo ? Object.keys(tb._porCodigo).map(function (vb) { return tb._porCodigo[vb]; }) : null;
+sb = qb.linhasOrcDe(rb, ub);
+} catch (vb) { sb = []; }
+if (sb.length) Ia(pb[3], pb[3] === "infilum" ? "iluminação viária" : "sinalização viária", { linhas: sb.map(function (vb) { vb.horas = []; return vb; }), resumo: null, peso: false });
+}); });
+[["telhados", "telhado"], ["bordas", "borda"], ["fundacoes", "fundacao"]].forEach(function (Za) {
+na(function () { oa(f(ga && ga[Za[0]]), W[Za[1]], function (_a) {
+if (!_a || _a.id == null) return;
+var $a = Ja[Za[1]].toLowerCase() + " " + _a.id;
+if (!f(_a.servicos).length) {
+var ab = Ka(_a, Za[1]); if (Za[1] !== "fundacao") ab.peso = false;
+if (Za[1] === "borda" && _a.tipoBorda === "testeira" && _a.ok && e(_a.comprimento, 0) > 0 && f(ga && ga.telhados).some(function (db) { return db && String(db.id) === String(_a.telhado) && db.conjunto; })) {
+ab.linhas[0].descricao = "Testeira do conjunto (" + String(Math.round(e(_a.alturaEf, 0) * 1000) / 10).replace(".", ",") + " cm de altura) sem composição";
+ab.linhas[0].unidadeQto = "m"; ab.linhas[0].quantidade = e(_a.comprimento, 0); ab.linhas[0].medida = "comprimento";
+ab.linhas[0].avisos = ["FORA do total: não há composição para a testeira (o 100327 é rufo de corte de 33 cm e a testeira tem a altura acima mais as dobras, desenvolvimento não conferido); a quantidade está aqui para o orçamentista compor"];
 }
-Ba(pb.id, qb, rb); return;
+Ia(_a.id, $a, ab); return;
 }
-if (pb.ok === false) {
-var sb = Ca[ob[1]].toLowerCase() + " sem geometria (" + (f(pb.avisos)[0] || "confira as Propriedades") + "): sem quantidade — pendente";
-Ba(pb.id, qb, { linhas: (ja && ja.limparServicos ? ja.limparServicos(pb.servicos) : []).map(function (ub, vb) {
-return { codigo: ub.codigo, descricao: Ca[ob[1]] + " " + pb.id, unidade: "", unidadeQto: (ja.MEDIDAS_ORC || {})[ub.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + vb, medida: ub.medida, avisos: [sb] };
+if (_a.ok === false) {
+var bb = Ja[Za[1]].toLowerCase() + " sem geometria (" + (f(_a.avisos)[0] || "confira as Propriedades") + "): sem quantidade — pendente";
+Ia(_a.id, $a, { linhas: (qa && qa.limparServicos ? qa.limparServicos(_a.servicos) : []).map(function (db, eb) {
+return { codigo: db.codigo, descricao: Ja[Za[1]] + " " + _a.id, unidade: "", unidadeQto: (qa.MEDIDAS_ORC || {})[db.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + eb, medida: db.medida, avisos: [bb] };
 }), resumo: null, peso: false });
 return;
 }
-var tb = Q(pb, 0, ha, ia, ta(pb.id)); if (ob[1] !== "fundacao") tb.peso = false;
-if (ob[1] === "fundacao") tb.linhas.forEach(function (ub) {
-if ((ub.medida === "aco" || ub.medida === "acoEstacas") && ub.status === "unidade") { ub.status = "pendente"; ub.avisos = ["informe a taxa de aço (kg/m³) " + (ub.medida === "aco" ? "da fundação" : "das estacas") + " em Propriedades — sem ela o aço não tem quantidade"]; }
+var cb = Q(_a, 0, ia, ja, Aa(_a.id)); if (Za[1] !== "fundacao") cb.peso = false;
+if (Za[1] === "fundacao") cb.linhas.forEach(function (db) {
+if ((db.medida === "aco" || db.medida === "acoEstacas") && db.status === "unidade") { db.status = "pendente"; db.avisos = ["informe a taxa de aço (kg/m³) " + (db.medida === "aco" ? "da fundação" : "das estacas") + " em Propriedades — sem ela o aço não tem quantidade"]; }
 });
-Ba(pb.id, qb, tb);
+Ia(_a.id, $a, cb);
+}); });
 });
-});
-f(fa && fa.volumes).forEach(function (ob) {
-var pb = "volume " + (ob.categoria || "") + " " + ob.id; Aa = W[ob.categoria] || "outros";
-if (!f(ob.servicos).length) { var qb = Da(ob, "volume"); qb.linhas[0].descricao = "Volume (" + (ob.categoria || "genérico") + ") sem composição"; Ba(ob.id, pb, qb); return; }
-Ba(ob.id, pb, Q(ob, 0, ha, ia));
-});
-var $a = j("BimInst", "./biminst.js");
-f(fa && fa.familias).forEach(function (ob) {
-var pb = typeof ga === "function" ? ga(ob.famId, ob.tipoId, ob.inst) : null;
-if (pb && $a && $a.familiaMep && $a.familiaMep(pb, ob)) return;
-Aa = Z(ob.famId, (pb && pb.categoria) || (ia && (ia.categoriaFam || ia.categoriaFamFases) ? (ia.categoriaFam || ia.categoriaFamFases)(ob.famId) : ""));
-if (!pb) {
-Ba(ob.id, "família " + ob.famId, { linhas: [{ codigo: "", descricao: "família \"" + ob.famId + "\" não está na biblioteca deste aparelho", unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["família não carregada"], horas: [], servico: "principal" }], resumo: null, peso: { ok: false, kg: null, motivo: "família não carregada" } });
+na(function () { oa(f(ga && ga.volumes), null, function (Za) {
+var _a = "volume " + (Za.categoria || "") + " " + Za.id; Ha = W[Za.categoria] || "outros";
+if (!f(Za.servicos).length) { var $a = Ka(Za, "volume"); $a.linhas[0].descricao = "Volume (" + (Za.categoria || "genérico") + ") sem composição"; Ia(Za.id, _a, $a); return; }
+Ia(Za.id, _a, Q(Za, 0, ia, ja));
+}); });
+var Qa = j("BimInst", "./biminst.js");
+na(function () { oa(f(ga && ga.familias), null, function (Za) {
+var _a = typeof ha === "function" ? ha(Za.famId, Za.tipoId, Za.inst) : null;
+if (_a && Qa && Qa.familiaMep && Qa.familiaMep(_a, Za)) return;
+Ha = Z(Za.famId, (_a && _a.categoria) || (ja && (ja.categoriaFam || ja.categoriaFamFases) ? (ja.categoriaFam || ja.categoriaFamFases)(Za.famId) : ""));
+if (!_a) {
+Ia(Za.id, "família " + Za.famId, { linhas: [{ codigo: "", descricao: "família \"" + Za.famId + "\" não está na biblioteca deste aparelho", unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["família não carregada"], horas: [], servico: "principal" }], resumo: null, peso: { ok: false, kg: null, motivo: "família não carregada" } });
 return;
 }
-var qb = ia && ia.marmoraria ? G(ob, pb, ia.marmoraria, ia) : null;
-if (qb) { Ba(ob.id, qb.rotulo, qb); return; }
-Ba(ob.id, (pb.quantitativo && pb.quantitativo.descricao) || ob.famId, F(pb, ha, ia, ob.servicos, ta(ob.id)));
+var $a = ja && ja.marmoraria ? G(Za, _a, ja.marmoraria, ja) : null;
+if ($a) { Ia(Za.id, $a.rotulo, $a); return; }
+Ia(Za.id, (_a.quantitativo && _a.quantitativo.descricao) || Za.famId, F(_a, ia, ja, Za.servicos, Aa(Za.id)));
+}); });
+na(function () { Ha = "acabamento";
+var Za = j("BimAcabamento", "./bimacabamento.js"), _a = f(ga && ga.ambientes);
+if (Za && _a.length) {
+var $a = Za.quantidades(va, { avaliarFam: typeof ha === "function" ? ha : null, vaos: xa, forroDe: ja && ja.forroDe, niveis: ja && ja.niveis });
+_a.forEach(function (ab) {
+if (!ab || ab.id == null) return;
+var bb = S(ab, $a.porId[String(ab.id)], ia, ja, Aa(ab.id));
+if (bb.linhas.length) Ia(ab.id, "ambiente " + (d(ab.nome) || "Ambiente") + (ab.calc && ab.calc.numeroAuto && !ab.numero ? " " + ab.calc.numeroAuto : (ab.numero ? " " + ab.numero : "")), bb);
 });
-Aa = "acabamento";
-var ab = j("BimAcabamento", "./bimacabamento.js"), bb = f(fa && fa.ambientes);
-if (ab && bb.length) {
-var cb = ab.quantidades(oa, { avaliarFam: typeof ga === "function" ? ga : null, vaos: qa, forroDe: ia && ia.forroDe, niveis: ia && ia.niveis });
-bb.forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = S(ob, cb.porId[String(ob.id)], ha, ia, ta(ob.id));
-if (pb.linhas.length) Ba(ob.id, "ambiente " + (d(ob.nome) || "Ambiente") + (ob.calc && ob.calc.numeroAuto && !ob.numero ? " " + ob.calc.numeroAuto : (ob.numero ? " " + ob.numero : "")), pb);
+} });
+var Ra = j("BimInst", "./biminst.js");
+var Sa = { tomada: 1, interruptor: 1, luminaria: 1, quadro: 1, placa: 1, fita_led: 1, driver_led: 1 }, Ta = null, Ua = {};
+var Va = function (Za) {
+var _a = j("FamiliaCusto", "./familiacusto.js"); if (!_a || !Sa[d(Za.pecaOrc)] || Za.referenciaMercado || Za.mercadoSemPrecoId) return null;
+if (Za.codigo) { var $a = ia.obter(d(Za.codigo)); if (!$a || !$a._semPrecoUF) return null; }
+if (!Ta) { Ta = {}; f(ga.familias).forEach(function (eb) { if (eb && eb.id != null) Ta[String(eb.id)] = eb; }); }
+var ab = Ta[String(Za.id)], bb = ab && !f(Aa(ab.id)).some(function (eb) { return eb && d(eb.codigo) === "FORA-ESCOPO"; }) ? _a.linha(ab.famId, ab.tipoId) : null; if (!bb || bb.tipo === "incluso") return null;
+var cb = t({ id: Za.id, codigo: bb.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo }, ia, ja); if (cb.status !== "ok") return null;
+cb.codigoOrigem = "familia-custo"; var db = bb.tipo === "propria" ? ia.obter(bb.codigo) : null;
+if (db && db.provisorio) cb.provisorio = { motivo: db.provisorio };
+if (db && db.observacao) cb.avisos.push(db.observacao);
+if (Za.codigo) cb.avisos.push("a composição SINAPI " + Za.codigo + " é publicada sem o preço do material: no lugar dela entra a composição própria");
+return C(cb);
+};
+na(function () { if (Ra && Ra.servicosOrc && ga && ga.instalacoes) oa(Ra.servicosOrc(ga, ha), null, function (Za) {
+var _a; Ha = Y(Za);
+if (Ua[String(Za.id)] && Sa[d(Za.pecaOrc)]) return;
+var $a = null, ab = Va(Za);
+if (ab) { Ua[String(Za.id)] = 1; Ia(Za.id, Za.rotulo, { linhas: [ab], resumo: null, peso: false }); return; }
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo, semPrecoPendente: !!Za.mercadoSemPrecoId }, ia, ja)); _a.codigoOrigem = "mapa";
+if (Za.moDe) { $a = [_a].concat(B(Za, ia, ja)); (_a.avisos = _a.avisos || []).push(Za.observacao); }
+else if (Za.moFalta) (_a.avisos = _a.avisos || []).push(Za.moFalta);
+else if (/usada como análoga|usada a de esgoto:subcoletor /.test(d(Za.observacao))) (_a.avisos = _a.avisos || []).push(Za.observacao);
+if (_a.semPrecoUF && Za.mercadoSemPreco && e(Za.mercadoSemPreco.valor) > 0) {
+var bb = Za.mercadoSemPreco, cb = h(Za.quantidade), db = g(e(bb.valor) * cb);
+var eb = { codigo: "REF-MERC:" + bb.id, descricao: Za.rotulo + " — material: " + bb.texto, unidade: (bb.unidade || "UN").toUpperCase(), unidadeQto: Za.unidade, quantidade: cb, status: "ok", horas: [], servico: Za.id,
+unitario: g(e(bb.valor)), custo: { mo: 0, mat: db, eq: 0, total: db }, codigoOrigem: "mercado", referenciaMercado: bb,
+avisos: ["a composição SINAPI " + Za.codigo + " não tem preço publicado nesta UF: o material pela " + bb.texto + " — " + bb.criterio + "; a mão de obra pela própria " + Za.codigo + " (analítico)"] };
+eb.provisorio = { motivo: bb.provisorio && bb.motivo ? bb.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
+if (!eb.provisorio && e(bb.nFontes, 0) === 1) eb.provisorio = { motivo: "1 fonte — conferir" };
+$a = [eb, C(z({ id: Za.id, rotulo: Za.rotulo, unidade: Za.unidade, quantidade: Za.quantidade,
+moDe: { codigo: Za.codigo, unidade: _a.unidade, descricao: _a.descricao, observacao: "a própria composição " + Za.codigo + ", sem preço de material nesta UF" } }, ia, ja))];
+}
+else if (_a.semPrecoUF) { _a.faltaMercado = true; _a.avisos.push("a referência de mercado do material (" + Za.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
+else if (Za.referenciaMercado && e(Za.referenciaMercado.valor) > 0) {
+var fb = Za.referenciaMercado, gb = h(Za.quantidade), hb = g(e(fb.valor) * gb);
+_a = { codigo: "REF-MERC:" + fb.id, descricao: Za.rotulo + " — " + fb.texto, unidade: (fb.unidade || "UN").toUpperCase(), unidadeQto: Za.unidade, quantidade: gb, status: "ok", horas: [], servico: Za.id,
+unitario: g(e(fb.valor)), custo: { mo: 0, mat: hb, eq: 0, total: hb }, codigoOrigem: "mercado", referenciaMercado: fb,
+avisos: ["sem composição SINAPI (" + Za.motivo + "): " + fb.texto + " — " + fb.criterio] };
+if (fb.provisorio) _a.provisorio = { motivo: fb.motivo || "provisório — cotar com o fornecedor" };
+if (!_a.provisorio && e(fb.nFontes, 0) === 1) _a.provisorio = { motivo: "1 fonte — conferir" };
+if (Za.moDe) $a = [_a].concat(B(Za, ia, ja)); else if (Za.moFalta) _a.avisos.push(Za.moFalta);
+}
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+if (Za.semPrecoBase) _a.semPrecoBase = true;
+Ia(Za.id, Za.rotulo, { linhas: $a || [_a], resumo: null, peso: false });
+}); });
+var Wa = j("EleCircuitos", "./elecircuitos.js");
+var Xa = j("InstMontagem", "./instmontagem.js");
+var Ya = [];
+na(function () { if (ga && Wa && Wa.servicosOrc) { try { Ya = Wa.servicosOrc(ga, ha) || []; } catch (Za) { Ya = []; } } });
+na(function () { if (ga && Xa) { try { Ya = Ya.concat(Xa.extrasEletrica(ga, ha)); } catch (Za) { } } });
+na(function () {
+oa(Ya, "ele_fiacao", function (Za) {
+var _a;
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "eletrica"; if (Za.observacao) (_a.avisos = _a.avisos || []).push(Za.observacao);
+if (Za.provisorio || /provisório/.test(d(Za.observacao))) _a.provisorio = { motivo: Za.observacao || "provisório — cotar com o fornecedor" }; }
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
 });
-}
-var db = j("BimInst", "./biminst.js");
-if (db && db.servicosOrc && fa && fa.instalacoes) db.servicosOrc(fa, ga).forEach(function (ob) {
-var pb; Aa = Y(ob);
-var qb = null;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, descricao: ob.descricao, rotulo: ob.rotulo, semPrecoPendente: !!ob.mercadoSemPrecoId }, ha, ia)); pb.codigoOrigem = "mapa";
-if (ob.moDe) { qb = [pb].concat(B(ob, ha, ia)); (pb.avisos = pb.avisos || []).push(ob.observacao); }
-else if (ob.moFalta) (pb.avisos = pb.avisos || []).push(ob.moFalta);
-else if (/usada como análoga|usada a de esgoto:subcoletor /.test(d(ob.observacao))) (pb.avisos = pb.avisos || []).push(ob.observacao);
-if (pb.semPrecoUF && ob.mercadoSemPreco && e(ob.mercadoSemPreco.valor) > 0) {
-var rb = ob.mercadoSemPreco, sb = h(ob.quantidade), tb = g(e(rb.valor) * sb);
-var ub = { codigo: "REF-MERC:" + rb.id, descricao: ob.rotulo + " — material: " + rb.texto, unidade: (rb.unidade || "UN").toUpperCase(), unidadeQto: ob.unidade, quantidade: sb, status: "ok", horas: [], servico: ob.id,
-unitario: g(e(rb.valor)), custo: { mo: 0, mat: tb, eq: 0, total: tb }, codigoOrigem: "mercado", referenciaMercado: rb,
-avisos: ["a composição SINAPI " + ob.codigo + " não tem preço publicado nesta UF: o material pela " + rb.texto + " — " + rb.criterio + "; a mão de obra pela própria " + ob.codigo + " (analítico)"] };
-ub.provisorio = { motivo: rb.provisorio && rb.motivo ? rb.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
-if (!ub.provisorio && e(rb.nFontes, 0) === 1) ub.provisorio = { motivo: "1 fonte — conferir" };
-qb = [ub, C(z({ id: ob.id, rotulo: ob.rotulo, unidade: ob.unidade, quantidade: ob.quantidade,
-moDe: { codigo: ob.codigo, unidade: pb.unidade, descricao: pb.descricao, observacao: "a própria composição " + ob.codigo + ", sem preço de material nesta UF" } }, ha, ia))];
-}
-else if (pb.semPrecoUF) { pb.faltaMercado = true; pb.avisos.push("a referência de mercado do material (" + ob.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
-else if (ob.referenciaMercado && e(ob.referenciaMercado.valor) > 0) {
-var vb = ob.referenciaMercado, wb = h(ob.quantidade), xb = g(e(vb.valor) * wb);
-pb = { codigo: "REF-MERC:" + vb.id, descricao: ob.rotulo + " — " + vb.texto, unidade: (vb.unidade || "UN").toUpperCase(), unidadeQto: ob.unidade, quantidade: wb, status: "ok", horas: [], servico: ob.id,
-unitario: g(e(vb.valor)), custo: { mo: 0, mat: xb, eq: 0, total: xb }, codigoOrigem: "mercado", referenciaMercado: vb,
-avisos: ["sem composição SINAPI (" + ob.motivo + "): " + vb.texto + " — " + vb.criterio] };
-if (vb.provisorio) pb.provisorio = { motivo: vb.motivo || "provisório — cotar com o fornecedor" };
-if (!pb.provisorio && e(vb.nFontes, 0) === 1) pb.provisorio = { motivo: "1 fonte — conferir" };
-if (ob.moDe) qb = [pb].concat(B(ob, ha, ia)); else if (ob.moFalta) pb.avisos.push(ob.moFalta);
-}
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-if (ob.semPrecoBase) pb.semPrecoBase = true;
-Ba(ob.id, ob.rotulo, { linhas: qb || [pb], resumo: null, peso: false });
 });
-Aa = "ele_fiacao";
-var eb = j("EleCircuitos", "./elecircuitos.js");
-var fb = j("InstMontagem", "./instmontagem.js");
-if (fa && (eb && eb.servicosOrc || fb)) { var gb = []; try { gb = eb && eb.servicosOrc ? eb.servicosOrc(fa, ga) : []; } catch (ob) { gb = []; }
-if (fb) { try { gb = gb.concat(fb.extrasEletrica(fa, ga)); } catch (ob) { } }
-gb.forEach(function (ob) {
-var pb;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "eletrica"; if (ob.observacao) (pb.avisos = pb.avisos || []).push(ob.observacao);
-if (ob.provisorio || /provisório/.test(d(ob.observacao))) pb.provisorio = { motivo: ob.observacao || "provisório — cotar com o fornecedor" }; }
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
+na(function () { Ha = "ele_fiacao"; if (ta) {
+var Za = ja && (ja.categoriaFamFases || ja.categoriaFam);
+ta.demolir.forEach(function ($a) {
+var ab = sa.servicoDemolicao($a, ta.mapa), bb = ab.rotulo || ("Demolição — " + $a.rotulo), cb, db = null;
+if (ab.codigo && ab.medida !== "un") {
+var eb = $a.origem === "familia" && ya && ya.resolver && Za ? ya.resolver({ caixas: [], coberturas: [], familias: [$a.el] }, { avaliarFam: typeof ha === "function" ? ha : null, categoriaFam: Za }).porId[String($a.id)] : Aa($a.id);
+db = eb && ya && ya.quantidade ? ya.quantidade(eb, ab.medida) : null;
 }
-if (ma) {
-var hb = ia && (ia.categoriaFamFases || ia.categoriaFam);
-ma.demolir.forEach(function (ob) {
-var pb = la.servicoDemolicao(ob, ma.mapa), qb = pb.rotulo || ("Demolição — " + ob.rotulo), rb, sb = null;
-if (pb.codigo && pb.medida !== "un") {
-var tb = ob.origem === "familia" && ra && ra.resolver && hb ? ra.resolver({ caixas: [], coberturas: [], familias: [ob.el] }, { avaliarFam: typeof ga === "function" ? ga : null, categoriaFam: hb }).porId[String(ob.id)] : ta(ob.id);
-sb = tb && ra && ra.quantidade ? ra.quantidade(tb, pb.medida) : null;
-}
-if (!pb.codigo) rb = { codigo: "", descricao: qb + " (" + ob.rotulo + ")", unidade: "", unidadeQto: (ja && ja.MEDIDAS_ORC || {})[pb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao", avisos: [pb.motivo] };
-else if (pb.medida !== "un" && !sb) rb = { codigo: pb.codigo, descricao: qb + " (" + ob.rotulo + ")", unidade: "", unidadeQto: (ja && ja.MEDIDAS_ORC || {})[pb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao",
-avisos: ["a medida \"" + pb.medida + "\" não existe para " + ob.rotulo + " no registro de parâmetros — pendente"] };
+if (!ab.codigo) cb = { codigo: "", descricao: bb + " (" + $a.rotulo + ")", unidade: "", unidadeQto: (qa && qa.MEDIDAS_ORC || {})[ab.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao", avisos: [ab.motivo] };
+else if (ab.medida !== "un" && !db) cb = { codigo: ab.codigo, descricao: bb + " (" + $a.rotulo + ")", unidade: "", unidadeQto: (qa && qa.MEDIDAS_ORC || {})[ab.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao",
+avisos: ["a medida \"" + ab.medida + "\" não existe para " + $a.rotulo + " no registro de parâmetros — pendente"] };
 else {
-rb = C(t({ id: "demolicao", codigo: pb.codigo, unidade: sb ? sb.def.un : "un", quantidade: sb ? (sb.valorOrc != null ? sb.valorOrc : sb.valor) : 1, rotulo: qb }, ha, ia));
-if (sb) { rb.param = sb.def.id; rb.paramNome = sb.def.nome; }
+cb = C(t({ id: "demolicao", codigo: ab.codigo, unidade: db ? db.def.un : "un", quantidade: db ? (db.valorOrc != null ? db.valorOrc : db.valor) : 1, rotulo: bb }, ia, ja));
+if (db) { cb.param = db.def.id; cb.paramNome = db.def.nome; }
 }
-rb.bloco = "demolicao"; rb.medida = pb.medida; rb.codigoOrigem = pb.fonte || "mapa"; rb.fase = ma.fase; rb.statusFase = ob.status;
-Ba(ob.id, qb + " — " + ob.rotulo, { linhas: [rb], resumo: y([rb], ia), peso: false });
+cb.bloco = "demolicao"; cb.medida = ab.medida; cb.codigoOrigem = ab.fonte || "mapa"; cb.fase = ta.fase; cb.statusFase = $a.status;
+Ia($a.id, bb + " — " + $a.rotulo, { linhas: [cb], resumo: y([cb], ja), peso: false });
 });
-var ib = na && na.fases && na.fases.reforma ? j("BimConstruirDemolir", "./bimconstruirdemolir.js") : null;
-if (ib) ib.servicosOrc(na, { avaliarFam: typeof ga === "function" ? ga : null, vaos: qa, forroDe: ia && ia.forroDe, niveis: ia && ia.niveis }).forEach(function (ob) {
-var pb;
-if (ob.codigo) pb = C(t({ id: "demolicao", codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia));
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", horas: [], servico: "demolicao", avisos: [ob.motivo] };
-pb.bloco = "demolicao"; pb.medida = "area"; pb.codigoOrigem = "mapa"; pb.fase = ma.fase; pb.statusFase = "existente";
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: y([pb], ia), peso: false });
+var _a = ua && ua.fases && ua.fases.reforma ? j("BimConstruirDemolir", "./bimconstruirdemolir.js") : null;
+if (_a) _a.servicosOrc(ua, { avaliarFam: typeof ha === "function" ? ha : null, vaos: xa, forroDe: ja && ja.forroDe, niveis: ja && ja.niveis }).forEach(function ($a) {
+var ab;
+if ($a.codigo) ab = C(t({ id: "demolicao", codigo: $a.codigo, unidade: $a.unidade, quantidade: $a.quantidade, rotulo: $a.rotulo }, ia, ja));
+else ab = { codigo: "", descricao: $a.rotulo, unidade: "", unidadeQto: $a.unidade, quantidade: h($a.quantidade), status: "pendente", horas: [], servico: "demolicao", avisos: [$a.motivo] };
+ab.bloco = "demolicao"; ab.medida = "area"; ab.codigoOrigem = "mapa"; ab.fase = ta.fase; ab.statusFase = "existente";
+Ia($a.id, $a.rotulo, { linhas: [ab], resumo: y([ab], ja), peso: false });
 });
-}
-var jb = wa.fechar();
-var kb = jb.filter(function (ob) { return ob.status === "ok"; });
-var lb = y(kb.map(function (ob) { return { status: "ok", custo: ob.custo, duracaoDias: ob.duracaoDias, horas: ob.horas }; }), ia);
-var mb = {
-porComposicao: jb, elementos: ua, resumo: lb,
-peso: { kg: g(xa), comPeso: ya, semPeso: za },
-pendencias: jb.filter(function (ob) { return ob.status !== "ok" && ob.status !== "fora-escopo"; }),
-foraEscopo: jb.filter(function (ob) { return ob.status === "fora-escopo"; }),
-pendenciasPreco: jb.filter(function (ob) { return ob.status === "ok" && ob.provisorio; })
+} });
+na(function () {
+var Za = Da.fechar();
+var _a = Za.filter(function (cb) { return cb.status === "ok"; });
+var $a = y(_a.map(function (cb) { return { status: "ok", custo: cb.custo, duracaoDias: cb.duracaoDias, horas: cb.horas }; }), ja);
+var ab = {
+porComposicao: Za, elementos: Ba, resumo: $a,
+peso: { kg: g(Ea), comPeso: Fa, semPeso: Ga },
+pendencias: Za.filter(function (cb) { return cb.status !== "ok" && cb.status !== "fora-escopo"; }),
+foraEscopo: Za.filter(function (cb) { return cb.status === "fora-escopo"; }),
+pendenciasPreco: Za.filter(function (cb) { return cb.status === "ok" && cb.provisorio; })
 };
-if (ma) {
-var nb = function (ob) { return g(kb.filter(function (pb) { return (pb.bloco || "construcao") === ob; }).reduce(function (pb, qb) { return pb + qb.custo.total; }, 0)); };
-mb.fases = { fase: ma.fase, lista: ma.lista, n: ma.n, avisos: ma.avisos,
-construcao: nb("construcao"), demolicao: nb("demolicao"),
-demolidos: ma.demolir.map(function (ob) { return ob.id; }),
-existentes: ma.existentes.map(function (ob) { return { id: ob.id, rotulo: ob.rotulo }; }),
-fora: ma.fora.map(function (ob) { return { id: ob.id, rotulo: ob.rotulo, status: ob.status }; }) };
+if (ta) {
+var bb = function (cb) { return g(_a.filter(function (db) { return (db.bloco || "construcao") === cb; }).reduce(function (db, eb) { return db + eb.custo.total; }, 0)); };
+ab.fases = { fase: ta.fase, lista: ta.lista, n: ta.n, avisos: ta.avisos,
+construcao: bb("construcao"), demolicao: bb("demolicao"),
+demolidos: ta.demolir.map(function (cb) { return cb.id; }),
+existentes: ta.existentes.map(function (cb) { return { id: cb.id, rotulo: cb.rotulo }; }),
+fora: ta.fora.map(function (cb) { return { id: cb.id, rotulo: cb.rotulo, status: cb.status }; }) };
 }
-if (na && na.opcoesEscolha) mb.opcoes = na.opcoesEscolha;
-return mb;
+if (ua && ua.opcoesEscolha) ab.opcoes = ua.opcoesEscolha;
+la = ab;
+});
+return { passo: pa, get saida() { return la; } };
 }
-function ca(fa, ga, ha) {
-return {
-obter: function (ia) {
-var ja = fa && fa.obter ? fa.obter(ia) : null;
-if (!ja && ha && ha.obter && /^PROP-/i.test(String(ia))) { var ka = ha.obter(ia); if (ka) { var la = {}; Object.keys(ka).forEach(function (ya) { la[ya] = ka[ya]; }); la._precoFonte = "propria"; return la; } }
-if (!ja) {
-var ma = ga && ga.obter ? ga.obter(ia) : null, na = null;
-if (ma && /insumo/i.test(String(ma.tipo || ma.tipoItem || "")) && e(ma.custoUnitario, 0) > 0) na = { descricao: ma.descricao, unidade: ma.unidade, custoUnitario: e(ma.custoUnitario, 0), categoria: ma.categoria, origem: "sintético da UF" };
-else if (fa && fa.insumo) { var oa = fa.insumo(ia); if (oa && e(oa.custoUnitario, 0) > 0) na = { descricao: oa.descricao, unidade: oa.unidade, custoUnitario: e(oa.custoUnitario, 0), categoria: oa.categoria, origem: oa.origemPreco === "SP" ? "analítico (preço de SP atribuído pela CAIXA)" : "analítico" }; }
-if (!na) return null;
-var pa = String(na.categoria || "").toUpperCase(), qa = na.custoUnitario, ra = /M[ÃA]O/.test(pa) ? qa : 0, sa = /EQUIP/.test(pa) ? qa : 0;
-return { codigo: String(ia), descricao: na.descricao, unidade: na.unidade, custoUnitario: qa, custoMO: ra, custoMAT: ra || sa ? 0 : qa, custoEQ: sa, insumos: [], tipoItem: "insumo",
-_precoFonte: "insumo", _precoAviso: "insumo SINAPI " + ia + " (não é composição): só o fornecimento, pelo preço do insumo (" + na.origem + ")" };
+function da(ga, ha, ia) {
+var ja = {
+obter: function (ka) {
+var la = ga && ga.obter ? ga.obter(ka) : null;
+if (!la && ia && ia.obter && /^PROP-/i.test(String(ka))) { var ma = ia.obter(ka); if (ma) { var na = {}; Object.keys(ma).forEach(function (Ca) { na[Ca] = ma[Ca]; }); na._precoFonte = "propria"; return na; } }
+if (!la && /^PROP-/i.test(String(ka))) { var oa = j("FamiliaCusto", "./familiacusto.js"), pa = oa ? oa.compor(ka, ja) : null; if (pa) { pa._precoFonte = "propria"; return pa; } }
+if (!la) {
+var qa = ha && ha.obter ? ha.obter(ka) : null, ra = null;
+if (qa && /insumo/i.test(String(qa.tipo || qa.tipoItem || "")) && e(qa.custoUnitario, 0) > 0) ra = { descricao: qa.descricao, unidade: qa.unidade, custoUnitario: e(qa.custoUnitario, 0), categoria: qa.categoria, origem: "sintético da UF" };
+else if (ga && ga.insumo) { var sa = ga.insumo(ka); if (sa && e(sa.custoUnitario, 0) > 0) ra = { descricao: sa.descricao, unidade: sa.unidade, custoUnitario: e(sa.custoUnitario, 0), categoria: sa.categoria, origem: sa.origemPreco === "SP" ? "analítico (preço de SP atribuído pela CAIXA)" : "analítico" }; }
+if (!ra) return null;
+var ta = String(ra.categoria || "").toUpperCase(), ua = ra.custoUnitario, va = /M[ÃA]O/.test(ta) ? ua : 0, wa = /EQUIP/.test(ta) ? ua : 0;
+return { codigo: String(ka), descricao: ra.descricao, unidade: ra.unidade, custoUnitario: ua, custoMO: va, custoMAT: va || wa ? 0 : ua, custoEQ: wa, insumos: [], tipoItem: "insumo",
+_precoFonte: "insumo", _precoAviso: "insumo SINAPI " + ka + " (não é composição): só o fornecimento, pelo preço do insumo (" + ra.origem + ")" };
 }
-var ta = ga && ga.obter ? ga.obter(ia) : null, ua = ta ? e(ta.custoUnitario, NaN) : NaN;
-if (!ta && ga && typeof ga.obterSemPreco === "function" && ga.obterSemPreco(ia)) {
-var va = {}; Object.keys(ja).forEach(function (ya) { va[ya] = ja[ya]; }); va._semPrecoUF = true; return va;
+var xa = ha && ha.obter ? ha.obter(ka) : null, ya = xa ? e(xa.custoUnitario, NaN) : NaN;
+if (!xa && ha && typeof ha.obterSemPreco === "function" && ha.obterSemPreco(ka)) {
+var za = {}; Object.keys(la).forEach(function (Ca) { za[Ca] = la[Ca]; }); za._semPrecoUF = true; return za;
 }
-if (!ta || !isFinite(ua) || Math.abs(ua - e(ja.custoUnitario)) < 0.005) return ja;
-var wa = e(ja.custoMO) + e(ja.custoMAT) + e(ja.custoEQ), xa = {};
-Object.keys(ja).forEach(function (ya) { xa[ya] = ja[ya]; });
-xa.custoUnitario = ua;
-xa.custoMO = wa > 0 ? ua * e(ja.custoMO) / wa : 0; xa.custoMAT = wa > 0 ? ua * e(ja.custoMAT) / wa : ua; xa.custoEQ = wa > 0 ? ua * e(ja.custoEQ) / wa : 0;
-xa._precoFonte = "sintetica";
-if (Math.abs(ua - e(ja.custoUnitario)) > 0.005 * Math.max(Math.abs(ua), 0.01))
-xa._precoAviso = "preço da base do orçamento (" + g(ua) + ") difere do analítico (" + g(ja.custoUnitario) + ") em mais de 0,5%: MO/MAT/EQ na proporção do analítico — confira a competência das duas bases";
-return xa;
+if (!xa || !isFinite(ya) || Math.abs(ya - e(la.custoUnitario)) < 0.005) return la;
+var Aa = e(la.custoMO) + e(la.custoMAT) + e(la.custoEQ), Ba = {};
+Object.keys(la).forEach(function (Ca) { Ba[Ca] = la[Ca]; });
+Ba.custoUnitario = ya;
+Ba.custoMO = Aa > 0 ? ya * e(la.custoMO) / Aa : 0; Ba.custoMAT = Aa > 0 ? ya * e(la.custoMAT) / Aa : ya; Ba.custoEQ = Aa > 0 ? ya * e(la.custoEQ) / Aa : 0;
+Ba._precoFonte = "sintetica";
+if (Math.abs(ya - e(la.custoUnitario)) > 0.005 * Math.max(Math.abs(ya), 0.01))
+Ba._precoAviso = "preço da base do orçamento (" + g(ya) + ") difere do analítico (" + g(la.custoUnitario) + ") em mais de 0,5%: MO/MAT/EQ na proporção do analítico — confira a competência das duas bases";
+return Ba;
 }
 };
+return ja;
 }
-function da(fa, ga) {
-ga = ga || {};
-if (ga.porDisciplina) {
-var ha = { nome: ga.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [] };
-aa(fa, ga.opcoes).forEach(function (la) {
-if (ga.disciplinas && ga.disciplinas.indexOf(la.disciplina) < 0) return;
-var ma = da({ porComposicao: la.porComposicao }, {}); ma.itens.forEach(function (na) { na.etapa = la.nome; });
-if (ma.itens.length) ha.etapas.push({ id: la.id, nome: la.nome, disciplina: la.disciplina, custo: la.custo, itens: ma.itens.length });
-ha.itens = ha.itens.concat(ma.itens); ha.fora = ha.fora.concat(ma.fora); ha.foraEscopo = ha.foraEscopo.concat(ma.foraEscopo);
+function ea(ga, ha) {
+ha = ha || {};
+if (ha.porDisciplina) {
+var ia = { nome: ha.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [], ordem: [] };
+aa(ga, ha.opcoes).forEach(function (ma) {
+if (ha.disciplinas && ha.disciplinas.indexOf(ma.disciplina) < 0) return;
+var na = ea({ porComposicao: ma.porComposicao }, {}); na.itens.forEach(function (oa) { oa.etapa = ma.nome; });
+na.fora.forEach(function (oa) { oa.etapa = ma.nome; });
+if (na.itens.length || na.fora.length) ia.ordem.push({ id: ma.id, nome: ma.nome, disciplina: ma.disciplina });
+if (na.itens.length) ia.etapas.push({ id: ma.id, nome: ma.nome, disciplina: ma.disciplina, custo: ma.custo, itens: na.itens.length });
+ia.itens = ia.itens.concat(na.itens); ia.fora = ia.fora.concat(na.fora); ia.foraEscopo = ia.foraEscopo.concat(na.foraEscopo);
 });
-return ha;
+return ia;
 }
-var ia = [], ja = [], ka = [];
-f(fa && fa.porComposicao).forEach(function (la) {
-if (la.status === "ok" && la.quantidade > 0) {
-var ma = { codigo: la.codigo, descricao: la.descricao, unidade: la.unidade, quantidade: h(la.quantidade), elementos: la.elementos.slice() };
-if (la.bloco === "demolicao") ma.bloco = "demolicao";
-if (/^REF-MERC:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), baseFonte: "MERCADO" };
-if (/^MO-ANAL:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), custoMO: g(la.custo.mo / la.quantidade), baseFonte: "SINAPI-MO" };
-if (ma.mercado && la.provisorio) ma.mercado.provisorio = { motivo: la.provisorio.motivo };
-if (/^MARM:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), baseFonte: "MARMORARIA" };
-if (la.estimativa) { ma.estimativa = { motivo: la.estimativa }; ma.descricao = d(ma.descricao) + " — " + la.estimativa; }
-ia.push(ma);
+var ja = [], ka = [], la = [];
+f(ga && ga.porComposicao).forEach(function (ma) {
+if (ma.status === "ok" && ma.quantidade > 0) {
+var na = { codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade, quantidade: h(ma.quantidade), elementos: ma.elementos.slice() };
+if (ma.bloco === "demolicao") na.bloco = "demolicao";
+if (/^REF-MERC:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), baseFonte: "MERCADO" };
+if (/^MO-ANAL:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), custoMO: g(ma.custo.mo / ma.quantidade), baseFonte: "SINAPI-MO" };
+if (/^PROP-/.test(String(ma.codigo)) && ma.provisorio) na.provisorio = { motivo: ma.provisorio.motivo };
+if (na.mercado && ma.provisorio) na.mercado.provisorio = { motivo: ma.provisorio.motivo };
+if (/^MARM:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), baseFonte: "MARMORARIA" };
+if (ma.estimativa) { na.estimativa = { motivo: ma.estimativa }; na.descricao = d(na.descricao) + " — " + ma.estimativa; }
+ja.push(na);
 }
-else if (la.semPrecoBase && la.status === "pendente" && la.quantidade > 0) {
-ia.push({ codigo: "", descricao: la.descricao + " (sem composição SINAPI)", unidade: la.unidade, quantidade: h(la.quantidade), elementos: la.elementos.slice(),
-semPreco: { motivo: (la.avisos || [])[0] || "sem composição SINAPI" } });
+else if (ma.semPrecoBase && ma.status === "pendente" && ma.quantidade > 0) {
+ja.push({ codigo: "", descricao: ma.descricao + " (sem composição SINAPI)", unidade: ma.unidade, quantidade: h(ma.quantidade), elementos: ma.elementos.slice(),
+semPreco: { motivo: (ma.avisos || [])[0] || "sem composição SINAPI" } });
 }
-else if (la.status === "fora-escopo") ka.push({ codigo: la.codigo, descricao: la.descricao, status: la.status, quantidade: la.quantidade, motivo: (la.avisos || [])[0] || "fora do escopo da obra", elementos: la.elementos.slice() });
-else ja.push({ codigo: la.codigo, descricao: la.descricao, status: la.status, quantidade: la.quantidade, motivo: (la.avisos || [])[0] || (la.status === "ok" ? "quantidade zero" : la.status), elementos: la.elementos.slice() });
+else if (ma.status === "fora-escopo") la.push({ codigo: ma.codigo, descricao: ma.descricao, status: ma.status, quantidade: ma.quantidade, motivo: (ma.avisos || [])[0] || "fora do escopo da obra", elementos: ma.elementos.slice() });
+else ka.push({ codigo: ma.codigo, descricao: ma.descricao, status: ma.status, unidade: ma.unidade, quantidade: ma.quantidade, motivo: (ma.avisos || [])[0] || (ma.status === "ok" ? "quantidade zero" : ma.status), elementos: ma.elementos.slice() });
 });
-return { nome: ga.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: ia, fora: ja, foraEscopo: ka };
+return { nome: ha.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: ja, fora: ka, foraEscopo: la };
 }
-var ea = {
+var fa = {
 VERSAO: 1,
 unidadeChave: k, mesmaUnidade: l, funcaoDe: m, chaveFuncao: n,
-orcar: t, linhaMoAnaloga: z, daFamilia: F, daMarmoraria: G, daElemento: Q, daAmbiente: S, doModelo: ba, resumir: y,
+orcar: t, linhaMoAnaloga: z, daFamilia: F, daMarmoraria: G, daElemento: Q, daAmbiente: S, doModelo: ba, doModeloPassos: ca, resumir: y,
 medidasDaCategoria: O, pecaRegistro: N,
 volumeSolido: u, pesoSolidos: w, pesoPorDescricao: x,
-baseComPreco: ca, paraOrcamento: da, porDisciplina: aa, etapaFamilia: Z, etapaInst: Y, etapaServico: $
+baseComPreco: da, paraOrcamento: ea, porDisciplina: aa, etapaFamilia: Z, etapaInst: Y, etapaServico: $
 };
-a.OrcModelo = ea;
-if (typeof module !== "undefined" && module.exports) module.exports = ea;
+a.OrcModelo = fa;
+if (typeof module !== "undefined" && module.exports) module.exports = fa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,4 +1,4 @@
-/*RA:d9355f6ee9071108c66b8e901800b413:36c445d8f7e1e5fa203c615f3bbe6764*/
+/*RA:55f0824ebbf94b9ab6e2ca46c4508b7a:49d0823032ec59f8e25d67b2677c387e*/
 import * as THREE from 'three';
 import { OrbitControls } from '../bim/vendor/OrbitControls.js';
 import { Sky } from '../bim/vendor/Sky.js';
@@ -14401,6 +14401,7 @@ if (window.BimInstUI && BimInstUI.aoMudarModelo) BimInstUI.aoMudarModelo();
 try { if (window.ExaustUI && ExaustUI.aoMudar) ExaustUI.aoMudar(); } catch (ZA) {}
 if (window.BimPropsUI && BimPropsUI.aoMudarModelo) BimPropsUI.aoMudarModelo();
 if (window.BimAnot2DUI && BimAnot2DUI.aposRebuild) BimAnot2DUI.aposRebuild(WA);
+if (window.OrcVivoUI) OrcVivoUI.aoMudarModelo();
 if (window.BimTabelaUI && BimTabelaUI.aoMudarModelo) BimTabelaUI.aoMudarModelo();
 if (window.BimSelInst && BimSelInst.aposRebuild) { try { BimSelInst.aposRebuild(); } catch (ZA) {} }
 if (e._acima3d && In.on) e._acima3d.agendar();

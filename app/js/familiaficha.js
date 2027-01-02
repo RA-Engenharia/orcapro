@@ -1,4 +1,4 @@
-/*RA:ccd9a99758f4171422afdb3029e1a34e:2bacb2f98a03461c7d3cbe8624ffdb9b*/
+/*RA:2d7e933f1ecd0a76341bb648cdd2e1d1:4d2d574b20460eabd94ba8d2e5fb2062*/
 (function (a) {
 "use strict";
 function b(K) { return Array.isArray(K) ? K : []; }
@@ -102,10 +102,11 @@ return O;
 }
 function F(K) { return K === "catalogo" ? "fabricante" : K === "norma" ? "norma" : ""; }
 function G(K, L) {
-var M = K && K.padrao, N = {}, O = M && y(M.garantia, L), P = 0; if (!M) return null;
+var M = K && K.padrao, N = {}, O = M && y(M.garantia, L), P = 0, Q = a.FamiliaCusto || null; if (!K) return null; M = M || {};
 if (O && O.valor >= 1 && c(O.fonte)) { N.garantiaMeses = Math.floor(O.valor); N.garantiaFonte = F(O.situacao); N.garantiaRef = C(O); P++; }
-var Q = b(M.manutencao).filter(function (R) { return c(R.tarefa) && c(R.fonte) && z(R); }).map(function (R) { var S = z(R); return { id: K.id + "|" + c(R.tarefa), titulo: c(R.tarefa), aCada: S.n, unidade: S.unidade, fonte: F(R.situacao), ref: C(R), instrucao: c(R.comoFazer) }; });
-if (Q.length) { N.planosSugeridos = Q; P++; }
+var R = b(M.manutencao).filter(function (S) { return c(S.tarefa) && c(S.fonte) && z(S); }).map(function (S) { var T = z(S); return { id: K.id + "|" + c(S.tarefa), titulo: c(S.tarefa), aCada: T.n, unidade: T.unidade, fonte: F(S.situacao), ref: C(S), instrucao: c(S.comoFazer) }; });
+if (!R.length && Q && Q.vida) R = b(Q.vida(K.id, K).tarefas).map(function (S) { var T = z(S); return T && { id: K.id + "|" + c(S.tarefa), titulo: c(S.tarefa), aCada: T.n, unidade: T.unidade, fonte: "norma", ref: c(S.fonte), instrucao: "" }; }).filter(Boolean);
+if (R.length) { N.planosSugeridos = R; P++; }
 return P ? N : null;
 }
 function H(K, L) {

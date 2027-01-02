@@ -1,4 +1,4 @@
-/*RA:47276ef574f6b5e1212f16abda7efd79:4228acf21167d24c0c67458153ef42c1*/
+/*RA:2bb2a5ef692f06faa86babbf753f7be1:f7668ea92f901c6c8791024959b0c94a*/
 (function (a) {
 "use strict";
 function b(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
@@ -54,7 +54,7 @@ m(d, [
 "p7-cota-elevacao", "p7-cota-inclinacao", "p7-tipos", "p7-texto", "p7-simbolo", "p7-nota-chave",
 "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-legenda", "p7-nuvem", "p7-revisoes",
 "planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
-"qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
+"qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim",
 "equipamentos",
 "home", "zoom-janela", "zoom-anterior", "orbita", "voo", "nav-mouse", "pessoa", "mesa", "imersivo", "ultra", "atalhos",
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",

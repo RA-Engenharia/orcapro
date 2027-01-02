@@ -14401,6 +14401,7 @@ if (window.BimInstUI && BimInstUI.aoMudarModelo) BimInstUI.aoMudarModelo();
 try { if (window.ExaustUI && ExaustUI.aoMudar) ExaustUI.aoMudar(); } catch (ZA) {}
 if (window.BimPropsUI && BimPropsUI.aoMudarModelo) BimPropsUI.aoMudarModelo();
 if (window.BimAnot2DUI && BimAnot2DUI.aposRebuild) BimAnot2DUI.aposRebuild(WA);
+if (window.OrcVivoUI) OrcVivoUI.aoMudarModelo();
 if (window.BimTabelaUI && BimTabelaUI.aoMudarModelo) BimTabelaUI.aoMudarModelo();
 if (window.BimSelInst && BimSelInst.aposRebuild) { try { BimSelInst.aposRebuild(); } catch (ZA) {} }
 if (e._acima3d && In.on) e._acima3d.agendar();

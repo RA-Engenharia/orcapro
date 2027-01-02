@@ -1,4 +1,4 @@
-/*RA:71010ecc3a0e05a03e506c1e0870a967:71d4ced66802873f797feb69ec270e1c*/
+/*RA:98e62615f34ef744ad18026b8c4a0b5e:cac3692305320fc70b0338fd78600de4*/
 (function (a) {
 "use strict";
 var b = [];
@@ -185,8 +185,10 @@ obter: function (e, f) {
 if (f === undefined) { f = e; e = null; }
 e = e ? String(e).toUpperCase() : null;
 if ((!e || e === "SINAPI") && typeof Sinapi !== "undefined") { var g = Sinapi.obter(f); if (g) return g; }
-if (e && e !== "SINAPI") { var h = b.filter(function (k) { return k.fonte === e; })[0]; return h ? (h.porCodigo[String(f)] || null) : null; }
-for (var i = 0; i < b.length; i++) { var j = b[i].porCodigo[String(f)]; if (j) return j; }
+if (e && e !== "SINAPI") { var h = b.filter(function (l) { return l.fonte === e; })[0]; var i = h ? (h.porCodigo[String(f)] || null) : null;
+if (!i && e === "PROPRIA" && /^PROP-/i.test(String(f)) && typeof FamiliaCusto !== "undefined") i = FamiliaCusto.obter(f);
+return i; }
+for (var j = 0; j < b.length; j++) { var k = b[j].porCodigo[String(f)]; if (k) return k; }
 return null;
 },
 obterComFonte: function (e) {

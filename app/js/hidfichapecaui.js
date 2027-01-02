@@ -1,4 +1,4 @@
-/*RA:6ced64a2ae287926f550d4340df3c711:764f76110ff00177c113485b53849b4d*/
+/*RA:be43c7231a3b7619adc750e4859cd951:aa4f6b1c6d9334c753a4ee8657d221af*/
 (function (a) {
 "use strict";
 var b = "hid-ficha-peca", c = 700;
@@ -116,6 +116,7 @@ var s = a.FamiliaUI, t = a.FamFicha, u = a.JanelasFlut; if (!s || !t || !d() || 
 var v = s.obter(o), w = !!(p || (s._tiposSel && s._tiposSel[o])); if (!v) return null;
 var x = null; try { x = t.montar(v, p || (s._tiposSel || {})[o] || "", w); } catch (B) { x = null; if (a.console) console.error("ficha da família", B); }
 if (!x) { h("Não achei os dados desta família."); return null; }
+try { if (a.FamiliaCusto && FamiliaCusto.ficha) x.grupos = FamiliaCusto.ficha(v, x.tipoId).concat(f(x.grupos)); } catch (B) { if (a.console) console.error("custo na ficha", B); }
 i();
 var y = f(v.tipos).length > 1 ? '<label>Tipo <select data-hfp-tipo>' + f(v.tipos).map(function (B) { return '<option value="' + g(B.id) + '"' + (B.id === x.tipoId ? " selected" : "") + ">" + g(B.nome) + "</option>"; }).join("") + "</select></label>" : "";
 var z = '<div class="hfp-topo">' + y + '<button type="button" class="btn sm primary" data-hfp-colocar>Colocar no modelo</button></div>';

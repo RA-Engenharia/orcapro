@@ -1,4 +1,4 @@
-/*RA:d2a9ae0af644c2a412a19ecc0cd6508d:b9e00a6e3667f2249c51ba96c31f9b93*/
+/*RA:19b54b621f564c7676d8309106e50e77:0fe321a61b939f9447cfb1ba571f5e68*/
 (function (a) {
 "use strict";
 function b(l, m, n) {
@@ -62,85 +62,88 @@ q.id = "bimpd";
 q.setAttribute("data-rv-tema", m.tema === "escuro" ? "escuro" : "claro");
 q.setAttribute("data-rv-desenho", this.temaDesenho());
 this._raiz = q;
-try { if (a.BimAparencia) a.BimAparencia.marcar(); } catch (I) {}
+try { if (a.BimAparencia) a.BimAparencia.marcar(); } catch (J) {}
 q.appendChild(this._titulo(m));
 q.appendChild(this._abas());
 q.appendChild(b("div", "rv-fita"));
 var r = b("div", "rv-corpo");
 var s = {}, t = {}, u = {};
-["esq", "dir", "base", "topo"].forEach(function (I) {
-var J = b("div", "rv-zona rv-zona-" + I + (I === "esq" ? " rv-lateral" : ""));
-J.setAttribute("data-z", I); J.setAttribute("data-vazia", "1"); s[I] = J;
-var K = b("div", "rv-borda rv-borda-" + I + (I === "esq" ? " rv-lat-aba" : ""));
-K.setAttribute("data-z", I); K.setAttribute("data-n", "0"); t[I] = K;
-var L = b("div", "rv-alca rv-alca-" + I + (I === "esq" ? " rv-alca-lat" : I === "dir" ? " rv-alca-dir" : " rv-alca-h"));
-L.setAttribute("data-z", I); L.setAttribute("data-vazia", "1"); L.setAttribute("role", "separator"); L.tabIndex = 0;
-L.setAttribute("aria-orientation", I === "esq" || I === "dir" ? "vertical" : "horizontal");
-L.title = I === "esq" || I === "dir" ? "Arraste para alargar ou estreitar o painel (setas do teclado também)" : "Arraste para mudar a altura do painel (setas do teclado também)";
-u[I] = L;
+["esq", "dir", "base", "topo"].forEach(function (J) {
+var K = b("div", "rv-zona rv-zona-" + J + (J === "esq" ? " rv-lateral" : ""));
+K.setAttribute("data-z", J); K.setAttribute("data-vazia", "1"); s[J] = K;
+var L = b("div", "rv-borda rv-borda-" + J + (J === "esq" ? " rv-lat-aba" : ""));
+L.setAttribute("data-z", J); L.setAttribute("data-n", "0"); t[J] = L;
+var M = b("div", "rv-alca rv-alca-" + J + (J === "esq" ? " rv-alca-lat" : J === "dir" ? " rv-alca-dir" : " rv-alca-h"));
+M.setAttribute("data-z", J); M.setAttribute("data-vazia", "1"); M.setAttribute("role", "separator"); M.tabIndex = 0;
+M.setAttribute("aria-orientation", J === "esq" || J === "dir" ? "vertical" : "horizontal");
+M.title = J === "esq" || J === "dir" ? "Arraste para alargar ou estreitar o painel (setas do teclado também)" : "Arraste para mudar a altura do painel (setas do teclado também)";
+u[J] = M;
 });
 var v = this._lateral();
 var w = b("div", "rv-direita rv-doca rv-ferr");
 this._direita = w;
 var x = b("div", "rv-doca rv-revest");
 this._revest = x;
-var y = b("div", "rv-guarda");
-y.setAttribute("aria-hidden", "true");
-y.appendChild(v.props); y.appendChild(v.nav); y.appendChild(w); y.appendChild(x);
-var z = b("div", "rv-flut");
-var A = b("div", "rv-centro");
-var B = b("div", "rv-area");
-B.appendChild(this._docs());
-var C = b("div", "rv-palco");
-this._palco = C;
-var D = b("div", "rv-disc-selo");
-D.setAttribute("aria-hidden", "true");
+var y = b("div", "rv-doca rv-custo");
+this._custo = y;
+var z = b("div", "rv-guarda");
+z.setAttribute("aria-hidden", "true");
+z.appendChild(v.props); z.appendChild(v.nav); z.appendChild(w); z.appendChild(x); z.appendChild(y);
+var A = b("div", "rv-flut");
+var B = b("div", "rv-centro");
+var C = b("div", "rv-area");
+C.appendChild(this._docs());
+var D = b("div", "rv-palco");
+this._palco = D;
+var E = b("div", "rv-disc-selo");
+E.setAttribute("aria-hidden", "true");
+D.appendChild(E);
 C.appendChild(D);
+C.appendChild(this._vistabar());
+B.appendChild(t.topo); B.appendChild(s.topo); B.appendChild(u.topo);
 B.appendChild(C);
-B.appendChild(this._vistabar());
-A.appendChild(t.topo); A.appendChild(s.topo); A.appendChild(u.topo);
-A.appendChild(B);
-A.appendChild(u.base); A.appendChild(s.base); A.appendChild(t.base);
+B.appendChild(u.base); B.appendChild(s.base); B.appendChild(t.base);
 r.appendChild(t.esq); r.appendChild(s.esq); r.appendChild(u.esq);
-try { if (a.BimCaixaUI && a.BimCaixa) r.appendChild(a.BimCaixaUI.montar()); } catch (I) {}
-r.appendChild(A);
+try { if (a.BimCaixaUI && a.BimCaixa) r.appendChild(a.BimCaixaUI.montar()); } catch (J) {}
+r.appendChild(B);
 r.appendChild(u.dir); r.appendChild(s.dir); r.appendChild(t.dir);
+r.appendChild(A);
 r.appendChild(z);
-r.appendChild(y);
 q.appendChild(r);
 this._zonas = s;
 q.appendChild(this._status());
 try {
-var E = +localStorage.getItem("orcapro:bim:escala-ui"); if (E >= 0.7 && E <= 1.3) q.style.setProperty("--rv-ui", String(E));
-} catch (I) {}
-try { if (localStorage.getItem("orcapro:bim:pele") === "revit") q.classList.add("bim-pele-revit"); } catch (I) {}
+var F = +localStorage.getItem("orcapro:bim:escala-ui"); if (F >= 0.7 && F <= 1.3) q.style.setProperty("--rv-ui", String(F));
+} catch (J) {}
+try { if (localStorage.getItem("orcapro:bim:pele") === "revit") q.classList.add("bim-pele-revit"); } catch (J) {}
 try {
-var F = i(), G = h();
-if (F && G && F.filtrando() && !F.temNaAba(G.abaAtiva(), F.atual(), true, G)) {
-var H = F.abaInicial(F.atual(), G); if (H) G.irPara(H);
+var G = i(), H = h();
+if (G && H && G.filtrando() && !G.temNaAba(H.abaAtiva(), G.atual(), true, H)) {
+var I = G.abaInicial(G.atual(), H); if (I) H.irPara(I);
 }
-} catch (I) {}
+} catch (J) {}
 this._aplicarDisc();
 l.innerHTML = "";
 l.appendChild(q);
 this._doca = null;
 if (a.BimDocaUI && a.BimDoca) {
 this._doca = a.BimDocaUI.montar(q, {
-zonas: s, bordas: t, alcas: u, corpo: r, centro: A, flutEl: z, guarda: y,
+zonas: s, bordas: t, alcas: u, corpo: r, centro: B, flutEl: A, guarda: z,
 paineis: { props: { el: v.props }, nav: { el: v.nav }, ferr: { el: w },
-revest: { el: x, abrir: function () { p.painelRevest(true); }, fechar: function () { if (a.BimRevestUI) a.BimRevestUI.fechar(); else p.painelRevest(false); } } },
-usuario: function () { try { return (a.Auth && Auth._usuario && (Auth._usuario._usuarioId || Auth._usuario.uid || Auth._usuario.email)) || ""; } catch (I) { return ""; } },
-rotulo: function (I) {
-if (I === "ferr") { var J = document.getElementById("bim-drawer-tit"); return (J && J.textContent && J.textContent.trim()) || "Ferramentas"; }
+revest: { el: x, abrir: function () { p.painelRevest(true); }, fechar: function () { if (a.BimRevestUI) a.BimRevestUI.fechar(); else p.painelRevest(false); } },
+custo: { el: y, abrir: function () { p.painelCusto(true); }, fechar: function () { if (a.OrcVivoUI) a.OrcVivoUI.fechar(); else p.painelCusto(false); } } },
+usuario: function () { try { return (a.Auth && Auth._usuario && (Auth._usuario._usuarioId || Auth._usuario.uid || Auth._usuario.email)) || ""; } catch (J) { return ""; } },
+rotulo: function (J) {
+if (J === "ferr") { var K = document.getElementById("bim-drawer-tit"); return (K && K.textContent && K.textContent.trim()) || "Ferramentas"; }
 return "";
 },
-visivel: function (I) { return I === "ferr" ? q.getAttribute("data-rv-direita") === "1" : (I === "revest" ? q.getAttribute("data-rv-revest") === "1" : true); },
+visivel: function (J) { return J === "ferr" ? q.getAttribute("data-rv-direita") === "1" : (J === "revest" || J === "custo" ? q.getAttribute("data-rv-" + J) === "1" : true); },
 largFerr: function () { return p._dirLarg || 0; },
-salvarLargFerr: function (I) {
-p._dirLarg = I;
-try { localStorage.setItem("orcapro:bim:direita-w:" + (p._dirChave || ""), String(I)); } catch (J) {}
+salvarLargFerr: function (J) {
+p._dirLarg = J;
+try { localStorage.setItem("orcapro:bim:direita-w:" + (p._dirChave || ""), String(J)); } catch (K) {}
 },
-status: function (I) { p.status(I); },
+status: function (J) { p.status(J); },
 foco: function () { p.alternarFoco(); },
 onLayout: function () { if (p._opts && typeof p._opts.onLayout === "function") p._opts.onLayout(); }
 });
@@ -148,27 +151,27 @@ onLayout: function () { if (p._opts && typeof p._opts.onLayout === "function") p
 this.pintarFita();
 this.pintarProps(null);
 this.pintarArvore(m.arvore || null);
-this._onKey = function (I) {
+this._onKey = function (J) {
 if (!p._raiz || !document.body.contains(p._raiz)) return;
-var J = I.target || {};
-var K = /^(INPUT|TEXTAREA|SELECT)$/.test(J.tagName || "") || J.isContentEditable;
-if (K) return;
-if (I.key === "F11" && !I.ctrlKey && !I.altKey && !I.metaKey) { p.alternarFoco(); I.preventDefault(); I.stopPropagation(); return; }
-if (I.key === "F1" && I.ctrlKey && !I.altKey && !I.metaKey && p._doca) { p._doca.fitaRec(); I.preventDefault(); return; }
-if (I.key === "Escape" && !p._focoTravado && p.focoAtivo()) { p.alternarFoco(false); I.preventDefault(); I.stopPropagation(); return; }
-if (I.key === "Escape") { var L = j() && j().cancelar(); if (L) { p.pintarFita(); I.preventDefault(); } }
-else if (I.key === "Enter" && !p._semRepetir && !(J.closest && J.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var M = j(); if (M && M.ultimo()) { M.repetir(); p.pintarFita(); I.preventDefault(); } }
-else if ((I.ctrlKey || I.metaKey) && !I.altKey && (I.key === "z" || I.key === "Z") && !I.shiftKey) { p.executar("desfazer"); I.preventDefault(); }
-else if ((I.ctrlKey || I.metaKey) && !I.altKey && (I.key === "y" || I.key === "Y" || ((I.key === "z" || I.key === "Z") && I.shiftKey))) { p.executar("refazer"); I.preventDefault(); }
-else if ((I.key === "g" || I.key === "G") && !I.ctrlKey && !I.altKey && !I.metaKey && h() && h().comando("grade")) {
-var N = 0, O = function () { clearTimeout(N); a.removeEventListener("keydown", O, true); };
-N = setTimeout(function () { O(); p.executar("grade"); }, 280); I.preventDefault();
-a.addEventListener("keydown", O, true);
+var K = J.target || {};
+var L = /^(INPUT|TEXTAREA|SELECT)$/.test(K.tagName || "") || K.isContentEditable;
+if (L) return;
+if (J.key === "F11" && !J.ctrlKey && !J.altKey && !J.metaKey) { p.alternarFoco(); J.preventDefault(); J.stopPropagation(); return; }
+if (J.key === "F1" && J.ctrlKey && !J.altKey && !J.metaKey && p._doca) { p._doca.fitaRec(); J.preventDefault(); return; }
+if (J.key === "Escape" && !p._focoTravado && p.focoAtivo()) { p.alternarFoco(false); J.preventDefault(); J.stopPropagation(); return; }
+if (J.key === "Escape") { var M = j() && j().cancelar(); if (M) { p.pintarFita(); J.preventDefault(); } }
+else if (J.key === "Enter" && !p._semRepetir && !(K.closest && K.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var N = j(); if (N && N.ultimo()) { N.repetir(); p.pintarFita(); J.preventDefault(); } }
+else if ((J.ctrlKey || J.metaKey) && !J.altKey && (J.key === "z" || J.key === "Z") && !J.shiftKey) { p.executar("desfazer"); J.preventDefault(); }
+else if ((J.ctrlKey || J.metaKey) && !J.altKey && (J.key === "y" || J.key === "Y" || ((J.key === "z" || J.key === "Z") && J.shiftKey))) { p.executar("refazer"); J.preventDefault(); }
+else if ((J.key === "g" || J.key === "G") && !J.ctrlKey && !J.altKey && !J.metaKey && h() && h().comando("grade")) {
+var O = 0, P = function () { clearTimeout(O); a.removeEventListener("keydown", P, true); };
+O = setTimeout(function () { P(); p.executar("grade"); }, 280); J.preventDefault();
+a.addEventListener("keydown", P, true);
 }
 };
 document.addEventListener("keydown", this._onKey);
-if (typeof m.onPalco === "function") m.onPalco(C);
-return { raiz: q, palco: C };
+if (typeof m.onPalco === "function") m.onPalco(D);
+return { raiz: q, palco: D };
 },
 _ALTERNATIVA: {
 "exportar-ifc": "Por enquanto: \"Enviar ao Revit\" leva o orçamento e o avanço para o plugin dentro do Revit.",
@@ -206,7 +209,7 @@ if (typeof UI !== "undefined" && UI.toast) UI.toast(o, "aviso");
 desmontar: function () {
 if (this._onKey) { document.removeEventListener("keydown", this._onKey); this._onKey = null; }
 if (this._fecharDisc) { document.removeEventListener("pointerdown", this._fecharDisc, true); document.removeEventListener("keydown", this._fecharDisc, true); this._fecharDisc = null; }
-this._raiz = null; this._palco = null; this._revest = null; this._btnSairFoco = null; this._focoMini = null;
+this._raiz = null; this._palco = null; this._revest = null; this._custo = null; this._btnSairFoco = null; this._focoMini = null;
 try { if (this._roFita) this._roFita.disconnect(); } catch (l) {}
 this._roFita = null; this._roFitaEl = null; this._fitaSig = null;
 try { if (this._doca && a.BimDocaUI) a.BimDocaUI.desmontar(); } catch (l) {}
@@ -1787,6 +1790,17 @@ m.setAttribute("data-rv-revest", q ? "1" : "0");
 if (q) a.BimRevestUI.montar(this._revest);
 if (n) { if (q) n.mostrar("revest"); n.render(); n.aplicarTamanhos(); }
 try { if (h()) h().setAtivo("revestimentos", q); this.pintarFita(); } catch (r) {}
+if (o !== q && typeof this._opts.onLayout === "function") this._opts.onLayout();
+return q;
+},
+custoAberto: function () { return !!(this._raiz && this._raiz.getAttribute("data-rv-custo") === "1"); },
+painelCusto: function (l) {
+var m = this._raiz, n = this._doca; if (!m || !this._custo || !a.OrcVivoUI) return false;
+var o = this.custoAberto(), p = o && this._custo.classList.contains("rv-pn-off"), q = l == null ? (!o || p) : !!l;
+m.setAttribute("data-rv-custo", q ? "1" : "0");
+if (q) a.OrcVivoUI.montar(this._custo);
+if (n) { if (q) n.mostrar("custo"); n.render(); n.aplicarTamanhos(); }
+try { if (h()) h().setAtivo("orc-vivo", q); this.pintarFita(); } catch (r) {}
 if (o !== q && typeof this._opts.onLayout === "function") this._opts.onLayout();
 return q;
 },

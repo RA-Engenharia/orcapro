@@ -84227,7 +84227,7 @@ qa = B(U, da, fa, Q(fa), ba, aa, _);
 ra = ba.slice(ta);
 qa.forEach(function (Ka) { fa.forEach(function (La) { if (Ka.solidos.indexOf(String(La.derivado || La.id)) >= 0) La.parte = Ka.id; }); });
 }
-var ua = { ok: !ba.length, erros: ba, tipo: { id: Z.id, nome: Z.nome }, valores: aa, solidos: fa, abertura: ja, quantitativo: oa, semQuantitativo: !!U.semQuantitativo, servicos: pa, caixa: Q(fa), conectores: ha,
+var ua = { ok: !ba.length, erros: ba, famId: U.id, tipo: { id: Z.id, nome: Z.nome }, valores: aa, solidos: fa, abertura: ja, quantitativo: oa, semQuantitativo: !!U.semQuantitativo, servicos: pa, caixa: Q(fa), conectores: ha,
 partesMoveis: qa, errosPartes: ra };
 if (fa.some(function (Ka) { return Ka.naParede; })) { var va = fa.filter(function (Ka) { return !Ka.naParede; }); if (va.length) ua.caixaObstaculo = Q(va); }
 if (ga.$interior) { ua.$interior = ga.$interior; delete ga.$interior; }
@@ -85882,10 +85882,11 @@ return O;
 }
 function F(K) { return K === "catalogo" ? "fabricante" : K === "norma" ? "norma" : ""; }
 function G(K, L) {
-var M = K && K.padrao, N = {}, O = M && y(M.garantia, L), P = 0; if (!M) return null;
+var M = K && K.padrao, N = {}, O = M && y(M.garantia, L), P = 0, Q = a.FamiliaCusto || null; if (!K) return null; M = M || {};
 if (O && O.valor >= 1 && c(O.fonte)) { N.garantiaMeses = Math.floor(O.valor); N.garantiaFonte = F(O.situacao); N.garantiaRef = C(O); P++; }
-var Q = b(M.manutencao).filter(function (R) { return c(R.tarefa) && c(R.fonte) && z(R); }).map(function (R) { var S = z(R); return { id: K.id + "|" + c(R.tarefa), titulo: c(R.tarefa), aCada: S.n, unidade: S.unidade, fonte: F(R.situacao), ref: C(R), instrucao: c(R.comoFazer) }; });
-if (Q.length) { N.planosSugeridos = Q; P++; }
+var R = b(M.manutencao).filter(function (S) { return c(S.tarefa) && c(S.fonte) && z(S); }).map(function (S) { var T = z(S); return { id: K.id + "|" + c(S.tarefa), titulo: c(S.tarefa), aCada: T.n, unidade: T.unidade, fonte: F(S.situacao), ref: C(S), instrucao: c(S.comoFazer) }; });
+if (!R.length && Q && Q.vida) R = b(Q.vida(K.id, K).tarefas).map(function (S) { var T = z(S); return T && { id: K.id + "|" + c(S.tarefa), titulo: c(S.tarefa), aCada: T.n, unidade: T.unidade, fonte: "norma", ref: c(S.fonte), instrucao: "" }; }).filter(Boolean);
+if (R.length) { N.planosSugeridos = R; P++; }
 return P ? N : null;
 }
 function H(K, L) {
@@ -85976,6 +85977,831 @@ return S;
 var J = { ITENS: g, TIPOS: i, LIMITES: p, ELETRICA: q, ESTACOES: s, NIVEL: r, TEM_VEIO: u, exigencias: x, ler: y, gtinOk: w, achar: A, massa: D, materiais: E, doEquipamento: G, compra: H, conferir: I };
 a.FamiliaFicha = J;
 if (typeof module !== "undefined" && module.exports) module.exports = J;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/familiacustodados.js ==== */
+try {
+(function (a) {
+"use strict";
+var b = { referencia: "SINAPI Analitico 2026-06 MG",
+familias: {
+"ele-disjuntor": {"n":"Disjuntor DIN (1P a 4P)","g":"ELE","u":"un","t":{"1p-c6":{"n":"Mini-disjuntor 1P curva C 6 A (Steck)","como":"93653-34653","peca":"34653","confere":"a faixa do insumo oficial é de 6 a 32 A"},"1p-c10":{"n":"Mini-disjuntor 1P curva C 10 A (Steck)","comp":"93653","confere":"disjuntor DIN"},"1p-c16":{"n":"Mini-disjuntor 1P curva C 16 A (Steck)","comp":"93654","confere":"disjuntor DIN"},"1p-c20":{"n":"Mini-disjuntor 1P curva C 20 A (Steck)","comp":"93655","confere":"disjuntor DIN"},"1p-c25":{"n":"Mini-disjuntor 1P curva C 25 A (Steck)","comp":"93656","confere":"disjuntor DIN"},"1p-c32":{"n":"Mini-disjuntor 1P curva C 32 A (Steck)","comp":"93657","confere":"disjuntor DIN"},"1p-c40":{"n":"Mini-disjuntor 1P curva C 40 A (Steck)","comp":"93658","confere":"disjuntor DIN"},"1p-c50":{"n":"Mini-disjuntor 1P curva C 50 A (Steck)","comp":"93659","confere":"disjuntor DIN"},"1p-c63":{"n":"Mini-disjuntor 1P curva C 63 A (Steck)","como":"93659-34686","peca":"34688"},"g1p-80":{"n":"Disjuntor geral 1P 80 A (Steck, 80 a 125 A)","usa":[["ORSE:09004",0.3333]],"estimativa":"não há preço público do geral DIN de 1 polo: um terço do tripolar da tabela de Sergipe; cotar"},"g1p-100":{"n":"Disjuntor geral 1P 100 A (Steck, 80 a 125 A)","usa":[["ORSE:08490",0.3333]],"estimativa":"não há preço público do geral DIN de 1 polo: um terço do tripolar da tabela de Sergipe; cotar"},"g1p-125":{"n":"Disjuntor geral 1P 125 A (Steck, 80 a 125 A)","usa":[["ORSE:08078",0.3333]],"estimativa":"não há preço público do geral DIN de 1 polo: um terço do tripolar da tabela de Sergipe; cotar"},"2p-c6":{"n":"Mini-disjuntor 2P curva C 6 A (Steck)","como":"93660-34616","peca":"34616","confere":"a faixa do insumo oficial é de 6 a 32 A"},"2p-c10":{"n":"Mini-disjuntor 2P curva C 10 A (Steck)","comp":"93660","confere":"disjuntor DIN"},"2p-c16":{"n":"Mini-disjuntor 2P curva C 16 A (Steck)","comp":"93661","confere":"disjuntor DIN"},"2p-c20":{"n":"Mini-disjuntor 2P curva C 20 A (Steck)","comp":"93662","confere":"disjuntor DIN"},"2p-c25":{"n":"Mini-disjuntor 2P curva C 25 A (Steck)","comp":"93663","confere":"disjuntor DIN"},"2p-c32":{"n":"Mini-disjuntor 2P curva C 32 A (Steck)","comp":"93664","confere":"disjuntor DIN"},"2p-c40":{"n":"Mini-disjuntor 2P curva C 40 A (Steck)","comp":"93665","confere":"disjuntor DIN"},"2p-c50":{"n":"Mini-disjuntor 2P curva C 50 A (Steck)","comp":"93666","confere":"disjuntor DIN"},"2p-c63":{"n":"Mini-disjuntor 2P curva C 63 A (Steck)","como":"93666-34623","peca":"34628"},"g2p-80":{"n":"Disjuntor geral 2P 80 A (Steck, 80 a 125 A)","peca":"ORSE:09216","confere":"o nome traz a faixa toda da linha, 80 a 125 A"},"g2p-100":{"n":"Disjuntor geral 2P 100 A (Steck, 80 a 125 A)","peca":"SETOP:ED-49248","confere":"padrão NEMA ou DIN conforme a tabela de Minas"},"g2p-125":{"n":"Disjuntor geral 2P 125 A (Steck, 80 a 125 A)","peca":"SETOP:ED-49250","confere":"o nome traz a faixa toda da linha, 80 a 125 A"},"3p-c6":{"n":"Mini-disjuntor 3P curva C 6 A (Steck)","usa":[["93667",1]],"estimativa":"a SINAPI começa em 10 A: preço do de 10 A, que é o mesmo da faixa; cotar"},"3p-c10":{"n":"Mini-disjuntor 3P curva C 10 A (Steck)","comp":"93667","confere":"disjuntor DIN"},"3p-c16":{"n":"Mini-disjuntor 3P curva C 16 A (Steck)","comp":"93668","confere":"disjuntor DIN"},"3p-c20":{"n":"Mini-disjuntor 3P curva C 20 A (Steck)","comp":"93669","confere":"disjuntor DIN"},"3p-c25":{"n":"Mini-disjuntor 3P curva C 25 A (Steck)","comp":"93670","confere":"disjuntor DIN"},"3p-c32":{"n":"Mini-disjuntor 3P curva C 32 A (Steck)","comp":"93671","confere":"disjuntor DIN"},"3p-c40":{"n":"Mini-disjuntor 3P curva C 40 A (Steck)","comp":"93672","confere":"disjuntor DIN"},"3p-c50":{"n":"Mini-disjuntor 3P curva C 50 A (Steck)","comp":"93673","confere":"disjuntor DIN"},"3p-c63":{"n":"Mini-disjuntor 3P curva C 63 A (Steck)","comp":"106020","confere":"disjuntor DIN"},"g3p-80":{"n":"Disjuntor geral 3P 80 A (Steck, 80 a 125 A)","peca":"ORSE:09004","confere":"o nome traz a faixa toda da linha, 80 a 125 A"},"g3p-100":{"n":"Disjuntor geral 3P 100 A (Steck, 80 a 125 A)","peca":"ORSE:08490","confere":"o nome traz a faixa toda da linha, 80 a 125 A"},"g3p-125":{"n":"Disjuntor geral 3P 125 A (Steck, 80 a 125 A)","peca":"ORSE:08078","confere":"o nome traz a faixa toda da linha, 80 a 125 A"},"4p-c6":{"n":"Mini-disjuntor 4P curva C 6 A (Steck)","usa":[["93667",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c10":{"n":"Mini-disjuntor 4P curva C 10 A (Steck)","usa":[["93667",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c16":{"n":"Mini-disjuntor 4P curva C 16 A (Steck)","usa":[["93668",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c20":{"n":"Mini-disjuntor 4P curva C 20 A (Steck)","usa":[["93669",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c25":{"n":"Mini-disjuntor 4P curva C 25 A (Steck)","usa":[["93670",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c32":{"n":"Mini-disjuntor 4P curva C 32 A (Steck)","usa":[["93671",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c40":{"n":"Mini-disjuntor 4P curva C 40 A (Steck)","usa":[["93672",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c50":{"n":"Mini-disjuntor 4P curva C 50 A (Steck)","usa":[["93673",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"4p-c63":{"n":"Mini-disjuntor 4P curva C 63 A (Steck)","usa":[["106020",1.3333]],"estimativa":"a SINAPI não tem disjuntor DIN de 4 polos: preço do tripolar na proporção dos polos (4/3); cotar"},"g4p-80":{"n":"Disjuntor geral 4P 80 A (Steck, 80 a 125 A)","usa":[["ORSE:09004",1.3333]],"estimativa":"não há preço público do geral DIN de 4 polos: o tripolar da tabela de Sergipe na proporção dos polos; cotar"},"g4p-100":{"n":"Disjuntor geral 4P 100 A (Steck, 80 a 125 A)","usa":[["ORSE:08490",1.3333]],"estimativa":"não há preço público do geral DIN de 4 polos: o tripolar da tabela de Sergipe na proporção dos polos; cotar"},"g4p-125":{"n":"Disjuntor geral 4P 125 A (Steck, 80 a 125 A)","usa":[["ORSE:08078",1.3333]],"estimativa":"não há preço público do geral DIN de 4 polos: o tripolar da tabela de Sergipe na proporção dos polos; cotar"},"1p-b6":{"n":"Mini-disjuntor 1P curva B 6 A (Steck SDD)","como":"93653-34653","peca":"34653","estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b10":{"n":"Mini-disjuntor 1P curva B 10 A (Steck SDD)","usa":[["93653",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b16":{"n":"Mini-disjuntor 1P curva B 16 A (Steck SDD)","usa":[["93654",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b20":{"n":"Mini-disjuntor 1P curva B 20 A (Steck SDD)","usa":[["93655",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b25":{"n":"Mini-disjuntor 1P curva B 25 A (Steck SDD)","usa":[["93656",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b32":{"n":"Mini-disjuntor 1P curva B 32 A (Steck SDD)","usa":[["93657",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-b40":{"n":"Mini-disjuntor 1P curva B 40 A (Steck SDD)","usa":[["93658",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b6":{"n":"Mini-disjuntor 2P curva B 6 A (Steck SDD)","como":"93660-34616","peca":"34616","estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b10":{"n":"Mini-disjuntor 2P curva B 10 A (Steck SDD)","usa":[["93660",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b16":{"n":"Mini-disjuntor 2P curva B 16 A (Steck SDD)","usa":[["93661",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b20":{"n":"Mini-disjuntor 2P curva B 20 A (Steck SDD)","usa":[["93662",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b25":{"n":"Mini-disjuntor 2P curva B 25 A (Steck SDD)","usa":[["93663",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b32":{"n":"Mini-disjuntor 2P curva B 32 A (Steck SDD)","usa":[["93664",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"2p-b40":{"n":"Mini-disjuntor 2P curva B 40 A (Steck SDD)","usa":[["93665",1]],"estimativa":"curva B pelo preço da curva C da SINAPI, que não separa a curva; cotar"},"1p-c6-foto":{"n":"Mini-disjuntor 1P curva C 6 A (Steck), como na foto","como":"93653-34653","peca":"34653","confere":"a faixa do insumo oficial é de 6 a 32 A"},"1p-c10-foto":{"n":"Mini-disjuntor 1P curva C 10 A (Steck), como na foto","comp":"93653","confere":"disjuntor DIN"},"1p-c16-foto":{"n":"Mini-disjuntor 1P curva C 16 A (Steck), como na foto","comp":"93654","confere":"disjuntor DIN"},"1p-c20-foto":{"n":"Mini-disjuntor 1P curva C 20 A (Steck), como na foto","comp":"93655","confere":"disjuntor DIN"},"1p-c25-foto":{"n":"Mini-disjuntor 1P curva C 25 A (Steck), como na foto","comp":"93656","confere":"disjuntor DIN"},"1p-c32-foto":{"n":"Mini-disjuntor 1P curva C 32 A (Steck), como na foto","comp":"93657","confere":"disjuntor DIN"},"1p-c40-foto":{"n":"Mini-disjuntor 1P curva C 40 A (Steck), como na foto","comp":"93658","confere":"disjuntor DIN"},"1p-c50-foto":{"n":"Mini-disjuntor 1P curva C 50 A (Steck), como na foto","comp":"93659","confere":"disjuntor DIN"},"1p-c63-foto":{"n":"Mini-disjuntor 1P curva C 63 A (Steck), como na foto","como":"93659-34686","peca":"34688"}}},
+"ele-dr": {"n":"Interruptor diferencial residual (IDR/DR)","g":"ELE","u":"un","t":{"2p-25":{"n":"IDR 2P 25 A, 30 mA (Steck)","comp":"93674"},"2p-40":{"n":"IDR 2P 40 A, 30 mA (Steck)","comp":"93675"},"2p-63":{"n":"IDR 2P 63 A, 30 mA (Steck)","comp":"106030"},"4p-25":{"n":"IDR 4P 25 A, 30 mA (Steck)","comp":"93676"},"4p-40":{"n":"IDR 4P 40 A, 30 mA (Steck)","comp":"97711"},"4p-63":{"n":"IDR 4P 63 A, 30 mA (Steck)","usa":[["97711",1.25]],"estimativa":"a SINAPI para em 40 A no tetrapolar: preço dele mais 25 %; cotar"},"2p-25-foto":{"n":"IDR 2P 25 A, 30 mA (Steck), como na foto","comp":"93674"},"2p-40-foto":{"n":"IDR 2P 40 A, 30 mA (Steck), como na foto","comp":"93675"},"2p-63-foto":{"n":"IDR 2P 63 A, 30 mA (Steck), como na foto","comp":"106030"},"4p-25-foto":{"n":"IDR 4P 25 A, 30 mA (Steck), como na foto","comp":"93676"},"4p-40-foto":{"n":"IDR 4P 40 A, 30 mA (Steck), como na foto","comp":"97711"},"4p-63-foto":{"n":"IDR 4P 63 A, 30 mA (Steck), como na foto","usa":[["97711",1.25]],"estimativa":"a SINAPI para em 40 A no tetrapolar: preço dele mais 25 %; cotar"}}},
+"ele-dps": {"n":"DPS classe II (1P, 275 V)","g":"ELE","u":"un","t":{"1p-20ka":{"n":"DPS classe II 1P 275 V 20 kA (Steck)","comp":"106027"},"1p-40ka":{"n":"DPS classe II 1P 275 V 40 kA (Steck)","como":"106027-39465","peca":"39471","confere":"o insumo oficial é o de 45 kA, a faixa logo acima do de 40 kA"},"1p-20ka-c":{"n":"DPS classe II 1P 275 V 20 kA, corpo claro (Steck DPS20275C)","comp":"106027"},"1p-40ka-c":{"n":"DPS classe II 1P 275 V 40 kA, corpo claro (Steck DPS40275C)","como":"106027-39465","peca":"39471","confere":"o insumo oficial é o de 45 kA, a faixa logo acima do de 40 kA"}}},
+"ele-placa-4x4": {"n":"Placa 4×4 (cega, 2 a 6 postos)","g":"ELE","u":"un","t":{"p3":{"n":"Placa 4×4, 3 postos","usa":[["38097",1]],"estimativa":"a SINAPI tem 2, 4 e 6 postos: preço da placa de 4 postos"},"p5":{"n":"Placa 4×4, 5 postos","usa":[["38098",1]],"estimativa":"a SINAPI tem 2, 4 e 6 postos: preço da placa de 6 postos"}}},
+"ele-tampa-octogonal": {"n":"Tampa da octogonal (cega ou com furo do plafon)","g":"ELE","u":"un","t":{"cega":{"n":"Tampa cega","usa":[["SETOP:ED-49483",1]],"estimativa":"preço da tampa redonda de 3 x 3 da tabela de Minas"},"plafon":{"n":"Tampa com furo central (plafon)","usa":[["SETOP:ED-49483",1]],"estimativa":"preço da tampa redonda de 3 x 3 da tabela de Minas"}}},
+"ele-caixa-piso": {"n":"Caixa de piso (tomada de piso)","g":"ELE","u":"un","t":{"4x2":{"n":"Caixa de piso 4x2 (95 × 65 × 45)","peca":"SEINFRA:C5175"},"4x4b":{"n":"Caixa de piso 4x4 baixa (95 × 100 × 45)","peca":"SEINFRA:C5176"},"4x4a":{"n":"Caixa de piso 4x4 alta (95 × 100 × 65)","peca":"SEINFRA:C5176"}}},
+"ele-barramento-pente": {"n":"Barramento pente (fase)","g":"ELE","u":"un","t":{"16p":{"n":"Barramento pente (fase) 16 polos","usa":[["loja:pente_12p_3f",0.9111],["loja:pente_57p_3f",0.0889]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"},"19p":{"n":"Barramento pente (fase) 19 polos","usa":[["loja:pente_12p_3f",0.8444],["loja:pente_57p_3f",0.1556]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"},"16p-1f":{"n":"Barramento pente (fase) 16 polos, monofásico","usa":[["loja:pente_12p_1f",0.9111],["loja:pente_57p_1f",0.0889]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"},"19p-1f":{"n":"Barramento pente (fase) 19 polos, monofásico","usa":[["loja:pente_12p_1f",0.8444],["loja:pente_57p_1f",0.1556]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"},"16p-2f":{"n":"Barramento pente (fase) 16 polos, bifásico","usa":[["loja:pente_12p_2f",0.9111],["loja:pente_57p_2f",0.0889]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"},"19p-2f":{"n":"Barramento pente (fase) 19 polos, bifásico","usa":[["loja:pente_12p_2f",0.8444],["loja:pente_57p_2f",0.1556]],"estimativa":"preço de loja só do de 12 e do de 57 polos: este fica entre os dois, pelo número de polos; é só o material"}}},
+"ele-trilho-din": {"n":"Trilho DIN 35 mm","g":"ELE","u":"un","t":{"t35":{"n":"Trilho DIN 35 × 7,5 (aço zincado)","usa":[["SEINFRA:I7410",1]],"nota":"preço do trilho por metro; a peça é contada em barra de 1 m"}}},
+"ele-haste-aterramento": {"n":"Haste de aterramento com grampo","g":"ELE","u":"un","t":{"h58_240":{"n":"5/8\" × 2,40 m","como":"96985-3379","peca":"SEINFRA:I2352"}}},
+"ele-terminal-tubular": {"n":"Terminal tubular (ilhós) para cabo flexível","g":"ELE","u":"un","t":{"s0_5":{"n":"0,5 mm² (luva branco, CT3804)","usa":[["1570",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s0_75":{"n":"0,75 mm² (luva cinza, CT3805)","usa":[["1570",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s1":{"n":"1 mm² (luva vermelho, CT3806)","usa":[["1570",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s1_5":{"n":"1,5 mm² (luva preto, CT3807)","usa":[["1570",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s2_5":{"n":"2,5 mm² (luva azul, CT3808)","usa":[["1570",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s4":{"n":"4 mm² (luva cinza, CT3809)","usa":[["1571",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s6":{"n":"6 mm² (luva amarelo, CT3810)","usa":[["1573",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s10":{"n":"10 mm² (luva vermelho, CT3811)","usa":[["1574",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s16":{"n":"16 mm² (luva azul, CT3812)","usa":[["1575",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s25":{"n":"25 mm² (luva amarelo, CT3813)","usa":[["1576",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s35":{"n":"35 mm² (luva vermelho, CT3814)","usa":[["1577",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"},"s50":{"n":"50 mm² (luva azul, CT3815)","usa":[["1578",0.5]],"estimativa":"o ilhós não está em tabela oficial: metade do terminal de compressão da mesma seção; cotar"}}},
+"ele-terminal-tubular-duplo": {"n":"Terminal tubular duplo (dois cabos no mesmo borne)","g":"ELE","u":"un","t":{"d1_5":{"n":"2 × 1,5 mm² (luva preto, CT3907)","usa":[["1570",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"},"d2_5":{"n":"2 × 2,5 mm² (luva azul, CT3908)","usa":[["1570",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"},"d4":{"n":"2 × 4 mm² (luva cinza, CT3909)","usa":[["1571",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"},"d6":{"n":"2 × 6 mm² (luva amarelo, CT3910)","usa":[["1573",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"},"d10":{"n":"2 × 10 mm² (luva vermelho, CT3911)","usa":[["1574",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"},"d16":{"n":"2 × 16 mm² (luva azul, CT3912)","usa":[["1575",0.75]],"estimativa":"o ilhós duplo não está em tabela oficial: três quartos do terminal de compressão da mesma seção; cotar"}}},
+"ele-terminal-olhal": {"n":"Terminal olhal de compressão (cobre estanhado)","g":"ELE","u":"un","t":{"at7218":{"n":"10 mm², parafuso M8 (AT7218)","usa":[["1574",1]]},"at7224":{"n":"16 mm², parafuso M8 (AT7224)","usa":[["1575",1]]},"at7228":{"n":"25 mm², parafuso M6 (AT7228)","usa":[["1576",1]]},"at7233":{"n":"35 mm², parafuso M6 (AT7233)","usa":[["1577",1]]}}},
+"ele-terminal-anel": {"n":"Terminal olhal pré-isolado (anel)","g":"ELE","u":"un","t":{"an2419_c":{"n":"0,25 a 1,6 mm², parafuso M4 (AN2419-C)","usa":[["ORSE:03301",2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an2420_c":{"n":"0,25 a 1,6 mm², parafuso M5 (AN2420-C)","usa":[["ORSE:03301",2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an2449":{"n":"2,7 a 6,6 mm², parafuso M4 (AN2449)","usa":[["ORSE:03302",2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an2451":{"n":"2,7 a 6,6 mm², parafuso M6 (AN2451)","usa":[["ORSE:03302",2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3200":{"n":"10 mm², parafuso M4 (AN3200)","usa":[["1574",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3202":{"n":"10 mm², parafuso M5 (AN3202)","usa":[["1574",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3204":{"n":"10 mm², parafuso M6 (AN3204)","usa":[["1574",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3206":{"n":"10 mm², parafuso M8 (AN3206)","usa":[["1574",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3212":{"n":"16 mm², parafuso M5 (AN3212)","usa":[["1575",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3213":{"n":"16 mm², parafuso M6 (AN3213)","usa":[["1575",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3214":{"n":"16 mm², parafuso M8 (AN3214)","usa":[["1575",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3223":{"n":"25 mm², parafuso M6 (AN3223)","usa":[["1576",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3224":{"n":"25 mm², parafuso M8 (AN3224)","usa":[["1576",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3233":{"n":"35 mm², parafuso M6 (AN3233)","usa":[["1577",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3235":{"n":"35 mm², parafuso M8 (AN3235)","usa":[["1577",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"},"an3243":{"n":"50 mm², parafuso M8 (AN3243)","usa":[["1578",1.2]],"estimativa":"o terminal olhal pré-isolado desta seção não está em tabela oficial: preço do terminal da mesma seção, corrigido pela capa isolante; cotar"}}},
+"ele-terminal-forquilha": {"n":"Terminal forquilha pré-isolado","g":"ELE","u":"un","t":{"fr2462_c":{"n":"0,25 a 1,6 mm², parafuso M3 (FR2462-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2464_c":{"n":"0,25 a 1,6 mm², parafuso M4 (FR2464-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2466_c":{"n":"0,25 a 1,6 mm², parafuso M5 (FR2466-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2477_c":{"n":"1,3 a 2,6 mm², parafuso M3 (FR2477-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2479_c":{"n":"1,3 a 2,6 mm², parafuso M4 (FR2479-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2481_c":{"n":"1,3 a 2,6 mm², parafuso M5 (FR2481-C)","usa":[["ORSE:03301",1]],"estimativa":"preço do garfo pré-isolado de 2,5 mm² da tabela de Sergipe"},"fr2492":{"n":"2,7 a 6,6 mm², parafuso M4 (FR2492)","usa":[["ORSE:03302",1]],"estimativa":"preço do garfo pré-isolado de 4 mm² da tabela de Sergipe"},"fr2493":{"n":"2,7 a 6,6 mm², parafuso M5 (FR2493)","usa":[["ORSE:03302",1]],"estimativa":"preço do garfo pré-isolado de 4 mm² da tabela de Sergipe"},"fr2496":{"n":"2,7 a 6,6 mm², parafuso M6 (FR2496)","usa":[["ORSE:03302",1]],"estimativa":"preço do garfo pré-isolado de 4 mm² da tabela de Sergipe"},"fr2504":{"n":"10 mm², parafuso M5 (FR2504)","usa":[["1574",1.2]],"estimativa":"o garfo de 10 mm² não está em tabela oficial: terminal de compressão da mesma seção mais 20 %"},"fr2505":{"n":"10 mm², parafuso M6 (FR2505)","usa":[["1574",1.2]],"estimativa":"o garfo de 10 mm² não está em tabela oficial: terminal de compressão da mesma seção mais 20 %"}}},
+"ele-terminal-pino": {"n":"Terminal pino pré-isolado","g":"ELE","u":"un","t":{"pi2685":{"n":"0,25 a 1,6 mm², comprimento 22,3 mm (PI2685)","usa":[["ORSE:03301",1]],"estimativa":"preço do terminal pré-isolado tipo garfo da mesma seção, tabela de Sergipe"},"pi2686":{"n":"0,25 a 1,6 mm², comprimento 19,2 mm (PI2686)","usa":[["ORSE:03301",1]],"estimativa":"preço do terminal pré-isolado tipo garfo da mesma seção, tabela de Sergipe"},"pi2687":{"n":"1,3 a 2,6 mm², comprimento 22,3 mm (PI2687)","usa":[["ORSE:03301",1]],"estimativa":"preço do terminal pré-isolado tipo garfo da mesma seção, tabela de Sergipe"},"pi2688":{"n":"1,3 a 2,6 mm², comprimento 19,2 mm (PI2688)","usa":[["ORSE:03301",1]],"estimativa":"preço do terminal pré-isolado tipo garfo da mesma seção, tabela de Sergipe"},"pi2689":{"n":"2,7 a 6,6 mm², comprimento 26,9 mm (PI2689)","usa":[["ORSE:03302",1]],"estimativa":"preço do terminal pré-isolado tipo garfo da mesma seção, tabela de Sergipe"},"pi2701":{"n":"10 mm², comprimento 28,9 mm (PI2701)","usa":[["1574",1.2]],"estimativa":"o pino de 10 mm² não está em tabela oficial: terminal de compressão da mesma seção mais 20 %"}}},
+"ele-anilha": {"n":"Anilha de identificação de cabo (um anel por caractere)","g":"ELE","u":"un","t":{"mhg1_3":{"n":"MHG1/3, cabo de 1 a 3 mm de diâmetro","usa":[["SEINFRA:I9559",0.01]],"estimativa":"preço de uma anilha no kit de 100 da tabela do Ceará, sem separar o diâmetro"},"mhg2_5":{"n":"MHG2/5, cabo de 2 a 5 mm de diâmetro","usa":[["SEINFRA:I9559",0.01]],"estimativa":"preço de uma anilha no kit de 100 da tabela do Ceará, sem separar o diâmetro"},"mhg3_7":{"n":"MHG3/7, cabo de 3 a 7 mm de diâmetro","usa":[["SEINFRA:I9559",0.01]],"estimativa":"preço de uma anilha no kit de 100 da tabela do Ceará, sem separar o diâmetro"},"mhg4_9":{"n":"MHG4/9, cabo de 4 a 9 mm de diâmetro","usa":[["SEINFRA:I9559",0.01]],"estimativa":"preço de uma anilha no kit de 100 da tabela do Ceará, sem separar o diâmetro"},"mhg8_16":{"n":"MHG8/16, cabo de 8 a 16 mm de diâmetro","usa":[["SEINFRA:I9559",0.01]],"estimativa":"preço de uma anilha no kit de 100 da tabela do Ceará, sem separar o diâmetro"}}},
+"ele-etiqueta-cabo": {"n":"Etiqueta de identificação de cabo e de feixe","g":"ELE","u":"un","t":{"cms1_15":{"n":"Porta-etiqueta CMS1 × 15 mm (cabo 2,2 a 3 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms1_18":{"n":"Porta-etiqueta CMS1 × 18 mm (cabo 2,2 a 3 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms1_25":{"n":"Porta-etiqueta CMS1 × 25 mm (cabo 2,2 a 3 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_15":{"n":"Porta-etiqueta CMS2 × 15 mm (cabo 3,6 a 6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_18":{"n":"Porta-etiqueta CMS2 × 18 mm (cabo 3,6 a 6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_25":{"n":"Porta-etiqueta CMS2 × 25 mm (cabo 3,6 a 6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_3_15":{"n":"Porta-etiqueta CMS2/3 × 15 mm (cabo 6 a 9,4 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_3_18":{"n":"Porta-etiqueta CMS2/3 × 18 mm (cabo 6 a 9,4 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms2_3_25":{"n":"Porta-etiqueta CMS2/3 × 25 mm (cabo 6 a 9,4 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms3_15":{"n":"Porta-etiqueta CMS3 × 15 mm (cabo 7,8 a 14,5 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms3_18":{"n":"Porta-etiqueta CMS3 × 18 mm (cabo 7,8 a 14,5 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"cms3_25":{"n":"Porta-etiqueta CMS3 × 25 mm (cabo 7,8 a 14,5 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tag63l":{"n":"Autolaminada TAG63L 25,4 × 12,7 mm (cabo 3,8 a 7,6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tag9l":{"n":"Autolaminada TAG9L 25,4 × 25,4 mm (cabo 3,8 a 8 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tag52l":{"n":"Autolaminada TAG52L 50,8 × 11,93 mm (cabo 5,8 a 11,6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tag2l":{"n":"Autolaminada TAG2L 12,7 × 12,7 mm (cabo 3,8 a 7,6 mm)","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"bandeira_596_97003":{"n":"Bandeira FlagTag 596-97003","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tlfx32":{"n":"Termoencolhível impressa TLFX32 × 5 mm","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tlfx64":{"n":"Termoencolhível impressa TLFX64 × 10 mm","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tlfx95":{"n":"Termoencolhível impressa TLFX95 × 15 mm","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tlfx127":{"n":"Termoencolhível impressa TLFX127 × 20 mm","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"tlfx190":{"n":"Termoencolhível impressa TLFX190 × 30 mm","usa":[["SEINFRA:I9559",0.05]],"estimativa":"a etiqueta deste modelo não está em tabela oficial: cinco anilhas de identificação; cotar"},"it18fl":{"n":"Abraçadeira com placa IT18FL 20,5 × 9 mm","usa":[["411",2]],"estimativa":"abraçadeira com placa: preço de duas abraçadeiras de 200 mm; cotar"},"it18r":{"n":"Abraçadeira com placa IT18R 25 × 8 mm","usa":[["411",2]],"estimativa":"abraçadeira com placa: preço de duas abraçadeiras de 200 mm; cotar"},"it50r":{"n":"Abraçadeira com placa IT50R 28 × 12,9 mm","usa":[["411",2]],"estimativa":"abraçadeira com placa: preço de duas abraçadeiras de 200 mm; cotar"},"it50l":{"n":"Abraçadeira com placa IT50L 56 × 12,8 mm","usa":[["411",2]],"estimativa":"abraçadeira com placa: preço de duas abraçadeiras de 200 mm; cotar"}}},
+"ele-abracadeira-nylon": {"n":"Abraçadeira de nylon (amarração de cabos)","g":"ELE","u":"un","t":{"cab258":{"n":"Crimper CAB258, 202 × 3,7 mm (feixe até 51 mm)","usa":[["411",1]]},"cab273":{"n":"Crimper CAB273, 283 × 4,8 mm (feixe até 76 mm)","usa":[["411",0.5],["408",0.5]],"estimativa":"comprimento entre 200 e 390 mm: média das duas da SINAPI"}}},
+"ele-condulete": {"n":"Condulete múltiplo de PVC (aparente)","g":"ELE","u":"un","t":{"t12":{"n":"Tipo T ½″ (DN 20), duas pontas e um lado, caixa de 5 entradas","usa":[["104404",1]],"estimativa":"a SINAPI tem o condulete T a partir do DN 25: entra o preço dele"}}},
+"ele-conector-emenda": {"n":"Conector de emenda por alavanca","g":"ELE","u":"un","t":{"w221412":{"n":"221-412: 2 vias, 0,2 a 4 mm², 32 A","peca":"CPOS:135623","confere":"2 vias, até 4 mm²"},"w221413":{"n":"221-413: 3 vias, 0,2 a 4 mm², 32 A","usa":[["CPOS:135624",0.85]],"estimativa":"3 vias até 4 mm²: preço do de 6 mm² da tabela de São Paulo, menos 15 %"},"w221415":{"n":"221-415: 5 vias, 0,2 a 4 mm², 32 A","usa":[["CPOS:135624",1.4]],"estimativa":"5 vias: preço do de 3 vias da tabela de São Paulo na proporção; cotar"},"w221612":{"n":"221-612: 2 vias, 0,5 a 6 mm², 41 A (ramal de chuveiro)","usa":[["CPOS:135623",1.2]],"estimativa":"2 vias até 6 mm²: preço do de 4 mm² da tabela de São Paulo, mais 20 %"},"w221613":{"n":"221-613: 3 vias, 0,5 a 6 mm², 41 A (ramal de chuveiro)","peca":"CPOS:135624","confere":"3 vias, até 6 mm²"},"w221615":{"n":"221-615: 5 vias, 0,5 a 6 mm², 41 A (ramal de chuveiro)","usa":[["CPOS:135624",1.6]],"estimativa":"5 vias: preço do de 3 vias da tabela de São Paulo na proporção; cotar"}}},
+"ele-barramento-neutro": {"n":"Barramento de neutro","g":"ELE","u":"un","t":{"d8":{"n":"Barramento de neutro para quadro de 8 disjuntores","usa":[["SEINFRA:I0193",0.7]],"estimativa":"o barramento de neutro por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d12":{"n":"Barramento de neutro para quadro de 12 disjuntores","usa":[["SEINFRA:I0193",1]],"estimativa":"o barramento de neutro por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d24":{"n":"Barramento de neutro para quadro de 24 disjuntores","usa":[["SEINFRA:I0193",1.6]],"estimativa":"o barramento de neutro por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d36":{"n":"Barramento de neutro para quadro de 36 disjuntores","usa":[["SEINFRA:I0193",2.2]],"estimativa":"o barramento de neutro por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"}}},
+"ele-barramento-terra": {"n":"Barramento de terra","g":"ELE","u":"un","t":{"d8":{"n":"Barramento de terra para quadro de 8 disjuntores","usa":[["SEINFRA:I0195",0.7]],"estimativa":"o barramento de terra por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d12":{"n":"Barramento de terra para quadro de 12 disjuntores","usa":[["SEINFRA:I0195",1]],"estimativa":"o barramento de terra por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d24":{"n":"Barramento de terra para quadro de 24 disjuntores","usa":[["SEINFRA:I0195",1.6]],"estimativa":"o barramento de terra por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"},"d36":{"n":"Barramento de terra para quadro de 36 disjuntores","usa":[["SEINFRA:I0195",2.2]],"estimativa":"o barramento de terra por número de ligações não está em tabela oficial: preço do da tabela do Ceará na proporção do tamanho; cotar"}}},
+"ele-barra-neutro-dr": {"n":"Barra de neutro independente para DR","g":"ELE","u":"un","t":{"c63":{"n":"63 mm (kit do quadro de 8 disjuntores)","usa":[["SEINFRA:I0193",0.5]],"estimativa":"a barra curta de neutro do DR não está em tabela oficial: metade do barramento de neutro da tabela do Ceará; cotar"},"c77":{"n":"77 mm (kit do quadro de 12 disjuntores)","usa":[["SEINFRA:I0193",0.5]],"estimativa":"a barra curta de neutro do DR não está em tabela oficial: metade do barramento de neutro da tabela do Ceará; cotar"},"c133":{"n":"133 mm (kit do quadro de 24 disjuntores)","usa":[["SEINFRA:I0193",0.5]],"estimativa":"a barra curta de neutro do DR não está em tabela oficial: metade do barramento de neutro da tabela do Ceará; cotar"},"c184":{"n":"184 mm (kit do quadro de 36 disjuntores)","usa":[["SEINFRA:I0193",0.5]],"estimativa":"a barra curta de neutro do DR não está em tabela oficial: metade do barramento de neutro da tabela do Ceará; cotar"}}},
+"ele-bloco-distribuicao": {"n":"Bloco de distribuição para trilho DIN","g":"ELE","u":"un","t":{"bdb407":{"n":"Metaltex BDB407, 4 polos 100 A (65 × 87 × 50 mm)","usa":[["SEINFRA:I0194",3]],"estimativa":"o bloco de distribuição não está em tabela oficial: um barramento da tabela do Ceará por três polos; cotar"},"bdb415":{"n":"Metaltex BDB415, 4 polos 100 A (130 × 87 × 50 mm)","usa":[["SEINFRA:I0194",3]],"estimativa":"o bloco de distribuição não está em tabela oficial: um barramento da tabela do Ceará por três polos; cotar"},"bdb207":{"n":"Metaltex BDB207, 2 polos 100 A (64,5 × 48 × 50 mm)","usa":[["SEINFRA:I0194",1.5]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"},"bdb215":{"n":"Metaltex BDB215, 2 polos 100 A (130 × 48 × 50 mm)","usa":[["SEINFRA:I0194",1.5]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"},"s504":{"n":"Siemens 5ST2 504, 1 polo 80 A (27 × 66 × 47 mm)","usa":[["SEINFRA:I0194",1]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"},"s505":{"n":"Siemens 5ST2 505, 1 polo 125 A (27 × 74 × 47 mm)","usa":[["SEINFRA:I0194",1]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"},"s501":{"n":"Siemens 5ST2 501, 4 polos 80 A (85 × 88 × 54 mm)","usa":[["SEINFRA:I0194",3]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"},"s502":{"n":"Siemens 5ST2 502, 4 polos 125 A (98 × 75 × 46 mm)","usa":[["SEINFRA:I0194",3]],"estimativa":"o bloco de distribuição não está em tabela oficial: pelo barramento da tabela do Ceará; cotar"}}},
+"ele-saida-fio": {"n":"Saída de fio (tampo com furo de 9,5 mm)","g":"ELE","u":"un","t":{"cp":{"n":"Com suporte e placa 4×2 (57115092)","usa":[["91946",1]],"nota":"suporte com placa 4 x 2; o módulo com furo custa o mesmo que o cego que já vem nela"},"sm":{"n":"Só o módulo (57115092), para placa composta","usa":[["91946",0.3]],"estimativa":"módulo de saída de fio avulso: 30 % do suporte com placa; cotar"}}},
+"ele-tomada-tv": {"n":"Tomada de TV SAT coaxial","g":"ELE","u":"un","t":{"cp":{"n":"Com suporte e placa 4×2 (57115042)","usa":[["38084",1],["88264",0.3]],"estimativa":"montagem de 0,30 h de eletricista estimada pela tomada simples"},"sm":{"n":"Só o módulo (57115042), para placa composta","usa":[["38105",1],["88264",0.3]],"estimativa":"montagem de 0,30 h de eletricista estimada pela tomada simples"}}},
+"ele-tomada-rj45": {"n":"Tomada de rede RJ45 Cat 6","g":"ELE","u":"un","t":{"cp":{"n":"Com suporte e placa 4×2 (57115056)","peca":"SEINFRA:C5190","confere":"Cat 6"},"sm":{"n":"Só o módulo (57115056), para placa composta","peca":"SEINFRA:C5190","confere":"Cat 6, o mesmo serviço sem a placa"}}},
+"ele-tomada-usb-c": {"n":"Tomada com duas USB-C (carregador)","g":"ELE","u":"un","t":{"cp":{"n":"Com suporte e placa 4×2 (57115020)","usa":[["92023",2]],"estimativa":"a tomada com USB-C não está em tabela oficial: dobro do conjunto de tomada com interruptor; cotar"},"sm":{"n":"Só o módulo (57115020), para placa composta","usa":[["92023",2]],"estimativa":"a tomada com USB-C não está em tabela oficial: dobro do conjunto de tomada com interruptor; cotar"}}},
+"ra-tomada": {"n":"Tomada 2P+T","g":"ELE","u":"un","t":{"t20x6":{"n":"2P+T 20 A, 6 módulos (placa 4×4)","usa":[["92015",2],["38100",1],["38098",1]],"nota":"duas vezes o conjunto de 3 módulos sem placa da SINAPI, mais o suporte e a placa 4 x 4 de 6 módulos"}}},
+"ra-interruptor": {"n":"Interruptor","g":"ELE","u":"un","t":{"m2":{"n":"Misto, 2 módulos","comp":"91959"},"m3":{"n":"Misto, 3 módulos","comp":"91967"}}},
+"ele-quadro": {"n":"Quadro de distribuição (montado pelo projeto)","g":"ELE","u":"un","t":{"pvc-12":{"n":"PVC de embutir, 12 módulos DIN (porta branca)","como":"101876-39795","peca":"39796","confere":"caixa de 12 disjuntores NEMA, que é a de 16 módulos DIN"},"pvc-18":{"n":"PVC de embutir, 18 módulos DIN (porta fumê)","como":"101876-39795","peca":"39797","confere":"caixa de 18 disjuntores NEMA, que é a de 24 módulos DIN"},"pvc-24":{"n":"PVC de embutir, 24 módulos DIN (porta branca)","como":"101876-39795","peca":"39797","confere":"24 módulos DIN"},"pvc-36":{"n":"PVC de embutir, 36 módulos DIN (porta branca)","como":"101876-39795","peca":"39798","confere":"36 módulos DIN"},"aco-s-6":{"n":"Metálico de sobrepor, 6 módulos DIN (chapa pintada, com porta)","peca":"SEINFRA:C2066","confere":"6 divisões"},"aco-s-12":{"n":"Metálico de sobrepor, 12 módulos DIN (chapa pintada, com porta)","como":"101878-12038","peca":"39756","confere":"12 disjuntores"},"aco-s-24":{"n":"Metálico de sobrepor, 24 módulos DIN (chapa pintada, com porta)","peca":"SEINFRA:C2075","confere":"24 divisões"},"aco-s-36":{"n":"Metálico de sobrepor, 36 módulos DIN (chapa pintada, com porta)","base":"106025","precos":{"43878":["SEINFRA:I0193",1],"43935":["SEINFRA:I7410",0.43]},"estimativa":"suporte pelo trilho DIN e barramento pela tabela do Ceará: a CAIXA publica os dois sem preço; conferir"},"aco-e-6":{"n":"Metálico de embutir, 6 módulos DIN (chapa pintada, com porta)","peca":"SEINFRA:C2077","confere":"6 divisões"},"aco-e-36":{"n":"Metálico de embutir, 36 módulos DIN (chapa pintada, com porta)","base":"106022","precos":{"43878":["SEINFRA:I0193",1],"43935":["SEINFRA:I7410",0.43]},"estimativa":"suporte pelo trilho DIN e barramento pela tabela do Ceará: a CAIXA publica os dois sem preço; conferir"}}},
+"ra-quadro-distribuicao": {"n":"Quadro de distribuição","g":"ELE","u":"un","t":{"qdl12":{"n":"QDL de PVC, 12 disjuntores","base":"101873","precos":{"43877":["SEINFRA:I0193",1],"43893":["SEINFRA:I7410",0.22]},"estimativa":"suporte pelo trilho DIN e barramento pela tabela do Ceará: a CAIXA publica os dois sem preço; conferir"},"easy9-8":{"n":"Schneider Easy9 de embutir, 8 módulos, porta transparente (208 × 208 × 90)","como":"101876-39795","peca":"39795","estimativa":"preço do quadro de PVC de 8 módulos da SINAPI, sem marca; cotar o Easy9"},"easy9-16":{"n":"Schneider Easy9 de embutir, 16 módulos, porta transparente (335 × 335 × 90)","como":"101876-39795","peca":"39796","estimativa":"preço do quadro de PVC de 16 módulos da SINAPI, sem marca; cotar o Easy9"}}},
+"ele-lum-plafon": {"n":"Plafon LED de sobrepor (redondo e quadrado)","g":"ELE","u":"un","t":{"red-18":{"n":"Plafon redondo 18 W (225 mm)","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"red-24":{"n":"Plafon redondo 24 W (300 mm)","usa":[["ORSE:13671",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"qua-18":{"n":"Plafon quadrado 18 W (225 mm)","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"qua-24":{"n":"Plafon quadrado 24 W (300 mm)","peca":"ORSE:13671","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18125":{"n":"Taschibra Lux redondo 6 W, 3000 K (Ø 110 mm)","usa":[["ORSE:13669",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18126":{"n":"Taschibra Lux redondo 6 W, 6500 K (Ø 110 mm)","usa":[["ORSE:13669",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18129":{"n":"Taschibra Lux redondo 18 W, 3000 K (Ø 210 mm)","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18288":{"n":"Taschibra Lux redondo 18 W, 4000 K (Ø 210 mm)","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18130":{"n":"Taschibra Lux redondo 18 W, 6500 K (Ø 210 mm)","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18131":{"n":"Taschibra Lux redondo 24 W, 3000 K (Ø 285 mm)","usa":[["ORSE:13671",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18289":{"n":"Taschibra Lux redondo 24 W, 4000 K (Ø 285 mm)","usa":[["ORSE:13671",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18132":{"n":"Taschibra Lux redondo 24 W, 6500 K (Ø 285 mm)","usa":[["ORSE:13671",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tx18133":{"n":"Taschibra Lux quadrado 6 W, 3000 K (110 × 110 mm)","peca":"ORSE:13669","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18134":{"n":"Taschibra Lux quadrado 6 W, 6500 K (110 × 110 mm)","peca":"ORSE:13669","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18135":{"n":"Taschibra Lux quadrado 12 W, 3000 K (160 × 160 mm)","usa":[["103782",1]],"estimativa":"12 W: a SINAPI publica o quadrado sem preço; entra o redondo dela, da mesma potência"},"tx18291":{"n":"Taschibra Lux quadrado 12 W, 4000 K (160 × 160 mm)","usa":[["103782",1]],"estimativa":"12 W: a SINAPI publica o quadrado sem preço; entra o redondo dela, da mesma potência"},"tx18136":{"n":"Taschibra Lux quadrado 12 W, 6500 K (160 × 160 mm)","usa":[["103782",1]],"estimativa":"12 W: a SINAPI publica o quadrado sem preço; entra o redondo dela, da mesma potência"},"tx18137":{"n":"Taschibra Lux quadrado 18 W, 3000 K (210 × 210 mm)","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18292":{"n":"Taschibra Lux quadrado 18 W, 4000 K (210 × 210 mm)","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18138":{"n":"Taschibra Lux quadrado 18 W, 6500 K (210 × 210 mm)","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18139":{"n":"Taschibra Lux quadrado 24 W, 3000 K (280 × 280 mm)","peca":"ORSE:13671","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18293":{"n":"Taschibra Lux quadrado 24 W, 4000 K (280 × 280 mm)","peca":"ORSE:13671","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tx18140":{"n":"Taschibra Lux quadrado 24 W, 6500 K (280 × 280 mm)","peca":"ORSE:13671","confere":"potência e tamanho iguais aos da tabela, outra marca"}}},
+"ra-luminaria": {"n":"Luminária de teto","g":"ELE","u":"un","t":{"pq18e":{"n":"Plafon quadrado LED 18 W, de embutir","peca":"ORSE:12971","confere":"potência e tamanho iguais aos da tabela, outra marca"},"pq24s":{"n":"Plafon quadrado LED 24 W, de sobrepor","peca":"ORSE:13671","confere":"potência e tamanho iguais aos da tabela, outra marca"},"pc12e":{"n":"Plafon circular LED 12/13 W, de embutir","usa":[["103782",1.2]],"estimativa":"a SINAPI só tem de sobrepor: mesmo preço, mais 20 % pelo recorte e pelas molas; cotar"},"spote":{"n":"Spot PAR20, de embutir","base":"105546","precos":{"45183":["ORSE:12097",1],"45218":["loja:spot_corpo_par20",1]},"estimativa":"mão de obra da SINAPI 105546, corpo por preço de loja e lâmpada pela tabela de Sergipe: a CAIXA publica a peça sem preço; cotar"},"p60e":{"n":"Painel LED 60 × 60, de embutir","base":"105542","precos":{"45214":["loja:painel_60x60_40w",1]},"estimativa":"mão de obra da SINAPI 105542 e preço de loja do painel de 60 x 60 cm de sobrepor: a CAIXA publica o de embutir sem preço; cotar"},"lux18re":{"n":"Plafon redondo LED 18 W, de embutir (Taschibra Lux Ø 220, nicho 205)","usa":[["ORSE:12971",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"lux18rs":{"n":"Plafon redondo LED 18 W, de sobrepor (Taschibra Lux Ø 210)","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"lux18qs":{"n":"Plafon quadrado LED 18 W, de sobrepor (Taschibra Lux 210)","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"}}},
+"ra-ilum-plafon": {"n":"Plafon / painel LED","g":"ELE","u":"un","t":{"tb-red-sob-3000":{"n":"Taschibra Lux 18 W redondo, sobrepor, 3000 K","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tb-red-sob-4000":{"n":"Taschibra Lux 18 W redondo, sobrepor, 4000 K","usa":[["ORSE:13670",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tb-qua-sob-3000":{"n":"Taschibra Lux 18 W quadrado, sobrepor, 3000 K","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tb-qua-sob-6500":{"n":"Taschibra Lux 18 W quadrado, sobrepor, 6500 K","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tb-red-emb-3000":{"n":"Taschibra Lux 18 W redondo, embutir, 3000 K","usa":[["ORSE:12971",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tb-red-emb-4000":{"n":"Taschibra Lux 18 W redondo, embutir, 4000 K","usa":[["ORSE:12971",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"tb-qua-emb-3000":{"n":"Taschibra Lux 18 W quadrado, embutir, 3000 K","peca":"ORSE:12971","confere":"potência e tamanho iguais aos da tabela, outra marca"},"tb-qua-emb-4000":{"n":"Taschibra Lux 18 W quadrado, embutir, 4000 K","peca":"ORSE:12971","confere":"potência e tamanho iguais aos da tabela, outra marca"},"st-eco-sob-3000":{"n":"Stella ECO 18 W, sobrepor, 3000 K","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"st-eco-sob-4000":{"n":"Stella ECO 18 W, sobrepor, 4000 K","peca":"ORSE:13670","confere":"potência e tamanho iguais aos da tabela, outra marca"},"st-eco-emb-3000":{"n":"Stella ECO 18 W, embutir, 3000 K","peca":"ORSE:12971","confere":"potência e tamanho iguais aos da tabela, outra marca"},"st-eco-emb-4000":{"n":"Stella ECO 18 W, embutir, 4000 K","peca":"ORSE:12971","confere":"potência e tamanho iguais aos da tabela, outra marca"}}},
+"ele-lum-painel": {"n":"Painel LED de embutir","g":"ELE","u":"un","t":{"q60":{"n":"Painel 60×60 cm, 40 W","base":"105542","precos":{"45214":["loja:painel_60x60_40w",1]},"estimativa":"mão de obra da SINAPI 105542 e preço de loja do painel de 60 x 60 cm de sobrepor: a CAIXA publica o de embutir sem preço; cotar"},"q30":{"n":"Painel 30×30 cm, 24 W","peca":"ORSE:13672","confere":"potência e tamanho iguais aos da tabela, outra marca"},"r12":{"n":"Painel redondo 12 W (170 mm)","usa":[["103782",1.2]],"estimativa":"a SINAPI só tem de sobrepor: mesmo preço, mais 20 % pelo recorte e pelas molas; cotar"},"r18":{"n":"Painel redondo 18 W (225 mm)","usa":[["ORSE:12971",1]],"estimativa":"a tabela de Sergipe só tem o quadrado desta potência: o redondo entra pelo mesmo valor; cotar"},"q62":{"n":"Painel 62×62 cm, 45 W (Taschibra 18854)","base":"105542","precos":{"45214":["loja:painel_60x60_40w",1.07]},"estimativa":"mão de obra da SINAPI 105542 e preço de loja do painel de 60 x 60 cm de sobrepor: a CAIXA publica o de embutir sem preço; cotar"}}},
+"ele-lum-tubular": {"n":"Luminária tubular LED 1,20 m (calha)","g":"ELE","u":"un","t":{"t1":{"n":"Calha 1,20 m com 1 tubo (18 W)","peca":"SETOP:ED-13336","confere":"potência e tamanho iguais aos da tabela, outra marca"},"t2":{"n":"Calha 1,20 m com 2 tubos (2 × 18 W)","peca":"SETOP:ED-13338","confere":"potência e tamanho iguais aos da tabela, outra marca"},"c2t8":{"n":"Calha com aletas e 2 tubos T8 de 18 W (Taschibra Lumifácil 110070)","peca":"SETOP:ED-27090","confere":"potência e tamanho iguais aos da tabela, outra marca"}}},
+"ele-lum-linear": {"n":"Luminária linear LED de sobrepor","g":"ELE","u":"un","t":{"l100":{"n":"Linear LED 1,00 m, 36 W (Taschibra 17565)","peca":"SIURB:9009111","confere":"potência e tamanho iguais aos da tabela, outra marca"},"l50":{"n":"Linear LED 0,50 m, 18 W (Taschibra 17564)","usa":[["SIURB:9009111",0.6]],"estimativa":"preço da linear de 36 W da tabela de São Paulo, 60 % pela metade do comprimento; cotar"},"v117":{"n":"Linear LED vedada IP65 1,17 m, 36 W (Taschibra 17575)","usa":[["ORSE:12794",0.5]],"estimativa":"a vedada de LED integrado não está em tabela: metade da hermética de 1,27 m com duas lâmpadas da tabela de Sergipe; cotar"},"tx11902":{"n":"Taschibra Line LED 0,30 m, 9 W, 6500 K","usa":[["SIURB:9009111",0.4]],"estimativa":"preço da linear de 36 W da tabela de São Paulo, 40 % pelo tamanho; cotar"},"tx17574":{"n":"Taschibra Titã LED 60 vedada IP65 0,575 m, 18 W, 6500 K","usa":[["ORSE:12793",1]],"estimativa":"preço da hermética IP65 de 65 cm da tabela de Sergipe; cotar a de LED integrado"}}},
+"ele-lum-emergencia": {"n":"Luminária de emergência LED (sobrepor de parede)","g":"ELE","u":"un","t":{"l30":{"n":"Emergência 30 LEDs","comp":"97599"},"bl2":{"n":"Bloco autônomo com 2 faróis, 1.200 lm (Taschibra 18697)","base":"105555","precos":{"45224":["loja:emergencia_1200lm",1]},"nota":"mão de obra da SINAPI 105555, que a CAIXA publica sem o preço do bloco"},"tx18698":{"n":"Bloco autônomo com 2 faróis, 250 lm (Taschibra 18698)","usa":[["ORSE:11867",1]],"estimativa":"preço do bloco autônomo de 1 h da tabela de Sergipe; cotar o de 250 lm"}}},
+"ele-lum-refletor": {"n":"Refletor LED (suporte em U)","g":"ELE","u":"un","t":{"w50":{"n":"Refletor LED 50 W","usa":[["39391",1],["88264",0.5]],"estimativa":"montagem de 0,50 h de eletricista estimada"},"w100":{"n":"Refletor LED 100 W","usa":[["39391",2],["88264",0.5]],"estimativa":"não há preço público deste modelo: dois refletores de 50 W da SINAPI; cotar"},"tr50b":{"n":"Refletor LED 50 W compacto, branco (Taschibra TR)","usa":[["39391",1],["88264",0.5]],"estimativa":"montagem de 0,50 h de eletricista estimada"}}},
+"ele-lum-balizador": {"n":"Balizador LED (parede e piso)","g":"ELE","u":"un","t":{"parede":{"n":"Balizador de parede","peca":"SEINFRA:C4807"},"piso":{"n":"Balizador de piso (embutido)","peca":"ORSE:13667"},"cx42a":{"n":"Balizador de embutir em caixa 4×2, com aletas (Taschibra 18788)","usa":[["97605",1]],"estimativa":"não há preço público deste modelo: arandela com LED de 6 W da SINAPI; cotar"},"cx42d":{"n":"Balizador de embutir em caixa 4×2, face leitosa (Taschibra 18790)","usa":[["97605",1]],"estimativa":"não há preço público deste modelo: arandela com LED de 6 W da SINAPI; cotar"},"solo50":{"n":"Balizador de solo Ø 50 mm, luz em volta (Taschibra 19289)","peca":"ORSE:13667"}}},
+"ele-lum-tartaruga": {"n":"Arandela externa tipo tartaruga (E27)","g":"ELE","u":"un","t":{"e27":{"n":"Arandela tartaruga E27 + bulbo 9 W","usa":[["97607",1]],"estimativa":"preço da tartaruga com LED de 6 W da SINAPI; a lâmpada de 9 W custa quase o mesmo"}}},
+"ele-lum-bocal": {"n":"Bocal E27 com lâmpada bulbo 9 W","g":"ELE","u":"un","t":{"e27":{"n":"Bocal E27 + bulbo 9 W (806 lm)","usa":[["97610",1]],"estimativa":"preço da lâmpada de 10 W instalada com soquete da SINAPI; o bocal decorativo à parte"}}},
+"ele-lum-spot-trilho": {"n":"Spot de trilho com trilho eletrificado","g":"ELE","u":"un","t":{"tr10":{"n":"Spot de trilho LED 10 W + trilho de 1 m","peca":"ORSE:12089","confere":"trilho de 1 m com 1 spot"},"kit3":{"n":"Kit trilho de 0,975 m com 3 spots de 6 W (Taschibra 18457)","usa":[["ORSE:12090",1.3]],"estimativa":"não há preço público deste modelo: trilho de 1 m com 2 spots da tabela de Sergipe, mais um spot; cotar"}}},
+"ra-ilum-spot-embutir": {"n":"Spot de embutir","g":"ELE","u":"un","t":{"alltop-3000":{"n":"Taschibra Alltop LED MR16 5 W 38°, 3000 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"alltop-6500":{"n":"Taschibra Alltop LED MR16 5 W 38°, 6500 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"conecta-mr16":{"n":"Taschibra Conecta MR16 + lâmpada MR16 4 W 38° 2700 K","usa":[["loja:spot_corpo_ar70",1],["39388",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"conecta-ar70":{"n":"Taschibra Conecta AR70 + lâmpada AR70 4,8 W 24° 4000 K","usa":[["loja:spot_corpo_ar70",1],["ORSE:12097",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"conecta-ar111":{"n":"Taschibra Conecta AR111 + lâmpada AR111 12 W 24° 2700 K","usa":[["loja:spot_corpo_ar70",1],["ORSE:12094",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19565":{"n":"Taschibra Alltop recuado redondo branco 6 W 38°, 3000 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19566":{"n":"Taschibra Alltop recuado redondo branco 6 W 38°, 6500 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19567":{"n":"Taschibra Alltop recuado quadrado branco 6 W 38°, 3000 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19568":{"n":"Taschibra Alltop recuado quadrado branco 6 W 38°, 6500 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19569":{"n":"Taschibra Alltop recuado redondo preto 6 W 38°, 3000 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19570":{"n":"Taschibra Alltop recuado redondo preto 6 W 38°, 6500 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19571":{"n":"Taschibra Alltop recuado quadrado preto 6 W 38°, 3000 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx19572":{"n":"Taschibra Alltop recuado quadrado preto 6 W 38°, 6500 K","usa":[["loja:spot_mr16_5w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"}}},
+"ra-ilum-spot-dirigivel": {"n":"Spot dirigível (trilho/sobrepor)","g":"ELE","u":"un","t":{"trace-5w-3000":{"n":"Stella Trace Spot LED 5 W 34°, 3000 K","usa":[["SEINFRA:C1677",1]],"estimativa":"não há preço público deste modelo: spot direcional com braço da tabela do Ceará; cotar"},"direct-mr16-3000":{"n":"Taschibra Direct MR16 6 W 38°, 3000 K","usa":[["SEINFRA:C1677",1]],"estimativa":"não há preço público deste modelo: spot direcional com braço da tabela do Ceará; cotar"},"direct-mr16-6500":{"n":"Taschibra Direct MR16 6 W 38°, 6500 K","usa":[["SEINFRA:C1677",1]],"estimativa":"não há preço público deste modelo: spot direcional com braço da tabela do Ceará; cotar"}}},
+"ra-ilum-pendente": {"n":"Pendente","g":"ELE","u":"un","t":{"td1003-tkl60":{"n":"Taschibra TD 1003 E27 + lâmpada TKL 60 9 W 3000 K","usa":[["SEINFRA:C4956",1]],"estimativa":"não há preço público deste modelo: pendente com vidro e uma lâmpada da tabela do Ceará; cotar"},"td1003-tkl40":{"n":"Taschibra TD 1003 E27 + lâmpada TKL 40 7 W 3000 K","usa":[["SEINFRA:C4956",1]],"estimativa":"não há preço público deste modelo: pendente com vidro e uma lâmpada da tabela do Ceará; cotar"},"factory-tkl60":{"n":"Taschibra Factory M E27 + lâmpada TKL 60 9 W 3000 K","usa":[["SEINFRA:C4956",1]],"estimativa":"não há preço público deste modelo: pendente com vidro e uma lâmpada da tabela do Ceará; cotar"},"jabuticaba-g9":{"n":"Taschibra Jabuticaba 4×G9 + lâmpadas G9 3 W 3000 K","usa":[["SEINFRA:C4956",2]],"estimativa":"não há preço público deste modelo: dois pendentes de vidro da tabela do Ceará, pelas quatro lâmpadas; cotar"},"plane60-3000":{"n":"Stella Plane 60 cm 16 W, 3000 K (LED integrado)","usa":[["SEINFRA:C4956",1]],"estimativa":"não há preço público deste modelo: pendente com vidro e uma lâmpada da tabela do Ceará; cotar"},"plane60-4000":{"n":"Stella Plane 60 cm 16 W, 4000 K (LED integrado)","usa":[["SEINFRA:C4956",1]],"estimativa":"não há preço público deste modelo: pendente com vidro e uma lâmpada da tabela do Ceará; cotar"}}},
+"ra-ilum-lustre": {"n":"Lustre","g":"ELE","u":"un","t":{"glam6-tvl25":{"n":"Taschibra Glam cristal 6×E14 + velas LED 3 W 2700 K","usa":[["SEINFRA:C4956",3],["ORSE:13619",6]],"estimativa":"não há preço público deste modelo: três pendentes de vidro da tabela do Ceará e seis lâmpadas; cotar"},"imperio400-tvl25":{"n":"Taschibra Império 400 cristal 6×E14 + velas LED 3 W 2700 K","usa":[["SEINFRA:C4956",3],["ORSE:13619",6]],"estimativa":"não há preço público deste modelo: três pendentes de vidro da tabela do Ceará e seis lâmpadas; cotar"},"equilibrium6-tkl60":{"n":"Taschibra Equilibrium 6×E27 preto + lâmpadas TKL 60 9 W 3000 K","usa":[["SEINFRA:C4956",3],["ORSE:13619",6]],"estimativa":"não há preço público deste modelo: três pendentes de vidro da tabela do Ceará e seis lâmpadas; cotar"}}},
+"ra-ilum-fita": {"n":"Fita de LED (sanca)","g":"ELE","u":"m","t":{"full19-2700":{"n":"Stella Full LED PRO 19 W/m, 2700 K (IRC 97)","usa":[["ORSE:13716",3]],"estimativa":"preço por metro: fita comum da tabela de Sergipe três vezes, pela potência de 19 W/m, IRC 97 e fonte; cotar"},"full19-3000":{"n":"Stella Full LED PRO 19 W/m, 3000 K (IRC 97)","usa":[["ORSE:13716",3]],"estimativa":"preço por metro: fita comum da tabela de Sergipe três vezes, pela potência de 19 W/m, IRC 97 e fonte; cotar"},"full19-4000":{"n":"Stella Full LED PRO 19 W/m, 4000 K (IRC 97)","usa":[["ORSE:13716",3]],"estimativa":"preço por metro: fita comum da tabela de Sergipe três vezes, pela potência de 19 W/m, IRC 97 e fonte; cotar"},"alllight14-4000":{"n":"Stella All Light COB 14 W/m, 4000 K (IRC 93)","usa":[["ORSE:13716",2]],"estimativa":"preço por metro: fita de 3000 K da tabela de Sergipe em dobro, pela potência e para pagar a fonte; cotar"},"sinapi650-3000":{"n":"Fita LED 3000 K, 650 lm/m, 12 V (SINAPI 105547)","usa":[["ORSE:13716",2]],"estimativa":"preço por metro: fita de 3000 K da tabela de Sergipe em dobro, pela potência e para pagar a fonte; cotar"}}},
+"ra-ilum-arandela": {"n":"Arandela","g":"ELE","u":"un","t":{"quadre-3000":{"n":"Taschibra Quadre LED 4 W, 3000 K (externa)","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"quadre-6500":{"n":"Taschibra Quadre LED 4 W, 6500 K (externa)","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"ray10-2700":{"n":"Taschibra Ray LED 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx18792":{"n":"Taschibra Quadre facho duplo branco 4 W, 3000 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx18793":{"n":"Taschibra Quadre facho duplo branco 4 W, 6500 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx11909":{"n":"Taschibra Quadre facho duplo preto 4 W, 3000 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx11911":{"n":"Taschibra Quadre facho duplo preto 4 W, 6500 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx11910":{"n":"Taschibra Quadre facho duplo marrom 4 W, 3000 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx11912":{"n":"Taschibra Quadre facho duplo marrom 4 W, 6500 K","usa":[["loja:arandela_led_4w",1],["88264",0.4]],"estimativa":"corpo por preço de loja e 0,40 h de eletricista estimada; cotar"},"tx11666":{"n":"Taschibra Luna 150 luz indireta branco 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx11667":{"n":"Taschibra Luna 150 luz indireta preto 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx11668":{"n":"Taschibra Luna 210 luz indireta branco 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx11669":{"n":"Taschibra Luna 210 luz indireta preto 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx11670":{"n":"Taschibra Luna 270 luz indireta branco 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"},"tx11671":{"n":"Taschibra Luna 270 luz indireta preto 10 W, 2700 K","usa":[["ORSE:13919",1]],"estimativa":"não há preço público deste modelo: arandela de LED de parede da tabela de Sergipe; cotar"}}},
+"ra-ilum-ventilador": {"n":"Ventilador de teto com luz","g":"ELE","u":"un","t":{"windlight-tkl60":{"n":"Ventisol Wind Light 96 cm 3 pás + lâmpada TKL 60 9 W 3000 K","peca":"ORSE:00811","confere":"3 pás"},"arno-ultimate":{"n":"Arno Ultimate 120 cm 3 pás (lâmpadas pendentes)","usa":[["ORSE:00811",1]],"estimativa":"não há preço público deste modelo: ventilador de teto de três palhetas da tabela de Sergipe; cotar"},"spirit-led":{"n":"Spirit LED 3 pás, placa LED 800 lm 6500 K (diâmetro pendente)","usa":[["ORSE:00811",1]],"estimativa":"não há preço público deste modelo: ventilador de teto de três palhetas da tabela de Sergipe; cotar"}}},
+"ele-eq-torneira-eletrica": {"n":"Torneira elétrica de parede","g":"ELE","u":"un","t":{"e55":{"n":"Torneira elétrica (5.500 W, 220 V)","peca":"SCO:AP 09.30.0050","confere":"torneira elétrica de parede, 5.500 W"}}},
+"ele-eq-motor-portao": {"n":"Motor de portão deslizante","g":"ELE","u":"un","t":{"m05":{"n":"Motor de portão 1/2 CV (370 W)","usa":[["ORSE:14085",1]],"estimativa":"preço do motor de 1/4 de HP para portão de até 600 kg da tabela de Sergipe; cotar o de 1/2 CV"}}},
+"ra-porta-giro": {"n":"Porta de giro (madeira)","g":"ESQ","u":"un","t":{"p70":{"n":"0,70 × 2,10","comp":"90842","confere":"acabamento de madeira natural: entra a folha padrão médio da SINAPI; verniz ou folha de madeira nobre à parte"},"p80":{"n":"0,80 × 2,10","comp":"90843","confere":"acabamento de madeira natural: entra a folha padrão médio da SINAPI; verniz ou folha de madeira nobre à parte"},"p90":{"n":"0,90 × 2,10","comp":"90844","confere":"acabamento de madeira natural: entra a folha padrão médio da SINAPI; verniz ou folha de madeira nobre à parte"},"p60":{"n":"0,60 × 2,10","comp":"90841","confere":"acabamento de madeira natural: entra a folha padrão médio da SINAPI; verniz ou folha de madeira nobre à parte"},"p80a":{"n":"0,80 × 2,30","usa":[["90843",1.0952]],"estimativa":"altura fora do padrão 2,10 m: preço do conjunto de 0,80 x 2,10 m na proporção da altura; cotar a folha sob medida"},"p90a":{"n":"0,90 × 2,40","usa":[["90844",1.1429]],"estimativa":"altura fora do padrão 2,10 m: preço do conjunto de 0,90 x 2,10 m na proporção da altura; cotar a folha sob medida"}}},
+"ra-porta-lisa-branca": {"n":"Porta lisa branca","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["90841",1],["102197",2.52],["102219",2.52]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p70":{"n":"0,70 × 2,10","usa":[["90842",1],["102197",2.94],["102219",2.94]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p80":{"n":"0,80 × 2,10","usa":[["90843",1],["102197",3.36],["102219",3.36]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p90":{"n":"0,90 × 2,10","usa":[["90844",1],["102197",3.78],["102219",3.78]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"}}},
+"ra-porta-frisada": {"n":"Porta frisada branca","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["100687",1],["102197",2.52],["102219",2.52]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p70":{"n":"0,70 × 2,10","usa":[["100681",1],["102197",2.94],["102219",2.94]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p80":{"n":"0,80 × 2,10","usa":[["100689",1],["102197",3.36],["102219",3.36]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha"},"p90":{"n":"0,90 × 2,10","usa":[["100689",1.0708],["102197",3.78],["102219",3.78]],"nota":"pintura: fundo nivelador e esmalte em duas demãos nas duas faces da folha","estimativa":"não há kit frisado de 0,90 m: preço do de 0,80 m na mesma proporção que a SINAPI tem entre os kits lisos de 0,90 e 0,80 m (90844 e 90843)"}}},
+"ra-porta-almofadada": {"n":"Porta almofadada","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["ORSE:08729",1]]},"p70":{"n":"0,70 × 2,10","usa":[["ORSE:03539",1]]},"p80":{"n":"0,80 × 2,10","usa":[["ORSE:03540",1]]},"p90":{"n":"0,90 × 2,10","usa":[["ORSE:03541",1]]}}},
+"ra-porta-com-vidro": {"n":"Porta de madeira com vidro","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["90841",1],["102166",0.378]],"nota":"vidro liso de 6 mm, 30% da folha","estimativa":"kit de porta lisa mais o vidro: falta o recorte e a moldura do visor; cotar a porta pronta"},"p70":{"n":"0,70 × 2,10","usa":[["90842",1],["102166",0.441]],"nota":"vidro liso de 6 mm, 30% da folha","estimativa":"kit de porta lisa mais o vidro: falta o recorte e a moldura do visor; cotar a porta pronta"},"p80":{"n":"0,80 × 2,10","usa":[["90843",1],["102166",0.504]],"nota":"vidro liso de 6 mm, 30% da folha","estimativa":"kit de porta lisa mais o vidro: falta o recorte e a moldura do visor; cotar a porta pronta"},"p90":{"n":"0,90 × 2,10","usa":[["90844",1],["102166",0.567]],"nota":"vidro liso de 6 mm, 30% da folha","estimativa":"kit de porta lisa mais o vidro: falta o recorte e a moldura do visor; cotar a porta pronta"}}},
+"ra-porta-ripada": {"n":"Porta ripada","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["90841",1.231]],"estimativa":"preço da porta maciça para pintura da SINAPI; a face ripada é sob encomenda: cotar na marcenaria"},"p70":{"n":"0,70 × 2,10","usa":[["90842",1.231]],"estimativa":"preço da porta maciça para pintura da SINAPI; a face ripada é sob encomenda: cotar na marcenaria"},"p80":{"n":"0,80 × 2,10","usa":[["90845",1]],"estimativa":"preço da porta maciça para pintura da SINAPI; a face ripada é sob encomenda: cotar na marcenaria"},"p90":{"n":"0,90 × 2,10","usa":[["90846",1]],"estimativa":"preço da porta maciça para pintura da SINAPI; a face ripada é sob encomenda: cotar na marcenaria"}}},
+"ra-porta-madeira-veneziana": {"n":"Porta de madeira veneziana","g":"ESQ","u":"un","t":{"p60":{"n":"0,60 × 2,10","usa":[["91298",0.75],["90806",1],["90830",1]],"estimativa":"o SINAPI só tem a veneziana de 0,80 m (91298): preço na proporção da largura"},"p70":{"n":"0,70 × 2,10","usa":[["91298",0.875],["90806",1],["90830",1]],"estimativa":"o SINAPI só tem a veneziana de 0,80 m (91298): preço na proporção da largura"},"p80":{"n":"0,80 × 2,10","usa":[["91298",1],["90806",1],["90830",1]],"nota":"folha, batente e fechadura em composições separadas"},"p90":{"n":"0,90 × 2,10","usa":[["91298",1.125],["90806",1],["90830",1]],"estimativa":"o SINAPI só tem a veneziana de 0,80 m (91298): preço na proporção da largura"}}},
+"ra-porta-pivotante": {"n":"Porta pivotante (entrada)","g":"ESQ","u":"un","t":{"v100":{"n":"1,00 × 2,10","usa":[["90846",1.1111]],"estimativa":"kit maciço de 0,90 m (SINAPI 90846) na proporção da área: pivô, puxador e folha larga são de encomenda; cotar"},"v120":{"n":"1,20 × 2,10","usa":[["90846",1.3333]],"estimativa":"kit maciço de 0,90 m (SINAPI 90846) na proporção da área: pivô, puxador e folha larga são de encomenda; cotar"},"v120a":{"n":"1,20 × 2,40","usa":[["90846",1.5238]],"estimativa":"kit maciço de 0,90 m (SINAPI 90846) na proporção da área: pivô, puxador e folha larga são de encomenda; cotar"}}},
+"ra-porta-correr-aparente": {"n":"Porta de correr com trilho aparente","g":"ESQ","u":"un","t":{"r80":{"n":"0,80 × 2,10","usa":[["90843",1],["ORSE:03532",1.6]],"estimativa":"folha para pintura da SINAPI, mais o trilho com roldanas da ORSE no dobro do vão; o trilho aparente decorativo é mais caro: cotar"},"r90":{"n":"0,90 × 2,10","usa":[["90844",1],["ORSE:03532",1.8]],"estimativa":"folha para pintura da SINAPI, mais o trilho com roldanas da ORSE no dobro do vão; o trilho aparente decorativo é mais caro: cotar"},"r100":{"n":"1,00 × 2,10","usa":[["90844",1.1111],["ORSE:03532",2]],"estimativa":"folha para pintura da SINAPI, na proporção da largura, mais o trilho com roldanas da ORSE no dobro do vão; o trilho aparente decorativo é mais caro: cotar"}}},
+"ra-porta-giro-2f": {"n":"Porta de giro 2 folhas","g":"ESQ","u":"un","t":{"d120":{"n":"1,20 × 2,10","usa":[["100700",1],["90830",1]],"nota":"a composição 100700 não traz fechadura: somada a 90830"},"d140":{"n":"1,40 × 2,10","usa":[["100700",1.1667],["90830",1]],"estimativa":"a SINAPI só tem a porta de duas folhas de 1,20 m (100700): preço na proporção da largura, mais uma fechadura; cotar"},"d160":{"n":"1,60 × 2,10","usa":[["100700",1.3333],["90830",1]],"estimativa":"a SINAPI só tem a porta de duas folhas de 1,20 m (100700): preço na proporção da largura, mais uma fechadura; cotar"},"d160a":{"n":"1,60 × 2,40","usa":[["100700",1.5238],["90830",1]],"estimativa":"a SINAPI só tem a porta de duas folhas de 1,20 m (100700): preço na proporção da área, mais uma fechadura; cotar"}}},
+"ra-porta-correr-branca": {"n":"Porta de correr 2 folhas branca","g":"ESQ","u":"m2","t":{"c160":{"n":"1,60 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c200":{"n":"2,00 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c240":{"n":"2,40 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c200a":{"n":"2,00 × 2,40","comp":"100702","confere":"preço por metro quadrado, qualquer largura"}}},
+"ra-porta-correr-preta": {"n":"Porta de correr 2 folhas preta","g":"ESQ","u":"m2","t":{"c160":{"n":"1,60 × 2,10","usa":[["100702",1]],"estimativa":"preço da porta de alumínio da SINAPI, que não separa cor: cotar a preta, que costuma ser mais cara"},"c200":{"n":"2,00 × 2,10","usa":[["100702",1]],"estimativa":"preço da porta de alumínio da SINAPI, que não separa cor: cotar a preta, que costuma ser mais cara"},"c240":{"n":"2,40 × 2,10","usa":[["100702",1]],"estimativa":"preço da porta de alumínio da SINAPI, que não separa cor: cotar a preta, que costuma ser mais cara"},"c200a":{"n":"2,00 × 2,40","usa":[["100702",1]],"estimativa":"preço da porta de alumínio da SINAPI, que não separa cor: cotar a preta, que costuma ser mais cara"}}},
+"ra-porta-correr": {"n":"Porta de correr 2 folhas","g":"ESQ","u":"m2","t":{"c160":{"n":"1,60 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c200":{"n":"2,00 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c240":{"n":"2,40 × 2,10","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c200a":{"n":"2,00 × 2,40","comp":"100702","confere":"preço por metro quadrado, qualquer largura"},"c240a":{"n":"2,40 × 2,70","comp":"100702","confere":"preço por metro quadrado, qualquer largura"}}},
+"ra-porta-correr-3f": {"n":"Porta de correr 3 folhas (alumínio e vidro)","g":"ESQ","u":"m2","t":{"t240":{"n":"2,40 × 2,10","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; três folhas levam mais perfil e roldana, cotar"},"t300":{"n":"3,00 × 2,10","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; três folhas levam mais perfil e roldana, cotar"},"t300a":{"n":"3,00 × 2,40","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; três folhas levam mais perfil e roldana, cotar"},"t300p":{"n":"3,00 × 2,40 preta","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; três folhas levam mais perfil e roldana, cotar"}}},
+"ra-porta-correr-4f": {"n":"Porta de correr 4 folhas (alumínio e vidro)","g":"ESQ","u":"m2","t":{"q300":{"n":"3,00 × 2,10","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; quatro folhas levam mais perfil e roldana, cotar"},"q400":{"n":"4,00 × 2,10","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; quatro folhas levam mais perfil e roldana, cotar"},"q400a":{"n":"4,00 × 2,40","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; quatro folhas levam mais perfil e roldana, cotar"},"q400p":{"n":"4,00 × 2,40 preta","usa":[["100702",1]],"estimativa":"a SINAPI só tem a porta de correr de duas folhas (100702): mesmo preço por metro quadrado; quatro folhas levam mais perfil e roldana, cotar"}}},
+"ra-porta-aluminio-vidro": {"n":"Porta de alumínio com vidro","g":"ESQ","u":"un","t":{"a80":{"n":"0,80 × 2,10 branca","usa":[["94805",0.9195]],"estimativa":"a SINAPI só tem a folha de 0,87 x 2,10 m (94805), vidro incluso: preço na proporção da largura"},"a80p":{"n":"0,80 × 2,10 preta","usa":[["94805",0.9195]],"estimativa":"a SINAPI só tem a folha de 0,87 x 2,10 m (94805), vidro incluso: preço na proporção da largura; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"},"a90":{"n":"0,90 × 2,10 branca","usa":[["94805",1.0345]],"estimativa":"a SINAPI só tem a folha de 0,87 x 2,10 m (94805), vidro incluso: preço na proporção da largura"},"a90p":{"n":"0,90 × 2,10 preta","usa":[["94805",1.0345]],"estimativa":"a SINAPI só tem a folha de 0,87 x 2,10 m (94805), vidro incluso: preço na proporção da largura; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"}}},
+"ra-porta-aluminio-veneziana": {"n":"Porta de alumínio veneziana","g":"ESQ","u":"un","t":{"a80":{"n":"0,80 × 2,10 branca","usa":[["91341",1.68],["90830",1]],"nota":"a composição 91341 não cita fechadura: somada a 90830","confere":"composição por metro quadrado: a largura entra na área"},"a80p":{"n":"0,80 × 2,10 preta","usa":[["91341",1.68],["90830",1]],"nota":"a composição 91341 não cita fechadura: somada a 90830","confere":"composição por metro quadrado: a largura entra na área; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"},"a90":{"n":"0,90 × 2,10 branca","usa":[["91341",1.89],["90830",1]],"nota":"a composição 91341 não cita fechadura: somada a 90830","confere":"composição por metro quadrado: a largura entra na área"},"a90p":{"n":"0,90 × 2,10 preta","usa":[["91341",1.89],["90830",1]],"nota":"a composição 91341 não cita fechadura: somada a 90830","confere":"composição por metro quadrado: a largura entra na área; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"}}},
+"ra-porta-aluminio-lambril": {"n":"Porta de alumínio lambril","g":"ESQ","u":"un","t":{"a80":{"n":"0,80 × 2,10 branca","usa":[["ORSE:13049",1.68]],"nota":"porta completa, com caixilho, dobradiças e fechadura","confere":"composição por metro quadrado: a largura entra na área"},"a80p":{"n":"0,80 × 2,10 preta","usa":[["ORSE:13049",1.68]],"nota":"porta completa, com caixilho, dobradiças e fechadura","confere":"composição por metro quadrado: a largura entra na área; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"},"a90":{"n":"0,90 × 2,10 branca","usa":[["ORSE:13049",1.89]],"nota":"porta completa, com caixilho, dobradiças e fechadura","confere":"composição por metro quadrado: a largura entra na área"},"a90p":{"n":"0,90 × 2,10 preta","usa":[["ORSE:13049",1.89]],"nota":"porta completa, com caixilho, dobradiças e fechadura","confere":"composição por metro quadrado: a largura entra na área; a SINAPI não separa preço por cor do alumínio; o preto costuma ser mais caro: conferir na cotação"}}},
+"ra-porta-vidro-temperado": {"n":"Porta de vidro temperado","g":"ESQ","u":"un","t":{"g70":{"n":"0,70 × 2,10","comp":"106318"},"g80":{"n":"0,80 × 2,10","comp":"106319"},"g90":{"n":"0,90 × 2,10","comp":"102184"},"g120":{"n":"1,20 × 2,10","comp":"106320"}}},
+"ra-porta-vidro-temperado-2f": {"n":"Porta de vidro temperado 2 folhas","g":"ESQ","u":"un","t":{"g160":{"n":"1,60 × 2,10","usa":[["106319",2]],"estimativa":"duas portas de 0,80 m (106319); o conjunto de duas folhas com trinco costuma sair mais caro"},"g180":{"n":"1,80 × 2,10","comp":"102185","confere":"a SINAPI descreve duas folhas de 90x210 cm: vão de 1,80 m"}}},
+"ra-porta-corta-fogo": {"n":"Porta corta-fogo","g":"ESQ","u":"un","t":{"k80":{"n":"0,80 × 2,10","usa":[["90838",1]],"estimativa":"porta de 0,80 m: a SINAPI 106139 está sem preço; a de 0,90 m (90838) cobre a folha"},"k90":{"n":"0,90 × 2,10","comp":"90838"},"k80b":{"n":"0,80 × 2,10 com barra antipânico","usa":[["90838",1],["ORSE:09736",1]],"estimativa":"porta de 0,80 m: a SINAPI 106139 está sem preço; a de 0,90 m (90838) cobre a folha"},"k90b":{"n":"0,90 × 2,10 com barra antipânico","usa":[["90838",1],["ORSE:09736",1]],"nota":"barra antipânico pela ORSE"},"p60-90":{"n":"P-60 0,90 × 2,10","comp":"90838","confere":"a descrição oficial não diz a classe; P-60 é a menor do catálogo"},"p90-90":{"n":"P-90 0,90 × 2,10","usa":[["ORSE:11960",1]],"nota":"classe 90 declarada na descrição da ORSE"},"p120-90":{"n":"P-120 0,90 × 2,10","usa":[["ORSE:11960",1]],"estimativa":"preço da classe P-90 (ORSE 11960); a P-120 é mais cara: cotar"},"p60-90b":{"n":"P-60 0,90 × 2,10 com barra antipânico","usa":[["90838",1],["ORSE:09736",1]],"nota":"barra antipânico pela ORSE"},"p90-90b":{"n":"P-90 0,90 × 2,10 com barra antipânico","usa":[["ORSE:11960",1],["ORSE:09736",1]],"nota":"barra antipânico pela ORSE"}}},
+"ra-porta-corta-fogo-2f": {"n":"Porta corta-fogo 2 folhas","g":"ESQ","u":"un","t":{"k160":{"n":"1,60 × 2,10 com barra antipânico","usa":[["ORSE:12168",1.0667],["ORSE:09736",1]],"estimativa":"porta de duas folhas de 1,50 m (ORSE 12168) na proporção da largura, mais uma barra antipânico; a segunda folha pode pedir outra: conferir no projeto de incêndio"},"k180":{"n":"1,80 × 2,10 com barra antipânico","usa":[["ORSE:12169",1.0909],["ORSE:09736",1]],"estimativa":"porta de duas folhas de 1,65 m (ORSE 12169) na proporção da largura, mais uma barra antipânico; a segunda folha pode pedir outra: conferir no projeto de incêndio"}}},
+"ra-janela-correr": {"n":"Janela de correr 2 folhas","g":"ESQ","u":"m2","t":{"j1010":{"n":"1,00 × 1,00","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j1210":{"n":"1,20 × 1,00","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j1512":{"n":"1,50 × 1,20","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j6060":{"n":"0,60 × 0,60 (banheiro)","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j1510":{"n":"1,50 × 1,00","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j1212":{"n":"1,20 × 1,20","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"},"j2012":{"n":"2,00 × 1,20","comp":"94570","confere":"preço por metro quadrado, qualquer tamanho"}}},
+"ra-janela-correr-branca": {"n":"Janela de correr 2 folhas branca","g":"ESQ","u":"m2","t":{"j1010":{"n":"1,00 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o branco, que costuma ser mais caro"},"j1210":{"n":"1,20 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o branco, que costuma ser mais caro"},"j1510":{"n":"1,50 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o branco, que costuma ser mais caro"},"j1512":{"n":"1,50 × 1,20","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o branco, que costuma ser mais caro"},"j2012":{"n":"2,00 × 1,20","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o branco, que costuma ser mais caro"}}},
+"ra-janela-correr-preta": {"n":"Janela de correr 2 folhas preta","g":"ESQ","u":"m2","t":{"j1010":{"n":"1,00 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"},"j1210":{"n":"1,20 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"},"j1510":{"n":"1,50 × 1,00","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"},"j1512":{"n":"1,50 × 1,20","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"},"j2012":{"n":"2,00 × 1,20","usa":[["94570",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"}}},
+"ra-janela-correr-4f": {"n":"Janela de correr 4 folhas","g":"ESQ","u":"m2","t":{"n1510":{"n":"1,50 × 1,00","usa":[["94573",1]],"estimativa":"a SINAPI de quatro folhas (94573) é com bandeira: mesmo preço por metro quadrado, sem descontar a bandeira"},"n1512":{"n":"1,50 × 1,20","usa":[["94573",1]],"estimativa":"a SINAPI de quatro folhas (94573) é com bandeira: mesmo preço por metro quadrado, sem descontar a bandeira"},"n2012":{"n":"2,00 × 1,20","usa":[["94573",1]],"estimativa":"a SINAPI de quatro folhas (94573) é com bandeira: mesmo preço por metro quadrado, sem descontar a bandeira"},"n2012p":{"n":"2,00 × 1,20 preta","usa":[["94573",1]],"estimativa":"a SINAPI de quatro folhas (94573) é com bandeira: mesmo preço por metro quadrado, sem descontar a bandeira"}}},
+"ra-janela-veneziana": {"n":"Janela veneziana 3 folhas","g":"ESQ","u":"m2","t":{"w1012":{"n":"1,00 × 1,20","comp":"94572","confere":"preço por metro quadrado, qualquer tamanho"},"w1210":{"n":"1,20 × 1,00","comp":"94572","confere":"preço por metro quadrado, qualquer tamanho"},"w1510":{"n":"1,50 × 1,00","comp":"94572","confere":"preço por metro quadrado, qualquer tamanho"},"w1512":{"n":"1,50 × 1,20","comp":"94572","confere":"preço por metro quadrado, qualquer tamanho"},"w1512p":{"n":"1,50 × 1,20 preta","usa":[["94572",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"}}},
+"ra-janela-integrada": {"n":"Janela com persiana integrada","g":"ESQ","u":"m2","t":{"i1212":{"n":"1,20 × 1,20","usa":[["94572",1]],"estimativa":"a composição de janela com persiana integrada (94571) está sem preço na SINAPI MG: preço da veneziana de três folhas; a persiana com recolhedor é mais cara, cotar"},"i1512":{"n":"1,50 × 1,20","usa":[["94572",1]],"estimativa":"a composição de janela com persiana integrada (94571) está sem preço na SINAPI MG: preço da veneziana de três folhas; a persiana com recolhedor é mais cara, cotar"},"i1512p":{"n":"1,50 × 1,20 preta","usa":[["94572",1]],"estimativa":"a composição de janela com persiana integrada (94571) está sem preço na SINAPI MG: preço da veneziana de três folhas; a persiana com recolhedor é mais cara, cotar"},"i2012":{"n":"2,00 × 1,20","usa":[["94572",1]],"estimativa":"a composição de janela com persiana integrada (94571) está sem preço na SINAPI MG: preço da veneziana de três folhas; a persiana com recolhedor é mais cara, cotar"}}},
+"ra-janela-maxim-ar": {"n":"Janela maxim-ar","g":"ESQ","u":"m2","t":{"x6060":{"n":"0,60 × 0,60","comp":"94569","confere":"preço por metro quadrado, qualquer tamanho"},"x8060":{"n":"0,80 × 0,60","comp":"94569","confere":"preço por metro quadrado, qualquer tamanho"},"x10060":{"n":"1,00 × 0,60","comp":"94569","confere":"preço por metro quadrado, qualquer tamanho"},"x6080":{"n":"0,60 × 0,80","comp":"94569","confere":"preço por metro quadrado, qualquer tamanho"},"x8060p":{"n":"0,80 × 0,60 preta","usa":[["94569",1]],"estimativa":"preço do alumínio natural da SINAPI, que não separa cor: cotar o preto, que costuma ser mais caro"}}},
+"ra-janela-basculante": {"n":"Janela basculante","g":"ESQ","u":"m2","t":{"b6060":{"n":"0,60 × 0,60","usa":[["94569",1]],"estimativa":"a SINAPI não tem basculante de alumínio com vidro: preço da maxim-ar (94569)"},"b8060":{"n":"0,80 × 0,60","usa":[["94569",1]],"estimativa":"a SINAPI não tem basculante de alumínio com vidro: preço da maxim-ar (94569)"},"b10060":{"n":"1,00 × 0,60","usa":[["94569",1]],"estimativa":"a SINAPI não tem basculante de alumínio com vidro: preço da maxim-ar (94569)"},"m1010":{"n":"Maxim-ar 1,00 × 1,00","usa":[["94569",1]],"estimativa":"preço por metro quadrado da maxim-ar da SINAPI: cotar a basculante"},"m1210":{"n":"Maxim-ar 1,20 × 1,00","usa":[["94569",1]],"estimativa":"preço por metro quadrado da maxim-ar da SINAPI: cotar a basculante"},"m1510":{"n":"Maxim-ar 1,50 × 1,00","usa":[["94569",1]],"estimativa":"preço por metro quadrado da maxim-ar da SINAPI: cotar a basculante"}}},
+"ra-janela-vidro-fixo": {"n":"Vidro fixo (caixilho)","g":"ESQ","u":"m2","t":{"f6060":{"n":"0,60 × 0,60","comp":"100674","confere":"preço por metro quadrado, qualquer tamanho"},"f1010":{"n":"1,00 × 1,00","comp":"100674","confere":"preço por metro quadrado, qualquer tamanho"},"f1212":{"n":"1,20 × 1,20","comp":"100674","confere":"preço por metro quadrado, qualquer tamanho"},"f1510":{"n":"1,50 × 1,00","comp":"100674","confere":"preço por metro quadrado, qualquer tamanho"},"f2004":{"n":"2,00 × 0,40","comp":"100674","confere":"preço por metro quadrado, qualquer tamanho"}}},
+"ra-janela-temperado-2f": {"n":"Janela de vidro temperado 2 folhas","g":"ESQ","u":"m2","t":{"y1010":{"n":"1,00 × 1,00","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"y1210":{"n":"1,20 × 1,00","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"y1512":{"n":"1,50 × 1,20","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"y1210p":{"n":"1,20 × 1,00 preta","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"}}},
+"ra-janela-temperado-4f": {"n":"Janela de vidro temperado 4 folhas","g":"ESQ","u":"m2","t":{"z1512":{"n":"1,50 × 1,20","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"z2012":{"n":"2,00 × 1,20","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"z2012p":{"n":"2,00 × 1,20 preta","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"},"z3012":{"n":"3,00 × 1,20","usa":[["ORSE:13398",1]],"nota":"vidro temperado de 8 mm com perfis e ferragens","confere":"preço por metro quadrado"}}},
+"ra-janela-abrir-madeira": {"n":"Janela de madeira de abrir","g":"ESQ","u":"m2","t":{"d1010":{"n":"1,00 × 1,00 com vidro","usa":[["100665",1]],"estimativa":"a SINAPI 100665 tem venezianas e guilhotinas de vidro no mesmo quadro: mesmo preço por metro quadrado; cotar a janela simples"},"d1212":{"n":"1,20 × 1,20 com vidro","usa":[["100665",1]],"estimativa":"a SINAPI 100665 tem venezianas e guilhotinas de vidro no mesmo quadro: mesmo preço por metro quadrado; cotar a janela simples"},"d1512":{"n":"1,50 × 1,20 com vidro","usa":[["100665",1]],"estimativa":"a SINAPI 100665 tem venezianas e guilhotinas de vidro no mesmo quadro: mesmo preço por metro quadrado; cotar a janela simples"},"d1212v":{"n":"1,20 × 1,20 veneziana","usa":[["100665",1]],"estimativa":"a SINAPI 100665 tem venezianas e guilhotinas de vidro no mesmo quadro: mesmo preço por metro quadrado; cotar a janela simples"},"d1512v":{"n":"1,50 × 1,20 veneziana","usa":[["100665",1]],"estimativa":"a SINAPI 100665 tem venezianas e guilhotinas de vidro no mesmo quadro: mesmo preço por metro quadrado; cotar a janela simples"}}},
+"ra-vidro-retratil": {"n":"Pele de vidro recolhível (em abertura de parede)","g":"ESQ","u":"m2","t":{"zamia-8":{"n":"Vidro 8 mm — folha até 800 mm, altura até 2,50 m (SeeGlass ONE, Zamia)","usa":[["102180",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 8 mm com perfis (SINAPI 102180) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"zamia-10":{"n":"Vidro 10 mm — folha até 800 mm, altura até 3,00 m (SeeGlass ONE, Zamia)","usa":[["102181",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 10 mm com perfis (SINAPI 102181) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"wikna-10":{"n":"Vidro 10 mm — folha até 700 mm, altura até 3,00 m, até 20 folhas (Wiknaplast)","usa":[["102181",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 10 mm com perfis (SINAPI 102181) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"acristalia-8":{"n":"Vidro 8 mm — folha até 700 mm, altura até 2,00 m (Basic Pro, Acristalia)","usa":[["102180",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 8 mm com perfis (SINAPI 102180) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"}}},
+"ra-vidro-retratil-livre": {"n":"Pele de vidro recolhível (livre entre pilares)","g":"ESQ","u":"m2","t":{"zamia-8":{"n":"Vidro 8 mm — folha até 800 mm, altura até 2,50 m (SeeGlass ONE, Zamia)","usa":[["102180",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 8 mm com perfis (SINAPI 102180) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"zamia-10":{"n":"Vidro 10 mm — folha até 800 mm, altura até 3,00 m (SeeGlass ONE, Zamia)","usa":[["102181",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 10 mm com perfis (SINAPI 102181) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"wikna-10":{"n":"Vidro 10 mm — folha até 700 mm, altura até 3,00 m, até 20 folhas (Wiknaplast)","usa":[["102181",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 10 mm com perfis (SINAPI 102181) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"},"acristalia-8":{"n":"Vidro 8 mm — folha até 700 mm, altura até 2,00 m (Basic Pro, Acristalia)","usa":[["102180",2]],"estimativa":"não há preço público de pele de vidro recolhível: vidro temperado de 8 mm com perfis (SINAPI 102180) vezes 2, pelos perfis, roldanas e mão de obra do sistema; cotar com a marca"}}},
+"ra-guarda-corpo": {"n":"Guarda-corpo (NBR 14718:2019)","g":"ESQ","u":"m","t":{"gcb":{"n":"Barras verticais (vão-luz ≤ 11 cm)","comp":"99842","confere":"gradil com tubos verticais de 3/4\" e altura de 1,10 m"},"gct":{"n":"Travessas horizontais + fechamento interno até 45 cm","usa":[["99842",1]],"estimativa":"a SINAPI não tem guarda-corpo só de travessas com fechamento baixo: preço do gradil tubular (99842)"},"gcv":{"n":"Vidro laminado (painel)","usa":[["ORSE:13950",1.1]],"estimativa":"a SINAPI 99846 (vidro laminado) está sem preço em MG: preço do muro de alumínio e vidro laminado da ORSE (13950), por metro quadrado, com 1,10 m de altura"}}},
+"ra-pilar-ret": {"n":"Pilar retangular de concreto","g":"EST","u":"m3","t":{"p1430":{"n":"14 × 30","usa":[["103672",1],["92419",20.9524],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"},"p2020":{"n":"20 × 20","usa":[["103672",1],["92419",20],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"},"p2040":{"n":"20 × 40","usa":[["103672",1],["92419",15],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"},"p2525":{"n":"25 × 25","usa":[["103672",1],["92419",16],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"},"p3030":{"n":"30 × 30","usa":[["103672",1],["92419",13.3333],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"},"p2020c":{"n":"20 × 20, chanfro 2 cm","usa":[["103672",1],["92419",20],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos nas quatro faces e armação"}}},
+"ra-viga-ret": {"n":"Viga retangular de concreto","g":"EST","u":"m3","t":{"v1440":{"n":"14 × 40","usa":[["103675",1],["92455",16.7857],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos no fundo e nas laterais, e armação"},"v1950":{"n":"19 × 50","usa":[["103675",1],["92455",12.5263],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos no fundo e nas laterais, e armação"},"v1430":{"n":"14 × 30","usa":[["103675",1],["92455",17.619],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos no fundo e nas laterais, e armação"},"v1960":{"n":"19 × 60","usa":[["103675",1],["92455",12.193],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos no fundo e nas laterais, e armação"},"v1440c":{"n":"14 × 40, chanfro 2 cm","usa":[["103675",1],["92455",16.7857],["92762",80],["92759",20]],"estimativa":"taxa de aço de concreto estimada em 100 kg/m³ (80 kg de CA-50 de 10 mm e 20 kg de CA-60 de 5 mm): trocar pela do projeto estrutural","nota":"concreto de 25 MPa bombeado, fôrma resinada com 4 usos no fundo e nas laterais, e armação"}}},
+"ra-madeira-viga": {"n":"Peça serrada horizontal (madeira)","g":"EST","u":"m3","t":{"t5x10":{"n":"5 × 10 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t5x15":{"n":"5 × 15 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t5x16":{"n":"5 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t5x20":{"n":"5 × 20 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t7x20":{"n":"7 × 20 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t8x16":{"n":"8 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x12":{"n":"10 × 12 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x16":{"n":"10 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t12x16":{"n":"12 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t12x30":{"n":"12 × 30 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t15x16":{"n":"15 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t15x30":{"n":"15 × 30 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t16x16":{"n":"16 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t21x21":{"n":"21 × 21 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x15":{"n":"10 × 15 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x20":{"n":"10 × 20 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x8":{"n":"10 × 8 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t16x20":{"n":"16 × 20 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t20x16":{"n":"20 × 16 cm (Tatajuba)","usa":[["105081",104.17]],"estimativa":"madeira de lei pelo preço por m³ da viga de 6 x 16 cm instalada da SINAPI (maçaranduba ou equivalente); cotar a tatajuba na seção"},"t10x15p":{"n":"10 × 15 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t10x5p":{"n":"10 × 5 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t5x9p":{"n":"5 × 9 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t5x11p":{"n":"5 × 11 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"t5x12p":{"n":"5 × 12 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"}}},
+"ra-madeira-pilar": {"n":"Pilar de madeira serrada","g":"EST","u":"m3","t":{"p5x5":{"n":"5 × 5 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"p5x10":{"n":"5 × 10 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"p5x12":{"n":"5 × 12 cm (Pinus CCA)","usa":[["4006",1.1],["88262",30],["88316",30]],"estimativa":"pinus bruto da SINAPI com 10 % de perda, sem o tratamento CCA, e 30 h por m³ de montagem estimadas; cotar"},"p7x7":{"n":"7 × 7 cm (Tatajuba)","usa":[["105061",100]],"estimativa":"madeira de lei pelo preço por m³ do pilar de 10 x 10 cm instalado da SINAPI; cotar a tatajuba na seção"}}},
+"ra-laje-pre": {"n":"Laje pré-fabricada (vigota + enchimento + capa)","g":"EST","u":"m2","t":{"lp-puma-eps-lt12-7+5":{"n":"PUMA / Armatrel LT12(7+5) EPS","usa":[["101951",1]],"estimativa":"a SINAPI não tem esta altura (12 = 7 + 5): preço da laje de 12 cm; conferir com o fabricante"},"lp-puma-eps-lt16-11+5":{"n":"PUMA / Armatrel LT16(11+5) EPS","usa":[["101952",1]],"estimativa":"a SINAPI não tem esta altura (16 = 11 + 5): preço da laje de 16 cm; conferir com o fabricante"},"lp-puma-eps-lt20-15+5":{"n":"PUMA / Armatrel LT20(15+5) EPS","usa":[["101953",1]],"estimativa":"a SINAPI não tem esta altura (20 = 15 + 5): preço da laje de 20 cm; conferir com o fabricante"},"lp-puma-eps-lt25-19+6":{"n":"PUMA / Armatrel LT25(19+6) EPS","usa":[["101954",1]],"estimativa":"a SINAPI não tem esta altura (25 = 19 + 6): preço da laje de 25 cm; conferir com o fabricante"},"lp-puma-eps-lt30-24+6":{"n":"PUMA / Armatrel LT30(24+6) EPS","usa":[["106062",1]],"estimativa":"a SINAPI não tem esta altura (30 = 24 + 6): preço da laje de 30 cm; conferir com o fabricante"},"lp-puma-eps-lt35-29+6":{"n":"PUMA / Armatrel LT35(29+6) EPS","usa":[["106062",1],["103675",0.05]],"estimativa":"a SINAPI não tem esta altura (35 = 29 + 6): preço da laje de 30 cm mais o concreto da diferença; conferir com o fabricante"},"lp-belgo-lt16-eps12":{"n":"Belgo (Arcelor) LT16(12+4) EPS","comp":"101952","confere":"a descrição oficial escreve enchimento + capa = 12 + 4"},"lp-belgo-lt20-eps16":{"n":"Belgo (Arcelor) LT20(16+4) EPS","comp":"101953","confere":"a descrição oficial escreve enchimento + capa = 16 + 4"},"lp-belgo-lt25-eps20":{"n":"Belgo (Arcelor) LT25(20+5) EPS","comp":"101954","confere":"a descrição oficial escreve enchimento + capa = 20 + 5"},"lp-belgo-lt30-eps25":{"n":"Belgo (Arcelor) LT30(25+5) EPS","comp":"106062","confere":"a descrição oficial escreve enchimento + capa = 25 + 5"},"lp-puma-ceramica-lt11-7+4":{"n":"PUMA / Armatrel LT11(7+4) cerâmica","usa":[["101947",1]],"estimativa":"a SINAPI não tem esta altura (11 = 7 + 4): preço da laje de 12 cm; conferir com o fabricante"},"lp-puma-ceramica-lt12-7+5":{"n":"PUMA / Armatrel LT12(7+5) cerâmica","usa":[["101947",1]],"estimativa":"a SINAPI não tem esta altura (12 = 7 + 5): preço da laje de 12 cm; conferir com o fabricante"},"lp-puma-ceramica-lt16-12+4":{"n":"PUMA / Armatrel LT16(12+4) cerâmica","comp":"101948","confere":"a descrição oficial escreve enchimento + capa = 12 + 4"},"lp-puma-ceramica-lt20-16+4":{"n":"PUMA / Armatrel LT20(16+4) cerâmica","comp":"101949","confere":"a descrição oficial escreve enchimento + capa = 16 + 4"},"lp-puma-ceramica-lt25-20+5":{"n":"PUMA / Armatrel LT25(20+5) cerâmica","comp":"101950","confere":"a descrição oficial escreve enchimento + capa = 20 + 5"},"lp-belgo-lt11-cer7":{"n":"Belgo (Arcelor) LT11(7+4) cerâmica","usa":[["101947",1]],"estimativa":"a SINAPI não tem esta altura (11 = 7 + 4): preço da laje de 12 cm; conferir com o fabricante"},"lp-belgo-lt16-cer12":{"n":"Belgo (Arcelor) LT16(12+4) cerâmica","comp":"101948","confere":"a descrição oficial escreve enchimento + capa = 12 + 4"},"lp-rohr-ceramica-lt12-7+5":{"n":"Construrohr LT12(7+5) cerâmica","usa":[["101947",1]],"estimativa":"a SINAPI não tem esta altura (12 = 7 + 5): preço da laje de 12 cm; conferir com o fabricante"},"lp-rohr-ceramica-lt12-8+4":{"n":"Construrohr LT12(8+4) cerâmica","comp":"101947","confere":"a descrição oficial escreve enchimento + capa = 8 + 4"},"lp-rohr-ceramica-lt13-8+5":{"n":"Construrohr LT13(8+5) cerâmica","usa":[["101947",1],["103675",0.01]],"estimativa":"a SINAPI não tem esta altura (13 = 8 + 5): preço da laje de 12 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt15-10+5":{"n":"Construrohr LT15(10+5) cerâmica","usa":[["101947",1],["103675",0.03]],"estimativa":"a SINAPI não tem esta altura (15 = 10 + 5): preço da laje de 12 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt16-12+4":{"n":"Construrohr LT16(12+4) cerâmica","comp":"101948","confere":"a descrição oficial escreve enchimento + capa = 12 + 4"},"lp-rohr-ceramica-lt17-12+5":{"n":"Construrohr LT17(12+5) cerâmica","usa":[["101948",1],["103675",0.01]],"estimativa":"a SINAPI não tem esta altura (17 = 12 + 5): preço da laje de 16 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt20-16+4":{"n":"Construrohr LT20(16+4) cerâmica","comp":"101949","confere":"a descrição oficial escreve enchimento + capa = 16 + 4"},"lp-rohr-ceramica-lt21-16+5":{"n":"Construrohr LT21(16+5) cerâmica","usa":[["101949",1],["103675",0.01]],"estimativa":"a SINAPI não tem esta altura (21 = 16 + 5): preço da laje de 20 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt24-20+4":{"n":"Construrohr LT24(20+4) cerâmica","usa":[["101949",1],["103675",0.04]],"estimativa":"a SINAPI não tem esta altura (24 = 20 + 4): preço da laje de 20 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt25-20+5":{"n":"Construrohr LT25(20+5) cerâmica","comp":"101950","confere":"a descrição oficial escreve enchimento + capa = 20 + 5"},"lp-rohr-ceramica-lt29-24+5":{"n":"Construrohr LT29(24+5) cerâmica","usa":[["101950",1],["103675",0.04]],"estimativa":"a SINAPI não tem esta altura (29 = 24 + 5): preço da laje de 25 cm mais o concreto da diferença; conferir com o fabricante"},"lp-rohr-ceramica-lt30-24+6":{"n":"Construrohr LT30(24+6) cerâmica","usa":[["106061",1]],"estimativa":"a SINAPI não tem esta altura (30 = 24 + 6): preço da laje de 30 cm; conferir com o fabricante"},"lp-rohr-protendida-lp13-8+5":{"n":"Construrohr LP13(8+5) cerâmica (vigota protendida)","usa":[["106056",1],["103675",0.01]],"estimativa":"a SINAPI tem a protendida de 12 cm (8 + 4): preço dela mais 1 cm de concreto na capa"}}},
+"ra-laje-steel-deck": {"n":"Laje steel deck (chapa colaborante + concreto + tela)","g":"EST","u":"m2","t":{"sd-perfilor-polydeck59s-080-h110":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 110 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-080-h120":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 120 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-080-h130":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 130 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-080-h140":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 140 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-080-h150":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 150 mm","peca":"ORSE:07947","confere":"chapa de 0,80 mm e laje de 15 cm"},"sd-perfilor-polydeck59s-080-h160":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 160 mm","usa":[["ORSE:07947",1],["103675",0.01]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h170":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 170 mm","usa":[["ORSE:07947",1],["103675",0.02]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h180":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 180 mm","usa":[["ORSE:07947",1],["103675",0.03]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h190":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 190 mm","usa":[["ORSE:07947",1],["103675",0.04]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h200":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 200 mm","usa":[["ORSE:07947",1],["103675",0.05]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h210":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 210 mm","usa":[["ORSE:07947",1],["103675",0.06]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h220":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 220 mm","usa":[["ORSE:07947",1],["103675",0.07]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h230":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 230 mm","usa":[["ORSE:07947",1],["103675",0.08]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h240":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 240 mm","usa":[["ORSE:07947",1],["103675",0.09]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-080-h250":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,80 mm · h 250 mm","usa":[["ORSE:07947",1],["103675",0.1]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h110":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 110 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-095-h120":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 120 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-095-h130":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-095-h140":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-095-h150":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h160":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.01]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h170":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.02]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h180":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 180 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.03]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h190":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 190 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.04]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h200":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 200 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.05]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h210":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 210 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.06]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h220":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 220 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.07]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h230":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 230 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.08]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h240":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 240 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.09]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-095-h250":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 0,95 mm · h 250 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.1]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h110":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 110 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-125-h120":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 120 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-125-h130":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-125-h140":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe): a mais fina entra pelo mesmo valor, a favor da segurança; cotar"},"sd-perfilor-polydeck59s-125-h150":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h160":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.01]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h170":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.02]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h180":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 180 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.03]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h190":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 190 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.04]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h200":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 200 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.05]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h210":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 210 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.06]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h220":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 220 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.07]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h230":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 230 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.08]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h240":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 240 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.09]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-perfilor-polydeck59s-125-h250":{"n":"Perfilor / ArcelorMittal Polydeck 59S · chapa 1,25 mm · h 250 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.1]],"estimativa":"preço da laje de 15 cm com chapa de 0,80 mm da tabela de Sergipe, mais a diferença de chapa e de concreto da SINAPI"},"sd-metform-mf50-080-h100":{"n":"Metform MF-50 · chapa 0,80 mm · h 100 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h110":{"n":"Metform MF-50 · chapa 0,80 mm · h 110 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h120":{"n":"Metform MF-50 · chapa 0,80 mm · h 120 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h130":{"n":"Metform MF-50 · chapa 0,80 mm · h 130 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h140":{"n":"Metform MF-50 · chapa 0,80 mm · h 140 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h150":{"n":"Metform MF-50 · chapa 0,80 mm · h 150 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h160":{"n":"Metform MF-50 · chapa 0,80 mm · h 160 mm","usa":[["ORSE:07947",1],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-080-h170":{"n":"Metform MF-50 · chapa 0,80 mm · h 170 mm","usa":[["ORSE:07947",1],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h100":{"n":"Metform MF-50 · chapa 0,95 mm · h 100 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h110":{"n":"Metform MF-50 · chapa 0,95 mm · h 110 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h120":{"n":"Metform MF-50 · chapa 0,95 mm · h 120 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h130":{"n":"Metform MF-50 · chapa 0,95 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h140":{"n":"Metform MF-50 · chapa 0,95 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h150":{"n":"Metform MF-50 · chapa 0,95 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h160":{"n":"Metform MF-50 · chapa 0,95 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-095-h170":{"n":"Metform MF-50 · chapa 0,95 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h100":{"n":"Metform MF-50 · chapa 1,25 mm · h 100 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h110":{"n":"Metform MF-50 · chapa 1,25 mm · h 110 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h120":{"n":"Metform MF-50 · chapa 1,25 mm · h 120 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h130":{"n":"Metform MF-50 · chapa 1,25 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h140":{"n":"Metform MF-50 · chapa 1,25 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h150":{"n":"Metform MF-50 · chapa 1,25 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h160":{"n":"Metform MF-50 · chapa 1,25 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf50-125-h170":{"n":"Metform MF-50 · chapa 1,25 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h130":{"n":"Metform MF-75 · chapa 0,80 mm · h 130 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h140":{"n":"Metform MF-75 · chapa 0,80 mm · h 140 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h150":{"n":"Metform MF-75 · chapa 0,80 mm · h 150 mm","usa":[["ORSE:07947",1]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h160":{"n":"Metform MF-75 · chapa 0,80 mm · h 160 mm","usa":[["ORSE:07947",1],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h170":{"n":"Metform MF-75 · chapa 0,80 mm · h 170 mm","usa":[["ORSE:07947",1],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h180":{"n":"Metform MF-75 · chapa 0,80 mm · h 180 mm","usa":[["ORSE:07947",1],["103675",0.03]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h190":{"n":"Metform MF-75 · chapa 0,80 mm · h 190 mm","usa":[["ORSE:07947",1],["103675",0.04]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-080-h200":{"n":"Metform MF-75 · chapa 0,80 mm · h 200 mm","usa":[["ORSE:07947",1],["103675",0.05]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h130":{"n":"Metform MF-75 · chapa 0,95 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h140":{"n":"Metform MF-75 · chapa 0,95 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h150":{"n":"Metform MF-75 · chapa 0,95 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.1677]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h160":{"n":"Metform MF-75 · chapa 0,95 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h170":{"n":"Metform MF-75 · chapa 0,95 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h180":{"n":"Metform MF-75 · chapa 0,95 mm · h 180 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.03]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h190":{"n":"Metform MF-75 · chapa 0,95 mm · h 190 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.04]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-095-h200":{"n":"Metform MF-75 · chapa 0,95 mm · h 200 mm","usa":[["ORSE:07947",1],["43126",0.1677],["103675",0.05]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h130":{"n":"Metform MF-75 · chapa 1,25 mm · h 130 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h140":{"n":"Metform MF-75 · chapa 1,25 mm · h 140 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h150":{"n":"Metform MF-75 · chapa 1,25 mm · h 150 mm","usa":[["ORSE:07947",1],["43126",0.5144]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h160":{"n":"Metform MF-75 · chapa 1,25 mm · h 160 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.01]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h170":{"n":"Metform MF-75 · chapa 1,25 mm · h 170 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.02]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h180":{"n":"Metform MF-75 · chapa 1,25 mm · h 180 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.03]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h190":{"n":"Metform MF-75 · chapa 1,25 mm · h 190 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.04]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"},"sd-metform-mf75-125-h200":{"n":"Metform MF-75 · chapa 1,25 mm · h 200 mm","usa":[["ORSE:07947",1],["43126",0.5144],["103675",0.05]],"estimativa":"preço público só da laje de 15 cm com chapa de 0,80 mm (tabela de Sergipe), mais a diferença de chapa e de concreto da SINAPI; a mais fina entra pelo mesmo valor; cotar o perfil Metform"}}},
+"ra-laje-painel-wall": {"n":"Laje seca de Painel Wall (placas cimentícias + miolo de madeira)","g":"EST","u":"m2","t":{"pw-decorlit-pw30":{"n":"Decorlit Painel Wall 30 mm (1200 × 2500 mm)","usa":[["ORSE:05052",1]],"estimativa":"preço público só do de 40 mm (tabela de Sergipe): o mais fino entra pelo mesmo valor"},"pw-decorlit-pw40":{"n":"Decorlit Painel Wall 40 mm (1200 × 2500 mm)","peca":"ORSE:05052","confere":"40 mm"},"pw-eternit-pw23":{"n":"Eternit Painel Wall 23 mm (1200 × 2500 mm)","usa":[["ORSE:05052",1]],"estimativa":"preço público só do de 40 mm (tabela de Sergipe): o mais fino entra pelo mesmo valor"},"pw-eternit-pw40":{"n":"Eternit Painel Wall 40 mm (1200 × 2500 mm)","peca":"ORSE:05052","confere":"40 mm"},"pw-eternit-pw55":{"n":"Eternit Painel Wall 55 mm (1200 × 2500 mm)","usa":[["ORSE:05052",1],["39639",0.2279]],"estimativa":"preço do de 40 mm da tabela de Sergipe mais a diferença de painel da SINAPI (39639 menos 39638)"}}},
+"ra-alv-ce-29": {"n":"Peças soltas · Cerâmico estrutural 14×19×29 (família 29)","g":"EST","u":"un","t":{"ce-14x19x29":{"n":"Bloco cerâmico estrutural 14×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x14":{"n":"Meio bloco cerâmico estrutural 14×19×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x44":{"n":"Bloco cerâmico estrutural de amarração 14×19×44","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-14x19x29":{"n":"Canaleta cerâmica estrutural 14×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x09":{"n":"Compensador cerâmico estrutural 14×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x04":{"n":"Compensador cerâmico estrutural 14×19×4","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-14x19x29":{"n":"Canaleta J cerâmica 14×19/10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-14x10x29":{"n":"Canaleta baixa (compensadora) cerâmica 14×10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-ele-14x19x29":{"n":"Bloco elétrico cerâmico 14×19×29 (caixa 4×2)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-hid-14x19x29":{"n":"Bloco hidráulico cerâmico 14×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-45-14x19x21":{"n":"Bloco cerâmico de canto 45° 14×19×21","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-14x19x39":{"n":"Canaleta J cerâmica 14×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-ce-39": {"n":"Peças soltas · Cerâmico estrutural 14×19×39 (família 39)","g":"EST","u":"un","t":{"ce-14x19x39":{"n":"Bloco cerâmico estrutural 14×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x19":{"n":"Meio bloco cerâmico estrutural 14×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x34":{"n":"Bloco cerâmico estrutural de amarração 14×19×34","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-14x19x39":{"n":"Canaleta cerâmica estrutural 14×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-14x19x34":{"n":"Canaleta cerâmica estrutural 14×19×34","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-14x19x19":{"n":"Meia canaleta cerâmica estrutural 14×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x54":{"n":"Bloco cerâmico estrutural de amarração T 14×19×54","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x09-se":{"n":"Compensador cerâmico estrutural 14×19×9 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-14x19x04-gr":{"n":"Compensador cerâmico estrutural 14×19×4 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-14x19x39":{"n":"Canaleta J cerâmica 14×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-14x09x39":{"n":"Canaleta compensadora cerâmica 14×9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-14x19x29":{"n":"Canaleta J cerâmica 14×19/10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m125-39": {"n":"Peças soltas · Bloco de concreto estrutural 11,5×19×39 (M12,5, família 39)","g":"EST","u":"un","t":{"bc-115x19x39":{"n":"Bloco de concreto estrutural 11,5×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-115x19x19":{"n":"Meio bloco de concreto estrutural 11,5×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-115x19x39":{"n":"Canaleta U de concreto 11,5×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-115x19x19":{"n":"Meia canaleta U de concreto 11,5×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-115x19x09":{"n":"Compensador de concreto 11,5×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-115x19x04":{"n":"Compensador de concreto 11,5×19×4 (maciço)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m125-24": {"n":"Peças soltas · Bloco de concreto estrutural 11,5×19×24 (M12,5, modulação 12,5)","g":"EST","u":"un","t":{"bc-115x19x24":{"n":"Bloco de concreto estrutural 11,5×19×24","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-115x19x115":{"n":"Meio bloco de concreto estrutural 11,5×19×11,5","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-115x19x365":{"n":"Bloco de amarração T de concreto 11,5×19×36,5","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-115x19x24":{"n":"Canaleta U de concreto 11,5×19×24","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-ce-115-29": {"n":"Peças soltas · Cerâmico estrutural 11,5×19×29 (M12,5, família 29)","g":"EST","u":"un","t":{"ce-115x19x29":{"n":"Bloco cerâmico estrutural 11,5×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x14":{"n":"Meio bloco cerâmico estrutural 11,5×19×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x415":{"n":"Bloco cerâmico estrutural de amarração T 11,5×19×41,5","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-115x19x29":{"n":"Canaleta cerâmica estrutural 11,5×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-115x19x29":{"n":"Canaleta J cerâmica 11,5×19/9×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-115x09x29":{"n":"Canaleta compensadora cerâmica 11,5×9×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x09":{"n":"Compensador cerâmico estrutural 11,5×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x04":{"n":"Compensador cerâmico estrutural 11,5×19×4","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-ele-115x19x29":{"n":"Bloco elétrico cerâmico 11,5×19×29 (caixa 4×2)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-115x19x39":{"n":"Canaleta J cerâmica 11,5×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-ce-115-39": {"n":"Peças soltas · Cerâmico estrutural 11,5×19×39 (M12,5, família 39)","g":"EST","u":"un","t":{"ce-115x19x39":{"n":"Bloco cerâmico estrutural 11,5×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x19":{"n":"Meio bloco cerâmico estrutural 11,5×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x315":{"n":"Bloco cerâmico estrutural de amarração 11,5×19×31,5","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-115x19x39":{"n":"Canaleta cerâmica estrutural 11,5×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-115x19x19":{"n":"Meia canaleta cerâmica estrutural 11,5×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-115x19x39":{"n":"Canaleta J cerâmica 11,5×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-115x09x39":{"n":"Canaleta compensadora cerâmica 11,5×9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x09-se":{"n":"Compensador cerâmico estrutural 11,5×19×9 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-115x19x04-se":{"n":"Compensador cerâmico estrutural 11,5×19×4 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-115x19x29":{"n":"Canaleta J cerâmica 11,5×19/9×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-ce-19-29": {"n":"Peças soltas · Cerâmico estrutural 19×19×29 (M20, família 29)","g":"EST","u":"un","t":{"ce-19x19x29":{"n":"Bloco cerâmico estrutural 19×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x14":{"n":"Meio bloco cerâmico estrutural 19×19×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-19x19x29":{"n":"Canaleta cerâmica 19×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-19x19x29":{"n":"Canaleta J cerâmica 19×19/10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-19x10x29":{"n":"Canaleta baixa (compensadora) cerâmica 19×10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x09":{"n":"Compensador cerâmico estrutural 19×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x04":{"n":"Compensador cerâmico estrutural 19×19×4","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-ele-19x19x29":{"n":"Bloco elétrico cerâmico 19×19×29 (caixa 4×2)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-19x19x39":{"n":"Canaleta J cerâmica 19×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-ce-19-39": {"n":"Peças soltas · Cerâmico estrutural 19×19×39 (M20, família 39)","g":"EST","u":"un","t":{"ce-19x19x39":{"n":"Bloco cerâmico estrutural 19×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x19":{"n":"Meio bloco cerâmico estrutural 19×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-19x19x39":{"n":"Canaleta cerâmica estrutural 19×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-can-19x19x19":{"n":"Meia canaleta cerâmica estrutural 19×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-19x19x39":{"n":"Canaleta J cerâmica 19×19/9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canc-19x09x39":{"n":"Canaleta compensadora cerâmica 19×9×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x09-se":{"n":"Compensador cerâmico estrutural 19×19×9 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-19x19x04-se":{"n":"Compensador cerâmico estrutural 19×19×4 (família 39)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"ce-canj-19x19x29":{"n":"Canaleta J cerâmica 19×19/10×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m15-39": {"n":"Peças soltas · Bloco de concreto estrutural 14×19×39 (M15, família 39)","g":"EST","u":"un","t":{"bc-14x19x39":{"n":"Bloco de concreto estrutural 14×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x19":{"n":"Meio bloco de concreto estrutural 14×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x34":{"n":"Bloco de amarração L 14×19×34","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x54":{"n":"Bloco de amarração T 14×19×54","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-14x19x39":{"n":"Canaleta U estrutural 14×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-14x19x34":{"n":"Canaleta U estrutural 14×19×34","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-14x19x19":{"n":"Meia canaleta U estrutural 14×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x09":{"n":"Compensador 14×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x04":{"n":"Compensador 14×19×4 (maciço)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x39":{"n":"Canaleta J 14×19×39 (borda de laje)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canc-14x11x19":{"n":"Canaleta baixa (compensadora) de concreto 14×11×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x19-b11":{"n":"Canaleta J de concreto 14×19/11×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x27x19":{"n":"Canaleta J de concreto 14×27/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x29x19":{"n":"Canaleta J de concreto 14×29/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x31x19":{"n":"Canaleta J de concreto 14×31/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x35x19":{"n":"Canaleta J de concreto 14×35/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x14":{"n":"Canaleta J de concreto 14×19/7×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m15-29": {"n":"Peças soltas · Bloco de concreto estrutural 14×19×29 (M15, família 29)","g":"EST","u":"un","t":{"bc-14x19x29":{"n":"Bloco de concreto estrutural 14×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x14":{"n":"Meio bloco de concreto estrutural 14×19×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-14x19x44":{"n":"Bloco e meio (amarração T) 14×19×44","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-14x19x29":{"n":"Canaleta U estrutural 14×19×29","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-14x19x14":{"n":"Meia canaleta U 14×19×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x14":{"n":"Canaleta J de concreto 14×19/7×14","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x39":{"n":"Canaleta J 14×19×39 (borda de laje)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x19x19-b11":{"n":"Canaleta J de concreto 14×19/11×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x27x19":{"n":"Canaleta J de concreto 14×27/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x29x19":{"n":"Canaleta J de concreto 14×29/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x31x19":{"n":"Canaleta J de concreto 14×31/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-14x35x19":{"n":"Canaleta J de concreto 14×35/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m20-39": {"n":"Peças soltas · Bloco de concreto estrutural 19×19×39 (M20)","g":"EST","u":"un","t":{"bc-19x19x39":{"n":"Bloco de concreto estrutural 19×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-19x19x19":{"n":"Meio bloco de concreto estrutural 19×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-19x19x39":{"n":"Canaleta U estrutural 19×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-19x19x19":{"n":"Meia canaleta U 19×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-19x19x09":{"n":"Compensador 19×19×9","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-19x19x04":{"n":"Compensador 19×19×4 (maciço)","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-alv-bc-m10-39": {"n":"Peças soltas · Bloco de concreto estrutural 9×19×39 (M10)","g":"EST","u":"un","t":{"bc-9x19x39":{"n":"Bloco de concreto estrutural 9×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-9x19x19":{"n":"Meio bloco de concreto estrutural 9×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-9x19x39":{"n":"Canaleta U de concreto estrutural 9×19×39","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-can-9x19x19":{"n":"Meia canaleta U de concreto estrutural 9×19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"},"bc-canj-9x31x19":{"n":"Canaleta J de concreto 9×31/19×19","incluso":"o bloco já é pago no m² da parede de alvenaria; a peça solta serve para desenhar o detalhe"}}},
+"ra-andaime-abracadeira-rodape": {"n":"Abraçadeira de rodapé","g":"EST","u":"un","t":{"padrao":{"n":"Presilha de rodapé","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-rodizio": {"n":"Rodízio Ø150 com trava","g":"EST","u":"un","t":{"padrao":{"n":"Rodízio simples 0,345 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-escada": {"n":"Escada de mão do andaime","g":"EST","u":"un","t":{"h2":{"n":"Escada 2,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"h3":{"n":"Escada 3,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"h4":{"n":"Escada 4,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-poste": {"n":"Poste do multidirecional (roseta)","g":"EST","u":"un","t":{"c0_5":{"n":"Poste 0,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c1":{"n":"Poste 1 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c1_5":{"n":"Poste 1,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c2":{"n":"Poste 2 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c2_5":{"n":"Poste 2,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c3":{"n":"Poste 3 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-piso": {"n":"Piso metálico perfurado do multidirecional","g":"EST","u":"un","t":{"p0_8":{"n":"Piso 0,8 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"p1_14":{"n":"Piso 1,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"p1_64":{"n":"Piso 1,64 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"p2_14":{"n":"Piso 2,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"p2_48":{"n":"Piso 2,48 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"p3_14":{"n":"Piso 3,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-base-regulavel": {"n":"Base regulável do multidirecional","g":"EST","u":"un","t":{"padrao":{"n":"Regulável 0,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-pinca-chaveta": {"n":"Pinça e chaveta do estribo","g":"EST","u":"un","t":{"padrao":{"n":"Pinça e chaveta","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-tubo": {"n":"Tubo de andaime Ø48,3 × 3,0","g":"EST","u":"m","t":{"c0_5":{"n":"Tubo 0,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c1":{"n":"Tubo 1 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c1_5":{"n":"Tubo 1,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c2":{"n":"Tubo 2 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c2_5":{"n":"Tubo 2,5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c3":{"n":"Tubo 3 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c4":{"n":"Tubo 4 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c5":{"n":"Tubo 5 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c6":{"n":"Tubo 6 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-luva": {"n":"Luva de emenda","g":"EST","u":"un","t":{"padrao":{"n":"Luva 148 mm","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-pranchao": {"n":"Pranchão de madeira","g":"EST","u":"un","t":{"c1":{"n":"Pranchão 1,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c15":{"n":"Pranchão 1,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c2":{"n":"Pranchão 2,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c25":{"n":"Pranchão 2,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c3":{"n":"Pranchão 3,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-marinheiro": {"n":"Escada marinheiro com arcos","g":"EST","u":"un","t":{"m2":{"n":"Marinheiro módulo 2,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"m4":{"n":"Marinheiro 4,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-travessa": {"n":"Travessa do multidirecional (cabeça e cunha)","g":"EST","u":"un","t":{"n0_8":{"n":"Travessa 0,8 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"n1_14":{"n":"Travessa 1,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"n1_64":{"n":"Travessa 1,64 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"n2_14":{"n":"Travessa 2,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"n2_48":{"n":"Travessa 2,48 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"n3_14":{"n":"Travessa 3,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-alcapao": {"n":"Piso com alçapão e escada","g":"EST","u":"un","t":{"padrao":{"n":"Alçapão 2,48 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-gancho-ancoragem": {"n":"Gancho de ancoragem com olhal e chumbador","g":"EST","u":"un","t":{"c025":{"n":"Gancho 0,25 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c050":{"n":"Gancho 0,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-abracadeira-fixa": {"n":"Abraçadeira fixa (90°)","g":"EST","u":"un","t":{"padrao":{"n":"Fixa 90° (calha 37 mm)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-base-regulavel": {"n":"Base regulável (sapata ajustável)","g":"EST","u":"un","t":{"padrao":{"n":"Regulável 0,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-rodape": {"n":"Rodapé de madeira","g":"EST","u":"un","t":{"c2":{"n":"Rodapé 2,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c1":{"n":"Rodapé 1,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"c3":{"n":"Rodapé 3,00 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-olhal": {"n":"Olhal parabolt (ancoragem)","g":"EST","u":"un","t":{"padrao":{"n":"Parabolt M12 1/2\"","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-travessa-u": {"n":"Travessa em U (referência)","g":"EST","u":"un","t":{"padrao":{"n":"Travessa em U 2,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-rodape": {"n":"Rodapé metálico de encaixe","g":"EST","u":"un","t":{"r0_8":{"n":"Rodapé 0,8 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"r1_14":{"n":"Rodapé 1,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"r1_64":{"n":"Rodapé 1,64 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"r2_14":{"n":"Rodapé 2,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"r2_48":{"n":"Rodapé 2,48 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"r3_14":{"n":"Rodapé 3,14 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-pino-trava": {"n":"Pino trava do espigão","g":"EST","u":"un","t":{"padrao":{"n":"Pino trava","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-abracadeira-giratoria": {"n":"Abraçadeira giratória","g":"EST","u":"un","t":{"a90":{"n":"Giratória 90°","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"a60":{"n":"Giratória 60°","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"a45":{"n":"Giratória 45°","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"a30":{"n":"Giratória 30°","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-base-fixa": {"n":"Base fixa (placa com pino)","g":"EST","u":"un","t":{"padrao":{"n":"Fixa 0,10 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-calco": {"n":"Calço de madeira","g":"EST","u":"un","t":{"padrao":{"n":"Calço 0,50 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-tela": {"n":"Tela de proteção (painel)","g":"EST","u":"m2","t":{"v2":{"n":"Painel 2,00 × 1,20","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"v25":{"n":"Painel 2,50 × 1,20","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"v3":{"n":"Painel 3,00 × 1,20","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-diagonal": {"n":"Diagonal do multidirecional (cabeças articuladas)","g":"EST","u":"un","t":{"d2_14":{"n":"Diagonal 2,14 m (vão 0,8 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"d2_26":{"n":"Diagonal 2,26 m (vão 1,14 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"d2_52":{"n":"Diagonal 2,52 m (vão 1,64 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"d2_85":{"n":"Diagonal 2,85 m (vão 2,14 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"d3_1":{"n":"Diagonal 3,1 m (vão 2,48 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"},"d3_62":{"n":"Diagonal 3,62 m (vão 3,14 × 2,00)","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-peca-base": {"n":"Peça base (tubo de início)","g":"EST","u":"un","t":{"padrao":{"n":"Peça base 0,235 m","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-andaime-m-estribo-no": {"n":"Nó do estribo (4 laços)","g":"EST","u":"un","t":{"padrao":{"n":"Nó do estribo","incluso":"o andaime é alugado: a peça sai na lista de locação do andaime, e o aluguel entra no orçamento como serviço, não peça por peça"}}},
+"ra-veic-hatch": {"n":"Carro hatch compacto","g":"EST","u":"un","t":{"hatch":{"n":"Carro hatch compacto","incluso":"o carro é ambientação, para conferir a vaga e a manobra: fica fora do orçamento"}}},
+"ra-veic-seda": {"n":"Carro sedã compacto","g":"EST","u":"un","t":{"seda":{"n":"Carro sedã compacto","incluso":"o carro é ambientação, para conferir a vaga e a manobra: fica fora do orçamento"}}},
+"ra-veic-suv": {"n":"SUV compacto","g":"EST","u":"un","t":{"suv":{"n":"SUV compacto","incluso":"o carro é ambientação, para conferir a vaga e a manobra: fica fora do orçamento"}}},
+"ra-veic-picape": {"n":"Picape média cabine dupla","g":"EST","u":"un","t":{"picape":{"n":"Picape média cabine dupla","incluso":"o carro é ambientação, para conferir a vaga e a manobra: fica fora do orçamento"}}},
+"ra-fer-macaneta-515": {"n":"Maçaneta curva com fechadura (La Fonte 515)","g":"FER","u":"un","t":{"ext":{"n":"externa (cilindro) (27.304)","como":"90830-3081","peca":"loja:fechadura_515p_externa","troca":"3081","confere":"515, externa, máquina de 55 mm"},"int":{"n":"interna (chave) (27.305)","como":"91306-3093","peca":"loja:fechadura_515p_externa","troca":"3093","estimativa":"preço da 515 externa, que é a mais cara da linha: cotar este uso"},"wc":{"n":"banheiro (tranqueta) (27.306)","como":"90831-3099","peca":"loja:fechadura_515p_externa","troca":"3099","estimativa":"preço da 515 externa, que é a mais cara da linha: cotar este uso"},"eext":{"n":"Com espelho, externa (cilindro) (27.420)","como":"90830-3081","peca":"loja:fechadura_515p_externa","troca":"3081","estimativa":"preço da 515 com roseta: cotar a com espelho"}}},
+"ra-fer-macaneta-451": {"n":"Maçaneta reta com fechadura (La Fonte 451)","g":"FER","u":"un","t":{"ext":{"n":"externa (cilindro) (45.001)","como":"90830-3081","peca":"loja:fechadura_515p_externa","troca":"3081","estimativa":"a 451 está sem preço nas lojas lidas: preço da 515 externa da mesma marca; cotar"},"int":{"n":"interna (chave) (45.002)","como":"91306-3093","peca":"loja:fechadura_515p_externa","troca":"3093","estimativa":"a 451 está sem preço nas lojas lidas: preço da 515 externa da mesma marca; cotar"},"wc":{"n":"banheiro (tranqueta) (45.003)","como":"90831-3099","peca":"loja:fechadura_515p_externa","troca":"3099","estimativa":"a 451 está sem preço nas lojas lidas: preço da 515 externa da mesma marca; cotar"}}},
+"ra-fer-eletronica-intelbras-fr320": {"n":"Fechadura digital com maçaneta, senha e cartão (Intelbras FR 320)","g":"FER","u":"un","t":{"padrao":{"n":"FR 320","como":"90830-3081","peca":"loja:fechadura_fr320","troca":"3081","confere":"FR 320, de embutir"}}},
+"ra-fer-eletronica-papaiz-sl125": {"n":"Fechadura eletrônica de sobrepor com senha (Papaiz SL125)","g":"FER","u":"un","t":{"padrao":{"n":"SL125 preto fosco","como":"90830-3081","peca":"loja:fechadura_sl125","confere":"SL125 de sobrepor","nota":"mão de obra da fechadura de embutir, a única da SINAPI para porta de madeira"}}},
+"ra-fer-eletronica-yale-yrd256": {"n":"Fechadura eletrônica com senha (Yale YRD 256)","g":"FER","u":"un","t":{"padrao":{"n":"YRD 256 níquel acetinado","como":"90830-3081","peca":"loja:fechadura_fr320","estimativa":"a YRD 256 está esgotada nas lojas lidas: preço da Intelbras FR 320; cotar"}}},
+"ra-fer-eletronica-pado-fde101": {"n":"Fechadura digital com senha e digital (Pado FDE-101RM)","g":"FER","u":"un","t":{"padrao":{"n":"FDE-101RM com rolete","como":"90830-3081","peca":"loja:fechadura_fr320","estimativa":"a FDE-101RM está esgotada nas lojas lidas: preço da Intelbras FR 320; cotar"}}},
+"ra-fer-dobradica": {"n":"Dobradiça de aço (La Fonte 485 e 1500)","g":"FER","u":"un","t":{"1500-3x25":{"n":"1500 sem anel, 3 × 2 1/2 pol (38.017)","comp":"100709","confere":"3 x 2 1/2 pol, sem anel"},"1500-35x3":{"n":"1500 sem anel, 3 1/2 × 3 pol (38.018)","como":"100709-2420","peca":"2432","estimativa":"preço da dobradiça de 3 1/2 x 3 pol com anel da SINAPI: cotar a sem anel"},"485-4x3":{"n":"485 com anéis, 4 × 3 pol (34.013)","usa":[["ORSE:03526",1.2]],"estimativa":"preço da dobradiça de 3 1/2 x 3 pol da tabela de Sergipe na proporção da área; cotar a de 4 x 3"},"485-5x4":{"n":"485 com anéis, 5 × 4 pol (34.017)","usa":[["ORSE:03526",1.9]],"estimativa":"preço da dobradiça de 3 1/2 x 3 pol da tabela de Sergipe na proporção da área; cotar a de 5 x 4"}}},
+"ra-fer-fecho-400": {"n":"Fecho de embutir para porta dupla (La Fonte 400)","g":"FER","u":"un","t":{"20":{"n":"20 cm (85.001)","usa":[["100707",1]],"estimativa":"preço do fecho de embutir de 22 cm da SINAPI: cotar o de 20 cm"},"40":{"n":"40 cm (85.002)","comp":"100708","confere":"fecho de embutir com alavanca, 40 cm"}}},
+"ra-fer-olho-magico": {"n":"Olho mágico (La Fonte 3555)","g":"FER","u":"un","t":{"3555":{"n":"3555 (95.188)","usa":[["loja:olho_magico_pado",1],["88261",0.25]],"estimativa":"o 3555 está sem preço nas lojas lidas: preço do olho mágico de latão da Pado e 15 minutos de carpinteiro; cotar"}}},
+"ra-hid-acabamento-trio": {"n":"Acabamento de registro","g":"HID","u":"un","t":{"pequeno":{"n":"para registro de 1/2\", 3/4\" e 1\" (00501906)","peca":"36801","mao":["89987","89353"]},"grande":{"n":"para registro de 1.1/4\" e 1.1/2\" (00502106)","peca":"dif:6014-6017","mao":["94793","94496"],"estimativa":"diferença entre o registro de gaveta 1 1/4\" com acabamento e o bruto, na SINAPI: cotar o acabamento"}}},
+"ra-hid-af-adaptador-caixa": {"n":"Adaptador autoajustável para caixa d'água","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (14320)","comp":"94783","aplicacao":"reservação"},"25x3-4":{"n":"25 mm x 3/4\" (14321)","comp":"94703","aplicacao":"reservação"},"32x1":{"n":"32 mm x 1\" (14322)","comp":"94704","aplicacao":"reservação"},"40x1.1-4":{"n":"40 mm x 1.1/4\" (14323)","comp":"94705","aplicacao":"reservação"},"50x1.1-2":{"n":"50 mm x 1.1/2\" (14324)","comp":"94706","aplicacao":"reservação"},"60x2":{"n":"60 mm x 2\" (14325)","comp":"94707","aplicacao":"reservação"},"75x2.1-2":{"n":"75 mm x 2.1/2\" (92723)","peca":"ORSE:94713","juntas":["sa:75"],"mo":1.5,"estimativa":"preço do adaptador de flanges livres DN 75 x 2 1/2\" (o de anel autoajustável não tem preço público): cotar"},"85x3":{"n":"85 mm x 3\" (92724)","peca":"ORSE:94714","juntas":["sa:85"],"mo":1.5,"estimativa":"preço do adaptador de flanges livres DN 85 x 3\" (o de anel autoajustável não tem preço público): cotar"},"110x4":{"n":"110 mm x 4\" (92725)","peca":"ORSE:94715","juntas":["sa:110"],"mo":1.5,"estimativa":"preço do adaptador de flanges livres DN 110 x 4\" (o de anel autoajustável não tem preço público): cotar"}}},
+"ra-hid-af-adaptador-curto": {"n":"Adaptador curto soldável com rosca","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11507)","comp":"89376","aplicacao":"ramal"},"25x3-4":{"n":"25 mm x 3/4\" (11508)","comp":"89383","aplicacao":"ramal","outras":{"distribuição":"89429","reservação":"94656"}},"32x1":{"n":"32 mm x 1\" (11509)","comp":"89391","aplicacao":"ramal","outras":{"distribuição":"89436","prumada":"89553","reservação":"94658"}},"40x1.1-4":{"n":"40 mm x 1.1/4\" (11510)","comp":"103992","aplicacao":"distribuição","outras":{"prumada":"89572","reservação":"94660"}},"40x1.1-2":{"n":"40 mm x 1.1/2\" (98885)","comp":"103994","aplicacao":"distribuição","outras":{"prumada":"89570"}},"50x1.1-4":{"n":"50 mm x 1.1/4\" (98886)","comp":"104002","aplicacao":"distribuição","outras":{"prumada":"89595"}},"50x1.1-2":{"n":"50 mm x 1.1/2\" (11511)","comp":"104001","aplicacao":"distribuição","outras":{"prumada":"89596","reservação":"94662"}},"60x2":{"n":"60 mm x 2\" (11512)","comp":"89610","aplicacao":"prumada","outras":{"reservação":"94664"}},"75x2.1-2":{"n":"75 mm x 2.1/2\" (11513)","comp":"89613","aplicacao":"prumada","outras":{"reservação":"94666"}},"85x3":{"n":"85 mm x 3\" (11514)","comp":"89616","aplicacao":"prumada","outras":{"reservação":"94668"}},"110x4":{"n":"110 mm x 4\" (10029)","comp":"94670","aplicacao":"reservação"}}},
+"ra-hid-af-bucha-curta": {"n":"Bucha de redução curta soldável","g":"HID","u":"un","t":{"25x20":{"n":"25 x 20 mm (11531)","comp":"103947","aplicacao":"ramal","outras":{"distribuição":"103952"}},"32x25":{"n":"32 x 25 mm (11533)","comp":"103948","aplicacao":"ramal","outras":{"distribuição":"103953","prumada":"103957"}},"40x32":{"n":"40 x 32 mm (11534)","comp":"103993","aplicacao":"distribuição"},"50x40":{"n":"50 x 40 mm (11535)","comp":"104009","aplicacao":"distribuição","outras":{"prumada":"103958"}},"60x50":{"n":"60 x 50 mm (11536)","comp":"103959","aplicacao":"prumada"},"75x60":{"n":"75 x 60 mm (11537)","peca":"ORSE:01076","juntas":["sa:75","sa:60"],"mo":1},"85x75":{"n":"85 x 75 mm (11538)","peca":"ORSE:01077","juntas":["sa:85","sa:75"],"mo":1},"110x85":{"n":"110 x 85 mm (90570)","peca":"ORSE:01078","juntas":["sa:110","sa:85"],"mo":1}}},
+"ra-hid-af-bucha-longa": {"n":"Bucha de redução longa soldável","g":"HID","u":"un","t":{"32x20":{"n":"32 x 20 mm (11532)","comp":"103949","aplicacao":"ramal","outras":{"distribuição":"103954","prumada":"103962"}},"40x20":{"n":"40 x 20 mm (11541)","peca":"834","juntas":["sa:40","sa:20"],"mo":1,"estimativa":"preço da bucha longa 40 x 25: cotar a 40 x 20"},"40x25":{"n":"40 x 25 mm (11542)","comp":"104014","aplicacao":"distribuição","outras":{"prumada":"103964","reservação":"105233"}},"50x20":{"n":"50 x 20 mm (11543)","peca":"ORSE:01082","juntas":["sa:50","sa:20"],"mo":1},"50x25":{"n":"50 x 25 mm (11544)","comp":"103999","aplicacao":"distribuição","outras":{"prumada":"103966","reservação":"105234"}},"50x32":{"n":"50 x 32 mm (11545)","comp":"104003","aplicacao":"distribuição","outras":{"prumada":"103967","reservação":"105228"}},"60x25":{"n":"60 x 25 mm (11546)","comp":"103968","aplicacao":"prumada","outras":{"reservação":"105138"}},"60x32":{"n":"60 x 32 mm (11547)","comp":"103969","aplicacao":"prumada","outras":{"reservação":"105139"}},"60x40":{"n":"60 x 40 mm (11548)","peca":"ORSE:01087","juntas":["sa:60","sa:40"],"mo":1},"60x50":{"n":"60 x 50 mm (11549)","comp":"103971","aplicacao":"prumada","outras":{"reservação":"105140"}},"75x50":{"n":"75 x 50 mm (11550)","comp":"103972","aplicacao":"prumada","outras":{"reservação":"105141"}},"85x60":{"n":"85 x 60 mm (11551)","peca":"ORSE:01090","juntas":["sa:85","sa:60"],"mo":1},"110x60":{"n":"110 x 60 mm (11539)","peca":"ORSE:01091","juntas":["sa:110","sa:60"],"mo":1},"110x75":{"n":"110 x 75 mm (11540)","peca":"ORSE:01092","juntas":["sa:110","sa:75"],"mo":1}}},
+"ra-hid-af-cap": {"n":"Cap soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11569)","peca":"1191","juntas":["sa:20"],"mo":0.5},"25":{"n":"25 mm (11570)","peca":"1185","juntas":["sa:25"],"mo":0.5},"32":{"n":"32 mm (11571)","peca":"1189","juntas":["sa:32"],"mo":0.5},"40":{"n":"40 mm (11572)","peca":"1193","juntas":["sa:40"],"mo":0.5},"50":{"n":"50 mm (11573)","peca":"1194","juntas":["sa:50"],"mo":0.5},"60":{"n":"60 mm (11574)","peca":"1195","juntas":["sa:60"],"mo":0.5},"75":{"n":"75 mm (11575)","peca":"1204","juntas":["sa:75"],"mo":0.5},"85":{"n":"85 mm (11576)","peca":"SEINFRA:I0480","juntas":["sa:85"],"mo":0.5},"110":{"n":"110 mm (11568)","peca":"SEINFRA:I0473","juntas":["sa:110"],"mo":0.5}}},
+"ra-hid-af-joelho-45": {"n":"Joelho 45 soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11641)","comp":"89359","aplicacao":"ramal","outras":{"distribuição":"89405"}},"25":{"n":"25 mm (11642)","comp":"89363","aplicacao":"ramal","outras":{"distribuição":"89409","prumada":"89485","reservação":"105170"}},"32":{"n":"32 mm (11643)","comp":"89368","aplicacao":"ramal","outras":{"distribuição":"89414","prumada":"89493","reservação":"105179"}},"40":{"n":"40 mm (11644)","comp":"103981","aplicacao":"distribuição","outras":{"prumada":"89498","reservação":"105180"}},"50":{"n":"50 mm (11645)","comp":"103985","aplicacao":"distribuição","outras":{"prumada":"89502","reservação":"105181"}},"60":{"n":"60 mm (11646)","comp":"89506","aplicacao":"prumada","outras":{"reservação":"105182"}},"75":{"n":"75 mm (11647)","comp":"89515","aplicacao":"prumada","outras":{"reservação":"105183"}},"85":{"n":"85 mm (11648)","comp":"89523","aplicacao":"prumada","outras":{"reservação":"105184"}},"110":{"n":"110 mm (10011)","peca":"ORSE:01133","juntas":["sa:110","sa:110"],"mo":1.5}}},
+"ra-hid-af-joelho-90": {"n":"Joelho 90 soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11670)","comp":"89358","aplicacao":"ramal","outras":{"distribuição":"89404"}},"25":{"n":"25 mm (11671)","comp":"89362","aplicacao":"ramal","outras":{"distribuição":"89408","prumada":"89481"}},"32":{"n":"32 mm (11672)","comp":"89367","aplicacao":"ramal","outras":{"distribuição":"89413","prumada":"89492","reservação":"94674"}},"40":{"n":"40 mm (11673)","comp":"103980","aplicacao":"distribuição","outras":{"prumada":"89497","reservação":"94676"}},"50":{"n":"50 mm (11674)","comp":"103984","aplicacao":"distribuição","outras":{"prumada":"89501","reservação":"94678"}},"60":{"n":"60 mm (11675)","comp":"89505","aplicacao":"prumada","outras":{"reservação":"94680"}},"75":{"n":"75 mm (11676)","comp":"89513","aplicacao":"prumada","outras":{"reservação":"94682"}},"85":{"n":"85 mm (11677)","comp":"89521","aplicacao":"prumada","outras":{"reservação":"94684"}},"110":{"n":"110 mm (10008)","comp":"94686","aplicacao":"reservação"}}},
+"ra-hid-af-joelho-latao": {"n":"Joelho 90 soldável com bucha de latão","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11678)","peca":"3515","juntas":["sa:20"],"mo":1.5},"25x1-2":{"n":"25 mm x 1/2\" (11679)","comp":"90373","aplicacao":"ramal"},"25x3-4":{"n":"25 mm x 3/4\" (11680)","comp":"89366","aplicacao":"ramal","outras":{"reservação":"94672"}},"32x3-4":{"n":"32 mm x 3/4\" (98883)","peca":"3532","juntas":["sa:32"],"mo":1.5}}},
+"ra-hid-af-joelho-reducao": {"n":"Joelho 90 de redução soldável","g":"HID","u":"un","t":{"25x20":{"n":"25 x 20 mm (11663)","comp":"103950","aplicacao":"ramal","outras":{"distribuição":"103955"}},"32x25":{"n":"32 x 25 mm (98893)","comp":"103951","aplicacao":"ramal","outras":{"distribuição":"103956","prumada":"103974"}}}},
+"ra-hid-af-joelho-rosca": {"n":"Joelho 90 soldável com rosca","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11682)","peca":"3521","juntas":["sa:20"],"mo":1.5},"25x1-2":{"n":"25 mm x 1/2\" (11683)","peca":"3531","juntas":["sa:25"],"mo":1.5},"25x3-4":{"n":"25 mm x 3/4\" (11684)","peca":"3522","juntas":["sa:25"],"mo":1.5},"32x3-4":{"n":"32 mm x 3/4\" (98884)","peca":"3527","juntas":["sa:32"],"mo":1.5}}},
+"ra-hid-af-luva-latao": {"n":"Luva soldável com bucha de latão","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11750)","comp":"89374","aplicacao":"ramal"},"25x1-2":{"n":"25 mm x 1/2\" (11751)","peca":"3874","juntas":["sa:25"],"mo":1},"25x3-4":{"n":"25 mm x 3/4\" (11752)","comp":"89381","aplicacao":"ramal","outras":{"distribuição":"89427"}},"32x1":{"n":"32 mm x 1\" (16429)","comp":"89979","aplicacao":"ramal","outras":{"distribuição":"95237","prumada":"89981"}}}},
+"ra-hid-af-luva-reducao": {"n":"Luva de redução soldável","g":"HID","u":"un","t":{"25x20":{"n":"25 x 20 mm (11729)","comp":"89373","aplicacao":"ramal","outras":{"distribuição":"89419"}},"32x25":{"n":"32 x 25 mm (11730)","comp":"89380","aplicacao":"ramal","outras":{"distribuição":"89426","prumada":"89532","reservação":"105142"}},"40x32":{"n":"40 x 32 mm (98888)","comp":"89433","aplicacao":"distribuição","outras":{"prumada":"89562","reservação":"105143"}},"50x25":{"n":"50 x 25 mm (98889)","comp":"103998","aplicacao":"distribuição","outras":{"prumada":"89579","reservação":"105145"}},"60x50":{"n":"60 x 50 mm (98890)","comp":"89605","aplicacao":"prumada","outras":{"reservação":"105144"}},"75x60":{"n":"75 x 60 mm (98891)","peca":"SEINFRA:I1428","juntas":["sa:75","sa:60"],"mo":1},"110x75":{"n":"110 x 75 mm (98892)","peca":"SEINFRA:I1423","juntas":["sa:110","sa:75"],"mo":1}}},
+"ra-hid-af-luva-rosca": {"n":"Luva soldável com rosca","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11753)","peca":"3859","juntas":["sa:20"],"mo":1},"25x1-2":{"n":"25 mm x 1/2\" (11754)","peca":"3856","juntas":["sa:25"],"mo":1},"25x3-4":{"n":"25 mm x 3/4\" (11755)","comp":"89385","aplicacao":"ramal"},"32x1":{"n":"32 mm x 1\" (11954)","comp":"89389","aplicacao":"ramal","outras":{"distribuição":"89434","prumada":"89551"}},"40x1.1-4":{"n":"40 mm x 1.1/4\" (11955)","comp":"103991","aplicacao":"distribuição","outras":{"prumada":"89564"}},"50x1.1-2":{"n":"50 mm x 1.1/2\" (11956)","comp":"104000","aplicacao":"distribuição","outras":{"prumada":"89593"}}}},
+"ra-hid-af-luva": {"n":"Luva soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11742)","comp":"89371","aplicacao":"ramal","outras":{"distribuição":"89417"}},"25":{"n":"25 mm (11743)","comp":"89378","aplicacao":"ramal","outras":{"distribuição":"89424","prumada":"89528","reservação":"94657"}},"32":{"n":"32 mm (11744)","comp":"89386","aplicacao":"ramal","outras":{"distribuição":"89431","prumada":"89541","reservação":"94659"}},"40":{"n":"40 mm (11745)","comp":"103988","aplicacao":"distribuição","outras":{"prumada":"89558","reservação":"94661"}},"50":{"n":"50 mm (11746)","comp":"103995","aplicacao":"distribuição","outras":{"prumada":"89575","reservação":"94663"}},"60":{"n":"60 mm (11747)","comp":"89597","aplicacao":"prumada","outras":{"reservação":"94665"}},"75":{"n":"75 mm (11748)","comp":"89611","aplicacao":"prumada","outras":{"reservação":"94667"}},"85":{"n":"85 mm (11749)","comp":"89614","aplicacao":"prumada","outras":{"reservação":"94669"}},"110":{"n":"110 mm (10017)","comp":"94671","aplicacao":"reservação"}}},
+"ra-hid-af-te-latao": {"n":"Tê soldável com bucha de latão","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11842)","comp":"89394","aplicacao":"ramal"},"25x1-2":{"n":"25 mm x 1/2\" (11843)","comp":"89396","aplicacao":"ramal"},"25x3-4":{"n":"25 mm x 3/4\" (11844)","comp":"90374","aplicacao":"ramal","outras":{"reservação":"94689"}}}},
+"ra-hid-af-te-reducao": {"n":"Tê de redução soldável","g":"HID","u":"un","t":{"25x20":{"n":"25 x 20 mm (11821)","comp":"89397","aplicacao":"ramal","outras":{"distribuição":"89442"}},"32x25":{"n":"32 x 25 mm (11822)","comp":"89400","aplicacao":"ramal","outras":{"distribuição":"89445","prumada":"89622","reservação":"94691"}},"40x25":{"n":"40 x 25 mm (11823)","peca":"ORSE:03147","juntas":["sa:40","sa:40","sa:25"],"mo":2},"40x32":{"n":"40 x 32 mm (11824)","comp":"104012","aplicacao":"distribuição","outras":{"prumada":"89624","reservação":"94693"}}}},
+"ra-hid-af-te-rosca": {"n":"Tê soldável com rosca","g":"HID","u":"un","t":{"20x1-2":{"n":"20 mm x 1/2\" (11846)","comp":"89439","aplicacao":"distribuição"},"25x1-2":{"n":"25 mm x 1/2\" (11847)","peca":"7135","juntas":["sa:25","sa:25"],"mo":2},"25x3-4":{"n":"25 mm x 3/4\" (11848)","peca":"37947","juntas":["sa:25","sa:25"],"mo":2},"32x3-4":{"n":"32 mm x 3/4\" (98887)","peca":"7103","juntas":["sa:32","sa:32"],"mo":2}}},
+"ra-hid-af-te": {"n":"Tê soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11834)","comp":"89393","aplicacao":"ramal","outras":{"distribuição":"89438"}},"25":{"n":"25 mm (11835)","comp":"89395","aplicacao":"ramal","outras":{"distribuição":"89440","prumada":"89617","reservação":"94688"}},"32":{"n":"32 mm (11836)","comp":"89398","aplicacao":"ramal","outras":{"distribuição":"89443","prumada":"89620","reservação":"94690"}},"40":{"n":"40 mm (11837)","comp":"104011","aplicacao":"distribuição","outras":{"prumada":"89623","reservação":"94692"}},"50":{"n":"50 mm (11838)","comp":"104004","aplicacao":"distribuição","outras":{"prumada":"89625","reservação":"94694"}},"60":{"n":"60 mm (11839)","comp":"89628","aplicacao":"prumada","outras":{"reservação":"94696"}},"75":{"n":"75 mm (11840)","comp":"89629","aplicacao":"prumada","outras":{"reservação":"94697"}},"85":{"n":"85 mm (11841)","comp":"89631","aplicacao":"prumada","outras":{"reservação":"94699"}},"110":{"n":"110 mm (10014)","comp":"94701","aplicacao":"reservação"}}},
+"ra-hid-af-uniao": {"n":"União soldável","g":"HID","u":"un","t":{"20":{"n":"20 mm (11873)","comp":"89375","aplicacao":"ramal","outras":{"distribuição":"89421"}},"25":{"n":"25 mm (11874)","comp":"89382","aplicacao":"ramal","outras":{"distribuição":"89428","prumada":"89536"}},"32":{"n":"32 mm (11875)","comp":"89390","aplicacao":"ramal","outras":{"distribuição":"89435","prumada":"89552"}},"40":{"n":"40 mm (11876)","comp":"103990","aplicacao":"distribuição","outras":{"prumada":"89568"}},"50":{"n":"50 mm (11877)","comp":"103997","aplicacao":"distribuição","outras":{"prumada":"89594"}},"60":{"n":"60 mm (11878)","comp":"89609","aplicacao":"prumada"},"75":{"n":"75 mm (11879)","comp":"89612","aplicacao":"prumada"},"85":{"n":"85 mm (11880)","comp":"89615","aplicacao":"prumada"},"110":{"n":"110 mm (11872)","peca":"9908","juntas":["sa:110","sa:110"],"mo":1}}},
+"ra-hid-cx-sifonada-3": {"n":"Caixa sifonada com 3 entradas","g":"HID","u":"un","t":{"100x100x50":{"n":"100 x 100 x 50 (10116)","comp":"89707","aplicacao":"ramal"},"100x150x50":{"n":"100 x 150 x 50 (11359)","como":"89707-5103","peca":"SUDECAP:73.57.12"},"250x172x50":{"n":"250 x 172 x 50 (12700)","como":"89708-11714","peca":"11880","estimativa":"preço da caixa 250 x 230 x 75: cotar a 250 x 172 x 50"},"250x230x75":{"n":"250 x 230 x 75 (12701)","como":"89708-11714","peca":"11880"}}},
+"ra-hid-cx-sifonada-5": {"n":"Caixa sifonada com 5 entradas","g":"HID","u":"un","t":{"150x185x75":{"n":"150 x 185 x 75 (13067)","comp":"89708","aplicacao":"ramal"}}},
+"ra-hid-cx-sifonada-7": {"n":"Caixa sifonada com 7 entradas","g":"HID","u":"un","t":{"150x150x50":{"n":"150 x 150 x 50 (10118)","comp":"104328","aplicacao":"ramal"}}},
+"ra-hid-engate-metalico": {"n":"Engate flexível de malha de aço inox 1/2","g":"HID","u":"un","t":{"30":{"n":"1/2 x 30 cm (98030)","comp":"86886"},"40":{"n":"1/2 x 40 cm (98031)","comp":"86887"},"50":{"n":"1/2 x 50 cm (98032)","como":"86887-11684","peca":"prog:11683,11684,1","estimativa":"projeção da SINAPI: o de 40 cm mais a diferença entre o de 40 e o de 30"},"60":{"n":"1/2 x 60 cm (98033)","como":"86887-11684","peca":"prog:11683,11684,2","estimativa":"projeção da SINAPI: o de 40 cm mais duas vezes a diferença entre o de 40 e o de 30"}}},
+"ra-hid-engate-plastico": {"n":"Engate flexível plástico 1/2","g":"HID","u":"un","t":{"30":{"n":"1/2 x 30 cm (12830)","comp":"86884"},"40":{"n":"1/2 x 40 cm (12831)","comp":"86885"},"50":{"n":"1/2 x 50 cm (12832)","como":"86885-11681","peca":"prog:6141,11681,1","estimativa":"projeção da SINAPI: o de 40 cm mais a diferença entre o de 40 e o de 30"},"60":{"n":"1/2 x 60 cm (17449)","como":"86885-11681","peca":"prog:6141,11681,2","estimativa":"projeção da SINAPI: o de 40 cm mais duas vezes a diferença entre o de 40 e o de 30"}}},
+"ra-hid-esg-adaptador-anel": {"n":"Adaptador de esgoto com anel de lábio","g":"HID","u":"un","t":{"40x38":{"n":"DN 40 x 38 (11501)","peca":"SEINFRA:C0014","juntas":["se:40"],"mo":1,"confere":"38 mm é o tubo metálico do sifão; a base diz só \"sifão metal\", DN 40"}}},
+"ra-hid-esg-anel": {"n":"Anel de vedação de esgoto","g":"HID","u":"un","t":{"40":{"n":"DN 40 (90111)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"},"50":{"n":"DN 50 (90112)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"},"75":{"n":"DN 75 (90113)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"},"100":{"n":"DN 100 (90114)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"},"150":{"n":"DN 150 (90115)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"},"200":{"n":"DN 200 (94168)","incluso":"o anel de borracha já vem na composição da conexão de junta elástica"}}},
+"ra-hid-esg-bucha": {"n":"Bucha de redução de esgoto","g":"HID","u":"un","t":{"50x40":{"n":"DN 50 x 40 (11518)","comp":"104341","aplicacao":"ramal"}}},
+"ra-hid-esg-cap-soldavel": {"n":"Cap de esgoto soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11561)","peca":"merc:cap|pvc_esgoto|40","juntas":["se:40"],"mo":0.5},"200":{"n":"DN 200 (17304)","peca":"merc:cap|pvc_esgoto|200","juntas":["se:200"],"mo":0.5,"estimativa":"cola e mão de obra da luva de 150 mm, a maior da SINAPI"}}},
+"ra-hid-esg-cap": {"n":"Cap de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11562)","peca":"12909","juntas":["ae:50"],"mo":0.5},"75":{"n":"DN 75 (11563)","peca":"12910","juntas":["ae:75"],"mo":0.5},"100":{"n":"DN 100 (11560)","comp":"104357","aplicacao":"subcoletor"},"150":{"n":"DN 150 (10052)","peca":"merc:cap|pvc_esgoto|150","juntas":["ae:150"],"mo":0.5}}},
+"ra-hid-esg-curva-45-curta": {"n":"Curva curta 45 de esgoto","g":"HID","u":"un","t":{"100":{"n":"DN 100 (11952)","peca":"CPOS:153920","juntas":["ae:100","ae:100"],"mo":1.5}}},
+"ra-hid-esg-curva-45-longa": {"n":"Curva longa 45 de esgoto","g":"HID","u":"un","t":{"40":{"n":"DN 40 (90585)","peca":"CPOS:153610","juntas":["se:40","se:40"],"mo":1.5},"50":{"n":"DN 50 (11583)","peca":"merc:curva45_esgoto|50","juntas":["ae:50","ae:50"],"mo":1.5},"75":{"n":"DN 75 (11584)","peca":"CPOS:153620","juntas":["ae:75","ae:75"],"mo":1.5},"100":{"n":"DN 100 (12072)","peca":"1858","juntas":["ae:100","ae:100"],"mo":1.5,"estimativa":"preço da curva longa 45 DN 100 da rede coletora (NBR 7362): cotar a da série normal"}}},
+"ra-hid-esg-curva-90-curta-dn40": {"n":"Curva curta 90 de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11586)","comp":"89728","aplicacao":"ramal"}}},
+"ra-hid-esg-curva-90-curta": {"n":"Curva curta 90 de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11587)","comp":"89733","aplicacao":"ramal","outras":{"prumada":"89803"}},"75":{"n":"DN 75 (11588)","comp":"89742","aplicacao":"ramal","outras":{"prumada":"89807"}},"100":{"n":"DN 100 (11585)","comp":"89748","aplicacao":"ramal","outras":{"prumada":"89811","subcoletor":"89852"}}}},
+"ra-hid-esg-curva-90-longa": {"n":"Curva longa 90 de esgoto","g":"HID","u":"un","t":{"40":{"n":"DN 40 (90586)","comp":"89730","aplicacao":"ramal"},"50":{"n":"DN 50 (90593)","comp":"89735","aplicacao":"ramal","outras":{"prumada":"89804"}},"75":{"n":"DN 75 (90594)","comp":"89743","aplicacao":"ramal","outras":{"prumada":"89808"}},"100":{"n":"DN 100 (90595)","comp":"89750","aplicacao":"ramal","outras":{"prumada":"89812","subcoletor":"89853"}},"150":{"n":"DN 150 (90017)","peca":"merc:curva90_esgoto|150","juntas":["ae:150"],"mo":1.5,"nota":"um anel por curva: a outra ponta entra na bolsa da peça vizinha"}}},
+"ra-hid-esg-joelho-45-dn40": {"n":"Joelho 45 de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11632)","comp":"89726","aplicacao":"ramal"}}},
+"ra-hid-esg-joelho-45": {"n":"Joelho 45 de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11633)","comp":"89732","aplicacao":"ramal","outras":{"prumada":"89802"}},"75":{"n":"DN 75 (11634)","comp":"89739","aplicacao":"ramal","outras":{"prumada":"89806"}},"100":{"n":"DN 100 (18890)","comp":"89746","aplicacao":"ramal","outras":{"prumada":"89810","subcoletor":"89851"}},"150":{"n":"DN 150 (10051)","comp":"89855","aplicacao":"subcoletor"},"200":{"n":"DN 200 (17305)","peca":"ORSE:13556","juntas":["ae:200","ae:200"],"mo":1.5}}},
+"ra-hid-esg-joelho-90-dn40": {"n":"Joelho 90 de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11656)","comp":"89724","aplicacao":"ramal"}}},
+"ra-hid-esg-joelho-90": {"n":"Joelho 90 de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11657)","comp":"89731","aplicacao":"ramal","outras":{"prumada":"89801"}},"75":{"n":"DN 75 (11658)","comp":"89737","aplicacao":"ramal","outras":{"prumada":"89805"}},"100":{"n":"DN 100 (11655)","comp":"89744","aplicacao":"ramal","outras":{"prumada":"89809","subcoletor":"89850"}},"150":{"n":"DN 150 (10049)","comp":"89854","aplicacao":"subcoletor"},"200":{"n":"DN 200 (17306)","peca":"ORSE:13556","juntas":["ae:200","ae:200"],"mo":1.5,"estimativa":"preço do joelho de 45° DN 200: cotar o de 90°"}}},
+"ra-hid-esg-joelho-anel": {"n":"Joelho 90 de esgoto com anel de lábio","g":"HID","u":"un","t":{"40x38":{"n":"DN 40 x 38 (11651)","peca":"10835","juntas":["se:40"],"mo":1.5}}},
+"ra-hid-esg-joelho-azul": {"n":"Joelho 90 azul de esgoto, com anel","g":"HID","u":"un","t":{"38x38":{"n":"DN 38 x 38 (11650)","peca":"10835","juntas":["se:40"],"mo":1.5,"estimativa":"preço do joelho DN 40 com anel: cotar o azul DN 38"}}},
+"ra-hid-esg-joelho-visita": {"n":"Joelho 90 de esgoto com visita","g":"HID","u":"un","t":{"100x50":{"n":"DN 100 x 50 (11653)","peca":"10836","juntas":["ae:100","ae:100"],"mo":1.5}}},
+"ra-hid-esg-juncao-dn40": {"n":"Junção de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11702)","comp":"89783","aplicacao":"ramal"}}},
+"ra-hid-esg-juncao-dupla": {"n":"Junção dupla de esgoto","g":"HID","u":"un","t":{"75":{"n":"DN 75 (11693)","peca":"SEINFRA:I1324","juntas":["ae:75","ae:75","ae:75","ae:75"],"mo":2},"100":{"n":"DN 100 (11692)","peca":"3668","juntas":["ae:100","ae:100","ae:100","ae:100"],"mo":2}}},
+"ra-hid-esg-juncao-invertida": {"n":"Junção invertida de esgoto","g":"HID","u":"un","t":{"75":{"n":"DN 75 (11697)","peca":"10911","juntas":["ae:75","ae:75","ae:75"],"mo":2},"100":{"n":"DN 100 (11694)","peca":"3670","juntas":["ae:100","ae:100","ae:100"],"mo":2,"estimativa":"preço da junção simples DN 100: cotar a invertida"},"75x50":{"n":"DN 75 x 50 (11698)","comp":"104343","aplicacao":"ramal","outras":{"prumada":"104350"}},"100x50":{"n":"DN 100 x 50 (11695)","comp":"104345","aplicacao":"ramal","outras":{"prumada":"104353"}},"100x75":{"n":"DN 100 x 75 (11696)","comp":"104347","aplicacao":"ramal","outras":{"prumada":"104355"}}}},
+"ra-hid-esg-juncao": {"n":"Junção de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11703)","comp":"89785","aplicacao":"ramal","outras":{"prumada":"89827"}},"75":{"n":"DN 75 (11704)","comp":"89795","aplicacao":"ramal","outras":{"prumada":"89830"}},"100":{"n":"DN 100 (11699)","comp":"89797","aplicacao":"ramal","outras":{"prumada":"89834","subcoletor":"89861"}},"150":{"n":"DN 150 (11397)","peca":"merc:juncao|pvc_esgoto|150","juntas":["ae:150","ae:150","ae:150"],"mo":2},"200":{"n":"DN 200 (96619)","peca":"SEINFRA:I2997","juntas":["ae:200","ae:200","ae:200"],"mo":2,"estimativa":"preço da junção DN 200 da rede coletora (NBR 7362): cotar a da série normal"},"75x50":{"n":"DN 75 x 50 (11705)","peca":"SEINFRA:C1580","juntas":["ae:75","ae:75","ae:50"],"mo":2},"100x50":{"n":"DN 100 x 50 (11700)","peca":"3659","juntas":["ae:100","ae:100","ae:50"],"mo":2},"100x75":{"n":"DN 100 x 75 (11701)","peca":"3660","juntas":["ae:100","ae:100","ae:75"],"mo":2},"150x100":{"n":"DN 150 x 100 (11398)","peca":"SEINFRA:C1578","juntas":["ae:150","ae:150","ae:100"],"mo":2}}},
+"ra-hid-esg-luva-correr": {"n":"Luva de correr de esgoto","g":"HID","u":"un","t":{"40":{"n":"DN 40 (18411)","peca":"merc:luva_correr|pvc_esgoto|40","juntas":["se:40","se:40"],"mo":1},"50":{"n":"DN 50 (18481)","comp":"89754","aplicacao":"ramal","outras":{"prumada":"89814"}},"75":{"n":"DN 75 (11711)","comp":"89776","aplicacao":"ramal","outras":{"prumada":"89819"}},"100":{"n":"DN 100 (11710)","comp":"89779","aplicacao":"ramal","outras":{"prumada":"89823","subcoletor":"89857"}},"150":{"n":"DN 150 (90668)","peca":"merc:luva_correr|pvc_esgoto|150","juntas":["ae:150","ae:150"],"mo":1}}},
+"ra-hid-esg-luva-dn40": {"n":"Luva simples de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11723)","comp":"89752","aplicacao":"ramal"}}},
+"ra-hid-esg-luva": {"n":"Luva simples de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11738)","comp":"89753","aplicacao":"ramal","outras":{"prumada":"89813"}},"75":{"n":"DN 75 (11739)","comp":"89774","aplicacao":"ramal","outras":{"prumada":"89817"}},"100":{"n":"DN 100 (11737)","comp":"89778","aplicacao":"ramal","outras":{"prumada":"89821","subcoletor":"89856"}},"150":{"n":"DN 150 (10053)","comp":"95693","aplicacao":"subcoletor"},"200":{"n":"DN 200 (17307)","peca":"ORSE:08061","juntas":["ae:200","ae:200"],"mo":1}}},
+"ra-hid-esg-plug": {"n":"Plug de esgoto","g":"HID","u":"un","t":{"40":{"n":"DN 40 (98899)","peca":"merc:plug|pvc_esgoto|50","juntas":["se:40"],"mo":0.5,"estimativa":"preço do plug DN 50: cotar o DN 40"},"50":{"n":"DN 50 (98900)","peca":"merc:plug|pvc_esgoto|50","juntas":["ae:50"],"mo":0.5},"75":{"n":"DN 75 (98901)","peca":"SEINFRA:I1682","juntas":["ae:75"],"mo":0.5},"100":{"n":"DN 100 (19259)","peca":"SEINFRA:I1680","juntas":["ae:100"],"mo":0.5}}},
+"ra-hid-esg-reducao": {"n":"Redução excêntrica de esgoto","g":"HID","u":"un","t":{"75x50":{"n":"DN 75 x 50 (11784)","peca":"20042","juntas":["ae:75","ae:50"],"mo":1},"100x50":{"n":"DN 100 x 50 (11782)","peca":"20043","juntas":["ae:100","ae:50"],"mo":1},"100x75":{"n":"DN 100 x 75 (11783)","peca":"20044","juntas":["ae:100","ae:75"],"mo":1},"150x100":{"n":"DN 150 x 100 (10050)","peca":"merc:reducao|pvc_esgoto|150x100","juntas":["ae:150","ae:100"],"mo":1},"200x150":{"n":"DN 200 x 150 (17308)","peca":"CPOS:300899","juntas":["ae:200","ae:150"],"mo":1,"estimativa":"preço da redução 200 x 150 do coletor: cotar a da série normal"}}},
+"ra-hid-esg-te-dn40": {"n":"Tê de esgoto DN 40, soldável","g":"HID","u":"un","t":{"40":{"n":"DN 40 (11802)","comp":"89782","aplicacao":"ramal"}}},
+"ra-hid-esg-te-inspecao": {"n":"Tê de inspeção de esgoto","g":"HID","u":"un","t":{"75x75":{"n":"DN 75 x 75 (18609)","peca":"merc:te_inspecao_esgoto|75","juntas":["ae:75","ae:75"],"mo":2},"100x75":{"n":"DN 100 x 75 (11800)","peca":"7105","juntas":["ae:100","ae:100"],"mo":2},"150x100":{"n":"DN 150 x 100 (14475)","peca":"38448","juntas":["ae:150","ae:150"],"mo":2,"estimativa":"preço do tê de inspeção 150 x 100 da série reforçada: cotar o da série normal"}}},
+"ra-hid-esg-te": {"n":"Tê de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11803)","comp":"89784","aplicacao":"ramal","outras":{"prumada":"89825"}},"75":{"n":"DN 75 (11804)","comp":"89786","aplicacao":"ramal","outras":{"prumada":"89829"}},"100":{"n":"DN 100 (11801)","comp":"89796","aplicacao":"ramal","outras":{"prumada":"89833","subcoletor":"89860"}},"150":{"n":"DN 150 (10054)","peca":"merc:te|pvc_esgoto|150","juntas":["ae:150","ae:150","ae:150"],"mo":2},"200":{"n":"DN 200 (96618)","peca":"7070","juntas":["ae:200","ae:200","ae:200"],"mo":2,"estimativa":"preço do tê DN 200 da rede coletora (NBR 7362): cotar o da série normal"},"75x50":{"n":"DN 75 x 50 (11816)","peca":"SEINFRA:I2011","juntas":["ae:75","ae:75","ae:50"],"mo":2},"100x50":{"n":"DN 100 x 50 (11814)","comp":"104344","aplicacao":"ramal","outras":{"prumada":"104352"}},"100x75":{"n":"DN 100 x 75 (11815)","comp":"104346","aplicacao":"ramal","outras":{"prumada":"104354"}},"150x100":{"n":"DN 150 x 100 (11441)","peca":"SEINFRA:I2010","juntas":["ae:150","ae:150","ae:100"],"mo":2}}},
+"ra-hid-esg-terminal": {"n":"Terminal de ventilação de esgoto","g":"HID","u":"un","t":{"50":{"n":"DN 50 (11849)","comp":"104348","aplicacao":"prumada"},"75":{"n":"DN 75 (98902)","comp":"104351","aplicacao":"prumada"},"100":{"n":"DN 100 (98903)","comp":"104356","aplicacao":"prumada"}}},
+"ra-hid-gaveta-volante": {"n":"Registro de gaveta bruto com volante","g":"HID","u":"un","t":{"15":{"n":"1/2\" (10010500)","como":"95248-11748","peca":"6020","confere":"DN 15 do registro de latão é a rosca de 1/2\""},"20":{"n":"3/4\" (10010600)","comp":"89353","confere":"DN 20 do registro de latão é a rosca de 3/4\""},"25":{"n":"1\" (10011000)","comp":"94495","confere":"DN 25 do registro de latão é a rosca de 1\""},"32":{"n":"1 1/4\" (10011300)","comp":"94496","confere":"DN 32 do registro de latão é a rosca de 1 1/4\""},"40":{"n":"1 1/2\" (10011500)","comp":"94497","confere":"DN 40 do registro de latão é a rosca de 1 1/2\""},"50":{"n":"2\" (10012000)","comp":"94498","confere":"DN 50 do registro de latão é a rosca de 2\""}}},
+"ra-hid-grelha-abre-fecha-quadrada": {"n":"Grelha vórtice quadrada que abre e fecha","g":"HID","u":"un","t":{"100-branca":{"n":"DN 100 branca (70580)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-branca":{"n":"DN 150 branca (70581)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"}}},
+"ra-hid-grelha-abre-fecha-redonda": {"n":"Grelha vórtice redonda que abre e fecha","g":"HID","u":"un","t":{"100-branca":{"n":"DN 100 branca (70568)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-branca":{"n":"DN 150 branca (70569)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"}}},
+"ra-hid-grelha-aluminio-quadrada": {"n":"Grelha de alumínio quadrada","g":"HID","u":"un","t":{"100-aluminio":{"n":"DN 100 alumínio (90591)","peca":"SETOP:ED-49945","estimativa":"preço da grelha quadrada de inox com fecho, 100 mm: cotar este modelo"},"150-aluminio":{"n":"DN 150 alumínio (90590)","peca":"SETOP:ED-49946","estimativa":"preço da grelha quadrada de inox com fecho, 150 mm: cotar este modelo"}}},
+"ra-hid-grelha-aluminio-redonda": {"n":"Grelha de alumínio redonda","g":"HID","u":"un","t":{"100-aluminio":{"n":"DN 100 alumínio (90588)","peca":"SETOP:ED-49945","estimativa":"preço da grelha quadrada de inox com fecho, 100 mm: cotar este modelo"},"150-aluminio":{"n":"DN 150 alumínio (90589)","peca":"SETOP:ED-49946","estimativa":"preço da grelha quadrada de inox com fecho, 150 mm: cotar este modelo"}}},
+"ra-hid-grelha-inox-abre-fecha-quadrada": {"n":"Grelha vórtice de inox quadrada que abre e fecha","g":"HID","u":"un","t":{"100-inox":{"n":"DN 100 inox (99069)","peca":"SETOP:ED-49945"},"150-inox":{"n":"DN 150 inox (99070)","peca":"SETOP:ED-49946"}}},
+"ra-hid-grelha-inox-abre-fecha-redonda": {"n":"Grelha vórtice de inox redonda que abre e fecha","g":"HID","u":"un","t":{"100-inox":{"n":"DN 100 inox (99067)","peca":"SETOP:ED-49945","estimativa":"preço da grelha quadrada de inox com fecho, 100 mm: cotar este modelo"},"150-inox":{"n":"DN 150 inox (99068)","peca":"SETOP:ED-49946","estimativa":"preço da grelha quadrada de inox com fecho, 150 mm: cotar este modelo"}}},
+"ra-hid-grelha-inox-quadrada": {"n":"Grelha vórtice de inox quadrada","g":"HID","u":"un","t":{"100-inox":{"n":"DN 100 inox (99045)","peca":"SETOP:ED-49945","estimativa":"preço da grelha quadrada de inox com fecho, 100 mm: cotar este modelo"},"150-inox":{"n":"DN 150 inox (99046)","peca":"SETOP:ED-49946","estimativa":"preço da grelha quadrada de inox com fecho, 150 mm: cotar este modelo"}}},
+"ra-hid-grelha-inox-redonda": {"n":"Grelha vórtice de inox redonda","g":"HID","u":"un","t":{"100-inox":{"n":"DN 100 inox (99043)","peca":"SETOP:ED-49945","estimativa":"preço da grelha quadrada de inox com fecho, 100 mm: cotar este modelo"},"150-inox":{"n":"DN 150 inox (99044)","peca":"SETOP:ED-49946","estimativa":"preço da grelha quadrada de inox com fecho, 150 mm: cotar este modelo"}}},
+"ra-hid-grelha-vortice-quadrada": {"n":"Grelha vórtice quadrada","g":"HID","u":"un","t":{"100-branca":{"n":"DN 100 branca (22855)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"100-cromada":{"n":"DN 100 cromada (70565)","peca":"SUDECAP:10.26.35","confere":"10 x 10 cm"},"150-branca":{"n":"DN 150 branca (22857)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-cromada":{"n":"DN 150 cromada (70567)","peca":"SUDECAP:10.26.36","confere":"15 x 15 cm"}}},
+"ra-hid-grelha-vortice-redonda": {"n":"Grelha vórtice redonda","g":"HID","u":"un","t":{"100-branca":{"n":"DN 100 branca (22854)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"100-cromada":{"n":"DN 100 cromada (70564)","peca":"SUDECAP:10.26.35","estimativa":"preço da quadrada cromada: cotar a redonda"},"150-branca":{"n":"DN 150 branca (22856)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-cromada":{"n":"DN 150 cromada (70566)","peca":"11732"}}},
+"ra-hid-misturador-trio-lavatorio": {"n":"Misturador de lavatório de mesa, bica alta","g":"HID","u":"un","t":{"12":{"n":"1/2\" (00501806)","como":"86905-11769","peca":"SUDECAP:73.51.02","confere":"misturador de lavatório; a base não escreve a rosca"}}},
+"ra-hid-porta-grelha-quadrada-redonda": {"n":"Porta-grelha quadrado para grelha redonda","g":"HID","u":"un","t":{"100-branco":{"n":"DN 100 branco (11766)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"250-branco":{"n":"DN 250 branco (11937)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"}}},
+"ra-hid-porta-grelha-quadrada": {"n":"Porta-grelha quadrado para grelha quadrada","g":"HID","u":"un","t":{"100-branco":{"n":"DN 100 branco (11773)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"100-cinza":{"n":"DN 100 cinza (11953)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"100-cromado":{"n":"DN 100 cromado (90608)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"150-branco":{"n":"DN 150 branco (11769)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-cinza":{"n":"DN 150 cinza (11770)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"150-cromado":{"n":"DN 150 cromado (90609)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"}}},
+"ra-hid-porta-grelha-redonda": {"n":"Porta-grelha redondo","g":"HID","u":"un","t":{"100-branco":{"n":"DN 100 branco (11765)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"100-cinza":{"n":"DN 100 cinza (11768)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"100-cromado":{"n":"DN 100 cromado (90487)","peca":"ORSE:13549"},"150-branco":{"n":"DN 150 branco (11771)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"},"150-cinza":{"n":"DN 150 cinza (11772)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"150-cromado":{"n":"DN 150 cromado (90488)","peca":"ORSE:13549","estimativa":"preço do porta-grelha redondo cromado de 100 mm: cotar este modelo"},"250-branco":{"n":"DN 250 branco (11938)","incluso":"a grelha e o porta-grelha brancos já vêm na composição da caixa sifonada e do ralo"}}},
+"ra-hid-pressao-base": {"n":"Registro de pressão com acabamento","g":"HID","u":"un","t":{"15":{"n":"1/2\" (25140500)","comp":"89984","confere":"DN 15 do registro de latão é a rosca de 1/2\""},"20":{"n":"3/4\" (25140600)","comp":"89985","confere":"DN 20 do registro de latão é a rosca de 3/4\""}}},
+"ra-hid-ralo-conico": {"n":"Ralo sifonado cônico, saída central","g":"HID","u":"un","t":{"redondo":{"n":"Grelha redonda (20501)","comp":"104327"},"porta-quadrado":{"n":"Porta-grelha quadrado (20502)","como":"104327-11743","peca":"11711"}}},
+"ra-hid-ralo-quadrado-seco": {"n":"Ralo seco quadrado, saída lateral","g":"HID","u":"un","t":{"branco":{"n":"Grelha branca (20500)","como":"89710-11739","peca":"5102"},"aluminio":{"n":"Grelha de alumínio (10343)","como":"89710-11739","peca":"soma:5102,SETOP:ED-49945","estimativa":"ralo com grelha branca mais a grelha de inox 100 x 100: cotar a de alumínio"}}},
+"ra-hid-ralo-quadrado-sifonado": {"n":"Ralo sifonado quadrado, saída lateral","g":"HID","u":"un","t":{"branco":{"n":"Grelha branca (20499)","como":"89709-11741","peca":"11745"},"aluminio":{"n":"Grelha de alumínio (10342)","como":"89709-11741","peca":"soma:11745,SETOP:ED-49945","estimativa":"ralo com grelha branca mais a grelha de inox 100 x 100: cotar a de alumínio"}}},
+"ra-hid-ralo-seco": {"n":"Ralo seco redondo, saída central","g":"HID","u":"un","t":{"branco":{"n":"Grelha branca (20514)","comp":"89710"}}},
+"ra-hid-ralo-sifonado": {"n":"Ralo sifonado redondo, saída central","g":"HID","u":"un","t":{"branco":{"n":"Grelha branca (20516)","comp":"89709"}}},
+"ra-hid-ralo-terraco": {"n":"Ralo de terraço redondo, saída lateral","g":"HID","u":"un","t":{"branco":{"n":"Grelha branca (20515)","como":"89710-11739","peca":"5102","estimativa":"preço do ralo seco quadrado de saída lateral: cotar o redondo de terraço"}}},
+"ra-hid-retencao-pvc": {"n":"Válvula de retenção de PVC com mola","g":"HID","u":"un","t":{"25":{"n":"Soldável 25 mm (98934)","peca":"merc:retencao_pvc|25","juntas":["sa:25","sa:25"],"mo":1},"32":{"n":"Soldável 32 mm (98935)","peca":"merc:retencao_pvc|32","juntas":["sa:32","sa:32"],"mo":1},"r34":{"n":"Roscável 3/4\" (98936)","como":"103042-6031","peca":"merc:retencao_pvc|25","estimativa":"preço da soldável DN 25: cotar a de rosca 3/4\""},"r1":{"n":"Roscável 1\" (98937)","como":"94495-6019","peca":"merc:retencao_pvc|32","estimativa":"preço da soldável DN 32: cotar a de rosca 1\""}}},
+"ra-hid-sif-copo-extensivel": {"n":"Sifão de copo com saída extensível","g":"HID","u":"un","t":{"branco":{"n":"DN 38, 40, 48 e 50 (10100)","como":"86882-6146","peca":"20262"}}},
+"ra-hid-sif-copo": {"n":"Sifão de copo","g":"HID","u":"un","t":{"7-8x40":{"n":"7/8 x DN 40 (10545)","como":"86882-6146","peca":"6149","confere":"a saída de 1 1/2\" é o tubo de 40 mm e a de 2\" o de 50 mm; a SINAPI não tem sifão de 7/8\", a entrada de lavatório dela é a de 1\""},"1-1-2x40":{"n":"1.1/2 x DN 40 (10549)","como":"86882-6146","peca":"6145","confere":"a saída de 1 1/2\" é o tubo de 40 mm e a de 2\" o de 50 mm"},"1-1-2x50":{"n":"1.1/2 x DN 50 (10550)","como":"86882-6146","peca":"SIURB:10080070","confere":"a saída de 1 1/2\" é o tubo de 40 mm e a de 2\" o de 50 mm"}}},
+"ra-hid-sif-duplo": {"n":"Sifão duplo extensível","g":"HID","u":"un","t":{"branco":{"n":"Branco (17815)","como":"86883-44945","peca":"soma:44945,44945","vezesMo":2,"estimativa":"dois sifões extensíveis simples: cotar o duplo"},"cinza":{"n":"Cinza (17816)","como":"86883-44945","peca":"soma:44945,44945","vezesMo":2,"estimativa":"dois sifões extensíveis simples: cotar o duplo"}}},
+"ra-hid-sif-extensivel": {"n":"Sifão extensível universal","g":"HID","u":"un","t":{"branco":{"n":"Branco (10101)","comp":"86883"},"metalizado":{"n":"Metalizado (96665)","como":"86883-44945","peca":"20262","estimativa":"preço do sifão extensível de copo: cotar o metalizado"}}},
+"ra-hid-torneira-jardim": {"n":"Torneira plástica para jardim","g":"HID","u":"un","t":{"12":{"n":"1/2\" (95234)","comp":"86916","confere":"o insumo da composição (11831) é de 1/2\" ou 3/4\""},"34":{"n":"3/4\" com bucha (95234)","comp":"86916","confere":"3/4\""}}},
+"ra-hid-torneira-tanque": {"n":"Torneira plástica para tanque","g":"HID","u":"un","t":{"12":{"n":"1/2\" (95337)","comp":"86916","confere":"o insumo da composição (11831) é de 1/2\" ou 3/4\""},"34":{"n":"3/4\" com bucha (95337)","comp":"86916","confere":"3/4\""}}},
+"ra-hid-torneira-trio-jardim": {"n":"Torneira de jardim cromada","g":"HID","u":"un","t":{"12":{"n":"1/2\" (00534406)","como":"86914-13417","peca":"11762","confere":"a mesma peça da SINAPI atende 1/2\" e 3/4\""},"34":{"n":"3/4\" com bucha (00534406)","como":"86914-13417","peca":"11762","confere":"a mesma peça da SINAPI atende 1/2\" e 3/4\""}}},
+"ra-hid-torneira-trio-lavatorio": {"n":"Torneira de lavatório cromada","g":"HID","u":"un","t":{"12":{"n":"1/2\" (00534706)","comp":"86906","confere":"1/2\""}}},
+"ra-hid-torneira-trio-longa": {"n":"Torneira de parede longa","g":"HID","u":"un","t":{"12":{"n":"1/2\" (00534606)","comp":"86911","confere":"1/2\""},"34":{"n":"3/4\" com bucha (00534606)","comp":"86911","confere":"3/4\""}}},
+"ra-hid-torneira-trio-tanque": {"n":"Torneira de tanque e máquina","g":"HID","u":"un","t":{"12":{"n":"1/2\" (00534506)","como":"86914-13417","peca":"soma:13417,CPOS:003466","estimativa":"torneira de tanque mais torneira de máquina de lavar: cotar a peça de duas saídas"},"34":{"n":"3/4\" com bucha (00534506)","como":"86914-13417","peca":"soma:13417,CPOS:003466","estimativa":"torneira de tanque mais torneira de máquina de lavar: cotar a peça de duas saídas"}}},
+"ra-hid-valv-adaptador": {"n":"Adaptador de válvula para tubo DN 40","g":"HID","u":"un","t":{"40":{"n":"7/8 x DN 40 (11493)","peca":"ORSE:01597","juntas":["se:40"],"mo":1}}},
+"ra-hid-valv-lavatorio-ladrao": {"n":"Válvula para lavatório com ladrão","g":"HID","u":"un","t":{"7-8":{"n":"7/8\" (11885)","como":"86879-6153","peca":"6158","confere":"a SINAPI não tem válvula de 7/8\"; a de lavatório dela é a de 1\""}}},
+"ra-hid-valv-lavatorio": {"n":"Válvula para lavatório e tanque","g":"HID","u":"un","t":{"7-8":{"n":"7/8\" (11887)","como":"86879-6153","peca":"6153","estimativa":"preço da válvula plástica de 1\" da SINAPI, que não tem a de 7/8\": cotar"}}},
+"ra-hid-valv-pia": {"n":"Válvula para pia","g":"HID","u":"un","t":{"7-8":{"n":"7/8\" (11883)","como":"86879-6153","peca":"ORSE:03678","confere":"válvula de pia; a base não escreve a rosca"}}},
+"ra-hid-valv-tampa": {"n":"Tampa para válvula de escoamento","g":"HID","u":"un","t":{"pia":{"n":"Pia e lavatório (11941)","incluso":"a tampa vem com a válvula de escoamento"},"tanque":{"n":"Tanque (11799)","incluso":"a tampa vem com a válvula de escoamento"}}},
+"ra-hid-valv-tanque": {"n":"Válvula para tanque","g":"HID","u":"un","t":{"1-1-4":{"n":"1.1/4\" x DN 40 (10563)","como":"86879-6153","peca":"6156"}}},
+"ra-hid-valvula-descarga": {"n":"Válvula de descarga com acabamento","g":"HID","u":"un","t":{"1-1-2":{"n":"1.1/2\" baixa pressão, uma tecla (01021500 + 01500006)","comp":"99635"},"1-1-2-duplo":{"n":"1.1/2\" baixa pressão, duas teclas (01021506)","como":"99635-10228","peca":"SIURB:10014024","confere":"duplo acionamento; a base não escreve a rosca"},"1-1-4":{"n":"1.1/4\" alta pressão, uma tecla (01051300 + 01500006)","como":"99635-10228","peca":"11781"}}},
+"inc-extintor-esp": {"n":"Extintor especial e sobre rodas (IT 16 CBMMG)","g":"INC","u":"un","t":{"espuma10":{"n":"Espuma mecânica 10 L","peca":"SIURB:10008088","confere":"o preço público é do de 9 L"},"po-d":{"n":"Pó classe D 13,6 kg (30 lb)","usa":[["101911",6]],"estimativa":"o pó classe D não está em tabela oficial: seis vezes o de pó comum de 12 kg; cotar"},"rodas-abc55":{"n":"Sobre rodas, pó ABC 55 kg","usa":[["SEINFRA:C4589",1.1]],"estimativa":"preço do de 50 kg da tabela do Ceará, mais 10 %"},"rodas-agua75":{"n":"Sobre rodas, água 75 L","usa":[["SEINFRA:C4589",0.8]],"estimativa":"o de água não está em tabela oficial: 80 % do de pó de 50 kg; cotar"},"rodas-espuma50":{"n":"Sobre rodas, espuma 50 L","usa":[["SEINFRA:C4589",1]],"estimativa":"o de espuma não está em tabela oficial: preço do de pó de 50 kg; cotar"},"rodas-co2-10":{"n":"Sobre rodas, CO2 10 kg","usa":[["101907",4]],"estimativa":"o de CO2 sobre rodas não está em tabela oficial: quatro vezes o portátil de 6 kg; cotar"},"rodas-co2":{"n":"Sobre rodas, CO2 25 kg","usa":[["101907",9]],"estimativa":"o de CO2 sobre rodas não está em tabela oficial: nove vezes o portátil de 6 kg, pela carga e pela carreta; cotar"}}},
+"inc-extintor-apoio": {"n":"Suporte de piso e abrigo de extintor","g":"INC","u":"un","t":{"suporte":{"n":"Suporte de piso (tripé)","peca":"ORSE:01512","confere":"suporte de piso"},"abrigo":{"n":"Abrigo com visor, 30 × 75 × 25 cm","peca":"SETOP:ED-22698","confere":"75 x 30 x 25 cm"}}},
+"inc-hidrante-urbano": {"n":"Hidrante urbano (coluna ou subterrâneo)","g":"INC","u":"un","t":{"coluna-ind":{"n":"Coluna industrial 4 pol, 2 saídas a 45°","usa":[["SEINFRA:I4905",1],["SEINFRA:C2846",1]],"estimativa":"preço do hidrante de coluna da tabela do Ceará; conferir as duas saídas a 45 graus"}}},
+"inc-detector": {"n":"Detector de incêndio (IT 14 CBMMG)","g":"INC","u":"un","t":{"chama":{"n":"Chama, infravermelho triplo, de parede","usa":[["ORSE:14021",1]],"estimativa":"o detector de chama não está em tabela oficial: preço do detector linear da tabela de Sergipe; cotar"},"gas":{"n":"Gás, pontual","usa":[["ORSE:13852",1.5]],"estimativa":"o detector de gás não está em tabela oficial: preço do detector endereçável da tabela de Sergipe, mais 50 %; cotar"}}},
+"inc-central": {"n":"Central, repetidor e bateria do alarme (IT 14 CBMMG)","g":"INC","u":"un","t":{"repetidor":{"n":"Painel repetidor","peca":"ORSE:10447"},"bateria":{"n":"Caixa de baterias","peca":"IOPES:160663","confere":"conjunto de baterias"}}},
+"inc-telefone": {"n":"Interfone de emergência","g":"INC","u":"un","t":{"interfone":{"n":"Interfone de parede","usa":[["ORSE:12881",1]],"estimativa":"preço do interfone comum da tabela de Sergipe; cotar o de emergência"}}},
+"inc-ilum-esp": {"n":"Balizamento, farol duplo e central de iluminação de emergência (IT 13 CBMMG)","g":"INC","u":"un","t":{"baliza-s2":{"n":"Balizamento com seta (S2)","peca":"ORSE:11866"},"baliza-s12":{"n":"Balizamento SAÍDA (S12)","peca":"ORSE:11866"},"farol":{"n":"Bloco com dois faróis, 1.200 lm","peca":"ORSE:11867","confere":"bloco autônomo"},"farol-2200":{"n":"Bloco com dois faróis, 2.200 lm","usa":[["ORSE:11867",1.6]],"estimativa":"preço do bloco da tabela de Sergipe, mais 60 % pelo fluxo; cotar"},"central":{"n":"Central de iluminação, 1.000 W em 24 V","usa":[["IOPES:160663",3]],"estimativa":"a central de 1.000 W não está em tabela oficial: três conjuntos de bateria da tabela do Espírito Santo; cotar"}}},
+"inc-compart": {"n":"Selo corta-fogo e dâmper","g":"INC","u":"un","t":{"selo-40x30":{"n":"Selo corta-fogo 40 × 30 cm","usa":[["SIURB:9010106",0.5]],"estimativa":"meio tubo de espuma corta-fogo da tabela de São Paulo; conferir o volume da abertura"}}},
+"inc-glp": {"n":"Central de GLP com cilindros P-45","g":"INC","u":"un","t":{"p45x2":{"n":"2 cilindros P-45","peca":"IOPES:160207","confere":"2 cilindros"},"p45x4":{"n":"4 cilindros P-45","peca":"IOPES:160208","confere":"4 cilindros"},"p45x6":{"n":"6 cilindros P-45","usa":[["IOPES:160208",1.5]],"estimativa":"preço da central de 4 cilindros da tabela do Espírito Santo na proporção; cotar"}}},
+"inc-viatura": {"n":"Acesso de viatura do Bombeiro (marca no piso)","g":"INC","u":"un","t":{"faixa":{"n":"Faixa da viatura","usa":[["102500",28]],"nota":"contorno de 6,00 x 8,00 m: 28 m de faixa de 10 cm"}}},
+"inc-vga": {"n":"Válvula de governo e alarme dos chuveiros automáticos","g":"INC","u":"un","t":{"vga-100":{"n":"VGA DN 100","usa":[["ORSE:11072",0.8]],"estimativa":"preço da de 150 mm da tabela de Sergipe, menos 20 %; cotar"},"vga-150":{"n":"VGA DN 150","peca":"ORSE:11072"}}},
+"inc-hidrante": {"n":"Hidrante e mangotinho em abrigo (IT 17 CBMMG)","g":"INC","u":"un","t":{"mangotinho":{"n":"Mangotinho com carretel","usa":[["101912",1.5]],"estimativa":"o mangotinho não está em tabela oficial: preço do abrigo de hidrante da SINAPI mais 50 % pelo carretel e pela mangueira semirrígida; cotar"}}},
+"acs-cadeira": {"n":"Cadeira de rodas","g":"INC","u":"un","t":{"manual":{"n":"Manual, vazia","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"},"manual-homem":{"n":"Manual, com homem","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"},"manual-mulher":{"n":"Manual, com mulher","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"},"motorizada":{"n":"Motorizada, vazia","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"},"motorizada-homem":{"n":"Motorizada, com homem","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"},"motorizada-mulher":{"n":"Motorizada, com mulher","incluso":"a cadeira é ambientação, para conferir o giro e a passagem: fica fora do orçamento"}}},
+"acs-alarme": {"n":"Alarme do sanitário acessível","g":"INC","u":"un","t":{"botao":{"n":"Botão a 0,40 m (vem no conjunto do avisador)","incluso":"o botão já vem no conjunto do avisador"}}},
+"acs-acessorio": {"n":"Acessório do sanitário acessível","g":"INC","u":"un","t":{"porta-objetos":{"n":"Porta-objetos","usa":[["11757",1],["88316",0.3]],"estimativa":"fixação de 0,30 h de servente estimada"}}},
+"acs-vaga": {"n":"Vaga acessível com faixa de embarque","g":"INC","u":"un","t":{"perpendicular":{"n":"Perpendicular, 2,40 × 5,00 m com faixa de 1,20 m","usa":[["102500",14.8],["102501",6],["102513",1]],"nota":"contorno da vaga, faixa de embarque zebrada de 1,20 x 5,00 m e símbolo","confere":"a medida da peça já está na quantidade"},"larga":{"n":"Perpendicular sem faixa, 3,60 × 5,00 m","usa":[["102500",17.2],["102513",1]],"nota":"contorno da vaga e símbolo","confere":"a medida da peça já está na quantidade"},"paralela":{"n":"Paralela à rua, 2,20 × 5,00 m com faixa de 1,20 m","usa":[["102500",14.4],["102501",6],["102513",1]],"nota":"contorno da vaga, faixa de embarque zebrada de 1,20 x 5,00 m e símbolo","confere":"a medida da peça já está na quantidade"}}},
+"acs-resgate": {"n":"Área de resgate para cadeira de rodas","g":"INC","u":"un","t":{"mr":{"n":"0,80 × 1,20 m","usa":[["102500",4],["102513",1]],"nota":"contorno de 0,80 x 1,20 m e símbolo","confere":"a medida da peça já está na quantidade"}}},
+"acs-balcao": {"n":"Balcão de atendimento com parte acessível","g":"INC","u":"un","t":{"240":{"n":"2,40 m com 0,90 m acessível","usa":[["SEINFRA:C0353",3.4]],"estimativa":"balcão de madeira revestido pelo m² da tabela do Ceará (2,40 m de frente e tampo); cotar com o marceneiro"}}},
+"acs-plataforma": {"n":"Plataforma elevatória e elevador acessível (cabine)","g":"INC","u":"un","t":{"elevador":{"n":"Cabine de elevador de 1,10 × 1,40 m","usa":[["ORSE:13732",1]],"estimativa":"preço do elevador da tabela de Sergipe; cotar com o fabricante pelo número de paradas"}}},
+"acs-maca": {"n":"Maca de troca (fraldas)","g":"INC","u":"un","t":{"infantil":{"n":"Infantil de parede, 0,89 × 0,59 m aberto","usa":[["SEINFRA:C0353",0.55]],"estimativa":"o trocador de parede não está em tabela oficial: pelo m² de balcão da tabela do Ceará; cotar"},"adulto":{"n":"Adulto, 1,80 × 0,80 m a 0,46 m do piso","usa":[["SEINFRA:C0353",1.9]],"estimativa":"a maca de adulto não está em tabela oficial: pelo m² de balcão da tabela do Ceará; cotar"}}},
+"exa-linha": {"n":"Exaustor em linha, dentro do forro","g":"INC","u":"un","t":{"td-250":{"n":"S&P TD-250/100, 260 m³/h","usa":[["ORSE:11886",1.5]],"estimativa":"o exaustor em linha não está em tabela oficial: preço do exaustor de banheiro da tabela de Sergipe, mais 50 %; cotar"},"td-350":{"n":"S&P TD-350/125, 380 m³/h","usa":[["ORSE:11886",1.9]],"estimativa":"o exaustor em linha não está em tabela oficial: preço do exaustor de banheiro da tabela de Sergipe na proporção da vazão; cotar"},"td-500":{"n":"S&P TD-500/150, 580 m³/h","usa":[["ORSE:11886",2.9]],"estimativa":"o exaustor em linha não está em tabela oficial: preço do exaustor de banheiro da tabela de Sergipe na proporção da vazão; cotar"}}},
+"exa-boca": {"n":"Boca de exaustão regulável, no forro","g":"INC","u":"un","t":{"boc-100":{"n":"S&P BOC-100","usa":[["ORSE:09026",1]],"estimativa":"a boca regulável não está em tabela oficial: preço do chapéu de 25 cm da tabela de Sergipe; cotar"}}},
+"exa-veneziana": {"n":"Veneziana autofechante","g":"INC","u":"un","t":{"125":{"n":"Duto de 125 mm","usa":[["ORSE:09026",0.8]],"estimativa":"a veneziana autofechante de duto pequeno não está em tabela oficial: 80 % do chapéu de 25 cm da tabela de Sergipe; cotar"},"per-100":{"n":"S&P PER-100 W, duto de 100 mm","usa":[["ORSE:09026",0.8]],"estimativa":"a veneziana autofechante de duto pequeno não está em tabela oficial: 80 % do chapéu de 25 cm da tabela de Sergipe; cotar"},"itc-150":{"n":"ITC com aletas móveis, duto de 150 mm","usa":[["ORSE:09026",0.8]],"estimativa":"a veneziana autofechante de duto pequeno não está em tabela oficial: 80 % do chapéu de 25 cm da tabela de Sergipe; cotar"}}},
+"exa-chapeu": {"n":"Terminal de exaustão na cobertura","g":"INC","u":"un","t":{"100":{"n":"Duto de 100 mm","usa":[["ORSE:09026",1]],"estimativa":"preço público só do chapéu de 25 cm (tabela de Sergipe): o menor entra pelo mesmo valor"},"125":{"n":"Duto de 125 mm","usa":[["ORSE:09026",1]],"estimativa":"preço público só do chapéu de 25 cm (tabela de Sergipe): o menor entra pelo mesmo valor"},"150":{"n":"Duto de 150 mm","usa":[["ORSE:09026",1]],"estimativa":"preço público só do chapéu de 25 cm (tabela de Sergipe): o menor entra pelo mesmo valor"}}},
+"ra-pais-grama-esmeralda": {"n":"Grama esmeralda (Zoysia japonica) — piso","g":"JAR","u":"m2","t":{"g23":{"n":"2 × 3 m","comp":"103946","confere":"grama em placas"},"g44":{"n":"4 × 4 m","comp":"103946","confere":"grama em placas"},"g1":{"n":"1 × 1 m","comp":"103946","confere":"grama em placas"}}},
+"ra-pais-grama-amendoim": {"n":"Grama-amendoim (Arachis repens) — forração","g":"JAR","u":"m2","t":{"a23":{"n":"2 × 3 m","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"},"a11":{"n":"1 × 1 m","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"},"a05":{"n":"0,5 × 3 m (borda)","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"}}},
+"ra-pais-deck": {"n":"Deck de madeira (piso)","g":"JAR","u":"m2","t":{"d34":{"n":"3 × 4 m","peca":"ORSE:13524","confere":"por m²"},"d22":{"n":"2 × 2 m","peca":"ORSE:13524","confere":"por m²"},"d46":{"n":"4 × 6 m","peca":"ORSE:13524","confere":"por m²"}}},
+"ra-pais-pergolado": {"n":"Pergolado de madeira (vigas e ripas)","g":"JAR","u":"un","t":{"g43":{"n":"4 × 3 m, 4 pilares","usa":[["103315",12]],"nota":"12 m²"},"g63":{"n":"6 × 3 m, 6 pilares","usa":[["103315",18]],"nota":"18 m²"},"g33":{"n":"3 × 3 m, 4 pilares","usa":[["103315",9]],"nota":"9 m²"}}},
+"ra-pais-clusia": {"n":"Clúsia (Clusia fluminensis) — cerca viva","g":"JAR","u":"m","t":{"c15":{"n":"Cerca 1,50 m de altura","usa":[["98509",2.5]],"estimativa":"2,5 mudas por metro, com o preço do arbusto plantado da SINAPI; cotar a clúsia"},"c20":{"n":"Cerca 2,00 m de altura","usa":[["98509",3.5]],"estimativa":"clúsia alta pelo preço do arbusto da SINAPI, mais o porte; cotar com o viveiro"},"c25":{"n":"Cerca 2,50 m de altura","usa":[["98509",4.5]],"estimativa":"clúsia alta pelo preço do arbusto da SINAPI, mais o porte; cotar com o viveiro"}}},
+"ra-pais-areca": {"n":"Areca-bambu (Dypsis lutescens)","g":"JAR","u":"un","t":{"a20":{"n":"Muda 2,00 m","usa":[["ORSE:11802",1.3]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe, mais 30 % pelo porte"},"a35":{"n":"Touceira 3,50 m","usa":[["ORSE:11802",2.3]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe na proporção da altura; cotar com o viveiro"},"a50":{"n":"Touceira 5,00 m","usa":[["ORSE:11802",3.3]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe na proporção da altura; cotar com o viveiro"}}},
+"ra-pais-palmeira-rafia": {"n":"Palmeira-ráfia (Rhapis excelsa)","g":"JAR","u":"un","t":{"r15":{"n":"Muda 1,50 m","usa":[["ORSE:11802",1]],"estimativa":"a ráfia não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe"},"r22":{"n":"Touceira 2,20 m","usa":[["ORSE:11802",1.5]],"estimativa":"a ráfia não está em tabela oficial: preço da areca da tabela de Sergipe na proporção da altura"},"r30":{"n":"Touceira 3,00 m","usa":[["ORSE:11802",2]],"estimativa":"a ráfia não está em tabela oficial: preço da areca da tabela de Sergipe na proporção da altura"}}},
+"ra-pais-fenix": {"n":"Palmeira-fênix (Phoenix roebelenii)","g":"JAR","u":"un","t":{"f18":{"n":"Muda 1,80 m","usa":[["ORSE:07782",1]],"estimativa":"porte da muda da tabela de Sergipe a conferir"},"f26":{"n":"Adulta 2,60 m","usa":[["ORSE:07782",2]],"estimativa":"preço da muda da tabela de Sergipe em dobro, pelo porte; cotar com o viveiro"},"f35":{"n":"Adulta 3,50 m","usa":[["ORSE:07782",3]],"estimativa":"preço da muda da tabela de Sergipe três vezes, pelo porte; cotar com o viveiro"}}},
+"ra-pais-ipe-jardim": {"n":"Ipê-de-jardim (Tecoma stans)","g":"JAR","u":"un","t":{"i25":{"n":"Muda 2,50 m","usa":[["ORSE:07634",1]],"estimativa":"porte da muda da tabela de Sergipe a conferir"},"i40":{"n":"Adulta 4,00 m","usa":[["ORSE:07634",2]],"estimativa":"preço da muda da tabela de Sergipe em dobro, pelo porte; cotar com o viveiro"},"i50":{"n":"Adulta 5,00 m","usa":[["ORSE:07634",3]],"estimativa":"preço da muda da tabela de Sergipe três vezes, pelo porte; cotar com o viveiro"}}},
+"ra-pais-reseda": {"n":"Resedá (Lagerstroemia indica)","g":"JAR","u":"un","t":{"r30":{"n":"Muda 3,00 m","usa":[["ORSE:07634",1.2]],"estimativa":"o resedá não está em tabela oficial: preço do ipê-de-jardim da tabela de Sergipe, pelo porte"},"r45":{"n":"Adulta 4,50 m","usa":[["ORSE:07634",2.4]],"estimativa":"o resedá não está em tabela oficial: preço do ipê-de-jardim da tabela de Sergipe, pelo porte"},"r60":{"n":"Adulta 6,00 m","usa":[["ORSE:07634",3.6]],"estimativa":"o resedá não está em tabela oficial: preço do ipê-de-jardim da tabela de Sergipe, pelo porte"}}},
+"ra-pais-moreia": {"n":"Moreia (Dietes bicolor)","g":"JAR","u":"un","t":{"m60":{"n":"Touceira 0,60 m","peca":"ORSE:07774","confere":"touceira plantada"},"m80":{"n":"Touceira 0,80 m","peca":"ORSE:07774","confere":"touceira plantada"},"m100":{"n":"Touceira 1,00 m","peca":"ORSE:07774","confere":"touceira plantada"}}},
+"ra-pais-agapanto": {"n":"Agapanto (Agapanthus africanus)","g":"JAR","u":"un","t":{"g1":{"n":"Touceira média","usa":[["SUDECAP:21.33.43",3],["88441",0.1]],"estimativa":"três mudas da tabela de Belo Horizonte por touceira e 0,10 h de jardineiro"},"g2":{"n":"Touceira pequena","usa":[["SUDECAP:21.33.43",2],["88441",0.1]],"estimativa":"duas mudas da tabela de Belo Horizonte por touceira e 0,10 h de jardineiro"}}},
+"ra-pais-pedras": {"n":"Pedras e seixos","g":"JAR","u":"m2","t":{"s":{"n":"Leito de seixos 1,50 × 1,00","peca":"SEINFRA:C1612","confere":"por m²"},"s2":{"n":"Leito de seixos 3,00 × 0,60 (faixa)","peca":"SEINFRA:C1612","confere":"por m²"},"p3":{"n":"3 pedras grandes","usa":[["SEINFRA:C1612",2]],"estimativa":"pedra grande pelo dobro do m² de seixo; cotar a pedra"}}},
+"ra-pais-vaso": {"n":"Vaso cerâmico com planta","g":"JAR","u":"un","t":{"v40":{"n":"Vaso Ø 40, folhagem","usa":[["ORSE:07774",2]],"estimativa":"o vaso cerâmico não está em tabela oficial: dobro do preço de uma touceira plantada; cotar"},"v30":{"n":"Vaso Ø 30, espada","usa":[["ORSE:07774",2]],"estimativa":"o vaso cerâmico não está em tabela oficial: dobro do preço de uma touceira plantada; cotar"},"v60":{"n":"Vaso Ø 60, folhagem","usa":[["ORSE:07774",4]],"estimativa":"o vaso cerâmico não está em tabela oficial: quatro vezes o preço de uma touceira plantada; cotar"},"v40b":{"n":"Vaso Ø 40 branco, espada","usa":[["ORSE:07774",2]],"estimativa":"o vaso cerâmico não está em tabela oficial: dobro do preço de uma touceira plantada; cotar"}}},
+"ra-lazer-churrasqueira-premoldada": {"n":"Churrasqueira pré-moldada com coifa","g":"JAR","u":"un","t":{"p55":{"n":"Largura 55 cm","usa":[["CPOS:003970",1]],"estimativa":"preço da pré-moldada com forno da tabela de São Paulo, a única pública; cotar o modelo"},"p65":{"n":"Largura 65 cm","usa":[["CPOS:003970",1]],"estimativa":"preço da pré-moldada com forno da tabela de São Paulo, a única pública; cotar o modelo"},"p76":{"n":"Largura 76 cm","usa":[["CPOS:003970",1]],"estimativa":"preço da pré-moldada com forno da tabela de São Paulo, a única pública; cotar o modelo"},"p85":{"n":"Largura 85 cm","usa":[["CPOS:003970",1]],"estimativa":"preço da pré-moldada com forno da tabela de São Paulo, a única pública; cotar o modelo"}}},
+"ra-lazer-churrasqueira-alvenaria": {"n":"Churrasqueira de alvenaria revestida com bancada e coifa","g":"JAR","u":"un","t":{"a220":{"n":"Bloco 2,20 m, boca 0,90","usa":[["86889",0.7778],["SEINFRA:C0061",10.52],["SEINFRA:C4128",12.78]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"},"a280":{"n":"Bloco 2,80 m, boca 1,10","usa":[["86889",1.0889],["SEINFRA:C0061",11.84],["SEINFRA:C4128",14.7]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"},"a180":{"n":"Bloco 1,80 m, boca 0,70","usa":[["86889",0.6222],["SEINFRA:C0061",9.2],["SEINFRA:C4128",11.22]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"}}},
+"ra-lazer-churrasqueira-tijolinho-a": {"n":"Churrasqueira de tijolinho — opção A (simples)","g":"JAR","u":"un","t":{"a":{"n":"Opção A — bancada 1,80 + forno + torre","usa":[["86889",1.75],["SEINFRA:C0061",10.52],["SEINFRA:C4128",15.03]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"},"a-curta":{"n":"Opção A curta — bancada 1,40","usa":[["86889",1.4389],["SEINFRA:C0061",10.52],["SEINFRA:C4128",14.31]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"}}},
+"ra-lazer-churrasqueira-tijolinho-b": {"n":"Churrasqueira de tijolinho — opção B (modelada)","g":"JAR","u":"un","t":{"b":{"n":"Opção B — marcenaria + churrasqueira + forno + armário","usa":[["86889",1.5167],["SEINFRA:C0061",13.16],["SEINFRA:C4128",16.89]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"},"b-sem-armario":{"n":"Opção B sem o armário da ponta","usa":[["86889",1.2833],["SEINFRA:C0061",13.16],["SEINFRA:C4128",16.35]],"estimativa":"alvenaria de tijolo refratário, tijolinho e granito pelos m² do desenho, com preços de tabela; a grelha, a coifa e a mão de obra especial à parte: cotar"}}},
+"ra-bacia": {"n":"Bacia sanitária com caixa acoplada","g":"LOU","u":"un","t":{"conv":{"n":"Convencional","comp":"86931"},"inf":{"n":"Infantil","usa":[["ORSE:09245",1]],"estimativa":"preço da bacia infantil com caixa acoplada da tabela de Sergipe, porque a SINAPI só tem a infantil sem caixa; conferir o modelo"}}},
+"ra-lavatorio": {"n":"Lavatório suspenso","g":"LOU","u":"un","t":{"l4535":{"n":"45 × 35","usa":[["86943",1.1]],"estimativa":"a SINAPI só tem o suspenso de 29,5 x 39 cm: preço dele mais 10 % pelo tamanho; cotar a louça"},"l4030":{"n":"40 × 30","comp":"86943","confere":"o SINAPI mede 29,5 x 39 cm, a mesma louça"}}},
+"ra-lavatorio-coluna": {"n":"Lavatório com coluna","g":"LOU","u":"un","t":{"l4535":{"n":"Pequeno 45 × 35","comp":"86939","confere":"o SINAPI mede 44 x 35,5 cm, a mesma louça"},"l5040":{"n":"Médio 50 × 40","usa":[["86939",0.5],["86941",0.5]],"estimativa":"medida entre as duas da SINAPI (44 x 35,5 e 45 x 55 cm): média das duas"},"l6048":{"n":"Grande 60 × 48","usa":[["86941",1]],"estimativa":"preço do lavatório de 45 x 55 cm da SINAPI, o maior que ela tem; cotar a louça"}}},
+"ra-tanque": {"n":"Tanque de lavar com coluna","g":"LOU","u":"un","t":{"t6052":{"n":"60 × 52","comp":"86920","confere":"tanque de louça com coluna, 30 L ou equivalente"}}},
+"ra-chuveiro": {"n":"Chuveiro","g":"LOU","u":"un","t":{"ch":{"n":"Padrão","comp":"100860","confere":"chuveiro elétrico comum, tipo ducha"}}},
+"ra-registro-gaveta": {"n":"Registro de gaveta","g":"LOU","u":"un","t":{"bruto":{"n":"Bruto","comp":"89353","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"acabamento":{"n":"Com acabamento e canopla cromados","comp":"89987","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"}}},
+"ra-registro-esfera": {"n":"Registro de esfera","g":"LOU","u":"un","t":{"soldavel":{"n":"PVC soldável, com volante","comp":"94489","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"roscavel":{"n":"PVC roscável, com volante","comp":"90371","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"borboleta":{"n":"PVC roscável, com borboleta","comp":"103042","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"}}},
+"ra-registro-pressao": {"n":"Registro de pressão","g":"LOU","u":"un","t":{"soldavel":{"n":"PVC soldável, volante simples","comp":"103049","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"roscavel":{"n":"PVC roscável, volante simples","comp":"103046","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"bruto":{"n":"Latão bruto","comp":"89351","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"acabamento":{"n":"Latão com acabamento e canopla","comp":"89985","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"}}},
+"ra-valvula-retencao": {"n":"Válvula de retenção","g":"LOU","u":"un","t":{"bronze":{"n":"Bronze (horizontal ou vertical)","comp":"99619","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"pe_crivo":{"n":"De pé com crivo","comp":"103010","confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"},"pvc":{"n":"PVC soldável (Amanco Wavin FTC000021: DN25 e DN32)","peca":"merc:retencao_pvc|25","juntas":["sa:25","sa:25"],"mo":1,"confere":"a família não diz a bitola: entra a de 25 mm (3/4\"), a mais usada no ramal; na rede ligada vale a bitola do tubo"}}},
+"ra-caixa-dagua": {"n":"Caixa d'água cilíndrica","g":"LOU","u":"un","t":{"c500":{"n":"500 L","comp":"102605"},"c1000":{"n":"1.000 L","comp":"102607","confere":"1.000 L: a descrição oficial escreve 1000 litros"},"c2000":{"n":"2.000 L","comp":"102609","confere":"2.000 L: a descrição oficial escreve 2000 litros"}}},
+"ra-gas-regulador": {"n":"Regulador de pressão de GLP","g":"LOU","u":"un","t":{"padrao":{"n":"Padrão","comp":"103029","confere":"a composição é a do registro ou regulador de gás"}}},
+"ra-gas-registro": {"n":"Registro de esfera para gás","g":"LOU","u":"un","t":{"padrao":{"n":"Padrão","peca":"SUDECAP:10.50.12","confere":"registro de esfera para gás; conferir a bitola do ramal"}}},
+"ra-gas-ponto": {"n":"Ponto de gás com flexível metálico","g":"LOU","u":"un","t":{"padrao":{"n":"Padrão","peca":"ORSE:02346","confere":"ponto de gás para fogão"}}},
+"ra-gas-abrigo": {"n":"Abrigo de GLP (2 botijões P13)","g":"LOU","u":"un","t":{"p13x2":{"n":"2 × P13 (um em uso, um reserva)","peca":"CPOS:003847","confere":"abrigo para 2 botijões de 13 kg"}}},
+"ra-bancada": {"n":"Bancada de cozinha com cuba","g":"LOU","u":"m","t":{"b120":{"n":"1,20 m","usa":[["86889",0.6667],["86935",0.8333],["86909",0.8333],["SEINFRA:C0227",0.8]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba com válvula e sifão, torneira e gabinete de 0,80 m de altura, por metro"},"b180":{"n":"1,80 m","usa":[["86889",0.6667],["86935",0.5556],["86909",0.5556],["SEINFRA:C0227",0.8]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba com válvula e sifão, torneira e gabinete de 0,80 m de altura, por metro"},"b240":{"n":"2,40 m","usa":[["86889",0.6667],["86935",0.4167],["86909",0.4167],["SEINFRA:C0227",0.8]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba com válvula e sifão, torneira e gabinete de 0,80 m de altura, por metro"}}},
+"ra-marm-bancada-banho": {"n":"Bancada de banheiro em pedra com cuba e torneira","g":"LOU","u":"m2","t":{"b80":{"n":"0,80 m — 1 cuba","usa":[["86889",1.1111],["86937",1.6667],["86915",1.6667]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 1 cuba(s) com válvula e sifão e 1 torneira(s), por m² de pedra"},"b120":{"n":"1,20 m — 1 cuba","usa":[["86889",1.1111],["86937",1.1111],["86915",1.1111]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 1 cuba(s) com válvula e sifão e 1 torneira(s), por m² de pedra"},"b160":{"n":"1,60 m — 2 cubas","usa":[["86889",1.1111],["86937",1.6667],["86915",1.6667]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 2 cuba(s) com válvula e sifão e 2 torneira(s), por m² de pedra"}}},
+"ra-marm-bancada-cozinha": {"n":"Bancada de cozinha em pedra com cuba e torneira","g":"LOU","u":"m2","t":{"c160":{"n":"1,60 m — 1 cuba","usa":[["86889",1.1111],["86935",0.8446],["86909",0.8446]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 1 cuba(s) com válvula e sifão e torneira, por m² de pedra"},"c200":{"n":"2,00 m — 1 cuba","usa":[["86889",1.1111],["86935",0.6757],["86909",0.6757]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 1 cuba(s) com válvula e sifão e torneira, por m² de pedra"},"c240":{"n":"2,40 m — 2 cubas","usa":[["86889",1.1111],["86935",1.1261],["86909",0.5631]],"estimativa":"pedra pelo m² do granito cinza da SINAPI; cotar a pedra escolhida com a marmoraria, ou usar a tabela da marmoraria no painel","nota":"granito, 2 cuba(s) com válvula e sifão e torneira, por m² de pedra"}}},
+"ra-banho-bancada": {"n":"Bancada de banheiro com cuba de apoio, gabinete e espelho","g":"LOU","u":"m","t":{"b80":{"n":"0,80 m, 1 cuba","usa":[["86889",0.6111],["86937",1.25],["86915",1.25],["SEINFRA:C0227",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba, torneira e gabinete de 0,50 m de altura, por metro"},"b120":{"n":"1,20 m, 1 cuba","usa":[["86889",0.6111],["86937",0.8333],["86915",0.8333],["SEINFRA:C0227",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba, torneira e gabinete de 0,50 m de altura, por metro"},"b160":{"n":"1,60 m, 2 cubas","usa":[["86889",0.6111],["86937",1.25],["86915",1.25],["SEINFRA:C0227",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba, torneira e gabinete de 0,50 m de altura, por metro"},"b200":{"n":"2,00 m, 2 cubas","usa":[["86889",0.6111],["86937",1],["86915",1],["SEINFRA:C0227",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"granito, cuba, torneira e gabinete de 0,50 m de altura, por metro"}}},
+"ra-banho-hidromassagem": {"n":"Banheira de hidromassagem","g":"LOU","u":"un","t":{"c150":{"n":"Retangular 1,50 × 0,80 × 0,43 — 1 jato + 2 minijatos (Capri Luxo)","usa":[["ORSE:10387",1]],"estimativa":"a única banheira com preço público é a de 1,70 x 0,90 m (tabela de Sergipe); cotar o modelo e o tamanho"},"c170":{"n":"Retangular 1,70 × 0,80 × 0,43 — 1 jato + 2 minijatos (Capri Luxo)","usa":[["ORSE:10387",1]],"estimativa":"preço da banheira de 1,70 x 0,90 m da tabela de Sergipe; cotar o modelo"},"c180":{"n":"Retangular 1,80 × 0,90 × 0,55 — 3 jatos (Confortare Luxo)","usa":[["ORSE:10387",1]],"estimativa":"a única banheira com preço público é a de 1,70 x 0,90 m (tabela de Sergipe); cotar o modelo e o tamanho"},"c180d":{"n":"Retangular 1,80 × 1,20 × 0,44 — 6 jatos (Prima Maggiore)","usa":[["ORSE:10387",1]],"estimativa":"a única banheira com preço público é a de 1,70 x 0,90 m (tabela de Sergipe); cotar o modelo e o tamanho"},"c170d":{"n":"Retangular 1,70 × 1,10 × 0,40 — 6 jatos (Cristal Duo)","usa":[["ORSE:10387",1]],"estimativa":"a única banheira com preço público é a de 1,70 x 0,90 m (tabela de Sergipe); cotar o modelo e o tamanho"}}},
+"ra-banho-box": {"n":"Box de vidro (frontal ou de canto)","g":"LOU","u":"un","t":{"f100":{"n":"Frontal 1,00 m, correr","usa":[["ORSE:12476",1.9]],"nota":"vidro temperado de 8 mm com altura de 1,90 m: 1,9 m²","confere":"a medida da peça já está na quantidade"},"f120":{"n":"Frontal 1,20 m, correr","usa":[["ORSE:12476",2.28]],"nota":"vidro temperado de 8 mm com altura de 1,90 m: 2,28 m²","confere":"a medida da peça já está na quantidade"},"f80a":{"n":"Frontal 0,80 m, abrir","usa":[["ORSE:12476",1.52]],"estimativa":"porta de abrir pelo preço do box de correr; cotar as ferragens","nota":"vidro temperado de 8 mm com altura de 1,90 m: 1,52 m²","confere":"a medida da peça já está na quantidade"},"c90":{"n":"De canto 0,90 × 0,90, correr","usa":[["ORSE:12476",3.42]],"nota":"vidro temperado de 8 mm com altura de 1,90 m: 3,42 m²","confere":"a medida da peça já está na quantidade"},"c120":{"n":"De canto 1,20 × 0,90, abrir","usa":[["ORSE:12476",3.99]],"estimativa":"porta de abrir pelo preço do box de correr; cotar as ferragens","nota":"vidro temperado de 8 mm com altura de 1,90 m: 3,99 m²","confere":"a medida da peça já está na quantidade"}}},
+"ra-coz-inferior": {"n":"Armário inferior de cozinha (por comprimento)","g":"MAR","u":"m","t":{"i120":{"n":"1,20 m","usa":[["SEINFRA:C0227",0.8],["86889",0.6667]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete de 0,80 m de altura e granito, por metro"},"i180":{"n":"1,80 m com cuba","usa":[["SEINFRA:C0227",0.8],["86889",0.6667],["86935",0.5556],["86909",0.5556]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete de 0,80 m de altura e granito, por metro, mais cuba e torneira; o cooktop é equipamento, à parte"},"i240":{"n":"2,40 m com cuba","usa":[["SEINFRA:C0227",0.8],["86889",0.6667],["86935",0.4167],["86909",0.4167]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete de 0,80 m de altura e granito, por metro, mais cuba e torneira; o cooktop é equipamento, à parte"},"i300":{"n":"3,00 m com cuba e cooktop","usa":[["SEINFRA:C0227",0.8],["86889",0.6667],["86935",0.3333],["86909",0.3333]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete de 0,80 m de altura e granito, por metro, mais cuba e torneira; o cooktop é equipamento, à parte"},"i360":{"n":"3,60 m com cuba e cooktop","usa":[["SEINFRA:C0227",0.8],["86889",0.6667],["86935",0.2778],["86909",0.2778]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete de 0,80 m de altura e granito, por metro, mais cuba e torneira; o cooktop é equipamento, à parte"}}},
+"ra-coz-superior": {"n":"Armário superior de cozinha (por comprimento)","g":"MAR","u":"m","t":{"s120":{"n":"1,20 m","usa":[["SEINFRA:C0227",0.7]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,70 m² de armário por metro"},"s180":{"n":"1,80 m","usa":[["SEINFRA:C0227",0.7]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,70 m² de armário por metro"},"s240":{"n":"2,40 m","usa":[["SEINFRA:C0227",0.7]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,70 m² de armário por metro"},"s300":{"n":"3,00 m","usa":[["SEINFRA:C0227",0.7]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,70 m² de armário por metro"}}},
+"ra-coz-torre-quente": {"n":"Torre quente (forno e micro-ondas)","g":"MAR","u":"un","t":{"tq":{"n":"Forno 60 cm + micro-ondas","usa":[["SEINFRA:C0227",1.49]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,62 x 2,40 m de frente; forno e micro-ondas à parte"},"tqf":{"n":"Só forno 60 cm","usa":[["SEINFRA:C0227",1.49]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"0,62 x 2,40 m de frente; forno e micro-ondas à parte"}}},
+"ra-coz-nicho-geladeira": {"n":"Nicho de geladeira com bagageiro","g":"MAR","u":"un","t":{"n78":{"n":"Vão 0,78 (geladeira inverse)","usa":[["SEINFRA:C0227",1.9]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"dois painéis de 0,75 x 2,40 m pela metade e bagageiro"},"n94":{"n":"Vão 0,94 (side by side)","usa":[["SEINFRA:C0227",2]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"dois painéis e bagageiro"},"n72":{"n":"Vão 0,72 (geladeira compacta)","usa":[["SEINFRA:C0227",1.85]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"dois painéis e bagageiro"}}},
+"ra-coz-ilha": {"n":"Ilha de cozinha com cuba, cooktop e banquetas","g":"MAR","u":"un","t":{"i200":{"n":"2,00 m, 2 banquetas","usa":[["SEINFRA:C0227",2.4],["86889",2.4444],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; cooktop e banquetas à parte"},"i240":{"n":"2,40 m, 3 banquetas","usa":[["SEINFRA:C0227",2.88],["86889",2.9333],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; cooktop e banquetas à parte"},"i300":{"n":"3,00 m, 4 banquetas","usa":[["SEINFRA:C0227",3.6],["86889",3.6667],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; cooktop e banquetas à parte"},"i240n":{"n":"2,40 m, sem cooktop","usa":[["SEINFRA:C0227",2.88],["86889",2.9333],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; cooktop e banquetas à parte"}}},
+"ra-casa-painel-ripado": {"n":"Painel ripado com porta mimetizada e móvel embutido","g":"MAR","u":"un","t":{"p628":{"n":"Painel 6,28 m com porta e móvel","usa":[["SEINFRA:C0227",17.27]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"6,28 x 2,75 m"},"p300":{"n":"Painel 3,00 m só ripado","usa":[["SEINFRA:C0227",8.25]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"3,00 x 2,75 m"}}},
+"ra-casa-painel-tv": {"n":"Painel de TV com rack suspenso e nichos","g":"MAR","u":"un","t":{"tv240":{"n":"Sala de TV 2,40 m","usa":[["SEINFRA:C0227",6.6]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"2,40 x 2,75 m"},"tv400":{"n":"Suíte 4,00 m com porta oculta e espelho","usa":[["SEINFRA:C0227",11]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"4,00 x 2,75 m"}}},
+"ra-casa-cristaleira": {"n":"Cristaleira com portas de vidro, nichos e aparador","g":"MAR","u":"un","t":{"c224":{"n":"Cristaleira 2,24 m","usa":[["SEINFRA:C0227",5.49]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"2,24 x 2,45 m"},"c260":{"n":"Cristaleira 2,60 m","usa":[["SEINFRA:C0227",6.37]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"2,60 x 2,45 m"}}},
+"ra-casa-bancada-cozinha": {"n":"Bancada de cozinha linear com cooktop, churrasqueira, coifa e aéreo","g":"MAR","u":"un","t":{"k444":{"n":"Linha 4,44 m","usa":[["SEINFRA:C0227",6.66],["86889",3.4533]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete, aéreo e granito; cooktop, churrasqueira e coifa à parte"},"k360":{"n":"Linha 3,60 m","usa":[["SEINFRA:C0227",5.4],["86889",2.8]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete, aéreo e granito; cooktop, churrasqueira e coifa à parte"}}},
+"ra-casa-ilha": {"n":"Ilha de cozinha com cuba, lava-louças e mureta de balcão","g":"MAR","u":"un","t":{"i385":{"n":"Ilha 3,85 m","usa":[["SEINFRA:C0227",4.62],["86889",3.85],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; lava-louças à parte"},"i300":{"n":"Ilha 3,00 m","usa":[["SEINFRA:C0227",3.6],["86889",3],["86935",1],["86909",1]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário, granito, cuba e torneira; lava-louças à parte"}}},
+"ra-casa-cabeceira": {"n":"Cabeceira estofada com LED e criados suspensos","g":"MAR","u":"un","t":{"cb290":{"n":"2,90 m, cama queen","usa":[["SEINFRA:C0227",3.77]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"2,90 x 1,30 m; tecido e LED à parte"},"cb400":{"n":"4,00 m, cama king","usa":[["SEINFRA:C0227",5.2]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"4,00 x 1,30 m; tecido e LED à parte"}}},
+"ra-casa-escrivaninha": {"n":"Escrivaninha com painel e armário","g":"MAR","u":"un","t":{"e195":{"n":"Quarto 1,95 m com painel","usa":[["SEINFRA:C0227",3]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"tampo, painel e gavetas"},"e155":{"n":"Mesa 1,55 × 0,70 sem painel","usa":[["SEINFRA:C0227",1.7]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"tampo e pés"},"a224":{"n":"Armário baixo e aéreo 2,24 m","usa":[["SEINFRA:C0227",3.6]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"armário baixo e aéreo"}}},
+"ra-casa-prateleiras-l": {"n":"Prateleiras em L de despensa e depósito","g":"MAR","u":"un","t":{"l159":{"n":"L de 1,59 × 1,20 m","usa":[["SEINFRA:C0227",3.9]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"quatro prateleiras de 0,35 m em L"},"l200":{"n":"L de 2,00 × 1,50 m","usa":[["SEINFRA:C0227",4.9]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"quatro prateleiras de 0,35 m em L"}}},
+"ra-casa-lavanderia": {"n":"Bancada de lavanderia com tanque, aéreo e armário de vassouras","g":"MAR","u":"un","t":{"lv220":{"n":"2,20 m","usa":[["SEINFRA:C0227",4.48],["86889",1.5644],["86920",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete, aéreo, armário alto e granito; o tanque de embutir por metade do tanque com coluna"},"lv180":{"n":"1,80 m","usa":[["SEINFRA:C0227",3.92],["86889",1.28],["86920",0.5]],"estimativa":"marcenaria pelo m² de armário de madeira da tabela do Ceará; cotar o projeto com o marceneiro","nota":"gabinete, aéreo, armário alto e granito; o tanque de embutir por metade do tanque com coluna"}}},
+"ra-planta-ipe-amarelo": {"n":"Ipê-amarelo (Handroanthus chrysotrichus)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 5 m","usa":[["98511",1.7]],"estimativa":"muda ornamental de 2 a 4 m da SINAPI, que cita o ipê, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 2,75 m","comp":"98511","confere":"muda ornamental de 2 a 4 m da SINAPI, que cita o ipê"},"grande":{"n":"Grande, 6,5 m","usa":[["98511",2.2]],"estimativa":"muda ornamental de 2 a 4 m da SINAPI, que cita o ipê, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-areca-bambu": {"n":"Areca-bambu (Dypsis lutescens)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 3,2 m","usa":[["ORSE:11802",2.1]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,76 m","usa":[["ORSE:11802",1.2]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 4,16 m","usa":[["ORSE:11802",2.8]],"estimativa":"preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-fenix": {"n":"Palmeira-fênix (Phoenix roebelenii)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 2,4 m","usa":[["ORSE:07782",1.8]],"estimativa":"preço da fênix da tabela de Sergipe, que não diz o porte, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,32 m","usa":[["ORSE:07782",1]],"estimativa":"preço da fênix da tabela de Sergipe, que não diz o porte; cotar com o viveiro"},"grande":{"n":"Grande, 3,12 m","usa":[["ORSE:07782",2.4]],"estimativa":"preço da fênix da tabela de Sergipe, que não diz o porte, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-palmeira-imperial": {"n":"Palmeira-imperial (Roystonea oleracea)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 12 m","usa":[["ORSE:09260",12]],"estimativa":"preço da palmeira-imperial de 1,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 6,6 m","usa":[["ORSE:09260",6.6]],"estimativa":"preço da palmeira-imperial de 1,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 15,6 m","usa":[["ORSE:09260",15.6]],"estimativa":"preço da palmeira-imperial de 1,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-jeriva": {"n":"Jerivá (Syagrus romanzoffiana)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 8 m","usa":[["ORSE:08955",3]],"estimativa":"preço do jerivá de 2,70 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 4,4 m","usa":[["ORSE:08955",1.6]],"estimativa":"preço do jerivá de 2,70 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 10,4 m","usa":[["ORSE:08955",3.9]],"estimativa":"preço do jerivá de 2,70 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-rabo-de-raposa": {"n":"Rabo-de-raposa (Wodyetia bifurcata)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 6 m","usa":[["ORSE:13676",4]],"estimativa":"preço da rabo-de-raposa da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 3,3 m","usa":[["ORSE:13676",2.2]],"estimativa":"preço da rabo-de-raposa da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 7,8 m","usa":[["ORSE:13676",5.2]],"estimativa":"preço da rabo-de-raposa da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-cica": {"n":"Cica (Cycas revoluta)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,5 m","usa":[["ORSE:09880",1.5]],"estimativa":"preço da cica de 1,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,83 m","usa":[["ORSE:09880",1]],"estimativa":"preço da cica de 1,00 m da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 1,95 m","usa":[["ORSE:09880",1.9]],"estimativa":"preço da cica de 1,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-palmeira-azul": {"n":"Palmeira-azul (Bismarckia nobilis)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 5 m","usa":[["ORSE:13677",3.3]],"estimativa":"preço da palmeira-azul da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 2,75 m","usa":[["ORSE:13677",1.8]],"estimativa":"preço da palmeira-azul da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 6,5 m","usa":[["ORSE:13677",4.3]],"estimativa":"preço da palmeira-azul da tabela de Sergipe, que não diz o porte (suposto 1,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-palmeira-leque": {"n":"Palmeira-leque (Livistona chinensis)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 5 m","usa":[["ORSE:11802",3.3]],"estimativa":"a palmeira-leque não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 2,75 m","usa":[["ORSE:11802",1.8]],"estimativa":"a palmeira-leque não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 6,5 m","usa":[["ORSE:11802",4.3]],"estimativa":"a palmeira-leque não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-palmeira-rafia": {"n":"Palmeira-ráfia (Rhapis excelsa)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 2 m","usa":[["ORSE:11802",1.3]],"estimativa":"a ráfia não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,1 m","usa":[["ORSE:11802",1]],"estimativa":"a ráfia não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 2,6 m","usa":[["ORSE:11802",1.7]],"estimativa":"a ráfia não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-guaimbe": {"n":"Guaimbê (Thaumatophyllum bipinnatifidum)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,5 m","usa":[["ORSE:13674",1.9]],"estimativa":"preço do guaimbê da tabela de Sergipe, que não diz o porte (suposto 0,80 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,83 m","usa":[["ORSE:13674",1]],"estimativa":"preço do guaimbê da tabela de Sergipe, que não diz o porte (suposto 0,80 m); cotar com o viveiro"},"grande":{"n":"Grande, 1,95 m","usa":[["ORSE:13674",2.4]],"estimativa":"preço do guaimbê da tabela de Sergipe, que não diz o porte (suposto 0,80 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-estrelitzia": {"n":"Estrelítzia (Strelitzia reginae)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,2 m","usa":[["ORSE:13674",1.5]],"estimativa":"a estrelítzia não está em tabela oficial: preço do guaimbê da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,66 m","usa":[["ORSE:13674",1]],"estimativa":"a estrelítzia não está em tabela oficial: preço do guaimbê da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 1,56 m","usa":[["ORSE:13674",1.9]],"estimativa":"a estrelítzia não está em tabela oficial: preço do guaimbê da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-ravenala": {"n":"Ravenala (Ravenala madagascariensis)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 5 m","usa":[["ORSE:11802",3.3]],"estimativa":"a ravenala não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 2,75 m","usa":[["ORSE:11802",1.8]],"estimativa":"a ravenala não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 6,5 m","usa":[["ORSE:11802",4.3]],"estimativa":"a ravenala não está em tabela oficial: preço da areca de 1,50 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-agave-dragao": {"n":"Agave-dragão (Agave attenuata)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,8 m","usa":[["ORSE:07669",1.6]],"estimativa":"preço do agave angustifolia da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,44 m","usa":[["ORSE:07669",1]],"estimativa":"preço do agave angustifolia da tabela de Sergipe, que não diz o porte (suposto 0,50 m); cotar com o viveiro"},"grande":{"n":"Grande, 1,04 m","usa":[["ORSE:07669",2.1]],"estimativa":"preço do agave angustifolia da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-lirio-da-paz": {"n":"Lírio-da-paz (Spathiphyllum wallisii)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,55 m","usa":[["ORSE:07660",1.1]],"estimativa":"preço do lírio-da-paz da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,3 m","usa":[["ORSE:07660",1]],"estimativa":"preço do lírio-da-paz da tabela de Sergipe, que não diz o porte (suposto 0,50 m); cotar com o viveiro"},"grande":{"n":"Grande, 0,72 m","usa":[["ORSE:07660",1.4]],"estimativa":"preço do lírio-da-paz da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-cordeline": {"n":"Cordeline (Cordyline fruticosa)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,4 m","usa":[["ORSE:09870",2.8]],"estimativa":"preço da cordeline da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,77 m","usa":[["ORSE:09870",1.5]],"estimativa":"preço da cordeline da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"},"grande":{"n":"Grande, 1,82 m","usa":[["ORSE:09870",3.6]],"estimativa":"preço da cordeline da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-capim-do-texas": {"n":"Capim-do-texas (Pennisetum setaceum)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1 m","usa":[["ORSE:07774",1.2]],"estimativa":"o capim-do-texas não está em tabela oficial: preço da moreia da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,55 m","usa":[["ORSE:07774",1]],"estimativa":"o capim-do-texas não está em tabela oficial: preço da moreia da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 1,3 m","usa":[["ORSE:07774",1.6]],"estimativa":"o capim-do-texas não está em tabela oficial: preço da moreia da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-moreia": {"n":"Moreia (Dietes bicolor)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,8 m","usa":[["ORSE:07774",1]],"estimativa":"preço da moreia da tabela de Sergipe, que não diz o porte; cotar com o viveiro"},"muda":{"n":"Muda, 0,44 m","usa":[["ORSE:07774",1]],"estimativa":"preço da moreia da tabela de Sergipe, que não diz o porte; cotar com o viveiro"},"grande":{"n":"Grande, 1,04 m","usa":[["ORSE:07774",1.3]],"estimativa":"preço da moreia da tabela de Sergipe, que não diz o porte, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-dianela": {"n":"Dianela (Dianella tasmanica)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,55 m","usa":[["ORSE:07774",1]],"estimativa":"a dianela não está em tabela oficial: preço da moreia da tabela de Sergipe; cotar com o viveiro"},"muda":{"n":"Muda, 0,3 m","usa":[["ORSE:07774",1]],"estimativa":"a dianela não está em tabela oficial: preço da moreia da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 0,72 m","usa":[["ORSE:07774",1]],"estimativa":"a dianela não está em tabela oficial: preço da moreia da tabela de Sergipe; cotar com o viveiro"}}},
+"ra-planta-jabuticabeira": {"n":"Jabuticabeira (Plinia cauliflora)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 3,5 m","usa":[["ORSE:09872",1.2]],"estimativa":"preço da jabuticabeira de 3,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,93 m","usa":[["ORSE:09872",1]],"estimativa":"preço da jabuticabeira de 3,00 m da tabela de Sergipe; cotar com o viveiro"},"grande":{"n":"Grande, 4,55 m","usa":[["ORSE:09872",1.5]],"estimativa":"preço da jabuticabeira de 3,00 m da tabela de Sergipe, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-oliveira": {"n":"Oliveira (Olea europaea)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 3 m","usa":[["98511",1]],"estimativa":"a oliveira não está em tabela oficial e costuma custar bem mais: preço da árvore ornamental de 2 a 4 m da SINAPI; cotar com o viveiro"},"muda":{"n":"Muda, 1,65 m","usa":[["98511",1]],"estimativa":"a oliveira não está em tabela oficial e costuma custar bem mais: preço da árvore ornamental de 2 a 4 m da SINAPI; cotar com o viveiro"},"grande":{"n":"Grande, 3,9 m","usa":[["98511",1.3]],"estimativa":"a oliveira não está em tabela oficial e costuma custar bem mais: preço da árvore ornamental de 2 a 4 m da SINAPI, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-reseda": {"n":"Resedá (Lagerstroemia indica)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 3,5 m","usa":[["98511",1.2]],"estimativa":"o resedá não está em tabela oficial: preço da árvore ornamental de 2 a 4 m da SINAPI, na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,93 m","usa":[["98511",1]],"estimativa":"o resedá não está em tabela oficial: preço da árvore ornamental de 2 a 4 m da SINAPI; cotar com o viveiro"},"grande":{"n":"Grande, 4,55 m","usa":[["98511",1.5]],"estimativa":"o resedá não está em tabela oficial: preço da árvore ornamental de 2 a 4 m da SINAPI, na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-pitangueira": {"n":"Pitangueira (Eugenia uniflora)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 3 m","usa":[["SIURB:18002018",1.7]],"estimativa":"preço da pitangueira da tabela da prefeitura de São Paulo, que não diz o porte (suposto 1,80 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,65 m","usa":[["SIURB:18002018",1]],"estimativa":"preço da pitangueira da tabela da prefeitura de São Paulo, que não diz o porte (suposto 1,80 m); cotar com o viveiro"},"grande":{"n":"Grande, 3,9 m","usa":[["SIURB:18002018",2.2]],"estimativa":"preço da pitangueira da tabela da prefeitura de São Paulo, que não diz o porte (suposto 1,80 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-ixora": {"n":"Ixora (Ixora coccinea)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,9 m","usa":[["ORSE:09868",1.8]],"estimativa":"preço da ixora da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,5 m","usa":[["ORSE:09868",1]],"estimativa":"preço da ixora da tabela de Sergipe, que não diz o porte (suposto 0,50 m); cotar com o viveiro"},"grande":{"n":"Grande, 1,17 m","usa":[["ORSE:09868",2.3]],"estimativa":"preço da ixora da tabela de Sergipe, que não diz o porte (suposto 0,50 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-primavera": {"n":"Primavera (Bougainvillea glabra)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 2,4 m","usa":[["CPOS:300919",1.8]],"estimativa":"preço da primavera da tabela do Estado de São Paulo, que não diz o porte (suposto 1,30 m), na proporção da altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,32 m","usa":[["CPOS:300919",1]],"estimativa":"preço da primavera da tabela do Estado de São Paulo, que não diz o porte (suposto 1,30 m); cotar com o viveiro"},"grande":{"n":"Grande, 3,12 m","usa":[["CPOS:300919",2.4]],"estimativa":"preço da primavera da tabela do Estado de São Paulo, que não diz o porte (suposto 1,30 m), na proporção da altura; cotar com o viveiro"}}},
+"ra-planta-clusia": {"n":"Clúsia (Clusia fluminensis)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,6 m","como":"98509-365","peca":"soma:10826,10826,10826","estimativa":"muda de clúsia de 50 a 70 cm da SINAPI, vezes 3 pela altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,88 m","como":"98509-365","peca":"10826","estimativa":"muda de clúsia de 50 a 70 cm da SINAPI; cotar com o viveiro"},"grande":{"n":"Grande, 2,08 m","como":"98509-365","peca":"soma:10826,10826,10826","estimativa":"muda de clúsia de 50 a 70 cm da SINAPI, vezes 3 pela altura; cotar com o viveiro"}}},
+"ra-planta-murta": {"n":"Murta-de-cheiro (Murraya paniculata)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 1,6 m","como":"98509-365","peca":"soma:10826,10826,10826","estimativa":"a murta não está na SINAPI: muda de arbusto florífero de 50 a 70 cm, vezes 3 pela altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,88 m","como":"98509-365","peca":"10826","estimativa":"a murta não está na SINAPI: muda de arbusto florífero de 50 a 70 cm; cotar com o viveiro"},"grande":{"n":"Grande, 2,08 m","como":"98509-365","peca":"soma:10826,10826,10826","estimativa":"a murta não está na SINAPI: muda de arbusto florífero de 50 a 70 cm, vezes 3 pela altura; cotar com o viveiro"}}},
+"ra-planta-podocarpo": {"n":"Podocarpo (Podocarpus macrophyllus)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 2,2 m","como":"98509-365","peca":"soma:10826,10826,10826,10826","estimativa":"o podocarpo não está na SINAPI: muda de arbusto de 50 a 70 cm, vezes 4 pela altura; cotar com o viveiro"},"muda":{"n":"Muda, 1,21 m","como":"98509-365","peca":"soma:10826,10826","estimativa":"o podocarpo não está na SINAPI: muda de arbusto de 50 a 70 cm, vezes 2 pela altura; cotar com o viveiro"},"grande":{"n":"Grande, 2,86 m","como":"98509-365","peca":"soma:10826,10826,10826,10826,10826","estimativa":"o podocarpo não está na SINAPI: muda de arbusto de 50 a 70 cm, vezes 5 pela altura; cotar com o viveiro"}}},
+"ra-planta-buxinho": {"n":"Buxinho (Buxus sempervirens)","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,8 m","como":"98509-365","peca":"soma:38639,38639","estimativa":"muda de buxinho de 50 cm da SINAPI, vezes 2 pela altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,44 m","como":"98509-365","peca":"38639","estimativa":"muda de buxinho de 50 cm da SINAPI; cotar com o viveiro"},"grande":{"n":"Grande, 1,04 m","como":"98509-365","peca":"soma:38639,38639","estimativa":"muda de buxinho de 50 cm da SINAPI, vezes 2 pela altura; cotar com o viveiro"}}},
+"ra-planta-pingo-de-ouro": {"n":"Pingo-de-ouro (Duranta erecta 'Gold Mound')","g":"JAR","u":"un","t":{"adulta":{"n":"Porte usual, 0,7 m","como":"98509-365","peca":"soma:38640,38640,38640,38640,38640","estimativa":"muda de pingo-de-ouro de 10 a 20 cm da SINAPI, vezes 5 pela altura; cotar com o viveiro"},"muda":{"n":"Muda, 0,39 m","como":"98509-365","peca":"soma:38640,38640,38640","estimativa":"muda de pingo-de-ouro de 10 a 20 cm da SINAPI, vezes 3 pela altura; cotar com o viveiro"},"grande":{"n":"Grande, 0,91 m","como":"98509-365","peca":"soma:38640,38640,38640,38640,38640,38640","estimativa":"muda de pingo-de-ouro de 10 a 20 cm da SINAPI, vezes 6 pela altura; cotar com o viveiro"}}},
+"ra-planta-grama-esmeralda": {"n":"Grama-esmeralda (Zoysia japonica)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","comp":"103946","confere":"grama em placas"},"a11":{"n":"1 × 1 m","comp":"103946","confere":"grama em placas"},"a105":{"n":"10 × 5 m","comp":"103946","confere":"grama em placas"}}},
+"ra-planta-grama-sao-carlos": {"n":"Grama-são-carlos (Axonopus compressus)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","comp":"103946","confere":"grama em placas"},"a11":{"n":"1 × 1 m","comp":"103946","confere":"grama em placas"},"a105":{"n":"10 × 5 m","comp":"103946","confere":"grama em placas"}}},
+"ra-planta-grama-batatais": {"n":"Grama-batatais (Paspalum notatum)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","comp":"98504","confere":"grama em placas"},"a11":{"n":"1 × 1 m","comp":"98504","confere":"grama em placas"},"a105":{"n":"10 × 5 m","comp":"98504","confere":"grama em placas"}}},
+"ra-planta-grama-bermuda": {"n":"Grama-bermuda (Cynodon dactylon)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","peca":"ORSE:09835","confere":"por m², grama bermudas em plug"},"a11":{"n":"1 × 1 m","peca":"ORSE:09835","confere":"por m², grama bermudas em plug"},"a105":{"n":"10 × 5 m","peca":"ORSE:09835","confere":"por m², grama bermudas em plug"}}},
+"ra-planta-grama-amendoim": {"n":"Grama-amendoim (Arachis repens)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"},"a11":{"n":"1 × 1 m","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"},"a105":{"n":"10 × 5 m","usa":[["ORSE:07616",16]],"nota":"16 mudas por m², uma a cada 25 cm"}}},
+"ra-planta-trapoeraba-roxa": {"n":"Trapoeraba-roxa (Tradescantia pallida)","g":"JAR","u":"m2","t":{"a43":{"n":"4 × 3 m","usa":[["ORSE:11119",16]],"estimativa":"16 mudas por m², uma a cada 25 cm: conferir o espaçamento com o paisagista"},"a11":{"n":"1 × 1 m","usa":[["ORSE:11119",16]],"estimativa":"16 mudas por m², uma a cada 25 cm: conferir o espaçamento com o paisagista"},"a105":{"n":"10 × 5 m","usa":[["ORSE:11119",16]],"estimativa":"16 mudas por m², uma a cada 25 cm: conferir o espaçamento com o paisagista"}}}
+},
+precos: {
+"ORSE:09004": {"d":"Disjuntor termomagnetico tripolar 80 A, padrão DIN (Europeu - linha branca), curva C, 5KA","u":"un","p":166.84,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09004"},
+"ORSE:08490": {"d":"Disjuntor termomagnetico tripolar 100 A, padrão DIN (Europeu - linha branca), 10KA","u":"un","p":542.12,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"08490"},
+"ORSE:08078": {"d":"Disjuntor termomagnetico tripolar 125 A, padrão DIN (Europeu - linha branca), 10KA","u":"un","p":405.63,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"08078"},
+"ORSE:09216": {"d":"Disjuntor termomagnetico bipolar 80 A, padrão DIN (Europeu - linha branca), curva C, corrente 5KA","u":"un","p":141.29,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09216"},
+"SETOP:ED-49248": {"d":"DISJUNTOR BIPOLAR TERMOMAGNÉTICO 10KA, DE 100A","u":"un","p":77.42,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-49248"},
+"SETOP:ED-49250": {"d":"DISJUNTOR BIPOLAR TERMOMAGNÉTICO 10KA, DE 125A","u":"un","p":246.52,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-49250"},
+"SETOP:ED-49483": {"d":"CONJUNTO DE UMA (1) PLACA CEGA 3\"X3\", TIPO REDONDA, INCLUSIVE FORNECIMENTO, INSTALAÇÃO, SUPORTE E PLACA","u":"un","p":7.33,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-49483"},
+"SEINFRA:C5175": {"d":"CAIXA DE PISO 4\"X2\", EM ALUMÍNIO","u":"UN","p":38.46,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C5175"},
+"SEINFRA:C5176": {"d":"CAIXA DE PISO 4\"X4\", EM ALUMÍNIO","u":"UN","p":43.42,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C5176"},
+"loja:pente_12p_3f": {"d":"Barramento pente 12 polos, 3 fase(s), Steck","u":"un","p":82.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 980366","url":"","n":1},
+"loja:pente_57p_3f": {"d":"Barramento pente 57 polos, 3 fase(s), Steck","u":"un","p":294.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 1749730","url":"","n":1},
+"loja:pente_12p_1f": {"d":"Barramento pente 12 polos, 1 fase(s), Steck","u":"un","p":23.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 980323","url":"","n":1},
+"loja:pente_57p_1f": {"d":"Barramento pente 57 polos, 1 fase(s), Steck","u":"un","p":109.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 1749714","url":"","n":1},
+"loja:pente_12p_2f": {"d":"Barramento pente 12 polos, 2 fase(s), Steck","u":"un","p":43.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 980340","url":"","n":1},
+"loja:pente_57p_2f": {"d":"Barramento pente 57 polos, 2 fase(s), Steck","u":"un","p":234.9,"k":"I","b":"MERCADO","m":"2026-12-28","loja":"Telhanorte, ref. 1749722","url":"","n":1},
+"SEINFRA:I7410": {"d":"TRILHO SUPORTE P/ FIXAÇÃO RÁPIDA DIN","u":"M","p":11.56,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I7410"},
+"SEINFRA:I2352": {"d":"HASTE DE ATERRAMENTO COPERWELD 5/8\" x 2.40M","u":"UN","p":53.28,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I2352"},
+"ORSE:03301": {"d":"Fornecimento de terminal pré-isolado tipo garfo série métrica para cabo 2,5 mm2","u":"un","p":0.29,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03301"},
+"ORSE:03302": {"d":"Fornecimento de terminal pré-isolado tipo garfo série métrica para cabo 4,0 mm2","u":"un","p":0.58,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03302"},
+"SEINFRA:I9559": {"d":"ANILHAS PARA IDENTIFICAÇÃO (KIT COM 100 UNID)","u":"UN","p":28.5,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I9559"},
+"CPOS:135623": {"d":"CONECTOR DE EMENDA PARA CABO CONDUTOR DE ATE 4 MM2 - 2 VIAS 32A","u":"UN","p":8.56,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"135623"},
+"CPOS:135624": {"d":"CONECTOR DE EMENDA PARA CABO CONDUTOR DE ATE 6 MM2 - 3 VIAS 41A","u":"UN","p":12.51,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"135624"},
+"SEINFRA:I0193": {"d":"BARRAMENTO NEUTRO P/ BAIXA TENSÃO","u":"UN","p":41.32,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I0193"},
+"SEINFRA:I0195": {"d":"BARRAMENTO TERRA P/ BAIXA TENSÃO","u":"UN","p":33.6,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I0195"},
+"SEINFRA:I0194": {"d":"BARRAMENTO PRINCIPAL P/ BAIXA TENSÃO","u":"UN","p":40.65,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I0194"},
+"SEINFRA:C5190": {"d":"TOMADA PARA LÓGICA, COM 1 CONECTOR RJ45, 8 FIOS, CAT-6, COMPLETA PARA CAIXA 4\"x2\" (NÃO INCLUSA)","u":"UN","p":39.31,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C5190"},
+"SEINFRA:C2066": {"d":"QUADRO DE DISTRIBUIÇÃO DE LUZ SOBREPOR ATE 6 DIVISÕES, C/BARRAMENTO","u":"UN","p":214.51,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C2066"},
+"SEINFRA:C2075": {"d":"QUADRO DE DISTRIBUIÇÃO DE LUZ.SOBREPOR ATÉ 24 DIVISÕES 450X315X135mm, C/BARRAMENTO","u":"UN","p":446.73,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C2075"},
+"SEINFRA:C2077": {"d":"QUADRO DE DISTRIBUIÇÃO DE LUZ EMBUTIR ATE 6 DIVISÕES, C/BARRAMENTO","u":"UN","p":214.51,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C2077"},
+"ORSE:13670": {"d":"Luminária plafon de sobropor em LED 22.5x22.5 cm, 18w 4000K bivolt, Avant ou similar","u":"un","p":57.02,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13670"},
+"ORSE:13671": {"d":"Luminária plafon de sobropor em LED 29.5x29.5 cm, 24w 4000K bivolt, Avant ou similar","u":"un","p":92.23,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13671"},
+"ORSE:13669": {"d":"Luminária plafon de sobropor em LED 10x10 cm, 6w 4000K bivolt, Avant ou similar","u":"un","p":50.97,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13669"},
+"ORSE:12971": {"d":"Luminária Painel Led embutir 18w quadrada, 6000k da G-light ou similar - Rev 01_11/2021","u":"un","p":79.68,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12971"},
+"ORSE:12097": {"d":"Lâmpada PAR 20 Led 8w bivolt br","u":"un","p":64.42,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12097"},
+"loja:spot_corpo_par20": {"d":"Spot de embutir recuado Taschibra Conecta para lâmpada PAR20, sem lâmpada","u":"un","p":30.6,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"MadeiraMadeira","url":"https://www.madeiramadeira.com.br/spot-embutir-recuado-preto-par-20-save-energy-1578373.html","n":2},
+"loja:painel_60x60_40w": {"d":"Painel LED de sobrepor 60 x 60 cm, 40 W, Kian","u":"un","p":234,"k":"I","b":"MERCADO","m":"2026-12-29","loja":"KaBuM","url":"https://www.kabum.com.br/produto/957169/painel-led-sobrepor-40w-quadrada-60x60-cm-bivolt-kian","n":1},
+"ORSE:13672": {"d":"Luminária plafon de embutir em LED 29.5x29.5 cm, 24w 4000K bivolt, Avant ou similar","u":"un","p":92.23,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13672"},
+"SETOP:ED-13336": {"d":"LUMINÁRIA COMERCIAL CHANFRADA DE SOBREPOR COMPLETA, PARA UMA (1) LÂMPADA TUBULAR LED 1X18W-ØT8, TEMPERATURA DA COR 6500K, FORNECIMENTO E INSTALAÇÃO, INCLUSIVE BASE E LÂMPADA","u":"un","p":121.5,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-13336"},
+"SETOP:ED-13338": {"d":"LUMINÁRIA COMERCIAL CHANFRADA DE SOBREPOR COMPLETA, PARA DUAS (2) LÂMPADAS TUBULARES LED 2X18W-ØT8, TEMPERATURA DA COR 6500K, FORNECIMENTO E INSTALAÇÃO, INCLUSIVE BASE E LÂMPADAS","u":"un","p":173.36,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-13338"},
+"SETOP:ED-27090": {"d":"LUMINÁRIA COMERCIAL COM ALETAS DE SOBREPOR COMPLETA, PARA DUAS (2) LÂMPADAS TUBULARES LED 2X18W-ØT8, TEMPERATURA DA COR 6500K, FORNECIMENTO E INSTALAÇÃO, INCLUSIVE BASE E LÂMPADA","u":"un","p":304.09,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-27090"},
+"SIURB:9009111": {"d":"LUMINÁRIA LED DE SOBREPOR SLIM LINEAR 36W","u":"UN","p":62.23,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"9009111"},
+"ORSE:12794": {"d":"Luminária hermética de sobrepor, para lâmpada tubular T8, 2x36w, IP65, 127cm, ref.: LMIP65 2x36 - T8C, da G-light ou similar, exclusive lâmpadas","u":"un","p":404.02,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12794"},
+"ORSE:12793": {"d":"Luminária hermética de sobrepor, para lâmpada tubular T8, 2x18w, IP65, 65cm, ref.: LMIP65 2x18 - T8C, da G-light ou similar, exclusive lâmpadas","u":"un","p":128.69,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12793"},
+"loja:emergencia_1200lm": {"d":"Iluminação de emergência LED 1.200 lm com 2 faróis, Segurimax","u":"un","p":356.53,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"Casas Bahia","url":"https://www.casasbahia.com.br/iluminacao-de-emergencia-segurimax-led-1200-2-farois/p/1576035011","n":2},
+"ORSE:11867": {"d":"Luminária de emergência, de sobrepor, tipo bloco autônomo, com autonomia de 1h, modelo LLE-LLEDDF, da KBR ou si","u":"un","p":169.35,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11867"},
+"SEINFRA:C4807": {"d":"BALIZADOR DE SOBREPOR TIPO TARTARUGA, CORPO EM ALUMÍNIO E GRADE DE PROTEÇÃO, PARA UMA LÂMPADA LED, SOQUETE E27, POTÊNCIA 7W FATOR DE POTÊNCIA MÍNIMO 0,92","u":"UN","p":224.13,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C4807"},
+"ORSE:13667": {"d":"Balizador de embutir no solo em LED 5W bivolt 3000K","u":"un","p":210.77,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13667"},
+"ORSE:12089": {"d":"Fornecimento e instalação de trilho eletrificado de 1m com 01 spot direcionável e lâmpada PAR 30","u":"un","p":196.04,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12089"},
+"ORSE:12090": {"d":"Fornecimento e instalação de trilho eletrificado de 1m com 02 spots e lâmpadas direcionáveis PAR 30","u":"un","p":317.17,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12090"},
+"loja:spot_mr16_5w": {"d":"Spot de embutir Taschibra Alltop LED MR16 5 W","u":"un","p":30.9,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"MadeiraMadeira","url":"https://www.madeiramadeira.com.br/spot-de-led-taschibra-alltop-mr16-redondo-5w-bivolt-4000k-luz-neutra-4813611.html","n":3},
+"loja:spot_corpo_ar70": {"d":"Spot de embutir recuado Taschibra Conecta para lâmpada AR70, sem lâmpada","u":"un","p":29.9,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"MadeiraMadeira","url":"https://www.madeiramadeira.com.br/spot-de-embutir-recuado-taschibra-conecta-para-lampada-ar70-quadrado-branco-953011252.html","n":1},
+"ORSE:12094": {"d":"Lâmpada PAR 30 Led 15w bivolt branca","u":"un","p":70.06,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12094"},
+"SEINFRA:C1677": {"d":"LUMINÁRIA TIPO SPOT DIRECIONAL C/ BRAÇO E C/ LÂMPADA INCANDESCENTE","u":"UN","p":90.81,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C1677"},
+"SEINFRA:C4956": {"d":"LUMINÁRIA PENDENTE PARA FACHO ABERTO, COM PORTA-LÂMPADA EM CERÂMICA, DIFUSOR EM VIDRO TEMPERADO, COM UMA LÂMPADA MULTIVAPOR METÁLICO 150W, COM REATOR E IGNITOR, COMPLETA","u":"UN","p":214.71,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C4956"},
+"ORSE:13619": {"d":"Lâmpada vela led 4w, 3000K cor branco quente, autovolt, modelo C37 E14, g-light ou similar","u":"un","p":26.82,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13619"},
+"ORSE:13716": {"d":"Fornecimento e instalação de fita de LED auto colante, e = 2mm, 3000k (luz amarela), g-light ou similar. Exclusive fonte","u":"un","p":16.37,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13716"},
+"loja:arandela_led_4w": {"d":"Arandela LED externa 4 W, 3000 K, 12 cm, Delis","u":"un","p":39.9,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"MadeiraMadeira","url":"https://www.madeiramadeira.com.br/arandela-led-preta-led-4w-3000k-12cm-muro-parede-externa-delis-2974459.html","n":1},
+"ORSE:13919": {"d":"Arandela de parede 1 facho, para Lâmpada palito de led, estrutura em alumínio, branco, ref. 510-2 linha Kube da Dimluz ou similar","u":"un","p":235.32,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13919"},
+"ORSE:00811": {"d":"Fornecimento e instalação de ventilador de teto, 03 palhetas","u":"un","p":391.05,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"00811"},
+"SCO:AP 09.30.0050": {"d":"Torneira elétrica 110/220V. Fornecimento e instalação.","u":"un","p":180.96,"k":"C","b":"SCO","uf":"RJ","m":"2026-09","c":"AP 09.30.0050"},
+"ORSE:14085": {"d":"Motor para portão até 600Kg, 1/4 de HP, 6 metros de camalheira, 127/220v (bivolt)","u":"un","p":644.62,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"14085"},
+"ORSE:08729": {"d":"Porta em madeira de lei, almofadada, 0.60 x 2.10 m, inclusive batente e ferragens","u":"un","p":1575.28,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"08729"},
+"ORSE:03539": {"d":"Porta em madeira de lei, almofadada, 0.70 x 2.10 m, inclusive batentes e ferragens","u":"un","p":1658.67,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03539"},
+"ORSE:03540": {"d":"Porta em madeira de lei, almofadada, 0.80 x 2.10 m, inclusive batentes e ferragens","u":"un","p":1802.03,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03540"},
+"ORSE:03541": {"d":"Porta em madeira de lei, almofadada, 0.90 x 2.10 m, inclusive batentes e ferragens","u":"un","p":2091.98,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03541"},
+"ORSE:03532": {"d":"Trilho para fixação (parte inferior) de porta de correr em perfil \"u\", inclusive roldanas","u":"m","p":88.58,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03532"},
+"ORSE:13049": {"d":"Porta em alumínio lambril, cor branca ou bronze, de abrir ou correr, completa, inclusive caixilhos, dobradiças ou roldanas e fechadura","u":"m2","p":601.33,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13049"},
+"ORSE:09736": {"d":"Barra antipânico simples sem chave para uma porta ref. MH2585 ou similar","u":"Un","p":1300.15,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09736"},
+"ORSE:11960": {"d":"Porta corta fogo, 0,90 x 2,10, de abrir, em chapa de aço galvanizado nº24, batente em chapa nº18, classe 90, isolante em manta cerâmica incombustível e=5cm, dobradiças tipo helicoidal em aço 1010/1020, e fechadura reversível sem chave","u":"un","p":1813.45,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11960"},
+"ORSE:12168": {"d":"Porta corta fogo, 1,50 x 2,10, de abrir, 02 folha, em chapa de aço galvanizado nº24, batente em chapa nº18, classe 90, isolante em manta cerâmica incombustível e=5cm, dobradiças tipo helicoidal em aço 1010/1020, e fechadura reversível sem chave","u":"un","p":3050.34,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12168"},
+"ORSE:12169": {"d":"Porta corta fogo, 1,65 x 2,10, de abrir, 02 folha, em chapa de aço galvanizado nº24, batente em chapa nº18, classe 90, isolante em manta cerâmica incombustível e=5cm, dobradiças tipo helicoidal em aço 1010/1020, e fechadura reversível sem chave","u":"un","p":3291.95,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12169"},
+"ORSE:13398": {"d":"Fornecimento e instalação de janela em vidro temperado incolor 8mm, inclusive perfis e ferragens","u":"m2","p":450,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13398"},
+"ORSE:13950": {"d":"Muro em alumínio e vidro, sem travassa superior, na cor bronze 1002, com vidro laminado temperado 6+6mm incolor, vidro de segurança, conforme projeto. Obra - Reforma TCE-SE","u":"m2","p":1660.36,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13950"},
+"ORSE:07947": {"d":"Laje pré-fabricada STEEL DECK para piso, espessura da chapa 0,80 mm, espessura da laje 15 cm, com capa de concreto FCK=25Mpa","u":"m²","p":345.87,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07947"},
+"ORSE:05052": {"d":"Piso em painel wall 2,50 x 1,20 x 40mm - Rev 01_01/2022","u":"m2","p":287.15,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"05052"},
+"loja:fechadura_515p_externa": {"d":"Fechadura 515P Maison externa, máquina ST2-55, cromada, La Fonte","u":"un","p":341.02,"k":"I","b":"MERCADO","m":"2026-12-02","loja":"KaBuM","url":"https://www.kabum.com.br/produto/699898/fechadura-515p-maison-externa-st2-55-ros-327-55mm-inox-cromado-la-fonte","n":1},
+"loja:fechadura_fr320": {"d":"Fechadura digital de embutir FR 320, Intelbras","u":"un","p":1224.82,"k":"I","b":"MERCADO","m":"2026-11-14","loja":"KaBuM","url":"https://www.kabum.com.br/produto/196373/fechadura-digital-intelbras-fr320-de-embutir-com-senha-5-chaveiros-de-proximidade-ate-4-senhas","n":1},
+"loja:fechadura_sl125": {"d":"Fechadura digital de sobrepor SL125, Papaiz","u":"un","p":387,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"Fast Shop","url":"https://site.fastshop.com.br/fechadura-digital-sl125-de-sobrepor-resistente-a-maresia-64730/p","n":1},
+"ORSE:03526": {"d":"Dobradiça de latão ou aço, Pado, acabamento ACR 3530, 3 1/2 x 3\" com aneis e parafusos ou Similar","u":"un","p":77.12,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03526"},
+"loja:olho_magico_pado": {"d":"Olho mágico para porta em latão cromado, Pado","u":"un","p":59.9,"k":"I","b":"MERCADO","m":"2027-01-02","loja":"Telhanorte","url":"https://www.telhanorte.com.br/ferragens/ferragem/olho-magico","n":1},
+"ORSE:94713": {"d":"Adaptador com flanges livres, pvc, soldável, dn 75 mm x 2 1/2\", instalado em reservação predial de água - fornecimento e instalação. af_04/2024","u":"un","p":213.15,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"94713"},
+"ORSE:94714": {"d":"Adaptador com flanges livres, pvc, soldável, dn 85 mm x 3\", instalado em reservação predial de água - fornecimento e instalação. af_04/2024","u":"un","p":298.89,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"94714"},
+"ORSE:94715": {"d":"Adaptador com flanges livres, pvc, soldável, dn 110 mm x 4\", instalado em reservação predial de água - fornecimento e instalação. af_04/2024","u":"un","p":265.87,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"94715"},
+"ORSE:01076": {"d":"Bucha de redução curta de pvc rígido soldável, marrom, diâm = 75 x 60mm Rev. 01 - 10/2022","u":"un","p":32.94,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01076"},
+"ORSE:01077": {"d":"Bucha de redução curta de pvc rígido soldável, marrom, diâm = 85 x 75mm Rev.01 10/2022","u":"un","p":35.71,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01077"},
+"ORSE:01078": {"d":"Bucha de redução curta de pvc rígido soldável, marrom, diâm = 110 x 85mm Rev. 01 - 10/2022","u":"un","p":112.92,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01078"},
+"ORSE:01082": {"d":"Bucha de redução longa de pvc rígido soldável, marrom, diâm = 50 x 20mm Rev. 01 - 10/2022","u":"un","p":14.96,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01082"},
+"ORSE:01087": {"d":"Bucha de redução longa de pvc rígido soldável, marrom, diâm = 60 x 40mm Rev. 01 - 10/2022","u":"un","p":31.66,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01087"},
+"ORSE:01090": {"d":"Bucha de redução longa de pvc rígido soldável, marrom, diâm = 85 x 60mm - Rev 01_10/2022","u":"un","p":44.22,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01090"},
+"ORSE:01091": {"d":"Bucha de redução longa de pvc rígido soldável, marrom, diâm = 110 x 60mm Rev.01 10/2022","u":"un","p":138.18,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01091"},
+"ORSE:01092": {"d":"Bucha de redução longa de pvc rígido soldável, marrom, diâm = 110 x 75mm Rev.01 - 10/2022","u":"un","p":68.7,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01092"},
+"SEINFRA:I0480": {"d":"CAP PVC SOLD. MARROM DIAM. 85MM (3'')","u":"UN","p":52.13,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I0480"},
+"SEINFRA:I0473": {"d":"CAP PVC SOLD. MARROM DIAM. 110MM (4'')","u":"UN","p":78.35,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I0473"},
+"ORSE:01133": {"d":"Joelho 45º de pvc rígido soldável, marrom diâm = 110mm Rev. 01 - 10/2022","u":"un","p":275.96,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01133"},
+"SEINFRA:I1428": {"d":"LUVA REDUÇÃO PVC SOLDAVEL DE 75X60MM","u":"UN","p":15.4,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I1428"},
+"SEINFRA:I1423": {"d":"LUVA REDUÇÃO PVC SOLDAVEL DE 110X75MM","u":"UN","p":51.57,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I1423"},
+"ORSE:03147": {"d":"Tê de redução 90º de pvc rígido soldável, marrom diâm = 40 x 25mm","u":"un","p":27.24,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03147"},
+"SUDECAP:73.57.12": {"d":"CAIXA SIFONADA PVC SEM GRELHA E PORTA GRELHA 100 X 150 X 50MM (DIÂMETRO X H X DIÂMETRO SAÍDA)","u":"UN","p":25.77,"k":"I","b":"SUDECAP","uf":"BH","m":"2026-04","c":"73.57.12"},
+"SEINFRA:C0014": {"d":"ADAPTADOR DE JUNTA ELAST.P/SIFÃO METAL PVC P/ESGOTO  D=40mm","u":"UN","p":9.7,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C0014"},
+"merc:cap|pvc_esgoto|40": {"d":"Cap PVC esgoto série normal DN 40 (branco, NBR 5688)","u":"UN","p":6.5,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/cap-de-esgoto-secundario-40mm-tigre-330329/p","n":3},
+"merc:cap|pvc_esgoto|200": {"d":"Cap PVC esgoto série normal DN 200 (branco)","u":"UN","p":167.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Ferreira Costa","url":"https://www.ferreiracosta.com/produto/353344/cap-para-esgoto-pvc-branco-200-mm-amanco","n":1},
+"merc:cap|pvc_esgoto|150": {"d":"Cap PVC esgoto série normal DN 150 (branco)","u":"UN","p":39.95,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/cap-de-esgoto-150mm-cb-tigre-31887/p","n":2},
+"CPOS:153920": {"d":"CURVA 45o PVC CURTA 100MM JE - ESG","u":"UN","p":122.78,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"153920"},
+"CPOS:153610": {"d":"CURVA 45o PVC LONGA 40MM SOLDAVEL - ESG","u":"UN","p":24.02,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"153610"},
+"merc:curva45_esgoto|50": {"d":"Curva 45° longa PVC esgoto série normal DN 50 (branca)","u":"UN","p":24.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/curva-45-longa-para-esgoto-50mm-tigre-21075/p","n":2},
+"CPOS:153620": {"d":"CURVA 45o PVC LONGA 75MM JE - ESG","u":"UN","p":68.23,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"153620"},
+"merc:curva90_esgoto|150": {"d":"Curva 90° longa PVC esgoto série normal DN 150 (branca)","u":"UN","p":231.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Ferreira Costa","url":"https://www.ferreiracosta.com/produto/10837/curva-longa-90%C2%B0-para-esgoto-pvc-150-mm-branca-amanco","n":2},
+"ORSE:13556": {"d":"Joelho 45° pvc para esgoto d= 200mm","u":"un","p":218,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13556"},
+"SEINFRA:I1324": {"d":"JUNÇÃO DUPLA PVC ESGOTO DE 75MM","u":"UN","p":24.13,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I1324"},
+"merc:juncao|pvc_esgoto|150": {"d":"Junção simples 45° PVC esgoto série normal 150x150 (branca)","u":"UN","p":264.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/juncao-simples-de-esgoto-150x150mm-tigre-24660/p","n":2},
+"SEINFRA:I2997": {"d":"JUNÇÃO 45 OCRE BBB - JE DN 200","u":"UN","p":930.24,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I2997"},
+"SEINFRA:C1580": {"d":"JUNÇÃO SIMPLES DE REDUÇÃO PVC P/ESGOTO 75X50mm (3\"X2\")-C/ANÉIS","u":"UN","p":38.71,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C1580"},
+"SEINFRA:C1578": {"d":"JUNÇÃO SIMPLES DE REDUÇÃO PVC P/ESGOTO 150X100mm (6\"X4\")-C/ANÉIS","u":"UN","p":113.63,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C1578"},
+"merc:luva_correr|pvc_esgoto|40": {"d":"Luva de correr PVC esgoto série normal DN 40 (esgoto secundário)","u":"UN","p":19.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/luva-de-correr-para-esgoto-secundario-40mm-tigre-330400/p","n":1},
+"merc:luva_correr|pvc_esgoto|150": {"d":"Luva de correr PVC esgoto série normal DN 150 (branca)","u":"UN","p":112.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/luva-de-correr-para-esgoto-150mm-tigre-330426/p","n":3},
+"ORSE:08061": {"d":"Luva simples em pvc rígido soldável, para esgoto primário, diâm = 200mm","u":"un","p":101.67,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"08061"},
+"merc:plug|pvc_esgoto|50": {"d":"Plug PVC esgoto série normal DN 50","u":"UN","p":3.15,"k":"I","b":"MERCADO","m":"2026-12-26","loja":"Loja Agrometal","url":"https://www.lojaagrometal.com.br/produto/plug-para-esgoto-primario-50-mm-tigre-referencia-26340500-76841","n":2},
+"SEINFRA:I1682": {"d":"PLUG PVC ESGOTO DE 75MM","u":"UN","p":5.15,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I1682"},
+"SEINFRA:I1680": {"d":"PLUG PVC ESGOTO DE 100MM","u":"UN","p":8.36,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I1680"},
+"merc:reducao|pvc_esgoto|150x100": {"d":"Redução excêntrica PVC esgoto série normal 150x100 (branca)","u":"UN","p":49.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Telhanorte","url":"https://www.telhanorte.com.br/reducao-excentrica-para-esgoto-150x100mm-tigre-23736/p","n":3},
+"CPOS:300899": {"d":"REDUCAO PVC 200X150MM-COLETOR PB - ESG","u":"UN","p":79.73,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"300899"},
+"merc:te_inspecao_esgoto|75": {"d":"Tê de inspeção de esgoto PVC DN 75 (Tigre Redux; a série normal clássica não tem DN 75)","u":"UN","p":92.9,"k":"I","b":"MERCADO","m":"2026-10-18","loja":"Telhanorte","url":"https://www.telhanorte.com.br/te-de-inspecao-esg-tigre-redux-dn-75-1779869/p","n":2},
+"merc:te|pvc_esgoto|150": {"d":"Tê PVC esgoto série normal 150x150 (branco)","u":"UN","p":127.9,"k":"I","b":"MERCADO","m":"2026-10-27","loja":"Ferreira Costa","url":"https://www.ferreiracosta.com/produto/886/te-curto-para-esgoto-pvc-branco-150-mm-amanco","n":2},
+"SEINFRA:I2011": {"d":"TE PVC REDUÇÃO ESGOTO DE  75X50MM","u":"UN","p":13.15,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I2011"},
+"SEINFRA:I2010": {"d":"TE PVC REDUÇÃO ESGOTO DE 150X100MM","u":"UN","p":91.91,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I2010"},
+"SETOP:ED-49945": {"d":"GRELHA/PORTA GRELHA AÇO INOX, FECHO GIRATÓRIO 100 X 100 MM","u":"un","p":29.67,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-49945"},
+"SETOP:ED-49946": {"d":"GRELHA/PORTA GRELHA AÇO INOX, FECHO GIRATÓRIO 150 X 150 MM","u":"un","p":40.9,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-49946"},
+"SUDECAP:10.26.35": {"d":"RALO GRELHA CROMADA 10X10CM CROMADO MOLDENOX /EQUIVALENTE","u":"UN","p":21.67,"k":"C","b":"SUDECAP","uf":"BH","m":"2026-04","c":"10.26.35"},
+"SUDECAP:10.26.36": {"d":"RALO GRELHA CROMADA 15X15CM CROMADO MOLDENOX /EQUIVALENTE","u":"UN","p":43.78,"k":"C","b":"SUDECAP","uf":"BH","m":"2026-04","c":"10.26.36"},
+"SUDECAP:73.51.02": {"d":"TORNEIRA MISTURADOR PARA LAVATÓRIO REF217406 DOCOL/EQUIVALENTE","u":"UN","p":434.9,"k":"I","b":"SUDECAP","uf":"BH","m":"2026-04","c":"73.51.02"},
+"ORSE:13549": {"d":"Porta grelha pvc redonda, cromado, p/caixa e ralos, d= 100mm","u":"un","p":14.15,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13549"},
+"merc:retencao_pvc|25": {"d":"Válvula de retenção de PVC soldável DN 25 mm (Tigre, universal)","u":"UN","p":72.9,"k":"I","b":"MERCADO","m":"2026-10-18","loja":"Telhanorte","url":"https://www.telhanorte.com.br/valvula-de-retencao-soldavel-25mm-tigre-221031/p","n":4},
+"merc:retencao_pvc|32": {"d":"Válvula de retenção de PVC soldável DN 32 mm (Tigre, universal)","u":"UN","p":79.9,"k":"I","b":"MERCADO","m":"2026-10-18","loja":"Magazine Luiza","url":"https://www.magazineluiza.com.br/busca/valvula+de+retencao+tigre/","n":4},
+"SIURB:10080070": {"d":"SIFÃO COM COPO, TIPO REFORÇADO, PVC RÍGIDO - 1 1/2\"X2\"","u":"UN","p":40.12,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"10080070"},
+"CPOS:003466": {"d":"TORNEIRA PARA MAQUINA DE LAVAR ROUPA 3/4\" CROMADA","u":"UN","p":86.18,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"003466"},
+"ORSE:01597": {"d":"Adaptador para válvula de pia e lavatório, em pvc rígido soldável, para esgoto secundário, diâm = 40mm Rev. 01 - 10/2022","u":"un","p":5.96,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01597"},
+"ORSE:03678": {"d":"Válvula em PVC para pia de cozinha, acabamento branco, ASTRA VP1 ou similar","u":"un","p":18.48,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"03678"},
+"SIURB:10014024": {"d":"VÁLVULA DE DESCARGA COM DUPLO ACIONAMENTO","u":"UN","p":499.45,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"10014024"},
+"SIURB:10008088": {"d":"EXTINTOR DE INCÊNDIO COM CARGA DE ESPUMA QUÍMICA - 9L","u":"UN","p":827.9,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"10008088"},
+"SEINFRA:C4589": {"d":"EXTINTOR EM CARRETA, CAP. 50KG - PO QUIMICO","u":"UN","p":3079.08,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C4589"},
+"ORSE:01512": {"d":"Suporte decorativo para extintores - REV 01/2022","u":"un","p":62.26,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"01512"},
+"SETOP:ED-22698": {"d":"ABRIGO EM CHAPA DE AÇO CARBONO DE SOBREPOR, PINTADO DE VERMELHO NAS DIMENSÕES (75X30X25)CM COM UMA PORTA COM VIDRO TRANSPARENTE COM A INSCRIÇÃO \"INCÊNDIO\", PARA EXTINTOR, FORNECIMENTO E INSTALAÇÃO, EXCLUSIVE EXTINTOR","u":"un","p":273.71,"k":"C","b":"SETOP","uf":"MG","m":"2023-08","c":"ED-22698"},
+"SEINFRA:I4905": {"d":"HIDRANTE DE COLUNA COM CURVA DN 100","u":"UN","p":6502.09,"k":"I","b":"SEINFRA","uf":"CE","m":"028.1","c":"I4905"},
+"SEINFRA:C2846": {"d":"INSTALAÇÃO DE HIDRANTE DE COLUNA","u":"UN","p":149.82,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C2846"},
+"ORSE:14021": {"d":"Detector de fumaça linear endereçável, inclusive módulo de supervisão linear","u":"un","p":4412.74,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"14021"},
+"ORSE:13852": {"d":"Detector de fumaça (pilha) endereçável, modelo WF-DFP, marca Wi-fire ou similar, fornecimento e instalação","u":"un","p":361.55,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13852"},
+"ORSE:10447": {"d":"Painel repetidor de incêndio - Fornecimento","u":"un","p":2389.62,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"10447"},
+"IOPES:160663": {"d":"Fornecimento e instalação de Bateria estacionária 12V - 60 AH, para centrais de alarme / iluminação de emergência, Moura ou equivalente","u":"und","p":613.45,"k":"C","b":"IOPES","uf":"ES","m":"2026-05","c":"160663"},
+"ORSE:12881": {"d":"Telefone também para interfone","u":"un","p":94.25,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12881"},
+"ORSE:11866": {"d":"Luminária de emergência, de sobrepor, tipo balizamento com bloco autônomo, com autonomia de 3h, modelo LLE 1106-1DFB, da KBR ou similar","u":"un","p":232.25,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11866"},
+"SIURB:9010106": {"d":"ESPUMA CORTA-FOGO (FIRESTOP) PARA JUNTAS ESTRUTURAIS E SHAFTS DE PRUMADAS - PROTEÇÃO PASSIVA CONTRA INCÊNDIO - FORNECIMENTO DE MATERIAIS E EXECUÇÃO DE SERVIÇO ESPECIALIZADO","u":"UN","p":922.76,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"9010106"},
+"IOPES:160207": {"d":"Abrigo de gás para 2 cilindros 45 Kg, exec. em alv. bloco conc cheio, dim: 2.10x1.00x1.80m, inclusive cilindros e rede interna do abrigo compreendendo tubos e válvulas de esfera que interligam os cilindros, conforme Norma Técnica 18/2015 do CBMES, exclusive extintor de incêndio","u":"und","p":11468.59,"k":"C","b":"IOPES","uf":"ES","m":"2026-05","c":"160207"},
+"IOPES:160208": {"d":"Abrigo de gás para 4 cilindros 45 Kg, exec. em alv. bloco conc cheio, dim: 4.05x1.00x1.80m, inclusive cilindros e rede interna do abrigo compreendendo tubos e válvulas de esfera que interligam os cilindros, conforme Norma Técnica 18/2015 do CBMES, exclusive extintor de incêndio","u":"und","p":22985.22,"k":"C","b":"IOPES","uf":"ES","m":"2026-05","c":"160208"},
+"ORSE:11072": {"d":"Valvula de governo e alarme VGA 6\"","u":"un","p":6310.5,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11072"},
+"SEINFRA:C0353": {"d":"BALCÃO EM BRUMASA REVESTIDO EM FÓRMICA","u":"M2","p":674.89,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C0353"},
+"ORSE:13732": {"d":"Elevador panorâmico para 06 passageiros ou 450kg, com 02 paradas, altura de deslocamento 4m, dimensões da caixa 1,45 x 1,6m, velocidade 0,62 m/s, necessário poço de 1,10m no mínimo, modelo Green lift, GMV ou similar","u":"un","p":128850,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13732"},
+"ORSE:11886": {"d":"Exaustor Mega34, da sicflux ou similar - fornecimento e instalação","u":"un","p":201.85,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11886"},
+"ORSE:09026": {"d":"Chapéu chinês Ø 25cm para exaustão de aquecedor","u":"un","p":500.22,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09026"},
+"ORSE:07616": {"d":"Grama amendoim (arachis repens), fornecimento e plantio (Espaçamento de plantio - 25x25cm)","u":"un","p":12.39,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07616"},
+"ORSE:13524": {"d":"Deck em madeira, espessura = 2, largura = 8,5, (comprimento diversos) em eucalípto tratado, espécie saligna, grandis ou similar","u":"m2","p":456.86,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13524"},
+"ORSE:11802": {"d":"Muda de palmeira, areca, h=1,50 m, fornecimento e plantio","u":"un","p":210.43,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11802"},
+"ORSE:07782": {"d":"Planta - Palmeira fênix (phoenix roebelenii), fornecimento e plantio","u":"un","p":170.13,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07782"},
+"ORSE:07634": {"d":"Planta - Ipê amarelo de jardim (tecoma stans), fornecimento e plantio","u":"un","p":88.41,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07634"},
+"ORSE:07774": {"d":"Planta - Moreia (Dietes bicolor), fornecimento e plantio","u":"un","p":47.06,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07774"},
+"SUDECAP:21.33.43": {"d":"FORRAÇÃO - AGAPANTO - AGAPANTHUS AFRICANUS (25 CM) - SOL","u":"UN","p":4.66,"k":"C","b":"SUDECAP","uf":"BH","m":"2026-04","c":"21.33.43"},
+"SEINFRA:C1612": {"d":"LASTRO URBANIZADO C/ SEIXO ROLADO","u":"M2","p":76.93,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C1612"},
+"CPOS:003970": {"d":"CHURRASQUEIRA COM FORNO CONJUGADO PRE-MOLDADA EM CONCRETO","u":"UN","p":3331.03,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"003970"},
+"SEINFRA:C0061": {"d":"ALVENARIA DE TIJOLO REFRATÁRIO 1/2 VEZ C/ARGAMASSA 1:4+100 Kg CIMENTO","u":"M2","p":251.17,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C0061"},
+"SEINFRA:C4128": {"d":"TIJOLINHO APARENTE 6,50x18cm C/ ARGAMASSA DE CIMENTO E AREIA 1:3","u":"M2","p":119.32,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C4128"},
+"ORSE:09245": {"d":"Vaso sanitário linha infantil, CELITE ou similar c/cx acoplada , inclusive assento sanitário infantil, conjunto de fixação DECA SP13 ou similar, anel de vedação, tubo de ligação com acabamento cromado e engate plástico","u":"un","p":1163.91,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09245"},
+"SUDECAP:10.50.12": {"d":"REGISTRO DE GÁS D= 1/2\"","u":"UN","p":84.25,"k":"C","b":"SUDECAP","uf":"BH","m":"2026-04","c":"10.50.12"},
+"ORSE:02346": {"d":"Ponto de gás de cozinha com tubo cobre flexível 1/4\", exclusive botijão, válvula e mangueira","u":"pt","p":133.2,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"02346"},
+"CPOS:003847": {"d":"ABRIGO DE GAS PARA 2 BOTIJOES DE 13KG","u":"UN","p":1991.21,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"003847"},
+"SEINFRA:C0227": {"d":"ARMÁRIO SOBREPOR EM MADEIRA C/ CAPEADO EM CEREJEIRA","u":"M2","p":688.9,"k":"C","b":"SEINFRA","uf":"CE","m":"028.1","c":"C0227"},
+"ORSE:10387": {"d":"Fornecimento e instalação de banheira de hidromassagem em acrílico, dimensões 1,70x0,90m, da Aquaplás, ref. Monacocril ou similar","u":"un","p":3818.6,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"10387"},
+"ORSE:12476": {"d":"Box para banheiro em vidro temperado 8 mm, liso, incolor, de correr, em aluminío branco, inclusive ferragens - fornecimento e instalação - Rev.02_10/2021","u":"m2","p":350,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"12476"},
+"ORSE:09260": {"d":"Planta - Palmeira Imperial h=1,00m (fornecimento e plantio)","u":"un","p":808.1,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09260"},
+"ORSE:08955": {"d":"Planta - Jerivá (syagrus romanzoffinaa) h=2,70m, fornecimento e plantio","u":"un","p":741.47,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"08955"},
+"ORSE:13676": {"d":"Planta - Palmeira rabo de raposa (Wodyetia bifurcata), fornecimento e plantio","u":"un","p":147.34,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13676"},
+"ORSE:09880": {"d":"Planta - Palmeira cica (cyca revoluta) h=1,00m, fornecimento e plantio","u":"un","p":549.55,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09880"},
+"ORSE:13677": {"d":"Planta - Palmeira azul (Bismarckia nobilis), fornecimento e plantio","u":"un","p":657.34,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13677"},
+"ORSE:13674": {"d":"Planta - Guaimbé (Philodendron bipinnatifidum), fornecimento e plantio","u":"un","p":62.34,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"13674"},
+"ORSE:07669": {"d":"Planta - Agave (agave angustifolia), fornecimento e plantio","u":"un","p":52.44,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07669"},
+"ORSE:07660": {"d":"Planta - Lírio da paz (spathiphyllum wallisi), fornecimento e plantio","u":"un","p":59.71,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"07660"},
+"ORSE:09870": {"d":"Planta - Cordeline rosa (cordyline terminalis), fornecimento e plantio","u":"un","p":19.92,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09870"},
+"ORSE:09872": {"d":"Planta - Jabuticabeira enxertada (myrciaria cauliflora), h=3,00m, fornecimento e plantio","u":"un","p":759.55,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09872"},
+"SIURB:18002018": {"d":"PITANGUEIRA ( EUGENIA UNIFLORA)","u":"UN","p":346.12,"k":"C","b":"SIURB","uf":"SP","m":"2026-07","c":"18002018"},
+"ORSE:09868": {"d":"Planta - Ixora rei vermelha (ixora coccinea red), fornecimento e plantio","u":"un","p":24.3,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09868"},
+"CPOS:300919": {"d":"PAISAGISMO URBANO-TREPADEIRA PRIMAVERA","u":"UN","p":73.89,"k":"C","b":"CPOS","uf":"SP","m":"2026-08","c":"300919"},
+"ORSE:09835": {"d":"Grama tipo bermudas tifton, em plug - fornecimento e plantio","u":"m2","p":40.29,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"09835"},
+"ORSE:11119": {"d":"Planta - Trapoeraba roxa (tradescantia pallida purpurea), fornecimento e plantio","u":"un","p":14.57,"k":"C","b":"ORSE","uf":"SE","m":"2026-05","c":"11119"}
+},
+vida: { regras: {
+"glp": {"nome":"Central de GLP e selo corta-fogo","vida":null,"tarefas":[],"nota":"sem prazo na norma de desempenho nem na de manutenção: pendente do fabricante"},
+"provisorio": {"nome":"Equipamento provisório de obra","vida":null,"tarefas":[],"nota":"peça locada, sem vida útil de projeto na norma de desempenho; a inspeção de andaime segue a NR-18"},
+"fora": {"nome":"Móvel, eletrodoméstico, veículo ou decoração","vida":null,"tarefas":[],"nota":"a norma de desempenho não fixa vida útil para mobiliário: depende do fabricante"},
+"planta": {"nome":"Jardim","vida":null,"tarefas":[{"tarefa":"Manutenção geral do jardim","cadaMeses":1,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"planta viva: não há vida útil de projeto na norma de desempenho"},
+"jardim-obra": {"nome":"Deck, pergolado, pedras e vasos","vida":null,"tarefas":[{"tarefa":"Manutenção geral do jardim","cadaMeses":1,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"sem vida útil na norma de desempenho para elemento de paisagismo"},
+"marca-piso": {"nome":"Marcação e sinalização de piso","vida":null,"tarefas":[],"nota":"sem vida útil na norma de desempenho"},
+"esq-madeira": {"nome":"Janela de madeira","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (esquadria externa de fachada)"},"tarefas":[{"tarefa":"Verificar vedação e fixação","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Verificar e, se preciso, pintar ou tratar","cadaMeses":24,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"janela": {"nome":"Janela e fechamento de vidro","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (esquadria externa de fachada)"},"tarefas":[{"tarefa":"Limpeza geral da esquadria de alumínio","cadaMeses":3,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Verificar vedação e fixação","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Limpar drenos, reapertar parafusos, regular freio e lubrificar","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"corta-fogo": {"nome":"Porta corta-fogo","vida":{"anos":13,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (portas externas, corta-fogo e gradis de proteção)"},"tarefas":[{"tarefa":"Lubrificar dobradiças e maçanetas e verificar abertura e fechamento a 45°","cadaMeses":3,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"porta-ext": {"nome":"Porta externa","vida":{"anos":13,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (portas externas, corta-fogo e gradis de proteção)"},"tarefas":[{"tarefa":"Limpeza geral da esquadria de alumínio","cadaMeses":3,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Verificar vedação e fixação","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"porta-int": {"nome":"Porta interna","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (esquadria interna)"},"tarefas":[{"tarefa":"Verificar vedação e fixação","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Verificar e, se preciso, pintar ou tratar","cadaMeses":24,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"em porta de entrada a norma pede 13 anos"},
+"guarda": {"nome":"Guarda-corpo","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (guarda-corpo)"},"tarefas":[{"tarefa":"Verificar fixação e vedação","cadaMeses":12,"fonte":"Ministério do Esporte, Manual de Manutenção de Edificações e Espaços Esportivos, Anexo B"}],"nota":""},
+"estrutura": {"nome":"Estrutura","vida":{"anos":50,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (estrutura principal)"},"tarefas":[],"nota":"a norma de manutenção não fixa prazo para a estrutura de concreto: entra na inspeção predial"},
+"alvenaria": {"nome":"Alvenaria estrutural","vida":{"anos":50,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (estrutura principal)"},"tarefas":[],"nota":"só de vedação a norma pede 40 anos na parede externa e 20 na interna"},
+"reservatorio": {"nome":"Reservatório de água aparente","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (reservatório de água aparente)"},"tarefas":[{"tarefa":"Verificar o nível e o funcionamento das boias","cadaDias":7,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Limpar o reservatório e emitir atestado de potabilidade","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"},{"tarefa":"Verificar o extravasor","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"}],"nota":"em lugar de difícil troca a norma pede 13 anos"},
+"boia": {"nome":"Torneira de boia","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Verificar o nível e o funcionamento das boias","cadaDias":7,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"descarga": {"nome":"Válvula de descarga","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Regular o mecanismo de descarga","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"},{"tarefa":"Verificar a estanqueidade","cadaMeses":12,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"}],"nota":"vedações: 3 anos, no mesmo anexo"},
+"registro": {"nome":"Registro e válvula embutidos","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Verificar a estanqueidade e manobrar o registro","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"},{"tarefa":"Verificar e, se preciso, trocar os vedantes","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"vedações: 3 anos, no mesmo anexo"},
+"bacia": {"nome":"Bacia sanitária","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Verificar os mecanismos da caixa acoplada","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"}],"nota":""},
+"metal": {"nome":"Louças e metais","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Limpar os aeradores","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-58"},{"tarefa":"Verificar e, se preciso, trocar os vedantes","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"sifao": {"nome":"Sifão e válvula de escoamento","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Verificar obstrução, vazamento e fixação","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"ralo": {"nome":"Ralo e caixa sifonada","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Limpar ralos, grelhas, calhas e canaletas","cadaMeses":1,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"grelha": {"nome":"Grelha de ralo","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Limpar ralos, grelhas, calhas e canaletas","cadaMeses":1,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"esgoto": {"nome":"Tubo e conexão de esgoto","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Verificar obstrução, vazamento e fixação das tubulações","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"em tubulação aparente o mínimo da norma é 4 anos"},
+"agua": {"nome":"Tubo e conexão de água","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Verificar obstrução, vazamento e fixação das tubulações","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"em tubulação aparente o mínimo da norma é 4 anos"},
+"bomba": {"nome":"Bomba e recalque","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (equipamento funcional de médio custo de manutenção)"},"tarefas":[{"tarefa":"Verificar o funcionamento e alternar as bombas em rodízio","cadaDias":15,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Manutenção das bombas por empresa especializada","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 57-64"}],"nota":""},
+"piscina": {"nome":"Piscina e casa de máquinas","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (equipamento funcional de médio custo de manutenção)"},"tarefas":[{"tarefa":"Lavar o filtro e verificar o pré-filtro; medir pH e cloro","cadaDias":7,"fonte":"IFPB, Manual Básico de Manutenção Predial, 2023, p. 63-64"},{"tarefa":"Verificar as bombas e alternar o rodízio","cadaDias":15,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"a vida útil vale para bomba e filtro; a do casco é do fabricante: pendente"},
+"hidromassagem": {"nome":"Banheira de hidromassagem","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (equipamento funcional de médio custo de manutenção)"},"tarefas":[{"tarefa":"Testar o funcionamento","cadaMeses":1,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Limpar a tubulação","cadaMeses":3,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Refazer o rejunte das bordas","cadaMeses":12,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 69"}],"nota":""},
+"box": {"nome":"Box de vidro","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (esquadria interna (inclui box))"},"tarefas":[{"tarefa":"Verificar fissura, vedação e fixação do vidro","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"bancada": {"nome":"Bancada de banheiro","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Verificar e, se preciso, trocar os vedantes","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"vida útil do conjunto de louças e metais; a da pedra não está na norma"},
+"quadro": {"nome":"Quadro e proteção elétrica","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Reapertar todas as conexões do quadro","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Testar o DR pelo botão; se não desarmar, trocar","cadaMeses":2,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 72"}],"nota":""},
+"spda": {"nome":"Aterramento","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Inspecionar o sistema de proteção contra descargas","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"emergencia": {"nome":"Iluminação de emergência","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Testar o funcionamento","cadaDias":15,"fonte":"ABNT NBR 5674:2012, Tabela A.1"},{"tarefa":"Verificar fusíveis, LED de carga e bateria","cadaMeses":2,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"caixa-ele": {"nome":"Caixa, eletroduto e condulete","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Reapertar as conexões e verificar os contatos","cadaMeses":24,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"peça embutida"},
+"eletrica": {"nome":"Tomada, interruptor e acessório","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Reapertar as conexões e verificar os contatos","cadaMeses":24,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":""},
+"luz": {"nome":"Luminária","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Reapertar as conexões e verificar os contatos","cadaMeses":24,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"a vida do LED em horas é do fabricante"},
+"extintor": {"nome":"Extintor","vida":null,"tarefas":[{"tarefa":"Recarregar o extintor","cadaMeses":12,"fonte":"ABNT NBR 5674:2012, Tabela A.1"}],"nota":"a vida útil do cilindro é dada pelo ensaio hidrostático, não pela norma de desempenho: pendente"},
+"hidrante": {"nome":"Hidrante e mangueira","vida":{"anos":20,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (instalação embutida, com registros e válvulas)"},"tarefas":[{"tarefa":"Inspecionar a mangueira visualmente","cadaMeses":4,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"},{"tarefa":"Verificar a estanqueidade e manobrar os registros","cadaMeses":6,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"},{"tarefa":"Ensaiar a mangueira (NBR 11861)","cadaMeses":60,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"}],"nota":"vale para a tubulação e o registro; a mangueira é reprovada ou aceita no ensaio"},
+"alarme": {"nome":"Detecção e alarme de incêndio","vida":{"anos":3,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (louças, metais, tomadas, disjuntores e luminárias de fácil acesso)"},"tarefas":[{"tarefa":"Ensaio de operação do alarme","cadaMeses":3,"fonte":"IFPB, Manual Básico de Manutenção Predial, 2023, p. 27"}],"nota":""},
+"exaustao": {"nome":"Exaustão","vida":{"anos":8,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (equipamento funcional de médio custo de manutenção)"},"tarefas":[{"tarefa":"Manutenção do ventilador por empresa especializada","cadaMeses":1,"fonte":"Ministério do Esporte, Manual de Manutenção de Edificações e Espaços Esportivos, Anexo B"}],"nota":""},
+"elevador": {"nome":"Plataforma e elevador","vida":{"anos":13,"fonte":"ABNT NBR 15575-1:2013, Anexo C, exemplos de VUP (equipamento funcional de alto custo de manutenção (transporte vertical))"},"tarefas":[],"nota":"manutenção mensal por contrato com a empresa conservadora: conferir a lei do município"},
+"churrasqueira": {"nome":"Churrasqueira","vida":null,"tarefas":[],"nota":"sem vida útil na norma de desempenho"},
+"mangueira-inc": {"nome":"Mangueira de incêndio","vida":null,"tarefas":[{"tarefa":"Inspecionar a mangueira visualmente","cadaMeses":4,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"},{"tarefa":"Ensaiar a mangueira (NBR 11861)","cadaMeses":60,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"}],"nota":"a mangueira é aceita ou reprovada no ensaio, sem vida útil em anos na norma de desempenho"},
+"mangotinho": {"nome":"Mangueira semirrígida","vida":null,"tarefas":[{"tarefa":"Inspecionar a mangueira visualmente","cadaMeses":4,"fonte":"CBIC, Guia Nacional para a Elaboração do Manual de Uso, Operação e Manutenção das Edificações, 2014, p. 60"}],"nota":"sem vida útil na norma de desempenho: pendente do fabricante"},
+"acessorio-inc": {"nome":"Acessório de hidrante","vida":null,"tarefas":[],"nota":"sem vida útil nem prazo de manutenção na norma: pendente do fabricante"},
+"ferragem": {"nome":"Ferragem e fechadura de porta","vida":null,"tarefas":[],"nota":"a NBR 15575-1, Anexo C, tem linha própria para ferragens e fechaduras, mas o prazo dela não foi conferido no texto da norma: pendente"}
+}, familias: {"acs-acessorio":"metal","acs-alarme":"alarme","acs-balcao":"metal","acs-banco":"metal","acs-barra":"metal","acs-barra-lav":"metal","acs-bebedouro":"metal","acs-cadeira":"marca-piso","acs-ducha":"metal","acs-espelho":"metal","acs-maca":"metal","acs-piso-tatil":"marca-piso","acs-placa":"marca-piso","acs-plataforma":"elevador","acs-porta-ferragem":"metal","acs-rebaixo":"marca-piso","acs-resgate":"marca-piso","acs-vaga":"marca-piso","ele-abracadeira-nylon":"eletrica","ele-anilha":"eletrica","ele-barra-neutro-dr":"quadro","ele-barramento-neutro":"quadro","ele-barramento-pente":"quadro","ele-barramento-terra":"quadro","ele-bloco-distribuicao":"quadro","ele-caixa-4x2":"caixa-ele","ele-caixa-4x4":"caixa-ele","ele-caixa-aterramento":"spda","ele-caixa-enterrada":"caixa-ele","ele-caixa-octogonal":"caixa-ele","ele-caixa-passagem-parede":"caixa-ele","ele-caixa-passagem-pvc":"caixa-ele","ele-caixa-piso":"caixa-ele","ele-caixa-sobrepor":"caixa-ele","ele-condulete":"caixa-ele","ele-conector-emenda":"eletrica","ele-disjuntor":"quadro","ele-dps":"quadro","ele-dr":"quadro","ele-eq-coifa":"fora","ele-eq-cooktop-inducao":"fora","ele-eq-forno-embutir":"fora","ele-eq-freezer":"fora","ele-eq-lava-loucas":"fora","ele-eq-lava-seca":"fora","ele-eq-microondas":"fora","ele-eq-motor-portao":"fora","ele-eq-secadora":"fora","ele-eq-torneira-eletrica":"fora","ele-eq-tv":"fora","ele-etiqueta-cabo":"eletrica","ele-haste-aterramento":"spda","ele-lum-balizador":"luz","ele-lum-bocal":"luz","ele-lum-emergencia":"emergencia","ele-lum-linear":"luz","ele-lum-painel":"luz","ele-lum-plafon":"luz","ele-lum-refletor":"luz","ele-lum-spot-trilho":"luz","ele-lum-tartaruga":"luz","ele-lum-tubular":"luz","ele-padrao-entrada":"quadro","ele-placa-4x2":"eletrica","ele-placa-4x4":"eletrica","ele-pulsador-campainha":"eletrica","ele-quadro":"quadro","ele-saida-fio":"eletrica","ele-sensor-presenca-parede":"eletrica","ele-tampa-octogonal":"eletrica","ele-terminal-anel":"eletrica","ele-terminal-forquilha":"eletrica","ele-terminal-olhal":"eletrica","ele-terminal-pino":"eletrica","ele-terminal-tubular":"eletrica","ele-terminal-tubular-duplo":"eletrica","ele-tomada-rj45":"eletrica","ele-tomada-tv":"eletrica","ele-tomada-usb-c":"eletrica","ele-trilho-din":"quadro","exa-boca":"exaustao","exa-chapeu":"exaustao","exa-grelha-porta":"grelha","exa-linha":"exaustao","exa-luminaria":"exaustao","exa-parede":"exaustao","exa-teto":"exaustao","exa-veneziana":"exaustao","inc-acionador":"alarme","inc-antipanico":"corta-fogo","inc-avisador":"alarme","inc-central":"alarme","inc-compart":"glp","inc-detector":"alarme","inc-extintor":"extintor","inc-extintor-apoio":"extintor","inc-extintor-esp":"extintor","inc-glp":"glp","inc-hidrante":"hidrante","inc-hidrante-urbano":"hidrante","inc-ilum-esp":"emergencia","inc-luminaria":"emergencia","inc-placa":"glp","inc-placa-it15":"glp","inc-recalque":"hidrante","inc-telefone":"alarme","inc-vga":"hidrante","inc-viatura":"marca-piso","ra-alv-bc-m10-39":"alvenaria","ra-alv-bc-m125-24":"alvenaria","ra-alv-bc-m125-39":"alvenaria","ra-alv-bc-m15-29":"alvenaria","ra-alv-bc-m15-39":"alvenaria","ra-alv-bc-m20-39":"alvenaria","ra-alv-ce-115-29":"alvenaria","ra-alv-ce-115-39":"alvenaria","ra-alv-ce-19-29":"alvenaria","ra-alv-ce-19-39":"alvenaria","ra-alv-ce-29":"alvenaria","ra-alv-ce-39":"alvenaria","ra-andaime-abracadeira-fixa":"provisorio","ra-andaime-abracadeira-giratoria":"provisorio","ra-andaime-abracadeira-rodape":"provisorio","ra-andaime-base-fixa":"provisorio","ra-andaime-base-regulavel":"provisorio","ra-andaime-calco":"provisorio","ra-andaime-escada":"provisorio","ra-andaime-luva":"provisorio","ra-andaime-m-alcapao":"provisorio","ra-andaime-m-base-regulavel":"provisorio","ra-andaime-m-diagonal":"provisorio","ra-andaime-m-estribo-no":"provisorio","ra-andaime-m-gancho-ancoragem":"provisorio","ra-andaime-m-peca-base":"provisorio","ra-andaime-m-pinca-chaveta":"provisorio","ra-andaime-m-pino-trava":"provisorio","ra-andaime-m-piso":"provisorio","ra-andaime-m-poste":"provisorio","ra-andaime-m-rodape":"provisorio","ra-andaime-m-travessa":"provisorio","ra-andaime-m-travessa-u":"provisorio","ra-andaime-marinheiro":"provisorio","ra-andaime-olhal":"provisorio","ra-andaime-pranchao":"provisorio","ra-andaime-rodape":"provisorio","ra-andaime-rodizio":"provisorio","ra-andaime-tela":"provisorio","ra-andaime-tubo":"provisorio","ra-bacia":"bacia","ra-bancada":"fora","ra-banho-bancada":"bancada","ra-banho-box":"box","ra-banho-hidromassagem":"hidromassagem","ra-bombup230":"bomba","ra-caixa-dagua":"reservatorio","ra-casa-bancada-cozinha":"fora","ra-casa-cabeceira":"fora","ra-casa-cristaleira":"fora","ra-casa-escrivaninha":"fora","ra-casa-ilha":"fora","ra-casa-lavanderia":"fora","ra-casa-maquinas-dry-pump":"piscina","ra-casa-maquinas-piscina":"piscina","ra-casa-painel-ripado":"fora","ra-casa-painel-tv":"fora","ra-casa-prateleiras-l":"fora","ra-cat-abajur-mesa":"fora","ra-cat-aparador":"fora","ra-cat-ar-condicionado-split":"fora","ra-cat-armario-baixo-escritorio":"fora","ra-cat-balcao-recepcao":"fora","ra-cat-banqueta-bancada":"fora","ra-cat-beliche-cama-infantil":"fora","ra-cat-buffet-bar":"fora","ra-cat-cabeceira-painel":"fora","ra-cat-cabideiro-hall-banco-hall":"fora","ra-cat-cadeira-escritorio-giratoria":"fora","ra-cat-cadeira-jantar":"fora","ra-cat-cadeira-visitante-fixa":"fora","ra-cat-cama-casal":"fora","ra-cat-cama-king":"fora","ra-cat-cama-queen":"fora","ra-cat-cama-solteiro":"fora","ra-cat-coifa-depurador":"fora","ra-cat-colchao":"fora","ra-cat-comoda-sapateira":"fora","ra-cat-cortina-persiana":"fora","ra-cat-criado-mudo":"fora","ra-cat-escrivaninha-home-office":"fora","ra-cat-espelho-decorativo":"fora","ra-cat-estante-industrial-metal":"fora","ra-cat-estante-livros":"fora","ra-cat-fogao-cooktop":"fora","ra-cat-forno-embutir-micro-ondas":"fora","ra-cat-gaveteiro-arquivo":"fora","ra-cat-geladeira":"fora","ra-cat-guarda-roupa-pronto":"fora","ra-cat-lava-loucas":"fora","ra-cat-lava-seca-maquina":"fora","ra-cat-luminaria-pendente":"fora","ra-cat-luminaria-piso":"fora","ra-cat-maca-consultorio-mesa-clinica":"fora","ra-cat-mesa-cadeira-varanda-gourmet":"fora","ra-cat-mesa-centro":"fora","ra-cat-mesa-escritorio-reta-L":"fora","ra-cat-mesa-jantar-4":"fora","ra-cat-mesa-jantar-6":"fora","ra-cat-mesa-jantar-8":"fora","ra-cat-mesa-lateral":"fora","ra-cat-mesa-reuniao-10-lugares":"fora","ra-cat-mesa-reuniao-4-lugares":"fora","ra-cat-mesa-reuniao-6-lugares":"fora","ra-cat-mesa-reuniao-8-lugares":"fora","ra-cat-nicho-prateleira-modular":"fora","ra-cat-plafon-spot-trilho":"fora","ra-cat-poltrona":"fora","ra-cat-poltrona-externa-espreguicadeira":"fora","ra-cat-puff-banco":"fora","ra-cat-quadro-painel-decorativo":"fora","ra-cat-rack-painel-tv":"fora","ra-cat-sofa-2-lugares":"fora","ra-cat-sofa-3-lugares":"fora","ra-cat-sofa-canto-chaise":"fora","ra-cat-sofa-espera-longarina":"fora","ra-cat-sofa-retratil-reclinavel":"fora","ra-cat-tanque-lavanderia-gabinete":"fora","ra-cat-tapete":"fora","ra-cat-tv":"fora","ra-cat-vaso-planta-decorativa":"fora","ra-cat-vitrine-expositor-loja":"fora","ra-chuveiro":"metal","ra-coz-geladeira":"fora","ra-coz-ilha":"fora","ra-coz-inferior":"fora","ra-coz-lavadora":"fora","ra-coz-nicho-geladeira":"fora","ra-coz-superior":"fora","ra-coz-torre-quente":"fora","ra-fer-dobradica":"ferragem","ra-fer-eletronica-intelbras-fr320":"ferragem","ra-fer-eletronica-pado-fde101":"ferragem","ra-fer-eletronica-papaiz-sl125":"ferragem","ra-fer-eletronica-yale-yrd256":"ferragem","ra-fer-fecho-400":"ferragem","ra-fer-macaneta-451":"ferragem","ra-fer-macaneta-515":"ferragem","ra-fer-olho-magico":"ferragem","ra-gas-abrigo":"glp","ra-gas-ponto":"glp","ra-gas-registro":"registro","ra-gas-regulador":"glp","ra-guarda-corpo":"guarda","ra-hid-acabamento-trio":"metal","ra-hid-af-adaptador-caixa":"agua","ra-hid-af-adaptador-curto":"agua","ra-hid-af-bucha-curta":"agua","ra-hid-af-bucha-longa":"agua","ra-hid-af-cap":"agua","ra-hid-af-joelho-45":"agua","ra-hid-af-joelho-90":"agua","ra-hid-af-joelho-latao":"agua","ra-hid-af-joelho-reducao":"agua","ra-hid-af-joelho-rosca":"agua","ra-hid-af-luva":"agua","ra-hid-af-luva-latao":"agua","ra-hid-af-luva-reducao":"agua","ra-hid-af-luva-rosca":"agua","ra-hid-af-te":"agua","ra-hid-af-te-latao":"agua","ra-hid-af-te-reducao":"agua","ra-hid-af-te-rosca":"agua","ra-hid-af-uniao":"agua","ra-hid-cx-sifonada-3":"ralo","ra-hid-cx-sifonada-5":"ralo","ra-hid-cx-sifonada-7":"ralo","ra-hid-engate-metalico":"metal","ra-hid-engate-plastico":"metal","ra-hid-esg-adaptador-anel":"esgoto","ra-hid-esg-anel":"esgoto","ra-hid-esg-bucha":"esgoto","ra-hid-esg-cap":"esgoto","ra-hid-esg-cap-soldavel":"esgoto","ra-hid-esg-curva-45-curta":"esgoto","ra-hid-esg-curva-45-longa":"esgoto","ra-hid-esg-curva-90-curta":"esgoto","ra-hid-esg-curva-90-curta-dn40":"esgoto","ra-hid-esg-curva-90-longa":"esgoto","ra-hid-esg-joelho-45":"esgoto","ra-hid-esg-joelho-45-dn40":"esgoto","ra-hid-esg-joelho-90":"esgoto","ra-hid-esg-joelho-90-dn40":"esgoto","ra-hid-esg-joelho-anel":"esgoto","ra-hid-esg-joelho-azul":"esgoto","ra-hid-esg-joelho-visita":"esgoto","ra-hid-esg-juncao":"esgoto","ra-hid-esg-juncao-dn40":"esgoto","ra-hid-esg-juncao-dupla":"esgoto","ra-hid-esg-juncao-invertida":"esgoto","ra-hid-esg-luva":"esgoto","ra-hid-esg-luva-correr":"esgoto","ra-hid-esg-luva-dn40":"esgoto","ra-hid-esg-plug":"esgoto","ra-hid-esg-reducao":"esgoto","ra-hid-esg-te":"esgoto","ra-hid-esg-te-dn40":"esgoto","ra-hid-esg-te-inspecao":"esgoto","ra-hid-esg-terminal":"esgoto","ra-hid-gaveta-volante":"registro","ra-hid-grelha-abre-fecha-quadrada":"grelha","ra-hid-grelha-abre-fecha-redonda":"grelha","ra-hid-grelha-aluminio-quadrada":"grelha","ra-hid-grelha-aluminio-redonda":"grelha","ra-hid-grelha-inox-abre-fecha-quadrada":"grelha","ra-hid-grelha-inox-abre-fecha-redonda":"grelha","ra-hid-grelha-inox-quadrada":"grelha","ra-hid-grelha-inox-redonda":"grelha","ra-hid-grelha-vortice-quadrada":"grelha","ra-hid-grelha-vortice-redonda":"grelha","ra-hid-misturador-trio-lavatorio":"metal","ra-hid-porta-grelha-quadrada":"ralo","ra-hid-porta-grelha-quadrada-redonda":"ralo","ra-hid-porta-grelha-redonda":"ralo","ra-hid-pressao-base":"registro","ra-hid-ralo-conico":"ralo","ra-hid-ralo-quadrado-seco":"ralo","ra-hid-ralo-quadrado-sifonado":"ralo","ra-hid-ralo-seco":"ralo","ra-hid-ralo-sifonado":"ralo","ra-hid-ralo-terraco":"ralo","ra-hid-retencao-pvc":"registro","ra-hid-sif-copo":"sifao","ra-hid-sif-copo-extensivel":"sifao","ra-hid-sif-duplo":"sifao","ra-hid-sif-extensivel":"sifao","ra-hid-torneira-jardim":"metal","ra-hid-torneira-tanque":"metal","ra-hid-torneira-trio-jardim":"metal","ra-hid-torneira-trio-lavatorio":"metal","ra-hid-torneira-trio-longa":"metal","ra-hid-torneira-trio-tanque":"metal","ra-hid-valv-adaptador":"sifao","ra-hid-valv-lavatorio":"sifao","ra-hid-valv-lavatorio-ladrao":"sifao","ra-hid-valv-pia":"sifao","ra-hid-valv-tampa":"sifao","ra-hid-valv-tanque":"sifao","ra-hid-valvula-descarga":"descarga","ra-ilum-arandela":"luz","ra-ilum-fita":"luz","ra-ilum-lustre":"luz","ra-ilum-pendente":"luz","ra-ilum-plafon":"luz","ra-ilum-spot-dirigivel":"luz","ra-ilum-spot-embutir":"luz","ra-ilum-ventilador":"luz","ra-interruptor":"eletrica","ra-janela-abrir-madeira":"esq-madeira","ra-janela-basculante":"janela","ra-janela-correr":"janela","ra-janela-correr-4f":"janela","ra-janela-correr-branca":"janela","ra-janela-correr-preta":"janela","ra-janela-integrada":"janela","ra-janela-maxim-ar":"janela","ra-janela-temperado-2f":"janela","ra-janela-temperado-4f":"janela","ra-janela-veneziana":"janela","ra-janela-vidro-fixo":"janela","ra-laje-painel-wall":"estrutura","ra-laje-pre":"estrutura","ra-laje-steel-deck":"estrutura","ra-lavatorio":"metal","ra-lavatorio-coluna":"metal","ra-lazer-churrasqueira-alvenaria":"churrasqueira","ra-lazer-churrasqueira-premoldada":"churrasqueira","ra-lazer-churrasqueira-tijolinho-a":"churrasqueira","ra-lazer-churrasqueira-tijolinho-b":"churrasqueira","ra-lazer-espreguicadeira":"fora","ra-lazer-guarda-sol":"fora","ra-lazer-mesa-gourmet":"fora","ra-luminaria":"luz","ra-luxo-aparador":"fora","ra-luxo-luminaria-arco":"fora","ra-luxo-mesa-oval":"fora","ra-luxo-poltrona":"fora","ra-luxo-sofa-curvo":"fora","ra-madeira-pilar":"estrutura","ra-madeira-viga":"estrutura","ra-marm-bancada-banho":"bancada","ra-marm-bancada-cozinha":"bancada","ra-mob-aparador":"fora","ra-mob-banqueta":"fora","ra-mob-cama":"fora","ra-mob-closet":"fora","ra-mob-cortina":"fora","ra-mob-criado":"fora","ra-mob-escrivaninha":"fora","ra-mob-guarda-roupa":"fora","ra-mob-mesa-centro":"fora","ra-mob-mesa-jantar":"fora","ra-mob-poltrona":"fora","ra-mob-rack-tv":"fora","ra-mob-sofa-l":"fora","ra-mob-sofa-reto":"fora","ra-mob-tapete":"fora","ra-pais-agapanto":"planta","ra-pais-areca":"planta","ra-pais-clusia":"planta","ra-pais-deck":"jardim-obra","ra-pais-fenix":"planta","ra-pais-grama-amendoim":"planta","ra-pais-grama-esmeralda":"planta","ra-pais-ipe-jardim":"planta","ra-pais-moreia":"planta","ra-pais-palmeira-rafia":"planta","ra-pais-pedras":"jardim-obra","ra-pais-pergolado":"jardim-obra","ra-pais-reseda":"planta","ra-pais-vaso":"jardim-obra","ra-pilar-ret":"estrutura","ra-piscina-fibra":"piscina","ra-piscina-splash-tradicional":"piscina","ra-plan-armario":"fora","ra-plan-nicho":"fora","ra-planta-agave-dragao":"fora","ra-planta-areca-bambu":"fora","ra-planta-buxinho":"fora","ra-planta-capim-do-texas":"fora","ra-planta-cica":"fora","ra-planta-clusia":"fora","ra-planta-cordeline":"fora","ra-planta-dianela":"fora","ra-planta-estrelitzia":"fora","ra-planta-fenix":"fora","ra-planta-grama-amendoim":"fora","ra-planta-grama-batatais":"fora","ra-planta-grama-bermuda":"fora","ra-planta-grama-esmeralda":"fora","ra-planta-grama-sao-carlos":"fora","ra-planta-guaimbe":"fora","ra-planta-ipe-amarelo":"fora","ra-planta-ixora":"fora","ra-planta-jabuticabeira":"fora","ra-planta-jeriva":"fora","ra-planta-lirio-da-paz":"fora","ra-planta-moreia":"fora","ra-planta-murta":"fora","ra-planta-oliveira":"fora","ra-planta-palmeira-azul":"fora","ra-planta-palmeira-imperial":"fora","ra-planta-palmeira-leque":"fora","ra-planta-palmeira-rafia":"fora","ra-planta-pingo-de-ouro":"fora","ra-planta-pitangueira":"fora","ra-planta-podocarpo":"fora","ra-planta-primavera":"fora","ra-planta-rabo-de-raposa":"fora","ra-planta-ravenala":"fora","ra-planta-reseda":"fora","ra-planta-trapoeraba-roxa":"fora","ra-porta-almofadada":"porta-int","ra-porta-aluminio-lambril":"porta-ext","ra-porta-aluminio-veneziana":"porta-ext","ra-porta-aluminio-vidro":"porta-ext","ra-porta-com-vidro":"porta-int","ra-porta-correr":"porta-ext","ra-porta-correr-3f":"porta-ext","ra-porta-correr-4f":"porta-ext","ra-porta-correr-aparente":"porta-int","ra-porta-correr-branca":"porta-ext","ra-porta-correr-preta":"porta-ext","ra-porta-corta-fogo":"corta-fogo","ra-porta-corta-fogo-2f":"corta-fogo","ra-porta-frisada":"porta-int","ra-porta-giro":"porta-int","ra-porta-giro-2f":"porta-int","ra-porta-lisa-branca":"porta-int","ra-porta-madeira-veneziana":"porta-int","ra-porta-pivotante":"porta-ext","ra-porta-ripada":"porta-int","ra-porta-vidro-temperado":"porta-ext","ra-porta-vidro-temperado-2f":"porta-ext","ra-quadro-distribuicao":"quadro","ra-registro-esfera":"registro","ra-registro-gaveta":"registro","ra-registro-pressao":"registro","ra-tanque":"metal","ra-tomada":"eletrica","ra-valvula-retencao":"registro","ra-veic-hatch":"fora","ra-veic-picape":"fora","ra-veic-seda":"fora","ra-veic-suv":"fora","ra-vidro-retratil":"janela","ra-vidro-retratil-livre":"janela","ra-viga-ret":"estrutura"} } };
+a.FamiliaCustoDados = b;
+if (typeof module !== "undefined" && module.exports) module.exports = b;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/familiacusto.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(Q, R) { if (a[Q]) return a[Q]; if (typeof require === "function") { try { return require(R); } catch (S) {} } return null; }
+function c() { return b("FamiliaCustoDados", "./familiacustodados.js") || { familias: {}, precos: {} }; }
+function d(Q) { return Q == null ? "" : String(Q).trim(); }
+function e(Q) { var R = Number(Q); return isFinite(R) ? R : 0; }
+function f(Q) { return Array.isArray(Q) ? Q : []; }
+function g(Q) { return Math.round((e(Q) + 1e-9) * 100) / 100; }
+function h(Q) { return Math.round(e(Q) * 1e6) / 1e6; }
+function i(Q) { return "R$ " + g(Q).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+function j(Q) { return !!Q && (Q.tipoInsumo === "mao_obra" || Q.categoria === "MO" || /COM ENCARGOS COMPLEMENTARES/i.test(d(Q.descricao))); }
+var k = { "sa:20": "89371", "sa:25": "89378", "sa:32": "89386", "sa:40": "103988", "sa:50": "103995", "sa:60": "89597", "sa:75": "89611", "sa:85": "89614", "sa:110": "94671",
+"se:40": "89752", "se:50": "89753", "se:75": "89774", "se:100": "89778", "se:150": "95693", "se:200": "95693",
+"ae:40": "89752", "ae:50": "89753", "ae:75": "89774", "ae:100": "89778", "ae:150": "95693", "ae:200": "95693",
+"cq:22": "89658", "cq:28": "89670" };
+var l = { "ae:40": "89731", "ae:50": "89731", "ae:75": "89737", "ae:100": "89744", "ae:150": "89854", "ae:200": "89854" }, m = { "ae:200": { "305": "306" } };
+var n = { "38383": "lixa", "20083": "solução limpadora", "122": "adesivo", "119": "adesivo", "20080": "adesivo", "21114": "adesivo", "3148": "veda-rosca", "3146": "veda-rosca", "3143": "veda-rosca",
+"20078": "pasta lubrificante", "296": "anel", "297": "anel", "298": "anel", "299": "anel", "300": "anel", "301": "anel", "303": "anel", "305": "anel", "306": "anel", "20085": "anel",
+"39897": "pasta de solda", "12732": "solda", "13388": "solda", "39961": "silicone" };
+var o = null, p = null;
+function q(Q, R, S) { return ("PROP-" + S + "-" + Q.replace(/^ra-(hid-)?/, "") + "-" + R).toUpperCase().replace(/\./g, "_").replace(/[^A-Z0-9_\-]/g, "-"); }
+function r() {
+var Q = c(); if (o && p === Q) return o;
+o = {}; p = Q;
+Object.keys(Q.familias).forEach(function (R) { var S = Q.familias[R]; Object.keys(S.t).forEach(function (T) { var U = S.t[T]; if (!U.comp && !U.incluso) o[q(R, T, S.g)] = { fam: R, tipo: T, F: S, e: U }; }); });
+return o;
+}
+function s(Q, R) { var S = c().familias[d(Q)], T = S && S.t[d(R)]; return T ? { F: S, e: T } : null; }
+function t(Q, R) {
+var S = s(Q, R); if (!S) return null;
+var T = S.e, U = { familia: Q, tipoFamilia: R, unidade: S.F.u, confere: T.confere || "", estimativa: T.estimativa || "" };
+if (T.incluso) { U.tipo = "incluso"; U.codigo = ""; U.motivo = T.incluso; return U; }
+if (T.comp) { U.tipo = "sinapi"; U.codigo = T.comp; U.aplicacao = T.aplicacao || ""; U.outras = T.outras || {}; return U; }
+U.tipo = "propria"; U.codigo = q(Q, R, S.F.g); return U;
+}
+function u(Q, R) { var S = t(Q, R); return S && S.tipo === "sinapi" ? [S.codigo].concat(Object.keys(S.outras).map(function (T) { return S.outras[T]; })) : []; }
+function v(Q) { var R = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(d(Q)); return R ? (R[3] ? R[3] + "/" : "") + R[2] + "/" + R[1] : d(Q); }
+function w(Q, R) {
+var S = /^(soma|dif|prog):(.+)$/.exec(d(Q)), T, U;
+if (S) {
+T = (S[1] === "dif" ? S[2].split("-") : S[2].split(",")); var V = S[1] === "prog" ? e(T[2]) : 0; if (S[1] === "prog") T = T.slice(0, 2);
+U = T.map(function (Z) { return w(Z, R); }); if (U.some(function (Z) { return !Z; })) return null;
+var W = S[1] === "soma" ? U.reduce(function (Z, _) { return Z + _.valor; }, 0) : (S[1] === "dif" ? U[0].valor - U[1].valor : U[1].valor + V * (U[1].valor - U[0].valor));
+if (!(W > 0)) return null;
+return { codigo: "", valor: g(W), descricao: U[0].descricao, unidade: U[0].unidade, instalado: false, fonte: U.map(function (Z) { return Z.fonte; }).filter(function (Z, _, $) { return $.indexOf(Z) === _; }).join(S[1] === "soma" ? " + " : " e ") };
+}
+if (d(Q).indexOf(":") < 0) {
+var X = R && R.obter ? R.obter(d(Q)) : null; if (!X || !(e(X.custoUnitario) > 0)) return null;
+return { codigo: d(Q), valor: e(X.custoUnitario), descricao: X.descricao, unidade: X.unidade, instalado: false, sinapi: true, fonte: "insumo SINAPI " + Q };
+}
+var Y = c().precos[Q]; if (!Y) return null;
+return { codigo: Y.b === "MERCADO" ? "" : Y.c, valor: Y.p, descricao: Y.d, unidade: Y.u, instalado: Y.k === "C", base: Y.b, url: Y.url || "", umaFonte: Y.b === "MERCADO" && Y.n === 1,
+fonte: Y.b === "MERCADO" ? (Y.est ? "estimativa de mercado" : "preço de loja, " + Y.loja + ", " + v(Y.m) + (Y.n === 1 ? ", 1 fonte" : "")) : Y.b + "-" + Y.uf + " " + Y.c + ", " + (/^\d+\.\d/.test(Y.m) ? "tabela " : "") + v(Y.m) + (Y.div ? ", barra de " + Y.div + " m" : "") };
+}
+function x(Q, R, S, T) {
+if (!(S > 0)) return;
+var U = Q.por[R.codigo];
+if (U) { U.coeficiente = h(U.coeficiente + S); return; }
+U = { tipo: R.tipo || "INSUMO", codigo: d(R.codigo), descricao: d(R.descricao), unidade: d(R.unidade), coeficiente: h(S), custoUnitario: e(R.custoUnitario), tipoInsumo: j(R) ? "mao_obra" : (R.tipoInsumo || "material"), categoria: j(R) ? "MO" : (R.categoria || "MAT"), fonte: "SINAPI", memoria: T };
+Q.por[R.codigo] = U; Q.l.push(U);
+}
+function y(Q, R, S) {
+var T = f(R.juntas), U = true;
+T.forEach(function (V) {
+var W = S.obter(k[V]), X = l[V] ? S.obter(l[V]) : null; if (!W || W._semPrecoUF || !f(W.insumos).length || (l[V] && !X)) { U = false; return; }
+f(W.insumos).forEach(function (Y) { if (j(Y)) x(Q, Y, e(Y.coeficiente) * e(R.mo) / T.length, "mão de obra da luva " + k[V] + " × " + String(R.mo).replace(".", ",")); });
+f((X || W).insumos).forEach(function (Y) {
+if (!n[Y.codigo]) return;
+var Z = (m[V] || {})[Y.codigo], _ = Y; if (Z) { _ = S.obter(Z); if (!_) { U = false; return; } _ = { codigo: Z, descricao: _.descricao, unidade: _.unidade, custoUnitario: _.custoUnitario }; }
+x(Q, _, e(Y.coeficiente) / 2, "uma junta é metade da " + (X ? "composição " + l[V] : "luva " + k[V]));
+});
+});
+return U;
+}
+function z(Q, R, S) {
+var T = R.e, U = { l: [], por: {} }, V = 0, W = [], X = false, Y, Z, _;
+for (Y = 0; Y < T.usa.length; Y++) {
+var $ = d(T.usa[Y][0]), aa = e(T.usa[Y][1]), ba, ca;
+if ($.indexOf(":") > 0) {
+ba = w($, S); if (!ba) return null; X = X || ba.umaFonte; ca = ba.fonte; V += g(ba.valor) * aa;
+x(U, { codigo: $, descricao: d(ba.descricao) + " (" + ba.fonte + (ba.instalado ? ", já instalado" : "") + ")", unidade: ba.unidade, custoUnitario: g(ba.valor), tipoInsumo: "material", categoria: "MAT" }, aa, ba.fonte); U.por[$].fonte = ba.base || "RA";
+} else {
+ba = S.obter($); if (!ba || ba._semPrecoUF || !(e(ba.custoUnitario) > 0)) return null; ca = "SINAPI " + $; V += e(ba.custoUnitario) * aa;
+if (f(ba.insumos).length) f(ba.insumos).forEach(function (ga) { x(U, ga, e(ga.coeficiente) * aa, "SINAPI " + $ + " × " + String(h(aa)).replace(".", ",")); });
+else x(U, { codigo: $, descricao: ba.descricao, unidade: ba.unidade, custoUnitario: ba.custoUnitario, tipoInsumo: ba.tipoInsumo, categoria: ba.categoria }, aa, "insumo SINAPI " + $);
+}
+W.push(ca + (aa === 1 ? "" : " × " + String(h(aa)).replace(".", ",")));
+}
+var da = B(U.l), ea = (R.F.n + " " + R.e.n).replace(/\s+/g, " ").trim(), fa = d(T.estimativa);
+Z = da.mo; _ = da.eq; V = g(V);
+return C(Q, R, ea, fa, { total: V, mo: Z, eq: _, mat: g(V - Z - _) }, U.l, W.join(" + "), d(T.nota), X);
+}
+function A(Q, R, S) {
+var T = R.e, U = S.obter(T.base), V = { l: [], por: {} }, W = ["SINAPI " + T.base], X = false, Y = false, Z = T.precos || {};
+if (!U || !f(U.insumos).length) return null;
+f(U.insumos).forEach(function ($) {
+var aa = Z[$.codigo], ba, ca; if (!aa) { if (!(e($.custoUnitario) > 0)) Y = true; else x(V, $, e($.coeficiente), "SINAPI " + T.base); return; }
+ba = w(aa[0], S); if (!ba) { Y = true; return; }
+ca = g(ba.valor * e(aa[1])); X = X || ba.umaFonte; W.push(ba.fonte + (e(aa[1]) === 1 ? "" : " × " + String(h(aa[1])).replace(".", ",")));
+x(V, { codigo: Q + "-" + $.codigo, descricao: d($.descricao) + " (" + ba.fonte + ")", unidade: $.unidade, custoUnitario: ca, tipoInsumo: "material", categoria: "MAT" }, e($.coeficiente), ba.fonte);
+V.por[Q + "-" + $.codigo].fonte = ba.base || "RA"; V.por[Q + "-" + $.codigo].url = ba.url || "";
+});
+if (Y) return null;
+var _ = B(V.l); _.total = g(_.mo + _.mat + _.eq);
+return C(Q, R, (R.F.n + " " + R.e.n).replace(/\s+/g, " ").trim(), d(T.estimativa), _, V.l, W.join(" + "), d(T.nota) || "mão de obra da SINAPI " + T.base + ", publicada sem o preço do material", X);
+}
+function B(Q) {
+var R = 0, S = 0, T = 0;
+Q.forEach(function (U) { U.custoTotal = Math.round(U.coeficiente * U.custoUnitario * 1e4) / 1e4; if (U.categoria === "MO") { R += U.custoTotal; U.custoMO = U.custoUnitario; U.custoMAT = 0; } else if (/EQ/.test(U.categoria)) T += U.custoTotal; else { S += U.custoTotal; U.custoMAT = U.custoUnitario; U.custoMO = 0; } });
+return { mo: g(R), mat: g(S), eq: g(T) };
+}
+function C(Q, R, S, T, U, V, W, X, Y) {
+return { codigo: d(Q).toUpperCase(), descricao: S.toUpperCase() + " - FORNECIMENTO E INSTALAÇÃO (COMPOSIÇÃO PRÓPRIA RA" + (T ? ", PREÇO ESTIMADO" : "") + ")", unidade: d(R.F.u).toUpperCase(),
+custoUnitario: U.total, custoMO: U.mo, custoMAT: U.mat, custoEQ: U.eq, insumos: V, origem: "PROPRIA", fonte: "PROPRIA", tipoItem: "composicao", grupo: "Composições próprias RA",
+fontePreco: W, referencia: X, estimativa: T, provisorio: T || (Y ? "1 fonte de preço: conferir" : ""), confere: d(R.e.confere), observacao: "Composição própria da RA, não é SINAPI. Preço da peça: " + W + "." + (X ? " " + X.charAt(0).toUpperCase() + X.slice(1) + "." : "") + (T ? " ESTIMATIVA: " + T + "." : "") };
+}
+function D(Q, R) {
+var S = r()[Q.replace(/-TROCA$/, "")], T, U, V; if (!S || !S.e.troca) return null;
+T = w(S.e.peca, R); U = w(S.e.troca, R); if (!T || !U) return null;
+V = g(T.valor - U.valor); if (!(V > 0)) return null;
+var W = (S.F.n + " " + S.e.n).replace(/\s+/g, " ").trim() + " no lugar da fechadura comum", X = [{ tipo: "INSUMO", codigo: Q + "-PECA", descricao: W + " (" + T.fonte + " menos " + U.fonte + ")", unidade: "UN", coeficiente: 1, custoUnitario: V, tipoInsumo: "material", categoria: "MAT", fonte: T.base || "RA", memoria: i(T.valor) + " menos " + i(U.valor), url: T.url || "" }], Y = B(X);
+Y.total = Y.mat; var Z = C(Q, S, W, d(S.e.estimativa), Y, X, T.fonte + ", menos " + U.fonte, "só a diferença da peça: a fechadura comum e a instalação já estão na composição da porta", T.umaFonte);
+Z.descricao = Z.descricao.replace("FORNECIMENTO E INSTALAÇÃO", "DIFERENÇA DE FORNECIMENTO"); return Z;
+}
+function E(Q) {
+return f(Q).map(function (R) { var S = t(R.fam, R.tipo); return S && S.codigo ? { codigo: S.codigo + (R.troca ? "-TROCA" : ""), quantidade: e(R.qtd) || 1, familia: R.fam } : null; }).filter(Boolean);
+}
+function F(Q, R) {
+if (/-TROCA$/i.test(d(Q)) && R && typeof R.obter === "function") return D(d(Q).toUpperCase(), R);
+var S = r()[d(Q).toUpperCase()]; if (!S || !R || typeof R.obter !== "function") return null;
+if (S.e.usa) return z(Q, S, R);
+if (S.e.base) return A(Q, S, R);
+var T = S.e, U = { l: [], por: {} }, V = w(T.peca, R), W = 1, X = ""; if (!V) return null;
+if (T.juntas) { if (!y(U, T, R)) return null; X = "junta pela luva SINAPI " + f(T.juntas).map(function (ha) { return k[ha]; }).filter(function (ha, ia, ja) { return ja.indexOf(ha) === ia; }).join(", ") + (f(T.juntas).some(function (ha) { return /:200$/.test(ha); }) ? " (DN 200 pela de 150 mm, a maior da SINAPI)" : ""); }
+if (T.como) {
+var Y = T.como.split("-"), Z = R.obter(Y[0]); if (!Z || Z._semPrecoUF || !f(Z.insumos).length) return null;
+var _ = false; Z.insumos.forEach(function (ha) { if (ha.codigo === Y[1]) { W = e(ha.coeficiente) || 1; _ = true; } else x(U, ha, e(ha.coeficiente) * (j(ha) ? e(T.vezesMo) || 1 : 1), "como na SINAPI " + Y[0]); });
+if (!_) return null;
+X = "montagem igual à SINAPI " + Y[0];
+}
+if (T.mao) {
+var $ = R.obter(T.mao[0]), aa = R.obter(T.mao[1]); if (!$ || !aa) return null;
+var ba = {}; f(aa.insumos).forEach(function (ha) { if (j(ha)) ba[ha.codigo] = e(ha.coeficiente); });
+f($.insumos).forEach(function (ha) { if (j(ha)) x(U, ha, e(ha.coeficiente) - (ba[ha.codigo] || 0), "SINAPI " + T.mao[0] + " menos " + T.mao[1]); });
+X = "mão de obra pela diferença entre as SINAPI " + T.mao.join(" e ");
+}
+var ca = V.valor;
+if (V.instalado) {
+var da = (V.valor - U.l.reduce(function (ha, ia) { return ha + ia.coeficiente * ia.custoUnitario; }, 0)) / W;
+if (da > 0) ca = da; else { U.l = []; W = 1; X = ""; }
+}
+var ea = (S.F.n + " " + S.e.n).replace(/\s+/g, " ").trim(), fa = d(T.estimativa);
+U.l.push({ tipo: "INSUMO", codigo: V.sinapi ? V.codigo : Q + "-PECA", descricao: ea + (V.sinapi ? " (" + d(V.descricao) + ")" : " (" + V.fonte + ")"), unidade: d(S.F.u).toUpperCase(), coeficiente: h(W), custoUnitario: V.sinapi ? V.valor : g(ca),
+tipoInsumo: "material", categoria: "MAT", fonte: V.sinapi ? "SINAPI" : (V.base || "RA"), memoria: V.fonte + (V.instalado ? " (" + i(V.valor) + " já instalado; aqui só o que sobra para a peça)" : ""), url: V.url || "" });
+var ga = B(U.l);
+if (V.instalado) ga.mat = g(V.valor - ga.mo - ga.eq);
+ga.total = g(ga.mo + ga.mat + ga.eq);
+return C(Q, S, ea, fa, ga, U.l, V.fonte, X, V.umaFonte);
+}
+function G() {
+var Q = a.OrcModelo, R = a.Analitico, S = a.Sinapi;
+return Q && Q.baseComPreco && R && R.carregado ? Q.baseComPreco(R, S && S.obter ? S : null, null) : null;
+}
+function H(Q) { return r()[d(Q).toUpperCase().replace(/-TROCA$/, "")] ? F(Q, G()) : null; }
+function I(Q, R) {
+var S = c().vida || { regras: {}, familias: {} }, T = S.familias[d(Q)], U = S.regras[T] || null, V = (R && R.padrao) || {}, W = V.vidaUtil, X;
+X = { regra: T || "", nome: U ? U.nome : "", anos: U && U.vida ? U.vida.anos : null, fonte: U && U.vida ? U.vida.fonte : "", minimoNorma: !!(U && U.vida), nota: U ? U.nota : "sem regra para esta família", tarefas: U ? U.tarefas : [] };
+if (W && e(W.valor) > 0 && d(W.fonte)) { X.anos = e(W.valor); X.fonte = d(W.fonte); X.minimoNorma = false; }
+var Y = f(V.manutencao).filter(function (Z) { return d(Z.tarefa) && d(Z.fonte); }); if (Y.length) X.tarefas = Y;
+return X;
+}
+function J(Q) { return String(h(Q)).replace(".", ","); }
+function K(Q, R, S) {
+var T = t(Q.id, R), U = a.OrcModelo, V = a.Familia, W = S || G(), X = [], Y = [], Z = 0;
+if (T && T.tipo === "incluso") return [["No orçamento", "Não gera linha", T.motivo]];
+if (!W || !U || !V) return [["No orçamento", T ? (T.tipo === "sinapi" ? "SINAPI " + T.codigo : "Composição própria da RA, não é SINAPI") : "Pendente", "carregue a base SINAPI para ver o valor"]];
+try { Y = U.doModelo({ instalacoes: { trechos: [], pecas: [] }, familias: [{ id: "ficha", famId: Q.id, tipoId: R, x: 0, y: 0, z: 0, inst: {} }] }, function (_, $, aa) { return V.avaliar(Q, $, aa || {}); }, W, {}).porComposicao; } catch (_) { Y = []; }
+Y.forEach(function (_) {
+var $ = W.obter ? W.obter(_.codigo) : null, aa = /^PROP-/.test(d(_.codigo)), ba = _.status === "ok" && !(!aa && $ && $._semPrecoUF);
+if (!ba) { X.push(["No orçamento", "Pendente", f(_.avisos)[0] || "sem composição com preço para esta peça: cotar"]); Z = NaN; return; }
+Z += _.custo.total;
+X.push(["No orçamento", aa ? "Composição própria da RA, não é SINAPI" : /^\d+$/.test(_.codigo) ? "SINAPI " + _.codigo : d(_.codigo), aa ? _.codigo : d(_.descricao)]);
+if (aa && $) { X.push(["Fonte do preço", $.fontePreco, $.referencia || ""]); if ($.estimativa) X.push(["Preço estimado", "Precisa de cotação", $.estimativa]); else if ($.provisorio) X.push(["Preço a conferir", $.provisorio, ""]); }
+N(_.codigo, W).forEach(function (ca) { X.push(["Já incluído: " + ca.papel, J(ca.quantidade) + " " + ca.unidade.toLowerCase() + " por " + (/^un$/i.test(d(_.unidade)) ? "peça" : d(_.unidade).toLowerCase()), ca.descricao]); });
+});
+if (!Y.length) X.push(["No orçamento", "Não gera linha", "a peça está marcada como ambientação"]);
+else if (Z === Z) X.push(["Custo direto desta peça", i(Z), "material e mão de obra pela base carregada, sem BDI"]);
+return X;
+}
+function L(Q) {
+var R = I(Q.id, Q), S = [];
+S.push(R.anos ? [R.minimoNorma ? "Vida útil de projeto, mínimo da norma" : "Vida útil", J(R.anos) + " anos", R.fonte + (R.nota ? ". " + R.nota.charAt(0).toUpperCase() + R.nota.slice(1) : "")] : ["Vida útil", "Pendente", R.nota || "sem fonte"]);
+f(R.tarefas).forEach(function (T) { var U = T.cadaMeses || T.cadaDias; S.push([T.tarefa, "a cada " + U + (T.cadaMeses ? (U === 1 ? " mês" : " meses") : U === 1 ? " dia" : " dias"), T.fonte]); });
+if (!f(R.tarefas).length) S.push(["Manutenção", "Pendente", "sem prazo publicado pela norma nem pelo fabricante"]);
+return S;
+}
+function M(Q, R, S) { return Q && Q.id ? [{ nome: "Custo no orçamento", linhas: K(Q, R, S) }, { nome: "Vida útil e manutenção", linhas: L(Q) }] : []; }
+function N(Q, R) {
+var S = R && R.obter ? R.obter(Q) : null;
+return f(S && S.insumos).filter(function (T) { return n[T.codigo]; }).map(function (T) { return { papel: n[T.codigo], codigo: T.codigo, descricao: T.descricao, unidade: T.unidade, quantidade: e(T.coeficiente), custo: Math.round(e(T.coeficiente) * e(T.custoUnitario) * 1e4) / 1e4, incluso: true }; });
+}
+function O(Q, R) {
+var S = {}, T = [];
+f(Q).forEach(function (U) { if (!U || !(e(U.quantidade) > 0) || (U.status && U.status !== "ok")) return; N(U.codigo, R).forEach(function (V) {
+var W = S[V.codigo]; if (!W) { W = S[V.codigo] = { papel: V.papel, codigo: V.codigo, descricao: V.descricao, unidade: V.unidade, quantidade: 0, custo: 0, jaIncluso: true }; T.push(W); }
+W.quantidade = h(W.quantidade + V.quantidade * e(U.quantidade)); W.custo = Math.round((W.custo + V.custo * e(U.quantidade)) * 1e4) / 1e4;
+}); });
+return T;
+}
+var P = { linha: t, daFerragem: E, equivale: u, compor: F, obter: H, vida: I, ficha: M, precoDe: w, consumiveis: N, listaConsumiveis: O, codigos: function () { return Object.keys(r()); }, temFamilia: function (Q) { return !!c().familias[d(Q)]; }, LUVA: k, ANEL: l, CONSUMIVEL: n };
+a.FamiliaCusto = P;
+if (typeof module !== "undefined" && module.exports) module.exports = P;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/familiapadrao.js ==== */
@@ -128449,9 +129275,9 @@ var e = {
 "Pado FDE-101 (senha e digital)": { fam: "ra-fer-eletronica-pado-fde101", ele: 1, com: "ra-fer-macaneta-451", sobe: 0.25 }
 };
 var f = [b].concat(Object.keys(e));
-function g(u, v) { if (a[u]) return a[u]; if (typeof require === "function") { try { return require(v); } catch (w) { return null; } } return null; }
-function h(u) { return u === true || u === 1 || u === "1" || /^(sim|true)$/i.test(String(u)); }
-function i(u) { return Math.round(u * 1e5) / 1e5; }
+function g(v, w) { if (a[v]) return a[v]; if (typeof require === "function") { try { return require(w); } catch (x) { return null; } } return null; }
+function h(v) { return v === true || v === 1 || v === "1" || /^(sim|true)$/i.test(String(v)); }
+function i(v) { return Math.round(v * 1e5) / 1e5; }
 function j() {
 return [
 { nome: "Ferragem", tipoDado: "texto", escopo: "instancia", valor: b, opcoes: f.slice(), grupo: "Ferragem", descricao: "Maçaneta ou fechadura eletrônica desta porta" },
@@ -128463,98 +129289,108 @@ return [
 ];
 }
 var k = {}, l = 0;
-function m(u, v, w) {
-var x = g("Familia", "./familia.js"), y = g("FamiliasFerragem", "./familiasferragem.js"), z = y && y.obter(u); if (!x || !z) return null;
-var A = x.avaliar(z, v || z.tipos[0].id, w); return A && A.ok !== false && A.solidos && A.solidos.length ? A : null;
+function m(v, w, x) {
+var y = g("Familia", "./familia.js"), z = g("FamiliasFerragem", "./familiasferragem.js"), A = z && z.obter(v); if (!y || !A) return null;
+var B = y.avaliar(A, w || A.tipos[0].id, x); return B && B.ok !== false && B.solidos && B.solidos.length ? B : null;
 }
-function n(u, v, w, x) {
-var y = {}, z = [];
-u.forEach(function (A) {
-if (A.forma !== "malha" || !A.f || !A.f.length) return;
-var B = x(A), C = /^metal cromado( acetinado)?$/i.test(A.material) ? "Inox acetinado" : A.material; if (!B) return; var D = B.id + "|" + C;
-if (!y[D]) { y[D] = { id: B.id + "_" + z.length, nome: B.nome, parte: B.parte, material: C, niv: [{ v: [], f: [] }, { v: [], f: [] }, { v: [], f: [] }] }; z.push(D); }
-[A, (A.lod || [])[0], (A.lod || [])[1]].forEach(function (E, F) {
-if (!E || !E.v) E = F === 2 && (A.lod || [])[0] && A.lod[0].v ? A.lod[0] : A;
-var G = y[D].niv[F], H = G.v.length / 3, I, J = E.v, K = E.f;
-for (I = 0; I < J.length; I += 3) { var L = v(J[I] + (A.x || 0), J[I + 1] + (A.y || 0), J[I + 2] + (A.z || 0)); G.v.push(i(L[0]), i(L[1]), i(L[2])); }
-for (I = 0; I < K.length; I += 3) { if (w) G.f.push(H + K[I], H + K[I + 2], H + K[I + 1]); else G.f.push(H + K[I], H + K[I + 1], H + K[I + 2]); }
+function n(v, w, x, y) {
+var z = {}, A = [];
+v.forEach(function (B) {
+if (B.forma !== "malha" || !B.f || !B.f.length) return;
+var C = y(B), D = /^metal cromado( acetinado)?$/i.test(B.material) ? "Inox acetinado" : B.material; if (!C) return; var E = C.id + "|" + D;
+if (!z[E]) { z[E] = { id: C.id + "_" + A.length, nome: C.nome, parte: C.parte, material: D, niv: [{ v: [], f: [] }, { v: [], f: [] }, { v: [], f: [] }] }; A.push(E); }
+[B, (B.lod || [])[0], (B.lod || [])[1]].forEach(function (F, G) {
+if (!F || !F.v) F = G === 2 && (B.lod || [])[0] && B.lod[0].v ? B.lod[0] : B;
+var H = z[E].niv[G], I = H.v.length / 3, J, K = F.v, L = F.f;
+for (J = 0; J < K.length; J += 3) { var M = w(K[J] + (B.x || 0), K[J + 1] + (B.y || 0), K[J + 2] + (B.z || 0)); H.v.push(i(M[0]), i(M[1]), i(M[2])); }
+for (J = 0; J < L.length; J += 3) { if (x) H.f.push(I + L[J], I + L[J + 2], I + L[J + 1]); else H.f.push(I + L[J], I + L[J + 1], I + L[J + 2]); }
 });
 });
-return z.map(function (A) {
-var B = y[A], C = { id: B.id, nome: B.nome, forma: "malha", origemForma: "receita", suave: true, x: 0, y: 0, z: 0, v: B.niv[0].v, f: B.niv[0].f, material: B.material, cor: "", ferragem: true, lod: [B.niv[1], B.niv[2]] };
-if (B.parte) C.parte = B.parte; return C;
+return A.map(function (B) {
+var C = z[B], D = { id: C.id, nome: C.nome, forma: "malha", origemForma: "receita", suave: true, x: 0, y: 0, z: 0, v: C.niv[0].v, f: C.niv[0].f, material: C.material, cor: "", ferragem: true, lod: [C.niv[1], C.niv[2]] };
+if (C.parte) D.parte = C.parte; return D;
 });
 }
-function o(u, v) { if (k[u]) return k[u]; if (l > 120) { k = {}; l = 0; } l++; return (k[u] = v()); }
-function p(u) {
-var v = JSON.stringify(u), w = o(v, function () {
-var x = /eletronica/.test(u.id), y = u.lado * u.fora, z = { Altura_instalacao: u.y, Espessura_porta: u.esp };
-if (x) { z.Lado = y; z.Aceso = !!u.aceso; } else z.Acabamento_material = u.acab;
-var A = m(u.id, u.tipo, z); if (!A) return [];
-var B = +A.valores.Backset || 0.055, C = x ? 1 : y, D = u.fora * C, E = u.fora;
-return n(A.solidos, function (F, G, H) { return [D * F - u.lado * B, G, E * H]; }, D * E < 0, function (F) {
-if (/^(caixa|tub|pivo)$/.test(F.id)) return null;
-if (u.passiva && /^(cilindro|plug|sulco|chave|trinco|lingueta|testa|pt|contratesta|tq|fe|ros_c)/.test(F.id)) return null;
-if (F.id === "contratesta") return { id: "fk_b", nome: "Contratesta", parte: "" };
-return /^(al[ab]|alav|col)/.test(F.id) ? { id: u.pre + "ma", nome: "Maçaneta", parte: u.parte } : { id: u.pre + "fk", nome: x ? "Fechadura eletrônica" : "Fechadura", parte: u.parte };
+function o(v, w) { if (k[v]) return k[v]; if (l > 120) { k = {}; l = 0; } l++; return (k[v] = w()); }
+function p(v) {
+var w = JSON.stringify(v), x = o(w, function () {
+var y = /eletronica/.test(v.id), z = v.lado * v.fora, A = { Altura_instalacao: v.y, Espessura_porta: v.esp };
+if (y) { A.Lado = z; A.Aceso = !!v.aceso; } else A.Acabamento_material = v.acab;
+var B = m(v.id, v.tipo, A); if (!B) return [];
+var C = +B.valores.Backset || 0.055, D = y ? 1 : z, E = v.fora * D, F = v.fora;
+return n(B.solidos, function (G, H, I) { return [E * G - v.lado * C, H, F * I]; }, E * F < 0, function (G) {
+if (/^(caixa|tub|pivo)$/.test(G.id)) return null;
+if (v.passiva && /^(cilindro|plug|sulco|chave|trinco|lingueta|testa|pt|contratesta|tq|fe|ros_c)/.test(G.id)) return null;
+if (G.id === "contratesta") return { id: "fk_b", nome: "Contratesta", parte: "" };
+return /^(al[ab]|alav|col)/.test(G.id) ? { id: v.pre + "ma", nome: "Maçaneta", parte: v.parte } : { id: v.pre + "fk", nome: y ? "Fechadura eletrônica" : "Fechadura", parte: v.parte };
 });
 });
-return w.map(function (x) { var y = {}, z; for (z in x) y[z] = x[z]; y.id = x.id.indexOf(u.pre + "ma") === 0 ? "ma" + x.id : x.id; y.x = u.x; y.z = u.zc; return y; });
+return x.map(function (y) { var z = {}, A; for (A in y) z[A] = y[A]; z.id = y.id.indexOf(v.pre + "ma") === 0 ? "ma" + y.id : y.id; z.x = v.x; z.z = v.zc; return z; });
 }
-function q(u, v, w, x, y) {
-var z = o("dob|" + w + "|" + u.s + "|" + u.m1, function () {
-var A = m("ra-fer-dobradica", "1500-35x3", { Altura_instalacao: 0, Acabamento_material: w, Aberto: false, Com_parafusos: true }); if (!A) return [];
-function B(F) { return function (G, H, I) { if (F) { G = -G; I = -I; } return [-u.m1 * I, H, -u.s * G]; }; }
-var C = u.s * u.m1 > 0, D = /^(fen_|esc_|marca|anel|bola)/;
-function E(F) { return n(A.solidos.filter(function (G) { return !D.test(G.id) && (A.partesMoveis[0].solidos.indexOf(G.id) >= 0) === (F === "b"); }), B(F === "b"), C, function () { return { id: "dob" + F, nome: "Dobradiça", parte: F === "b" ? "P" : "" }; }); }
-return E("a").concat(E("b"));
+function q(v, w, x, y, z) {
+var A = o("dob|" + x + "|" + v.s + "|" + v.m1, function () {
+var B = m("ra-fer-dobradica", "1500-35x3", { Altura_instalacao: 0, Acabamento_material: x, Aberto: false, Com_parafusos: true }); if (!B) return [];
+function C(G) { return function (H, I, J) { if (G) { H = -H; J = -J; } return [-v.m1 * J, I, -v.s * H]; }; }
+var D = v.s * v.m1 > 0, E = /^(fen_|esc_|marca|anel|bola)/;
+function F(G) { return n(B.solidos.filter(function (H) { return !E.test(H.id) && (B.partesMoveis[0].solidos.indexOf(H.id) >= 0) === (G === "b"); }), C(G === "b"), D, function () { return { id: "dob" + G, nome: "Dobradiça", parte: G === "b" ? "P" : "" }; }); }
+return F("a").concat(F("b"));
 });
-return z.map(function (A) { var B = {}, C; for (C in A) B[C] = A[C]; B.id = "fd" + y + A.id; if (A.parte) B.parte = x; else delete B.parte; B.x = u.x; B.y = v; B.z = u.z; return B; });
+return A.map(function (B) { var C = {}, D; for (D in B) C[D] = B[D]; C.id = "fd" + z + B.id; if (B.parte) C.parte = y; else delete C.parte; C.x = v.x; C.y = w; C.z = v.z; return C; });
 }
-function r(u, v, w, x, y) {
-var z = 1e9, A = -1e9; y.forEach(function (C) { if (C.parte !== x || !/^f/.test(C.id)) return; for (var D = 1; D < C.v.length; D += 3) { z = Math.min(z, C.v[D]); A = Math.max(A, C.v[D]); } }); if (!(A > 1)) return [];
-var B = o("fecho|" + w + "|" + v, function () {
-var C = m("ra-fer-fecho-400", "20", { Altura_instalacao: 0, Acabamento_material: w }); if (!C) return [];
-function D(E) { return n(C.solidos.filter(function (F) { return !/^(calha_f|marca|haste|guia)/.test(F.id); }), function (F, G, H) { return [v * (H + 0.0004), E * G, -v * E * F]; }, false, function () { return { id: E > 0 ? "fcb" : "fct", nome: "Fecho da folha fixa", parte: "P" }; }); }
-return D(1).concat(D(-1));
+function r(v, w, x, y, z) {
+var A = 1e9, B = -1e9; z.forEach(function (D) { if (D.parte !== y || !/^f/.test(D.id)) return; for (var E = 1; E < D.v.length; E += 3) { A = Math.min(A, D.v[E]); B = Math.max(B, D.v[E]); } }); if (!(B > 1)) return [];
+var C = o("fecho|" + x + "|" + w, function () {
+var D = m("ra-fer-fecho-400", "20", { Altura_instalacao: 0, Acabamento_material: x }); if (!D) return [];
+function E(F) { return n(D.solidos.filter(function (G) { return !/^(calha_f|marca|haste|guia)/.test(G.id); }), function (G, H, I) { return [w * (I + 0.0004), F * H, -w * F * G]; }, false, function () { return { id: F > 0 ? "fcb" : "fct", nome: "Fecho da folha fixa", parte: "P" }; }); }
+return E(1).concat(E(-1));
 });
-return B.map(function (C) { var D = {}, E; for (E in C) D[E] = C[E]; D.parte = x; D.x = u.borda; D.y = /^fcb/.test(C.id) ? i(z + 0.1) : i(A - 0.1); D.z = (u.zA + u.zB) / 2; return D; });
+return C.map(function (D) { var E = {}, F; for (F in D) E[F] = D[F]; E.parte = y; E.x = v.borda; E.y = /^fcb/.test(D.id) ? i(A + 0.1) : i(B - 0.1); E.z = (v.zA + v.zB) / 2; return E; });
 }
-function s(u, v) {
-var w = (v && v.valores) || {}, x = e[String(w.Ferragem || "")], y = h(w.Olho_magico); if (!x && !y) return u;
-var z = String(w.Acabamento_ferragem || "Metal cromado").toLowerCase(), A = [], B = [], C = [], D = (v.partesMoveis || []);
-u.forEach(function (P) { if (x && P.pega) { B.push(P); return; } if (x && P.dobras) { C = C.concat(P.dobras); return; } A.push(P); });
-if (x && !B.length) return u;
-var E = Math.max(0, c.indexOf(String(w.Uso_fechadura || c[0]))), F = h(w.Teclado_outro_lado) ? -1 : 1, G = 1;
-B.forEach(function (P, Q) {
-var R = P.pega, S = Math.abs(R.zA - R.zB), T = (R.zB > R.zA ? 1 : -1) * F; G = T;
-var U = B.length > 1 && Q === 0, V = -R.dir, W = { x: R.borda, lado: V, fora: T, zc: (R.zA + R.zB) / 2, esp: S, y: R.y, acab: z, aceso: w.Teclado_aceso == null || h(w.Teclado_aceso), parte: P.parte, pre: "k" + Q, passiva: U };
-function X(_, $, aa, ba) { var ca = {}, da; for (da in W) ca[da] = W[da]; ca.id = _; ca.tipo = $; ca.y = i(aa); ca.pre = ba; var ea = p(ca); A = A.concat(ea); return ea.length; }
-var Y, Z = x.tipo || (x.uso ? d[E] : "");
-if (!x.ele) Y = X(x.fam, Z, R.y, W.pre);
-else if (U) Y = X(x.com || "ra-fer-macaneta-451", "int", R.y, W.pre);
-else { Y = X(x.fam, "", R.y + (x.sobe || 0), W.pre); if (Y && x.com) X(x.com, "int", R.y, W.pre + "m"); }
-if (Y && U) A = A.concat(r(R, V, z, P.parte, u));
-if (!Y) A.push(P);
+function s(v, w) {
+var x = (w && w.valores) || {}, y = e[String(x.Ferragem || "")], z = h(x.Olho_magico); if (!y && !z) return v;
+var A = String(x.Acabamento_ferragem || "Metal cromado").toLowerCase(), B = [], C = [], D = [], E = (w.partesMoveis || []);
+v.forEach(function (Q) { if (y && Q.pega) { C.push(Q); return; } if (y && Q.dobras) { D = D.concat(Q.dobras); return; } B.push(Q); });
+if (y && !C.length) return v;
+var F = Math.max(0, c.indexOf(String(x.Uso_fechadura || c[0]))), G = h(x.Teclado_outro_lado) ? -1 : 1, H = 1;
+C.forEach(function (Q, R) {
+var S = Q.pega, T = Math.abs(S.zA - S.zB), U = (S.zB > S.zA ? 1 : -1) * G; H = U;
+var V = C.length > 1 && R === 0, W = -S.dir, X = { x: S.borda, lado: W, fora: U, zc: (S.zA + S.zB) / 2, esp: T, y: S.y, acab: A, aceso: x.Teclado_aceso == null || h(x.Teclado_aceso), parte: Q.parte, pre: "k" + R, passiva: V };
+function Y($, aa, ba, ca) { var da = {}, ea; for (ea in X) da[ea] = X[ea]; da.id = $; da.tipo = aa; da.y = i(ba); da.pre = ca; var fa = p(da); B = B.concat(fa); return fa.length; }
+var Z, _ = y.tipo || (y.uso ? d[F] : "");
+if (!y.ele) Z = Y(y.fam, _, S.y, X.pre);
+else if (V) Z = Y(y.com || "ra-fer-macaneta-451", "int", S.y, X.pre);
+else { Z = Y(y.fam, "", S.y + (y.sobe || 0), X.pre); if (Z && y.com) Y(y.com, "int", S.y, X.pre + "m"); }
+if (Z && V) B = B.concat(r(S, W, A, Q.parte, v));
+if (!Z) B.push(Q);
 });
-C.forEach(function (P, Q) {
-var R = "", S = 1e9; D.forEach(function (T) { if (!T.eixoPonto) return; var U = Math.abs(T.eixoPonto[0] - P.x) + Math.abs(T.eixoPonto[2] - P.z); if (U < S) { S = U; R = T.id; } });
-P.ys.forEach(function (T, U) { A = A.concat(q(P, T, z, R, Q + "" + U)); });
+D.forEach(function (Q, R) {
+var S = "", T = 1e9; E.forEach(function (U) { if (!U.eixoPonto) return; var V = Math.abs(U.eixoPonto[0] - Q.x) + Math.abs(U.eixoPonto[2] - Q.z); if (V < T) { T = V; S = U.id; } });
+Q.ys.forEach(function (U, V) { B = B.concat(q(Q, U, A, S, R + "" + V)); });
 });
+if (z) {
+var I = v.filter(function (Q) { return /^(fo|fe|fd)$/.test(Q.id) && Q.parte; }).pop();
+if (I) {
+var J = 1e9, K = -1e9, L = 1e9, M = -1e9, N; for (N = 0; N < I.v.length; N += 3) { J = Math.min(J, I.v[N]); K = Math.max(K, I.v[N]); L = Math.min(L, I.v[N + 2]); M = Math.max(M, I.v[N + 2]); }
+if (!C.length) { var O = v.filter(function (Q) { return Q.pega; })[0]; if (O) H = (O.pega.zB > O.pega.zA ? 1 : -1) * G; }
+var P = m("ra-fer-olho-magico", "3555", { Altura_instalacao: 1.5, Espessura_porta: i(M - L), Acabamento_material: A });
+if (P) B = B.concat(n(P.solidos, function (Q, R, S) { return [H * Q + (J + K) / 2, R, H * S + (L + M) / 2]; }, false, function () { return { id: "olho", nome: "Olho mágico", parte: I.parte }; }));
+}
+}
+return B;
+}
+function t(v, w) {
+var x = w || {}, y = e[String(x.Ferragem || "")], z = [], A = Math.max(0, c.indexOf(String(x.Uso_fechadura || c[0])));
 if (y) {
-var H = u.filter(function (P) { return /^(fo|fe|fd)$/.test(P.id) && P.parte; }).pop();
-if (H) {
-var I = 1e9, J = -1e9, K = 1e9, L = -1e9, M; for (M = 0; M < H.v.length; M += 3) { I = Math.min(I, H.v[M]); J = Math.max(J, H.v[M]); K = Math.min(K, H.v[M + 2]); L = Math.max(L, H.v[M + 2]); }
-if (!B.length) { var N = u.filter(function (P) { return P.pega; })[0]; if (N) G = (N.pega.zB > N.pega.zA ? 1 : -1) * F; }
-var O = m("ra-fer-olho-magico", "3555", { Altura_instalacao: 1.5, Espessura_porta: i(L - K), Acabamento_material: z });
-if (O) A = A.concat(n(O.solidos, function (P, Q, R) { return [G * P + (I + J) / 2, Q, G * R + (K + L) / 2]; }, false, function () { return { id: "olho", nome: "Olho mágico", parte: H.parte }; }));
+if (y.com) { z.push({ fam: y.com, tipo: "int", qtd: 1, troca: true }); z.push({ fam: y.fam, tipo: "padrao", qtd: 1 }); }
+else z.push({ fam: y.fam, tipo: y.ele ? "padrao" : y.tipo || d[A], qtd: 1, troca: true });
+if (/-2f$/.test(String(v))) z.push({ fam: "ra-fer-fecho-400", tipo: "20", qtd: 2 });
 }
+if (h(x.Olho_magico)) z.push({ fam: "ra-fer-olho-magico", tipo: "3555", qtd: 1 });
+return z;
 }
-return A;
-}
-var t = { SIMPLES: b, OPCOES: f, USOS: c, MODELOS: e, parametros: j, trocar: s };
-a.FerragemPorta = t;
-if (typeof module !== "undefined" && module.exports) module.exports = t;
+var u = { SIMPLES: b, itens: t, OPCOES: f, USOS: c, MODELOS: e, parametros: j, trocar: s };
+a.FerragemPorta = u;
+if (typeof module !== "undefined" && module.exports) module.exports = u;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/guardacorpo.js ==== */
@@ -145768,7 +146604,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = u;
 /* ==== js/propriasra.js ==== */
 try {
 (function (a) { var b = [{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":699.39,"custoMO":0,"custoMAT":699.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco Diamante 18mm 2 faces Duratex, a vista R$ 699,39 (indisponivel em 20/10/2026) https://www.madeiramadeira.com.br/mdf-branco-diamante-18mm-1850-x-2750mm-2-faces-duratex-394067604.html | outras: Fibraplac R$ 454,33 (MadeiraMadeira); SINAPI MG 06/2026 34665 R$ 65,69/m2 = R$ 334,19/chapa"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","custoUnitario":669.39,"custoMO":0,"custoMAT":669.39,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Freijo Puro 18mm 2 faces Duratex, a vista R$ 669,39 https://www.madeiramadeira.com.br/mdf-freijo-puro-18mm-1850-x-2750mm-2-faces-duratex-290198842.html | outras: Cumaru Raiz 564,08; Amendoeira 550,28; Carvalho Poro 526,30; Amendola Rustica 521,06; Linho Couro 463,36"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","custoUnitario":351.86,"custoMO":0,"custoMAT":351.86,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Mdf Branco 6mm 2 faces Fibraplac, a vista R$ 351,86 (indisponivel; ficha com espessura inconsistente) https://www.madeiramadeira.com.br/mdf-branco-6mm-1850-x-2750mm-2-faces-chapa-fibraplac-664952399.html | outra: SINAPI MG 06/2026 34669 R$ 36,38/m2 = R$ 185,08/chapa"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","custoUnitario":1.568,"custoMO":0,"custoMAT":1.568,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Pvc Branco Tx 22mm x 20m, a vista R$ 31,36 / 20 m = R$ 1,568/m https://www.madeiramadeira.com.br/fita-de-borda-pvc-branco-tx-22mm-x-20m-769858831.html"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","custoUnitario":4.5685,"custoMO":0,"custoMAT":4.5685,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Fita de Borda Rehau Carvalho Indiano 22mm 20 m, a vista R$ 91,37 / 20 m = R$ 4,5685/m (indisponivel) https://www.madeiramadeira.com.br/fita-de-borda-rehau-carvalho-indiano-22mm-com-20mt-621607759.html | outras: Oasis Proadec 84,20; Carvalho Dian 54,80; Carvalho Berlin 54,65; Carvalho Hanover 48,40; Brise 36,16 (20 m)"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","custoUnitario":4.09,"custoMO":0,"custoMAT":4.09,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Dobradica Ms Slow Reta Calco Fixo TN - FGVTN, R$ 4,09 (indisponivel) https://www.gmad.com.br/produto/dobradica-ms-slow-reta-calco-fixo-tn-fgvtn-151890 | outra: HD Ferragens kit 10 R$ 30,94 = 3,09/un (MadeiraMadeira)"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","custoUnitario":38.9,"custoMO":0,"custoMAT":38.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Corredica Telescopica Trilho Amortecedor Gaveta Armario 45cm, R$ 38,90 o par https://www.madeiramadeira.com.br/corredica-telescopica-trilho-amortecedor-gaveta-armario-45cm-565122337.html | outra: Metalnox kit 2 pares R$ 54,90 = 27,45/par"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","custoUnitario":5.9,"custoMO":0,"custoMAT":5.9,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Pe Plastico Regulavel 192mm Branco, R$ 5,90 (indisponivel) https://www.gmad.com.br/produto/pe-plastico-regulavel-192mm-branco-150730"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","custoUnitario":53.12,"custoMO":0,"custoMAT":53.12,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Tubo Cabideiro Canaletado Aluminio Oblongo 3 m, R$ 159,36 / 3 m = R$ 53,12/m (indisponivel) https://www.madeiramadeira.com.br/tubo-cabideiro-canaletado-aluminio-oblongo-3-mts-4651448.html | outras: Renna inox 3 m R$ 48,20; GMAD cromado 3 m R$ 31,36"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","custoUnitario":6.36,"custoMO":0,"custoMAT":6.36,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: MadeiraMadeira, Suporte Lateral Cabideiro Tubo Oblongo 10 pecas, R$ 63,60 / 10 = R$ 6,36/un (indisponivel) https://www.madeiramadeira.com.br/suporte-lateral-cabideiro-guarda-roupa-tubo-oblongo-10-pecas-3431368.html"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","custoUnitario":215.3,"custoMO":0,"custoMAT":215.3,"custoEQ":0,"tipoItem":"insumo","origem":"PROPRIA","categoria":"MAT","criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - preco publico lido 20/10/2026: GMAD, Puxador Cardif 420mm Aluminio Anodizado Fosco - Zen, R$ 215,30 https://www.gmad.com.br/produto/puxador-cardif-420mm-aluminio-anodizado-fosco-zen-150975"},{"codigo":"PROP-MOB-9001","descricao":"ARMARIO PLANEJADO BALCAO BASE (COZINHA/BANHEIRO/AREA) EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1223.05,"custoMO":308.04,"custoMAT":915.01,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.8745,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo 1.59200 m2 + frente 0.52210 m2 = 2.11410 m2 de pecas / (5,0875 m2 x 0,90) = 0.4617 chapa por modulo / 0.5280 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente x 1,15 (perda provisoria RA) / 0.5280 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9002","descricao":"ARMARIO PLANEJADO BALCAO BASE EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, PES REGULAVEIS, SEM TAMPO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1258.43,"custoMO":308.04,"custoMAT":950.39,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.6586,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"balcao base 60 x 88 x 52 cm (L x A x P, Kappesberg G742), 1 porta, 1 prateleira, travessas superiores, fundo 6 mm, sem tampo | corpo (caixa) 1.59200 m2 / (5,0875 x 0,90) = 0.3477 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.216,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.52210 m2 / (5,0875 x 0,90) = 0.1140 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":13.9307,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"6.396 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.5280 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.52800 m2 / (5,0875 x 0,90) = 0.1153 chapa / 0.5280 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":3.7879,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.5280 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":1.894,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.5280 m2"},{"codigo":"PROP-9308","descricao":"PE PLASTICO REGULAVEL PARA MOVEL (BASE DE ARMARIO)","unidade":"un","coeficiente":7.5758,"custoUnitario":5.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"4 pes regulaveis / 0.5280 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":37.8788,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"20 parafusos 4,8x40 (base 6, travessas 8, prateleira 6) / 0.5280 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":68.1819,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"36 parafusos 3,5x25 (fundo 20 a cada 15 cm, dobradicas 8, pes 8) / 0.5280 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9003","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1168.5,"custoMO":308.04,"custoMAT":860.46,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7989,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo 1.12148 m2 + frente 0.41482 m2 = 1.53630 m2 de pecas / (5,0875 m2 x 0,90) = 0.3355 chapa por modulo / 0.4200 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente x 1,15 (perda provisoria RA) / 0.4200 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9004","descricao":"ARMARIO PLANEJADO AEREO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM, DOBRADICA COM AMORTECEDOR, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1208.73,"custoMO":308.04,"custoMAT":900.69,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5832,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"aereo 60 x 70 x 37 cm (Kappesberg, aereo h 70 e prof. 37), 1 porta, 1 prateleira, fundo 6 mm | corpo (caixa) 1.12148 m2 / (5,0875 x 0,90) = 0.2449 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2158,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 0.41482 m2 / (5,0875 x 0,90) = 0.0906 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":15.5415,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"5.676 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 0.4200 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 0.42000 m2 / (5,0875 x 0,90) = 0.0917 chapa / 0.4200 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 0.4200 m2"},{"codigo":"43600","descricao":"PUXADOR TIPO ALCA, EM ZAMAC CROMADO, COM COMPRIMENTO DE APROX 150 MM, COM ROSETA PARA PORTAS DE MADEIRAS, INCLUINDO PARAFUSOS","unidade":"un","coeficiente":2.381,"custoUnitario":62.16,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 puxador(es) no modulo / 0.4200 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":9.5239,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (fixacao na parede) / 0.4200 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":42.8572,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"18 parafusos 4,8x40 / 0.4200 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":61.9048,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"26 parafusos 3,5x25 (fundo 18, dobradicas 8) / 0.4200 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9005","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM BRANCO, PORTAS DE ABRIR BRANCAS, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1235.18,"custoMO":308.04,"custoMAT":927.14,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7504,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo 5.86904 m2 + frente 2.37683 m2 = 8.24587 m2 de pecas / (5,0875 m2 x 0,90) = 1.8009 chapa por modulo / 2.4000 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente x 1,15 (perda provisoria RA) / 2.4000 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9006","descricao":"GUARDA-ROUPA PLANEJADO EM MDF 18 MM, CAIXA BRANCA E PORTAS DE ABRIR AMADEIRADAS/COR, GAVETAS INTERNAS COM CORREDICA, CABIDEIRO, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1266.91,"custoMO":308.04,"custoMAT":958.87,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5341,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"roupeiro 100 x 240 x 58 cm (largura max. de modulo 100 cm Italinea; prof. 58 Kappesberg), 2 portas de abrir, maleiro + 1 prateleira, 2 gavetas internas, cabideiro, rodape | corpo (caixa) 5.86904 m2 / (5,0875 x 0,90) = 1.2818 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2163,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 2.37683 m2 / (5,0875 x 0,90) = 0.5191 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":12.7401,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"26.588 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 2.4000 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2922,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 3.21000 m2 / (5,0875 x 0,90) = 0.7011 chapa / 2.4000 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.1667,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"10 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 2.4000 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":0.8334,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 2.4000 m2"},{"codigo":"PROP-9307","descricao":"CORREDICA TELESCOPICA 45 CM COM AMORTECEDOR (PAR)","unidade":"par","coeficiente":0.8334,"custoUnitario":38.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 pares de corredica (2 gavetas internas) / 2.4000 m2 de frente"},{"codigo":"PROP-9309","descricao":"TUBO CABIDEIRO OBLONGO PARA GUARDA-ROUPA","unidade":"m","coeficiente":0.4017,"custoUnitario":53.12,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"0,964 m de tubo cabideiro / 2.4000 m2 de frente"},{"codigo":"PROP-9310","descricao":"SUPORTE LATERAL PARA TUBO CABIDEIRO OBLONGO","unidade":"un","coeficiente":0.8334,"custoUnitario":6.36,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 suportes de tubo / 2.4000 m2 de frente"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":1.6667,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 2.4000 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":21.6667,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"52 parafusos 4,8x40 (base/topo 16, prateleiras 16, rodape 4, gavetas 16) / 2.4000 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":62.5,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"150 parafusos 3,5x25 (fundo 46, fundos de gaveta 36, dobradicas 40, corredicas 24, suportes 4) / 2.4000 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9007","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM BRANCO, FRENTE BRANCA, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1236.08,"custoMO":308.04,"custoMAT":928.04,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.7637,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo 4.20912 m2 + frente 1.66483 m2 = 5.87395 m2 de pecas / (5,0875 m2 x 0,90) = 1.2829 chapa por modulo / 1.6800 m2 de frente"},{"codigo":"PROP-9304","descricao":"FITA DE BORDA PVC BRANCO TX, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":1.568,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente x 1,15 (perda provisoria RA) / 1.6800 m2 de frente"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9008","descricao":"ARMARIO PLANEJADO TORRE/PANELEIRO/DESPENSA ALTO EM MDF 18 MM, CAIXA BRANCA E FRENTE AMADEIRADA/COR, FUNDO 6 MM - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de FRENTE (largura x altura do modulo), fornecimento e instalacao. Modulo tipico: torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm. Chapa: aproveitamento 90 % (plano de corte Arauco, Guia do Marceneiro p.53). MO: SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273. Precos de material lidos em 20/10/2026 (maior entre fontes abertas); MO SINAPI MG 06/2026 nao desonerada. Pendencias em DUVIDAS-INTERNAS.md.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":1263.16,"custoMO":308.04,"custoMAT":955.12,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9301","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.5472,"custoUnitario":699.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"torre/paneleiro 70 x 240 x 52 cm (Kappesberg G749/G751), 2 portas sobrepostas, 3 prateleiras, rodape, fundo 6 mm | corpo (caixa) 4.20912 m2 / (5,0875 x 0,90) = 0.9193 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2165,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"frentes (portas) 1.66483 m2 / (5,0875 x 0,90) = 0.3636 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":11.1934,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"16.352 m de borda aparente (adotada toda na cor da frente, a favor da seguranca) x 1,15 / 1.6800 m2"},{"codigo":"PROP-9303","descricao":"CHAPA DE MDF BRANCO 2 FACES (BP), E = 6 MM, 2750 X 1850 MM - CHAPA INTEIRA (FUNDO)","unidade":"un","coeficiente":0.2185,"custoUnitario":351.86,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"fundo 6 mm 1.68000 m2 / (5,0875 x 0,90) = 0.3669 chapa / 1.6800 m2 de frente"},{"codigo":"PROP-9306","descricao":"DOBRADICA CANECO 35 MM RETA COM AMORTECEDOR (FECHAMENTO SUAVE), COM CALCO","unidade":"un","coeficiente":4.762,"custoUnitario":4.09,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"8 dobradicas no modulo (4 por m2 de porta, SEINFRA-CE C1960, minimo 2 por porta) / 1.6800 m2"},{"codigo":"PROP-9311","descricao":"PUXADOR DE ALUMINIO ANODIZADO, COMPRIMENTO 420 MM (PORTA ALTA)","unidade":"un","coeficiente":1.1905,"custoUnitario":215.3,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"2 puxador(es) no modulo / 1.6800 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.381,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"4 buchas S10 com parafuso (travamento na parede) / 1.6800 m2 de frente"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":26.1905,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"44 parafusos 4,8x40 / 1.6800 m2 de frente"},{"codigo":"11055","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 3,5 X 25 MM (1\")","unidade":"un","coeficiente":44.0477,"custoUnitario":0.09,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"74 parafusos 3,5x25 (fundo 42, dobradicas 32) / 1.6800 m2 de frente"},{"codigo":"44396","descricao":"COLA BRANCA BASE PVA","unidade":"kg","coeficiente":0.2824,"custoUnitario":46.3,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"PROVISORIO - coeficiente a medir RA: maior valor achado (SEINFRA-CE C0226, 0,2824 kg/m2)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":4.8,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.8,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273"}]},{"codigo":"PROP-MOB-9009","descricao":"PAINEL DE PAREDE EM MDF 18 MM AMADEIRADO/COR 2 FACES (PAINEL DE TV OU CABECEIRA LISA, SEM ESTOFAMENTO), BORDAS COM FITA PVC, FIXADO COM BUCHA E PARAFUSO - FORNECIMENTO E INSTALACAO","unidade":"m²","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por m2 de painel. Painel tipico 1,80 x 1,20 m (faixa dos paineis/cabeceiras do catalogo). Chapa com aproveitamento 90 % (Arauco). MO: SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede). Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C2910","custoUnitario":217.93,"custoMO":55.39,"custoMAT":162.54,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.2185,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"1 m2 de painel / (5,0875 m2 x 0,90) = chapa por m2"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":3.1945,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"painel tipico 1,80 x 1,20 m: perimetro 6.00 m x 1,15 / 2.16 m2"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2.7778,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"6 buchas S10 com parafuso por painel tipico / 2.16 m2"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.923,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"SEINFRA-CE 028.1 C2910 'PRATELEIRA DE MADEIRA DE LEI PLAINADA' = 0,923 h carpinteiro + 0,923 h ajudante por m2 (unica analoga achada para painel fixado em parede)"}]},{"codigo":"PROP-MOB-9010","descricao":"NICHO DE PAREDE EM MDF 18 MM AMADEIRADO/COR, 60 X 30 X 25 CM (L X A X P), SEM FUNDO, BORDAS COM FITA PVC, FIXADO EM PAREDE - FORNECIMENTO E INSTALACAO","unidade":"un","tipoItem":"composicao","origem":"PROPRIA","grupo":"OUTROS","metodo":"truncar2","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA por unidade. Chapa com aproveitamento 90 % (Arauco). MO pela taxa de armario por m2 de frente (SEINFRA-CE C0228) aplicada aos 0,18 m2 de frente. Precos lidos em 20/10/2026.","referenciaCodigo":"SEINFRA-CE C0228","custoUnitario":126.94,"custoMO":51.86,"custoMAT":75.08,"custoEQ":0,"criadoEm":"2026-10-20T12:00:00.000Z","atualizadoEm":"2026-10-20T12:00:00.000Z","criadoPor":"RA Engenharia - orcamento de mobiliario","insumos":[{"codigo":"PROP-9302","descricao":"CHAPA DE MDF PADRAO AMADEIRADO/COR 2 FACES (BP), E = 18 MM, 2750 X 1850 MM - CHAPA INTEIRA","unidade":"un","coeficiente":0.0944,"custoUnitario":669.39,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"nicho 60 x 30 x 25 cm (Tok&Stok Squad 60x25x30): pecas 0.4320 m2 / (5,0875 x 0,90)"},{"codigo":"PROP-9305","descricao":"FITA DE BORDA PVC PADRAO AMADEIRADO/COR, 22 MM X 0,45 MM","unidade":"m","coeficiente":1.9872,"custoUnitario":4.5685,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"borda frontal 1.728 m x 1,15"},{"codigo":"11057","descricao":"PARAFUSO ROSCA SOBERBA ZINCADO CABECA CHATA FENDA SIMPLES 4,8 X 40 MM (1.1/2\")","unidade":"un","coeficiente":8,"custoUnitario":0.2,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"8 parafusos 4,8x40 (4 cantos x 2)"},{"codigo":"7568","descricao":"BUCHA DE NYLON SEM ABA S10, COM PARAFUSO DE 6,10 X 65 MM EM ACO ZINCADO COM ROSCA SOBERBA, CABECA CHATA E FENDA PHILLIPS","unidade":"un","coeficiente":2,"custoUnitario":0.61,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"2 buchas S10 com parafuso (fixacao)"},{"codigo":"88273","descricao":"MARCENEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":33,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"4,8 h/m2 de frente (SEINFRA-CE 028.1 (base do repo data/seinfra-CE-analitico.json) C0227/C0228 'ARMARIO SOBREPOR EM MADEIRA' = 4,8 h carpinteiro + 4,8 h ajudante + 0,8 h servente por m2; maior valor achado (C0226 brumasa 4,45+4,45; C0222 armario em divisoria MDF 1,8 montador + 3,15 ajudante). Profissao mapeada: carpinteiro -> MARCENEIRO 88273) x 0,18 m2 de frente do nicho"},{"codigo":"88239","descricao":"AJUDANTE DE CARPINTEIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.864,"custoUnitario":27.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"idem, ajudante 4,8 h/m2 x 0,18 m2"}]},{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":7022.4,"custoMO":0,"custoMAT":7022.4,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":1676,"custoMO":0,"custoMAT":1676,"custoEQ":0,"categoria":"MAT","observacao":"catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":63.9,"custoMO":0,"custoMAT":63.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":2076.9,"custoMO":0,"custoMAT":2076.9,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":5656.73,"custoMO":0,"custoMAT":5656.73,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9307","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (CUMULUS, ALBACETE OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":8321.18,"custoMO":0,"custoMAT":8321.18,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos 3 precos lidos naquela data, a mesma loja): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 200 Lt (cod. 037923) R$ 8.321,18 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina, js/hidprecomercadodados.js, item aquecedor|eletrico_acumulacao_200l). Os outros: vertical aco 316 200 Lt R$ 8.307,23 e vertical aco 304 200 Lt R$ 6.957,98. A Cumulus (o modelo do desenho) nao tem preco publico de varejo: vale o do mesmo volume - cotar com o fornecedor antes da proposta.","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","tipoItem":"insumo","origem":"PROPRIA","grupo":"OBRA","custoUnitario":634.55,"custoMO":0,"custoMAT":634.55,"custoEQ":0,"categoria":"MAT","observacao":"PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true,"insumos":[]},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI MG 06/2026 so tem pedra natural em PISO. Mesmos insumos, coeficientes e mao de obra da 101731 (piso em pedra Sao Tome assentado sobre argamassa 1:3, AF_02/2026); a pedra e o insumo 4710 (quartzito/calcario laminado serrado).","referenciaCodigo":"SINAPI 101731","custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"4710","descricao":"PEDRA QUARTZITO OU CALCARIO LAMINADO, SERRADA, TIPO CARIRI, ITACOLOMI, LAGOA SANTA, LUMINARIA, PIRENOPOLIS, SAO TOME OU OUTRAS SIMILARES DA REGIAO, *20 X *40 CM, E= *1,5 A *2,5 CM","unidade":"M2","coeficiente":1.075,"custoUnitario":255.82,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"pedra laminada serrada: coeficiente da 101731 (perda inclusa) | preco: analitico MG 06/2026 (o sintetico de MG nao tem preco para este insumo)"},{"codigo":"37595","descricao":"ARGAMASSA COLANTE TIPO AC III","unidade":"KG","coeficiente":6.85,"custoUnitario":2.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"argamassa colante AC III: coeficiente da 101731 | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0307,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:3 de regularizacao: coeficiente da 101731"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 101731"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.25,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 101731"}]},{"codigo":"PROP-OBRA-9102","descricao":"ACABAMENTO EFEITO CONCRETO APARENTE SOBRE REBOCO: TEXTURA ACRILICA EM 2 DEMAOS E PINTURA HIDROFUGANTE COM SILICONE EM 2 DEMAOS","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem o acabamento de concreto aparente sobre alvenaria. Soma de composicoes SINAPI de mesma natureza: 95305 (textura acrilica, uma demao) x 2 + 102489 (hidrofugante com silicone, 2 demaos). O chapisco e o emboco sao os da parede.","referenciaCodigo":"SINAPI 95305 + 102489","custoUnitario":61.02,"custoMO":29.88,"custoMAT":31.14,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"95305","descricao":"TEXTURA ACRÍLICA, APLICAÇÃO MANUAL EM PAREDE, UMA DEMÃO. AF_04/2023","unidade":"M2","coeficiente":2,"custoUnitario":15.73,"custoMO":6.7172,"custoMAT":9.0128,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"textura acrilica: 2 demaos (a 95305 e de uma demao)"},{"codigo":"102489","descricao":"PINTURA HIDROFUGANTE COM SILICONE, APLICAÇÃO MANUAL, 2 DEMÃOS. AF_05/2021","unidade":"M2","coeficiente":1,"custoUnitario":29.56,"custoMO":16.4489,"custoMAT":13.1111,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"hidrofugante com silicone, 2 demaos (protecao do efeito concreto)"}]},{"codigo":"PROP-OBRA-9103","descricao":"FORRO DE BEIRAL EXTERNO EM PLACA CIMENTICIA LISA E = 10 MM SOBRE ESTRUTURA DE ACO ZINCADO (PERFIL CANALETA C, PENDURAIS E FIXACOES)","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI so tem o forro de drywall (gesso) para ambiente interno. Insumos e mao de obra da 96110 (forro em drywall com estrutura, AF_08/2023) com a placa de gesso 39413 trocada pela placa cimenticia 11062 (area externa).","referenciaCodigo":"SINAPI 96110","custoUnitario":109.24,"custoMO":30.51,"custoMAT":78.73,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"88278","descricao":"MONTADOR DE ESTRUTURAS METÁLICAS COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5456,"custoUnitario":31.04,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"mao de obra da 96110"},{"codigo":"43131","descricao":"ARAME GALVANIZADO 6 BWG, D = 5,16 MM (0,157 KG/M), OU 8 BWG, D = 4,19 MM (0,101 KG/M), OU 10 BWG, D = 3,40 MM (0,0713 KG/M)","unidade":"KG","coeficiente":0.0616,"custoUnitario":23.14,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"40547","descricao":"PARAFUSO ZINCADO, AUTO BROCANTE, FLANGEADO, 4,2 MM X 19 MM","unidade":"CENTO","coeficiente":0.0204,"custoUnitario":31.56,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39443","descricao":"PARAFUSO DRY WALL, EM ACO ZINCADO, CABECA LENTILHA E PONTA BROCA (LB), LARGURA 4,2 MM, COMPRIMENTO 13 MM","unidade":"UN","coeficiente":2.0446,"custoUnitario":0.28,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39435","descricao":"PARAFUSO DRY WALL, EM ACO FOSFATIZADO, CABECA TROMBETA E PONTA AGULHA (TA), COMPRIMENTO 25 MM","unidade":"UN","coeficiente":9.6469,"custoUnitario":0.12,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39434","descricao":"MASSA DE REJUNTE EM PO PARA DRYWALL, A BASE DE GESSO, SECAGEM RAPIDA, PARA TRATAMENTO DE JUNTAS DE CHAPA DE GESSO (NECESSITA ADICAO DE AGUA)","unidade":"KG","coeficiente":0.6926,"custoUnitario":3.73,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39432","descricao":"FITA DE PAPEL REFORCADA COM LAMINA DE METAL PARA REFORCO DE CANTOS DE CHAPA DE GESSO PARA DRYWALL","unidade":"M","coeficiente":1.4276,"custoUnitario":2.98,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39430","descricao":"PENDURAL OU PRESILHA REGULADORA, EM ACO GALVANIZADO, COM CORPO, MOLA E REBITE, PARA PERFIL TIPO CANALETA DE ESTRUTURA EM FORROS DRYWALL","unidade":"UN","coeficiente":2.0446,"custoUnitario":1.87,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"39427","descricao":"PERFIL CANALETA, FORMATO C, EM ACO ZINCADO, PARA ESTRUTURA FORRO DRYWALL, E = 0,5 MM, *46 X 18* (L X H), COMPRIMENTO 3 M","unidade":"M","coeficiente":2.2212,"custoUnitario":4.97,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"estrutura e fixacao: coeficiente da 96110 | preco: sintetico MG 06/2026"},{"codigo":"11062","descricao":"PLACA CIMENTICIA LISA E = 10 MM, DE 1,20 X *2,50* M (SEM AMIANTO)","unidade":"M2","coeficiente":1.0838,"custoUnitario":49.11,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"placa cimenticia 10 mm no lugar da placa de gesso 39413 (beiral externo): mesmo coeficiente da 96110 | preco: sintetico MG 06/2026"}]},{"codigo":"PROP-OBRA-9104","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO, INOX, 220 V, COM VALVULA DE SEGURANCA - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI e a SUDECAP nao tem boiler eletrico. Fornecimento: insumos proprios PROP-OBRA-9305 (boiler 100 L, o volume do modelo) e PROP-OBRA-9306 (valvula de seguranca na entrada de agua fria, manual do fabricante), precos de mercado (cotacao RA de 21/10/2026, data-base). Instalacao: encanador e auxiliar com os coeficientes da 103517 (aquecedor de acumulacao compacto, a composicao SINAPI analoga). O circuito eletrico e da eletrica.","referenciaCodigo":"SINAPI 103517 (MO)","custoUnitario":6386.73,"custoMO":95.45,"custoMAT":6291.28,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9305","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 100 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (ALBACETE OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":5656.73,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o boiler eletrico 100 L | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 100 Lt (cod. 037923) R$ 5.656,73 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina em 21/10/2026, js/hidprecomercadodados.js; em 04/12/2026 a pagina mostra so o 'a partir de' R$ 4.477,95, sem as variacoes). O maior dos achados: Carrapeta vertical aco 316 100 Lt R$ 5.646,26 e vertical aco 304 100 Lt R$ 4.716,92 (21/10/2026, mesma loja); Aquecedores Farias, Aquecedor Boiler Eletrico por Acumulacao Thermotini Horizontal 100 L aco inox 304 alta pressao (EHAP100) lista R$ 4.699,99 - https://www.aquecedoresfarias.com.br/aquecedor-boiler-eletrico-por-acumulacao-thermotini-horizontal-100-litros-alta-pressao (lida em 04/12/2026, disponibilidade imediata). Nao usados: anuncios de usados/marketplace (OLX) sem procedencia.","conferir":true},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":634.55,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a valvula de seguranca | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 103517"},{"codigo":"88248","descricao":"AUXILIAR DE ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":27.02,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de encanador: coeficiente da 103517"}],"conferir":true},{"codigo":"PROP-OBRA-9110","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO, INOX, 220 V, COM VALVULA DE SEGURANCA - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI e a SUDECAP nao tem boiler eletrico. Fornecimento: insumos proprios PROP-OBRA-9307 (boiler 200 L, o volume do modelo) e PROP-OBRA-9306 (valvula de seguranca na entrada de agua fria, manual do fabricante), precos de mercado (cotacao RA de 21/10/2026, data-base). Instalacao: encanador e auxiliar com os coeficientes da 103517 (aquecedor de acumulacao compacto, a composicao SINAPI analoga). O circuito eletrico e da eletrica.","referenciaCodigo":"SINAPI 103517 (MO)","custoUnitario":9051.18,"custoMO":95.45,"custoMAT":8955.73,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9307","descricao":"AQUECEDOR DE AGUA ELETRICO DE ACUMULACAO (BOILER) HORIZONTAL 200 L, ALTA PRESSAO (40 MCA), TANQUE EM ACO INOX, 220 V (CUMULUS, ALBACETE OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":8321.18,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o boiler eletrico 200 L | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos 3 precos lidos naquela data, a mesma loja): Carrapeta, Boiler Eletrico de Alta Pressao Horizontal Aco 316 Albacete, variacao 200 Lt (cod. 037923) R$ 8.321,18 - https://www.carrapeta.com/boiler-eletrico-de-alta-pressao-horizontal-aco-316-albacete/p (preco da variacao lido no JSON da pagina, js/hidprecomercadodados.js, item aquecedor|eletrico_acumulacao_200l). Os outros: vertical aco 316 200 Lt R$ 8.307,23 e vertical aco 304 200 Lt R$ 6.957,98. A Cumulus (o modelo do desenho) nao tem preco publico de varejo: vale o do mesmo volume - cotar com o fornecedor antes da proposta.","conferir":true},{"codigo":"PROP-OBRA-9306","descricao":"VALVULA DE SEGURANCA (ALIVIO DE PRESSAO) PARA BOILER, 1 POL. BSP, 4 BAR (CALEFFI 531 OU EQUIVALENTE)","unidade":"UN","coeficiente":1,"custoUnitario":634.55,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a valvula de seguranca | PRECO DE MERCADO (cotacao RA de 21/10/2026, data-base; o maior dos precos lidos naquela data): Hidrotermicos (hidro.eco.br), 5316 Valvula Alivio de Pressao de Seguranca para Boiler 1\"-1.1/4\" R$ 634,55 - https://www.hidro.eco.br/5316-valvula-de-seguranca (21/10/2026, js/hidprecomercadodados.js). O maior de 4: Aclon Center Caleffi 531640 R$ 614,39; Conexo Pecas 6 bar 1\" R$ 584,83; Energia Solucoes em Aquecimento Caleffi 531640 R$ 562,29 (todos 21/10/2026).","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 103517"},{"codigo":"88248","descricao":"AUXILIAR DE ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.5906,"custoUnitario":27.02,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de encanador: coeficiente da 103517"}],"conferir":true},{"codigo":"PROP-OBRA-9105","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM COM MOTOBOMBA E AQUECEDOR - FORNECIMENTO E INSTALACAO HIDRAULICA","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem banheira. Fornecimento: insumo proprio PROP-OBRA-9301 (preco de mercado, cotacao RA 04/12/2026). Instalacao: encanador e servente da 86872 (tanque de louca com coluna), a louca com a maior mao de obra de instalacao da SINAPI MG. O ponto eletrico do motor e o circuito da eletrica.","referenciaCodigo":"SINAPI 86872 (MO)","custoUnitario":7107.11,"custoMO":84.71,"custoMAT":7022.4,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9301","descricao":"BANHEIRA DE HIDROMASSAGEM ACRILICA 170 X 80 CM, 1 MOTOBOMBA E AQUECEDOR, PADRAO ASTRA CAPRI GRAN LUXO P3 OU EQUIVALENTE","unidade":"UN","coeficiente":1,"custoUnitario":7022.4,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a banheira | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Casas Bahia, Astra Capri Gran Luxo P3 110V com aquecedor 170x80, R$ 7.022,40 no cartao (o maior dos 3 achados: Extra Capri Luxo P3 220V R$ 6.549,51; Telhanorte Ouro Fino Premium 170x80x42 R$ 5.499,90). Lido no resultado de busca em 04/12/2026 (as paginas recusam leitura automatica) - conferir com o fornecedor antes da proposta.","conferir":true},{"codigo":"88267","descricao":"ENCANADOR OU BOMBEIRO HIDRÁULICO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1.8752,"custoUnitario":32.99,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"encanador: coeficiente da 86872"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.9183,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 86872"}],"conferir":true},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI nao tem fornalha refrataria. Tijolo refratario 10617 (SINAPI) em espelho, junta de 1 cm; argamassa de assentamento 1:3 (a argamassa refrataria nao existe na base - adotada a de cimento e areia); mao de obra da 103318 (alvenaria de 14 cm).","referenciaCodigo":"SINAPI 103318 (MO)","custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"10617","descricao":"TIJOLO CERAMICO REFRATARIO DE *6,3 X 11,4 X 22,9* CM (L X A X C)","unidade":"UN","coeficiente":60.1823,"custoUnitario":7.21,"categoria":"MAT","tipo":"insumo","fonte":"SINAPI","memoria":"1 / ((0,063 + 0,01) x (0,229 + 0,01)) = 57.3164 tijolos por m2 + 5 % de perda | preco: sintetico MG 06/2026"},{"codigo":"87298","descricao":"ARGAMASSA TRAÇO 1:3 (EM VOLUME DE CIMENTO E AREIA MÉDIA ÚMIDA) PARA CONTRAPISO, PREPARO MECÂNICO COM BETONEIRA 400 L. AF_08/2019","unidade":"M3","coeficiente":0.0207,"custoUnitario":807.33,"custoMO":142.1465,"custoMAT":662.5236,"custoEQ":2.6599,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"juntas de 1 cm na espessura de 11,4 cm: (1 - area dos tijolos) x 0,114 m + 5 %"},{"codigo":"88309","descricao":"PEDREIRO COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":1,"custoUnitario":33.62,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"pedreiro: coeficiente da 103318"},{"codigo":"88316","descricao":"SERVENTE COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.5,"custoUnitario":24.88,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"servente: coeficiente da 103318"}]},{"codigo":"PROP-OBRA-9107","descricao":"CHURRASQUEIRA DE ALVENARIA 2,20 X 0,70 M REVESTIDA EM PEDRA, FORNALHA REFRATARIA, 2 BANCADAS LATERAIS COM TAMPO DE GRANITO E COIFA INOX - CONSTRUCAO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA pela geometria da familia (js/familiasmobcoz.js, a220): alvenaria 4,55 m2 (base central 1,10 x 0,80, fundo, laterais e lintel); chapisco, emboco e pedra nas faces aparentes 3,33 m2; fornalha 1,775 m2 (fundo 0,90 x 0,75, laterais 2 x 0,55 x 0,55, piso 0,90 x 0,55); tampos 2 x 0,55 x 0,74 = 0,814 m2. Grelha e espetos sao utensilios (fora).","referenciaCodigo":"SINAPI 103318 / 87905 / 87775 / 86889","custoUnitario":5578.93,"custoMO":811.66,"custoMAT":4766.43,"custoEQ":0.84,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"103318","descricao":"ALVENARIA DE VEDAÇÃO DE BLOCOS VAZADOS DE CONCRETO DE 14X19X39 CM (ESPESSURA 14 CM) E ARGAMASSA DE ASSENTAMENTO COM PREPARO EM BETONEIRA. AF_12/2021","unidade":"M2","coeficiente":4.55,"custoUnitario":113.26,"custoMO":47.5358,"custoMAT":65.6942,"custoEQ":0.03,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"alvenaria de blocos de concreto 14 cm: base, fundo, laterais e lintel = 4,55 m2"},{"codigo":"87905","descricao":"CHAPISCO APLICADO EM ALVENARIA (COM PRESENÇA DE VÃOS) E ESTRUTURAS DE CONCRETO DE FACHADA, COM COLHER DE PEDREIRO. ARGAMASSA TRAÇO 1:3 COM PREPARO EM BETONEIRA 400L. AF_10/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":9.57,"custoMO":7.7239,"custoMAT":1.8362,"custoEQ":0.01,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"chapisco das faces aparentes: 3,33 m2"},{"codigo":"87775","descricao":"EMBOÇO OU MASSA ÚNICA EM ARGAMASSA TRAÇO 1:2:8, PREPARO MECÂNICO COM BETONEIRA 400 L, APLICADA MANUALMENTE EM PANOS DE FACHADA COM PRESENÇA DE VÃOS, ESPESSURA DE 25 MM. AF_08/2022","unidade":"M2","coeficiente":3.33,"custoUnitario":64.69,"custoMO":44.2495,"custoMAT":20.3506,"custoEQ":0.09,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"emboco das faces aparentes: 3,33 m2"},{"codigo":"PROP-OBRA-9101","descricao":"REVESTIMENTO DE PAREDE EM PEDRA MOLEDO (QUARTZITO OU CALCARIO LAMINADO SERRADO) ASSENTADA COM ARGAMASSA COLANTE AC III SOBRE ARGAMASSA 1:3","unidade":"M2","coeficiente":3.33,"custoUnitario":387.44,"custoMO":77.49,"custoMAT":309.87,"custoEQ":0.08,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"revestimento em pedra das faces aparentes (pedra cinza): 3,33 m2"},{"codigo":"PROP-OBRA-9106","descricao":"REVESTIMENTO DE FORNALHA EM TIJOLO CERAMICO REFRATARIO 6,3 X 11,4 X 22,9 CM, ASSENTADO COM ARGAMASSA","unidade":"M2","coeficiente":1.775,"custoUnitario":496.69,"custoMO":49,"custoMAT":447.63,"custoEQ":0.06,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"PROPRIA","memoria":"fornalha refrataria: 1,775 m2"},{"codigo":"86889","descricao":"BANCADA DE GRANITO CINZA POLIDO, DE 1,50 X 0,60 M, PARA PIA DE COZINHA - FORNECIMENTO E INSTALAÇÃO. AF_02/2026","unidade":"UN","coeficiente":0.9044,"custoUnitario":659.12,"custoMO":85.4574,"custoMAT":573.6626,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"tampos de granito 0,814 m2 pela bancada de granito 86889 (1,50 x 0,60 = 0,90 m2 por unidade)"},{"codigo":"PROP-OBRA-9302","descricao":"COIFA DE PAREDE PIRAMIDAL EM ACO INOX 90 CM (BRASTEMP BAI91BR OU EQUIVALENTE)","unidade":"UN","coeficiente":1.2222,"custoUnitario":1676,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"coifa: a boca tem 1,10 m e a coifa do catalogo 0,90 m - proporcional a largura (lado mais caro) | catalogo de mobiliario do sistema (js/mobcatalogo.js, coifa-brastemp-bai91br): VAREJO www.brastemp.com.br a vista, 20/10/2026, R$ 1.676,00","conferir":true}],"conferir":true},{"codigo":"PROP-OBRA-9108","descricao":"LUMINARIA TIPO PLAFON QUADRADA, DE SOBREPOR, COM LED DE 24 W - FORNECIMENTO E INSTALACAO (103785 COM A LUMINARIA A PRECO DE MERCADO)","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: a SINAPI 103785 (plafon quadrado de sobrepor LED 24 W, AF_09/2024) esta sem preco em MG 06/2026 - o insumo 44795 (a luminaria) nao tem preco em nenhuma UF. Fornecimento: insumo proprio PROP-OBRA-9303 (preco de mercado, cotacao RA 04/12/2026). Instalacao: eletricista e auxiliar com os coeficientes da 103785.","referenciaCodigo":"SINAPI 103785","custoUnitario":90,"custoMO":26.1,"custoMAT":63.9,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9303","descricao":"LUMINARIA PAINEL PLAFON LED DE SOBREPOR, QUADRADA *30 X 30* CM, 24 W, BIVOLT (EQUIVALENTE AO INSUMO SINAPI 44795, SEM PRECO NA SINAPI 06/2026)","unidade":"UN","coeficiente":1,"custoUnitario":63.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"a luminaria (no lugar do insumo 44795 da 103785, coeficiente 1) | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Telhanorte, Painel de LED Sobrepor Quadrado 30x30 cm 24 W 6500K Avant (ref. 1775227) R$ 63,90 - https://www.telhanorte.com.br/led-painel-de-sobrepor-quadrado-30x30cm-24w-6500k-branco-pop-nh1680-avant-1775227/p (preco lido no resultado de busca em 04/12/2026; a pagina hoje mostra o produto indisponivel e sem preco). O maior dos 3 achados: Loja do Mecanico, Plafon LED Quadrado Sobrepor 24W 4000K Amatools R$ 50,48 (pagina lida em 04/12/2026, sem estoque) - https://www.lojadomecanico.com.br/produto/633396/69/883/plafon-led-quadrado-sobrepor-24w-4000k-branco-amatools-5200056 ; Telhanorte, Painel LED 24W Lux Quadrado Sobrepor 6500K Taschibra (ref. 1515047) lista R$ 42,90 (pagina lida em 04/12/2026) - https://www.telhanorte.com.br/painel-led-de-sobrepor-quadrado-315x31cm-24w-6500k-branco-autovolt-taschibra-1515047/p . Nao usados: anuncio de marketplace no Extra (Foxlux, R$ 230,91; pagina recusou a leitura, HTTP 403) e lista de busca do Magazine Luiza (pagina recusou a leitura) - sem o produto e o preco conferidos.","conferir":true},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.6088,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 103785"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":0.1902,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 103785"}],"conferir":true},{"codigo":"PROP-OBRA-9109","descricao":"QUADRO DE DISTRIBUICAO DE ENERGIA EM CHAPA DE ACO GALVANIZADO, DE EMBUTIR, COM BARRAMENTO TRIFASICO, PARA 70 DISJUNTORES DIN 225A - FORNECIMENTO E INSTALACAO","unidade":"UN","tipoItem":"composicao","origem":"PROPRIA","grupo":"OBRA","metodo":"soma","modeloRef":"SINAPI","maoDeObra":true,"observacao":"Composicao propria RA: o projeto pede 54 modulos (com a reserva da Tabela 59 da NBR 5410) e a SINAPI vai ate 48 (106023, sem preco em MG 06/2026). Fornecimento: insumo proprio PROP-OBRA-9304 (quadro de 70 DIN, preco de mercado, cotacao RA 04/12/2026). Argamassa e mao de obra: coeficientes da 101881 (os maiores entre a 101881 e a 106023).","referenciaCodigo":"SINAPI 101881 (argamassa e MO)","custoUnitario":2220.3,"custoMO":133.04,"custoMAT":2087.26,"custoEQ":0,"criadoEm":"2026-12-04T12:00:00.000Z","atualizadoEm":"2026-12-04T12:00:00.000Z","criadoPor":"RA Engenharia - casa de referencia (tools/gerar-proprias-obra.js)","insumos":[{"codigo":"PROP-OBRA-9304","descricao":"QUADRO DE DISTRIBUICAO DE EMBUTIR EM CHAPA DE ACO GALVANIZADO, COM BARRAMENTO TRIFASICO 225 A, PARA 70 DISJUNTORES DIN (SEM DISJUNTORES)","unidade":"UN","coeficiente":1,"custoUnitario":2076.9,"categoria":"MAT","tipo":"insumo","fonte":"PROPRIA","memoria":"o quadro de 70 disjuntores DIN | PRECO DE MERCADO (cotacao RA 04/12/2026, o maior dos achados): Loja Agrometal, Quadro Distribuicao Embutir 225A Trifasico 70 Disj Gomes (ref. 461, chapa galvanizada) R$ 2.076,90 no cartao - https://www.lojaagrometal.com.br/produto/quadro-distribuicao-embutir-225a-trifasico-70-disj-gomes-94338 (pagina lida em 04/12/2026; produto indisponivel no momento). O maior dos 3 achados: Mega Paineis Eletricos, Quadro Distribuicao 70 Disjuntores Din Barramento Trifasico 200A Embutir 1000 x 380 x 120 mm (QDE-70T200) lista R$ 1.491,00 - https://www.megapaineiseletricos.com.br/quadro-de-distribuicao-200a-embutir/qd-70-circ-trifasico-1000x380x120mm (lida em 04/12/2026, disponivel em 3 dias uteis); Eletro FM, Quadro de Distribuicao em chapa metalica p/ 70 disjuntor DIN c/ barramento 225A Embutir R$ 1.104,26 - https://www.eletrofm.com.br/automacao/caixa-quadro-de-comando/quadro-de-distribuicao-em-chapa-metalica-p-70-disjuntor-din-c-barram-225a-embutir/ (lida em 04/12/2026, em estoque).","conferir":true},{"codigo":"87367","descricao":"ARGAMASSA TRAÇO 1:1:6 (EM VOLUME DE CIMENTO, CAL E AREIA MÉDIA ÚMIDA) PARA EMBOÇO/MASSA ÚNICA/ASSENTAMENTO DE ALVENARIA DE VEDAÇÃO, PREPARO MANUAL. AF_08/2019","unidade":"M3","coeficiente":0.0189,"custoUnitario":827.77,"custoMO":279.3966,"custoMAT":548.3734,"custoEQ":0,"categoria":"COMPOSICAO","tipo":"COMPOSICAO","fonte":"SINAPI","memoria":"argamassa 1:1:6 de chumbamento: coeficiente da 101881"},{"codigo":"88264","descricao":"ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":34.11,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"eletricista: coeficiente da 101881"},{"codigo":"88247","descricao":"AUXILIAR DE ELETRICISTA COM ENCARGOS COMPLEMENTARES","unidade":"h","coeficiente":2.056,"custoUnitario":28.03,"categoria":"MO","tipo":"insumo","fonte":"SINAPI","memoria":"auxiliar de eletricista: coeficiente da 101881"}],"conferir":true}], c = {}; b.forEach(function (e) { c[String(e.codigo).toUpperCase()] = e; });
-var d = { lista: function () { return JSON.parse(JSON.stringify(b)); }, obter: function (e) { var f = c[String(e).toUpperCase()]; return f ? JSON.parse(JSON.stringify(f)) : null; }, fonte: "PROPRIA-RA", uf: "MG", mes: "2026-10" };
+var d = { lista: function () { return JSON.parse(JSON.stringify(b)); }, obter: function (e) { var f = c[String(e).toUpperCase()]; if (f) return JSON.parse(JSON.stringify(f)); return a.FamiliaCusto && a.FamiliaCusto.obter ? a.FamiliaCusto.obter(e) : null; }, fonte: "PROPRIA-RA", uf: "MG", mes: "2026-10" };
 a.PropriasRA = d; if (typeof module !== "undefined" && module.exports) module.exports = d;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
@@ -148159,505 +148995,523 @@ try {
 "use strict";
 var b = 9.80665;
 var c = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
-function d(fa) { return fa == null ? "" : String(fa).trim(); }
-function e(fa, ga) { var ha = Number(fa); return isFinite(ha) ? ha : (ga == null ? 0 : ga); }
-function f(fa) { return Array.isArray(fa) ? fa : []; }
-function g(fa) { return Math.round((e(fa) + 1e-9) * 100) / 100; }
-function h(fa) { return Math.round(e(fa) * 10000) / 10000; }
-function i(fa) { return d(fa).normalize ? d(fa).normalize("NFD").replace(/[̀-ͯ]/g, "") : d(fa); }
-function j(fa, ga) {
-if (a[fa]) return a[fa];
-if (typeof require === "function") { try { return require(ga); } catch (ha) {} }
+function d(ga) { return ga == null ? "" : String(ga).trim(); }
+function e(ga, ha) { var ia = Number(ga); return isFinite(ia) ? ia : (ha == null ? 0 : ha); }
+function f(ga) { return Array.isArray(ga) ? ga : []; }
+function g(ga) { return Math.round((e(ga) + 1e-9) * 100) / 100; }
+function h(ga) { return Math.round(e(ga) * 10000) / 10000; }
+function i(ga) { return d(ga).normalize ? d(ga).normalize("NFD").replace(/[̀-ͯ]/g, "") : d(ga); }
+function j(ga, ha) {
+if (a[ga]) return a[ga];
+if (typeof require === "function") { try { return require(ha); } catch (ia) {} }
 return null;
 }
-function k(fa) {
-var ga = a.Util;
-if (ga && typeof ga.unidadeChave === "function") return ga.unidadeChave(fa);
-var ha = i(fa).toLowerCase().replace(/²/g, "2").replace(/³/g, "3").replace(/[^a-z0-9]/g, "");
-if (ha === "und" || ha === "unid" || ha === "uni" || ha === "unidade") return "un";
-if (ha === "hora" || ha === "hr") return "h";
-return ha;
-}
-function l(fa, ga) { return !!d(fa) && k(fa) === k(ga); }
-function m(fa) {
-var ga = d(fa).toUpperCase().replace(c, "").replace(/\s+/g, " ").trim();
-if (!ga) return "Mão de obra";
-return ga.charAt(0) + ga.slice(1).toLowerCase();
-}
-function n(fa) { return i(fa).toUpperCase().replace(/\s+/g, " ").trim(); }
-function o(fa) {
-return fa && (fa.tipoInsumo === "mao_obra" || c.test(d(fa.descricao).toUpperCase()) || (fa.tipo === "INSUMO" && fa.categoria === "MO"));
-}
-function p(fa, ga, ha, ia, ja, ka, la, ma) {
-f(fa && fa.insumos).forEach(function (na) {
-var oa = e(na.coeficiente, 0);
-if (!(oa > 0)) return;
-if (o(na)) {
-var pa = m(na.descricao), qa = n(pa);
-if (k(na.unidade) !== "h") {
-var ra = "mão de obra em " + d(na.unidade) + " não vira horas: " + pa + (la ? " (dentro de " + la + ")" : "");
-if (ja.indexOf(ra) < 0) ja.push(ra);
-return;
-}
-var sa = ia[qa] || (ia[qa] = { funcao: pa, h: 0, direta: 0, via: {} });
-sa.h += oa * ga;
-if (la) sa.via[la] = 1; else sa.direta += oa * ga;
-return;
-}
-if (na.tipo !== "COMPOSICAO") return;
-var ta = d(na.codigo);
-if (ka[ta] || ma > 8) return;
-var ua = ha && typeof ha.obter === "function" ? ha.obter(ta) : null;
-if (!ua) {
-var va = "subcomposição " + ta + " não está na base analítica: a mão de obra dela não foi contada";
-if (ja.indexOf(va) < 0) ja.push(va);
-return;
-}
-ka[ta] = 1;
-p(ua, ga * oa, ha, ia, ja, ka, la || ta, ma + 1);
-delete ka[ta];
-});
-}
-function q(fa, ga) {
-var ha = (fa && fa.equipe) || {}, ia = null;
-Object.keys(ha).forEach(function (ja) { if (n(ja) === ga) ia = e(ha[ja], 0); });
-return ia > 0 ? ia : 1;
-}
-function r(fa) { var ga = e(fa && fa.horasDia, 8); return ga > 0 && ga <= 24 ? ga : 8; }
-function s(fa, ga) {
-var ha = r(ga), ia = [], ja = null, ka = 0, la = 0;
-Object.keys(fa).forEach(function (ma) {
-var na = fa[ma], oa = q(ga, ma), pa = na.h / (oa * ha);
-la += na.h;
-ia.push({ funcao: na.funcao, chave: ma, h: g(na.h), direta: g(na.direta), via: Object.keys(na.via || {}), pessoas: oa, dias: g(pa) });
-if (pa > ka + 1e-12) { ka = pa; ja = na.funcao; }
-});
-ia.sort(function (ma, na) { return na.h - ma.h || ma.funcao.localeCompare(na.funcao); });
-return { horas: ia, horasTotal: g(la), duracaoDias: g(ka), funcaoCritica: ja, horasDia: ha };
-}
-function t(fa, ga, ha) {
-fa = fa || {};
-var ia = d(fa.codigo), ja = e(fa.quantidade, 0), ka = d(fa.unidade);
-var la = { codigo: ia, descricao: d(fa.descricao), unidade: "", unidadeQto: ka, quantidade: h(ja), status: "ok",
-custo: null, unitario: null, horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [],
-servico: fa.id || null, rotulo: d(fa.rotulo) };
-if (!ia) { la.status = "sem-codigo"; la.avisos.push("sem código de composição: não entra no orçamento"); return la; }
-if (/^FORA-ESCOPO$/i.test(ia)) {
-la.codigo = "FORA-ESCOPO"; la.status = "fora-escopo"; la.unidade = ka || "UN"; la.custo = null; la.unitario = null;
-la.motivo = d(fa.rotulo) || "fora do escopo da obra";
-la.descricao = "Fora do escopo da obra — " + la.motivo;
-la.avisos.push("fora do escopo da obra: " + la.motivo);
-return la;
-}
-if (!ga || typeof ga.obter !== "function") { la.status = "sem-base"; la.avisos.push("a base analítica não está carregada"); return la; }
-var ma = ga.obter(ia);
-if (!ma) { la.status = "pendente"; la.avisos.push("o código " + ia + " não existe na base analítica carregada — pendente (nunca se inventa composição)"); return la; }
-la.descricao = d(ma.descricao) || la.descricao;
-la.unidade = d(ma.unidade);
-la.grupo = d(ma.grupo);
-if (!l(ma.unidade, ka)) {
-la.status = "unidade";
-la.avisos.push("a composição " + ia + " é em " + d(ma.unidade) + " e a quantidade do modelo é em " + (ka || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
-return la;
-}
-if (ma._semPrecoUF && fa.semPrecoPendente) {
-la.status = "pendente"; la.semPrecoUF = true;
-la.avisos.push("a composição " + ia + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
-return la;
-}
-if (!(ja > 0)) la.avisos.push("quantidade zero: confira as medidas da peça");
-var na = e(ma.custoMO), oa = e(ma.custoMAT), pa = e(ma.custoEQ), qa = e(ma.custoUnitario, na + oa + pa);
-la.unitario = { mo: na, mat: oa, eq: pa, total: qa };
-la.custo = { mo: na * ja, mat: oa * ja, eq: pa * ja, total: qa * ja };
-if (ma._precoAviso) la.avisos.push(ma._precoAviso);
-var ra = {};
-p(ma, ja, ga, ra, la.avisos, (function () { var ta = {}; ta[ia] = 1; return ta; })(), "", 0);
-var sa = s(ra, ha);
-la.horas = sa.horas; la.horasTotal = sa.horasTotal; la.duracaoDias = sa.duracaoDias; la.funcaoCritica = sa.funcaoCritica;
-return la;
-}
-function u(fa) {
-if (!fa) return 0;
-if (fa.forma === "caixa") return e(fa.dx) * e(fa.dy) * e(fa.dz);
-if (fa.forma === "cilindro") return Math.PI * e(fa.raio) * e(fa.raio) * e(fa.altura);
-var ga = f(fa.contorno), ha = 0;
-for (var ia = 0; ia < ga.length; ia++) { var ja = ga[ia], ka = ga[(ia + 1) % ga.length]; ha += e(ja[0]) * e(ka[1]) - e(ka[0]) * e(ja[1]); }
-return Math.abs(ha) / 2 * e(fa.altura);
-}
-function v(fa) {
-var ga = j("BimPeso", "./bimpeso.js");
-if (!ga || !ga.casarMaterial) return null;
-return ga.casarMaterial(fa);
-}
-function w(fa) {
-var ga = [], ha = {}, ia = 0, ja = 0;
-f(fa).forEach(function (la) {
-var ma = u(la); if (!(ma > 0)) return;
-ja++;
-var na = d(la.material) || "(sem material)", oa = d(la.material) ? v(la.material) : null;
-if (!oa) { if (ga.indexOf(na) < 0) ga.push(na); return; }
-var pa = ha[oa.id] || (ha[oa.id] = { material: na, entrada: oa.id, kNm3: oa.kNm3, ref: oa.ref, volume: 0, kN: 0 });
-pa.volume += ma; pa.kN += ma * oa.kNm3; ia += ma * oa.kNm3;
-});
-if (!ja) return { ok: false, motivo: "a peça não tem volume", kg: null, kN: null, porMaterial: [] };
-var ka = Object.keys(ha).map(function (la) { var ma = ha[la]; return { material: ma.material, entrada: ma.entrada, kNm3: ma.kNm3, ref: ma.ref, volume: h(ma.volume), kg: g(ma.kN * 1000 / b) }; });
-if (ga.length) return { ok: false, motivo: "material sem peso específico na NBR 6120: " + ga.join(", ") + " (informe o material com a espécie/tipo)", kg: null, kN: null, porMaterial: ka };
-return { ok: true, kg: g(ia * 1000 / b), kN: h(ia), porMaterial: ka, motivo: "" };
-}
-function x(fa, ga, ha) {
-var ia = e(fa, 0);
-if (!(ia > 0)) return { ok: false, motivo: "sem volume", kg: null };
-if (ha && !/^(alvenaria|concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ha)) return { ok: false, motivo: "o serviço principal não é de volume (" + ha + "): o peso da peça não sai dele", kg: null };
-if (!ha && !/^(ALVENARIA|CONCRETAGEM|CONCRETO)/i.test(d(ga))) return { ok: false, motivo: "o serviço principal não é de alvenaria nem de concreto: o peso da peça não sai dele", kg: null };
-var ja = ha ? /^(concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ha) : /^CONCRETAGEM/i.test(d(ga));
-var ka = v(ja ? "Concreto armado" : ga);
-if (!ka) return { ok: false, motivo: "a descrição do serviço não casa com material da NBR 6120", kg: null };
-var la = ia * ka.kNm3;
-return { ok: true, kg: g(la * 1000 / b), kN: h(la), porMaterial: [{ material: ka.nome, entrada: ka.id, kNm3: ka.kNm3, ref: ka.ref, volume: h(ia), kg: g(la * 1000 / b) }], motivo: "" };
-}
-function y(fa, ga) {
-var ha = { mo: 0, mat: 0, eq: 0, total: 0 }, ia = {}, ja = 0, ka = 0, la = [];
-f(fa).forEach(function (na) {
-if (na.status !== "ok") { la.push(na); return; }
-ka++;
-ha.mo += na.custo.mo; ha.mat += na.custo.mat; ha.eq += na.custo.eq; ha.total += na.custo.total;
-ja += e(na.duracaoDias);
-f(na.horas).forEach(function (oa) {
-var pa = ia[oa.chave] || (ia[oa.chave] = { funcao: oa.funcao, h: 0, direta: 0, via: {} });
-pa.h += e(oa.h); pa.direta += e(oa.direta); f(oa.via).forEach(function (qa) { pa.via[qa] = 1; });
-});
-});
-var ma = s(ia, ga);
-return { custo: { mo: g(ha.mo), mat: g(ha.mat), eq: g(ha.eq), total: g(ha.total) }, horas: ma.horas, horasTotal: ma.horasTotal,
-prazoParaleloDias: ma.duracaoDias, funcaoCritica: ma.funcaoCritica, prazoSequencialDias: g(ja), horasDia: ma.horasDia,
-linhasOk: ka, problemas: la.length };
-}
-function z(fa, ga, ha) {
-var ia = fa.moDe, ja = h(e(fa.quantidade, 0));
-var ka = t({ id: fa.id, codigo: ia.codigo, unidade: ia.unidade || "UN", quantidade: ja, descricao: ia.descricao, rotulo: fa.rotulo }, ga, ha);
-if (ka.status !== "ok" || !ka.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + d(fa.rotulo), unidade: "", unidadeQto: fa.unidade, quantidade: ja, status: "pendente", horas: [], servico: fa.id,
-avisos: [(ia.unidade ? "instalação: a mão de obra da composição " + ia.codigo + " não saiu da base carregada (" + (ka.status || "?") + ")" : "instalação: a composição análoga " + ia.codigo + " (" + d(ia.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
-var la = e(ka.unitario.mo, 0);
-return { codigo: "MO-ANAL:" + ia.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + ia.codigo + (ia.unidade ? "" : " (peça análoga)") + " — " + d(ka.descricao), unidade: ia.unidade || "UN", unidadeQto: fa.unidade, quantidade: ja, status: "ok",
-horas: ka.horas, horasTotal: ka.horasTotal, duracaoDias: ka.duracaoDias, funcaoCritica: ka.funcaoCritica, servico: fa.id, unitario: { mo: la, mat: 0, eq: 0, total: la }, custo: { mo: la * ja, mat: 0, eq: 0, total: la * ja },
-codigoOrigem: "mo-analoga", moAnaloga: ia, avisos: ["instalação de " + d(fa.rotulo) + ": só a mão de obra da composição " + ia.codigo + " (" + d(ia.observacao) + "); o material está na linha da peça"] };
-}
-function A(fa, ga) {
-var ha = fa.moDe, ia = [];
-if (!ha || !f(ha.insumos).length || !ga || typeof ga.obter !== "function") return ia;
-var ja = ga.obter(ha.codigo); if (!ja) return ia;
-f(ha.insumos).forEach(function (ka) { f(ja.insumos).forEach(function (la) {
-if (String(la.codigo) !== String(ka)) return;
-var ma = h(e(fa.quantidade, 0) * e(la.coeficiente, 1)), na = e(la.custoUnitario, 0);
-ia.push({ codigo: "INS-ANAL:" + ka, descricao: "Material de fixação pela composição SINAPI " + ha.codigo + " — " + d(la.descricao), unidade: d(la.unidade) || "UN", unidadeQto: fa.unidade, quantidade: ma, status: "ok", horas: [], horasTotal: 0, duracaoDias: 0, servico: fa.id,
-unitario: { mo: 0, mat: na, eq: 0, total: na }, custo: { mo: 0, mat: na * ma, eq: 0, total: na * ma }, codigoOrigem: "insumo-analogo", avisos: ["fixação de " + d(fa.rotulo) + ": insumo " + ka + " da composição " + ha.codigo + " (" + d(ha.observacao) + ")"] });
-}); });
+function k(ga) {
+var ha = a.Util;
+if (ha && typeof ha.unidadeChave === "function") return ha.unidadeChave(ga);
+var ia = i(ga).toLowerCase().replace(/²/g, "2").replace(/³/g, "3").replace(/[^a-z0-9]/g, "");
+if (ia === "und" || ia === "unid" || ia === "uni" || ia === "unidade") return "un";
+if (ia === "hora" || ia === "hr") return "h";
 return ia;
 }
-function B(fa, ga, ha) { return [C(z(fa, ga, ha))].concat(A(fa, ga).map(C)); }
-function C(fa) {
-if (fa.custo) fa.custo = { mo: g(fa.custo.mo), mat: g(fa.custo.mat), eq: g(fa.custo.eq), total: g(fa.custo.total) };
-return fa;
+function l(ga, ha) { return !!d(ga) && k(ga) === k(ha); }
+function m(ga) {
+var ha = d(ga).toUpperCase().replace(c, "").replace(/\s+/g, " ").trim();
+if (!ha) return "Mão de obra";
+return ha.charAt(0) + ha.slice(1).toLowerCase();
 }
-function D(fa) {
-var ga = /\(([^)]*)\)/.exec(fa || ""), ha = ga ? ga[1] : "";
-if (/sob consulta/i.test(ha)) return "fabricante " + ha + ", sem preço público; valor = o maior preço de varejo lido da categoria";
-return "peça sem preço público; valor = o maior preço lido na categoria" + (ha ? " (" + ha + ")" : "");
+function n(ga) { return i(ga).toUpperCase().replace(/\s+/g, " ").trim(); }
+function o(ga) {
+return ga && (ga.tipoInsumo === "mao_obra" || c.test(d(ga.descricao).toUpperCase()) || (ga.tipo === "INSUMO" && ga.categoria === "MO"));
 }
-function E(fa, ga, ha, ia, ja) {
-var ka = j("HidPrecoMercado", "./hidprecomercado.js"), la = h(e(ha.quantidade, 1)), ma = d(fa.tipo && fa.tipo.nome), na = e(ga.Ref_acab_qtd, 0);
-var oa = [{ id: d(ga.Ref_mercado), n: 1, acab: false }];
-if (d(ga.Ref_acab) && na > 0) oa.push({ id: d(ga.Ref_acab), n: na, acab: true });
-var pa = oa.map(function (sa) { return ka && ka.ref ? ka.ref(sa.id) : null; });
-if (pa.some(function (sa) { return !sa; })) {
-var qa = { codigo: "", descricao: d(ha.descricao) + " — " + ma, unidade: "", unidadeQto: ha.unidade, quantidade: la, status: "pendente", horas: [], servico: "principal",
-avisos: [ka ? "a referência de mercado desta peça não está na tabela: cotar" : "a referência de mercado desta peça não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"] };
-if (!ka) qa.faltaMercado = true;
-return [qa];
-}
-var ra = oa.map(function (sa, ta) {
-var ua = pa[ta], va = h(la * sa.n), wa = sa.acab && sa.n > 1;
-var xa = ua.estimativa ? "ESTIMATIVA: " + d(ua.nota) : d(ua.texto) + (ua.nFontes === 1 ? " — 1 fonte, conferir" : "");
-var ya = !sa.acab ? "Misturador de embutir, bruto " + d(ga.Codigo) + " (" + ma + ") — " + xa
-: (wa ? "Acabamento para registro " + d(ua.fabricante) + " " + d(ua.modelo) + " " + d(ua.codigoFabricante) + ", " + sa.n + " por misturador de embutir — acabamento de referência — troque pela linha escolhida — " + xa
-: "Acabamento do misturador de embutir " + d(ga.Codigo) + " (" + d(ua.fabricante) + " " + d(ua.modelo) + " " + d(ua.codigoFabricante) + ") — " + xa);
-var za = g(e(ua.valor) * va), Aa = {}; Object.keys(ua).forEach(function (Ca) { Aa[Ca] = ua[Ca]; }); Aa.texto = xa;
-var Ba = { codigo: "REF-MERC:" + ua.id, descricao: ya, unidade: (d(ua.unidade) || "UN").toUpperCase(), unidadeQto: ha.unidade, quantidade: va, status: "ok", horas: [], horasTotal: 0, servico: "principal",
-unitario: g(e(ua.valor)), custo: { mo: 0, mat: za, eq: 0, total: za }, codigoOrigem: "mercado", referenciaMercado: Aa, rotulo: sa.acab ? "Acabamento do misturador" : "Fornecimento do misturador",
-avisos: ["sem composição SINAPI: " + xa + " — " + d(ua.criterio)] };
-if (wa) Ba.provisorio = { motivo: "acabamento de referência — troque pela linha escolhida" };
-else if (ua.estimativa) Ba.provisorio = { motivo: xa };
-else if (e(ua.nFontes, 0) === 1) Ba.provisorio = { motivo: "1 fonte — conferir" };
-return Ba;
-});
-if (d(ga.Mo_composicao)) ra.push(C(z({ id: "principal", rotulo: "Instalação do misturador de embutir", unidade: ha.unidade, quantidade: la,
-moDe: { codigo: d(ga.Mo_composicao), unidade: "UN", descricao: "misturador monocomando de chuveiro", observacao: "a composição do misturador de chuveiro, a mais próxima: só a mão de obra" } }, ia, ja)));
-return ra;
-}
-function F(fa, ga, ha, ia, ja) {
-if (!fa || !fa.quantitativo) return { linhas: [], resumo: y([], ha), peso: { ok: false, motivo: "família não avaliada", kg: null } };
-var ka = fa.quantitativo, la = [];
-var ma = j("BimParam", "./bimparam.js"), na = ja && ma && ma.quantidade ? ma.quantidade(ja, "quantidade") : null;
-if (na) {
-var oa = ja.porId && ja.porId.RA_FAM_UNIDADE ? ja.porId.RA_FAM_UNIDADE.valor : ka.unidade, pa = {};
-Object.keys(ka).forEach(function (La) { pa[La] = ka[La]; });
-pa.quantidade = na.valorOrc != null ? na.valorOrc : na.valor; pa.unidade = oa; pa.param = na.def.id; ka = pa;
-}
-var qa = {}, ra = [];
-f(ia).forEach(function (La) {
-var Ma = /^servico:(.+)$/.exec(d(La.medida));
-if (Ma) qa[Ma[1].toLowerCase()] = La; else ra.push(La);
-});
-if (ka.ambientacao === true && !f(ia).length) return { linhas: [], resumo: y([], ha), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
-function sa(La) { return f(La).length > 0 && f(ia).some(function (Ma) { return f(La).indexOf(d(Ma.codigo)) >= 0 && e(Ma.fator, 1) > 0 && ta(Ma.codigo); }); }
-function ta(La) { return t({ id: "eq", codigo: d(La), unidade: ka.unidade, quantidade: 1 }, ga, ha).status === "ok"; }
-var ua = sa(ka.equivale);
-la.push(t({ id: "principal", codigo: ua ? "" : ka.codigo, unidade: ka.unidade, quantidade: ka.quantidade, descricao: ka.descricao, rotulo: "Quantitativo da família" }, ga, ha));
-la[0].codigoOrigem = ka.codigoOrigem || "";
-if (ka.param) la[0].param = ka.param;
-var va = fa.valores || {}, wa = e(va.Preco_unitario, 0);
-if (la[0].status === "sem-codigo" && wa > 0 && d(va.Fonte_preco) && d(va.Peca_catalogo) && k(ka.unidade) === "un") {
-var xa = d(va.Peca_catalogo), ya = h(e(ka.quantidade, 1)), za = g(wa * ya);
-var Aa = d(va.Fonte_preco).replace(/\s*-?\s*DUVIDAS[-A-Z_]*/gi, "").trim();
-var Ba = Aa + (d(va.Data_preco) && Aa.indexOf(d(va.Data_preco)) < 0 ? " (" + d(va.Data_preco) + ")" : "");
-var Ca = va.Preco_provisorio === true || /^\s*provis/i.test(d(va.Fonte_preco));
-var Da = Ca ? (d(va.Motivo_preco) || D(d(va.Fonte_preco))) : "";
-var Ea = { id: "MOB:" + xa, valor: wa, unidade: "un", texto: Ba, data: d(va.Data_preco), criterio: "preço público da peça (fornecimento, sem montagem e sem frete)", url: d(va.Url_ficha) };
-if (Ca) { Ea.provisorio = true; Ea.motivo = Da; }
-la[0] = { codigo: "REF-MERC:" + Ea.id, descricao: d(ka.descricao) + " — " + d(fa.tipo && fa.tipo.nome) + (Ca ? " — PREÇO PROVISÓRIO, cotar com o fornecedor (" + Da + (d(va.Data_preco) ? "; " + d(va.Data_preco) : "") + ")" : " — preço: " + Ba),
-unidade: "UN", unidadeQto: ka.unidade, quantidade: ya, status: "ok", horas: [], horasTotal: 0, servico: "principal",
-unitario: g(wa), custo: { mo: 0, mat: za, eq: 0, total: za }, codigoOrigem: "mercado", referenciaMercado: Ea, rotulo: "Fornecimento da peça",
-avisos: [(Ca ? "PREÇO PROVISÓRIO — cotar com o fornecedor (" + Da + "): " : "peça de varejo sem composição: ") + Ba] };
-if (Ca) la[0].provisorio = { motivo: Da };
-if (/^INC-EXT-/.test(xa)) B({ id: "montagem", quantidade: ya, unidade: "un", rotulo: "Montagem do extintor (suporte e fixação na parede)", moDe: { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar e 2 buchas com parafuso para o suporte", insumos: ["4350"] } }, ga, ha).forEach(function (La) { la.push(La); });
-else if (/^INC-PLACA-/.test(xa)) {
-var Fa = g(e(va.Ref_fixacao_valor, 0)), Ga = d(va.Ref_fixacao_fonte);
-if (Fa > 0 && Ga) {
-var Ha = g(Math.max(0, Fa - wa)) * ya, Ia = g(Ha);
-var Ja = { codigo: "REF-MERC:" + d(va.Ref_fixacao_cod), descricao: "Fixação da placa — referência " + Ga + " (R$ " + String(Fa).replace(".", ",") + " por unidade, inclusive fixação)" + (Ia > 0 ? ": diferencial sobre o preço da peça" : ": já coberta pelo preço da peça (R$ " + String(wa).replace(".", ",") + " ≥ referência)"),
-unidade: "UN", unidadeQto: "un", quantidade: ya, status: "ok", horas: [], horasTotal: 0, servico: "montagem", rotulo: "Fixação da placa", unitario: g(Ia / (ya || 1)), custo: { mo: 0, mat: Ia, eq: 0, total: Ia },
-codigoOrigem: "mercado", provisorio: { motivo: "fixação pela referência SETOP-MG (sem composição SINAPI de fixação de placa de emergência)" }, avisos: ["PROVISÓRIO: " + Ga + " — a SINAPI 06/2026 não tem composição de fixação de placa de emergência"] };
-la.push(Ja);
-} else la.push({ codigo: "", descricao: "Fixação da placa de sinalização de emergência (" + d(fa.tipo && fa.tipo.nome) + ")", unidade: "", unidadeQto: "un", quantidade: ya, status: "pendente", horas: [], servico: "montagem", rotulo: "Fixação da placa", avisos: ["sem referência de fixação no catálogo deste tipo de placa: cotar"] });
-}
-}
-f(fa.servicos).forEach(function (La) {
-var Ma = qa[String(La.id).toLowerCase()], Na = Ma ? d(Ma.codigo) : d(La.codigo);
-if (Ma) delete qa[String(La.id).toLowerCase()];
-if (!Na) {
-if (La.falta && La.quantidade > 0 && !ua) la.push({ codigo: "", descricao: La.descricao, unidade: "", unidadeQto: La.unidade, quantidade: La.quantidade, status: "pendente", horas: [], servico: La.id, rotulo: La.descricao, avisos: [La.falta] });
+function p(ga, ha, ia, ja, ka, la, ma, na) {
+f(ga && ga.insumos).forEach(function (oa) {
+var pa = e(oa.coeficiente, 0);
+if (!(pa > 0)) return;
+if (o(oa)) {
+var qa = m(oa.descricao), ra = n(qa);
+if (k(oa.unidade) !== "h") {
+var sa = "mão de obra em " + d(oa.unidade) + " não vira horas: " + qa + (ma ? " (dentro de " + ma + ")" : "");
+if (ka.indexOf(sa) < 0) ka.push(sa);
 return;
 }
-if (!Ma && (ua || sa(La.equivale))) return;
-if (La.alternativa === true && !Ma && !(La.quantidade > 0)) return;
-var Oa = t({ id: La.id, codigo: Na, unidade: La.unidade, quantidade: La.quantidade * (Ma ? e(Ma.fator, 1) : 1), descricao: La.descricao, rotulo: La.descricao }, ga, ha);
-Oa.codigoOrigem = Ma ? "instancia" : La.codigoOrigem; Oa.medida = "servico:" + La.id; la.push(Oa);
-});
-Object.keys(qa).forEach(function (La) {
-var Ma = t({ id: "inst-" + La, codigo: qa[La].codigo, unidade: "", quantidade: 0 }, null, ha);
-Ma.status = "unidade"; Ma.avisos = ["a família não tem mais o serviço \"" + La + "\""]; la.push(Ma);
-});
-ra.forEach(function (La, Ma) {
-if (La.medida === "un") {
-var Na = t({ id: "inst" + Ma, codigo: La.codigo, unidade: "un", quantidade: e(La.fator, 1), rotulo: La.rotulo || "Peça (contagem)" }, ga, ha);
-Na.codigoOrigem = "instancia"; Na.medida = "un"; Na.fator = e(La.fator, 1); la.push(Na); return;
+var ta = ja[ra] || (ja[ra] = { funcao: qa, h: 0, direta: 0, via: {} });
+ta.h += pa * ha;
+if (ma) ta.via[ma] = 1; else ta.direta += pa * ha;
+return;
 }
-if (La.medida !== "quantidade") {
-var Oa = t({ id: "inst" + Ma, codigo: La.codigo, unidade: "", quantidade: 0 }, null, ha);
-Oa.status = "unidade"; Oa.avisos = ["família colocada só aceita a medida \"quantidade da família\" ou um serviço dela"]; la.push(Oa); return;
+if (oa.tipo !== "COMPOSICAO") return;
+var ua = d(oa.codigo);
+if (la[ua] || na > 8) return;
+var va = ia && typeof ia.obter === "function" ? ia.obter(ua) : null;
+if (!va) {
+var wa = "subcomposição " + ua + " não está na base analítica: a mão de obra dela não foi contada";
+if (ka.indexOf(wa) < 0) ka.push(wa);
+return;
 }
-var Pa = t({ id: "inst" + Ma, codigo: La.codigo, unidade: ka.unidade, quantidade: ka.quantidade * e(La.fator, 1), rotulo: La.rotulo || "Camada da peça" }, ga, ha);
-Pa.codigoOrigem = "instancia"; Pa.medida = "quantidade"; Pa.fator = e(La.fator, 1); if (ka.param) Pa.param = ka.param; la.push(Pa);
+la[ua] = 1;
+p(va, ha * pa, ia, ja, ka, la, ma || ua, na + 1);
+delete la[ua];
 });
-if (ka.porServicos && la[0] && la[0].status === "sem-codigo" && la.slice(1).some(function (La) { return La.status === "ok"; })) la.shift();
-else if (la[0] && la[0].status === "sem-codigo" && la[0].servico === "principal" && f(ia).length &&
-la.slice(1).some(function (La) { return La.status === "ok" && La.codigoOrigem === "instancia"; })) la.shift();
-if (la[0] && la[0].status === "sem-codigo" && la[0].servico === "principal" && d(va.Ref_mercado) && k(ka.unidade) === "un")
-la = E(fa, va, ka, ga, ha).concat(la.slice(1));
-la.forEach(C);
-var Ka = { linhas: la, resumo: y(la, ha), peso: w(fa.solidos) };
-if (ua) Ka.pecaDaInstancia = true;
-return Ka;
 }
-function G(fa, ga, ha, ia) {
-var ja = j("Marmoraria", "./marmoraria.js"), ka = j("MarmPrecos", "./marmprecos.js");
-if (!ja || !ka || !ha || !ha.tabela || !ja.ehMarmoraria(fa.famId) || !ga || !ga.valores) return null;
-var la; try { la = ja.montar(ga.valores, { ambiente: /cozinha/.test(fa.famId) ? "cozinha" : "banheiro" }); } catch (ra) { return null; }
-var ma = ka.orcar([{ rotulo: String(fa.id), id: fa.id, def: la }], ha.tabela, { km: ha.km }), na = ma.bancadas[0], oa = [];
-f(na && na.itens).forEach(function (ra) {
-var sa = ra.quantidadeCobrada != null ? ra.quantidadeCobrada : ra.quantidade, ta = ra.unidade, ua = !ra.pendente && ra.total != null;
-oa.push({ codigo: "MARM:" + ra.chave, descricao: "Marmoraria — " + ra.descricao + (ra.obs ? " (" + ra.obs + ")" : ""), unidade: ta, unidadeQto: ta, quantidade: h(sa),
-status: ua ? "ok" : "pendente", custo: ua ? { mo: 0, mat: g(ra.total), eq: 0, total: g(ra.total) } : null, unitario: ua ? { mo: 0, mat: ra.unitario, eq: 0, total: ra.unitario } : null,
-horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: ua ? f(ma.avisos).filter(function (va) { return /^pedra:/.test(ra.chave); }) : ["preencha o preço na Tabela de preços da marmoraria"], servico: ra.chave, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+function q(ga, ha) {
+var ia = (ga && ga.equipe) || {}, ja = null;
+Object.keys(ia).forEach(function (ka) { if (n(ka) === ha) ja = e(ia[ka], 0); });
+return ja > 0 ? ja : 1;
+}
+function r(ga) { var ha = e(ga && ga.horasDia, 8); return ha > 0 && ha <= 24 ? ha : 8; }
+function s(ga, ha) {
+var ia = r(ha), ja = [], ka = null, la = 0, ma = 0;
+Object.keys(ga).forEach(function (na) {
+var oa = ga[na], pa = q(ha, na), qa = oa.h / (pa * ia);
+ma += oa.h;
+ja.push({ funcao: oa.funcao, chave: na, h: g(oa.h), direta: g(oa.direta), via: Object.keys(oa.via || {}), pessoas: pa, dias: g(qa) });
+if (qa > la + 1e-12) { la = qa; ka = oa.funcao; }
 });
-var pa = { perdaModo: 1, perdaPct: 1, instalacaoModo: 1, instalacaoValor: 1 };
-function qa(ra, sa, ta) {
-oa.push({ codigo: ra, descricao: "Marmoraria — " + sa, unidade: "un", unidadeQto: "un", quantidade: 0, status: "pendente", custo: null, unitario: null,
-horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [ta], servico: ra, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+ja.sort(function (na, oa) { return oa.h - na.h || na.funcao.localeCompare(oa.funcao); });
+return { horas: ja, horasTotal: g(ma), duracaoDias: g(la), funcaoCritica: ka, horasDia: ia };
 }
-f(ma.pendencias).forEach(function (ra) { if (ra.chave === "_param" && pa[ra.campo]) qa("MARM:_param:" + ra.campo, ra.texto, ra.texto); });
-f(ma.naoIncluso).forEach(function (ra) { if (ra !== "Frete") qa("MARM:fora:" + ra, ra + " — não fornecido pela marmoraria (tabela)", "orçar à parte: a tabela da marmoraria marca \"não fornecemos\""); });
-return { linhas: oa, resumo: y(oa, ia), peso: w(ga.solidos), rotulo: "bancada " + fa.id };
+function t(ga, ha, ia) {
+ga = ga || {};
+var ja = d(ga.codigo), ka = e(ga.quantidade, 0), la = d(ga.unidade);
+var ma = { codigo: ja, descricao: d(ga.descricao), unidade: "", unidadeQto: la, quantidade: h(ka), status: "ok",
+custo: null, unitario: null, horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [],
+servico: ga.id || null, rotulo: d(ga.rotulo) };
+if (!ja) { ma.status = "sem-codigo"; ma.avisos.push("sem código de composição: não entra no orçamento"); return ma; }
+if (/^FORA-ESCOPO$/i.test(ja)) {
+ma.codigo = "FORA-ESCOPO"; ma.status = "fora-escopo"; ma.unidade = la || "UN"; ma.custo = null; ma.unitario = null;
+ma.motivo = d(ga.rotulo) || "fora do escopo da obra";
+ma.descricao = "Fora do escopo da obra — " + ma.motivo;
+ma.avisos.push("fora do escopo da obra: " + ma.motivo);
+return ma;
+}
+if (!ha || typeof ha.obter !== "function") { ma.status = "sem-base"; ma.avisos.push("a base analítica não está carregada"); return ma; }
+var na = ha.obter(ja);
+if (!na) { ma.status = "pendente"; ma.avisos.push("o código " + ja + " não existe na base analítica carregada — pendente (nunca se inventa composição)"); return ma; }
+ma.descricao = d(na.descricao) || ma.descricao;
+ma.unidade = d(na.unidade);
+ma.grupo = d(na.grupo);
+if (!l(na.unidade, la)) {
+ma.status = "unidade";
+ma.avisos.push("a composição " + ja + " é em " + d(na.unidade) + " e a quantidade do modelo é em " + (la || "(sem unidade)") + " — não converto: escolha outra composição ou outra medida");
+return ma;
+}
+if (na._semPrecoUF && ga.semPrecoPendente) {
+ma.status = "pendente"; ma.semPrecoUF = true;
+ma.avisos.push("a composição " + ja + " não tem preço publicado pela CAIXA nesta UF (o analítico só traz a mão de obra; o material sai com preço zero) — pendente: cote o fornecimento");
+return ma;
+}
+if (!(ka > 0)) ma.avisos.push("quantidade zero: confira as medidas da peça");
+var oa = e(na.custoMO), pa = e(na.custoMAT), qa = e(na.custoEQ), ra = e(na.custoUnitario, oa + pa + qa);
+ma.unitario = { mo: oa, mat: pa, eq: qa, total: ra };
+ma.custo = { mo: oa * ka, mat: pa * ka, eq: qa * ka, total: ra * ka };
+if (na._precoAviso) ma.avisos.push(na._precoAviso);
+var sa = {};
+p(na, ka, ha, sa, ma.avisos, (function () { var ua = {}; ua[ja] = 1; return ua; })(), "", 0);
+var ta = s(sa, ia);
+ma.horas = ta.horas; ma.horasTotal = ta.horasTotal; ma.duracaoDias = ta.duracaoDias; ma.funcaoCritica = ta.funcaoCritica;
+return ma;
+}
+function u(ga) {
+if (!ga) return 0;
+if (ga.forma === "caixa") return e(ga.dx) * e(ga.dy) * e(ga.dz);
+if (ga.forma === "cilindro") return Math.PI * e(ga.raio) * e(ga.raio) * e(ga.altura);
+var ha = f(ga.contorno), ia = 0;
+for (var ja = 0; ja < ha.length; ja++) { var ka = ha[ja], la = ha[(ja + 1) % ha.length]; ia += e(ka[0]) * e(la[1]) - e(la[0]) * e(ka[1]); }
+return Math.abs(ia) / 2 * e(ga.altura);
+}
+function v(ga) {
+var ha = j("BimPeso", "./bimpeso.js");
+if (!ha || !ha.casarMaterial) return null;
+return ha.casarMaterial(ga);
+}
+function w(ga) {
+var ha = [], ia = {}, ja = 0, ka = 0;
+f(ga).forEach(function (ma) {
+var na = u(ma); if (!(na > 0)) return;
+ka++;
+var oa = d(ma.material) || "(sem material)", pa = d(ma.material) ? v(ma.material) : null;
+if (!pa) { if (ha.indexOf(oa) < 0) ha.push(oa); return; }
+var qa = ia[pa.id] || (ia[pa.id] = { material: oa, entrada: pa.id, kNm3: pa.kNm3, ref: pa.ref, volume: 0, kN: 0 });
+qa.volume += na; qa.kN += na * pa.kNm3; ja += na * pa.kNm3;
+});
+if (!ka) return { ok: false, motivo: "a peça não tem volume", kg: null, kN: null, porMaterial: [] };
+var la = Object.keys(ia).map(function (ma) { var na = ia[ma]; return { material: na.material, entrada: na.entrada, kNm3: na.kNm3, ref: na.ref, volume: h(na.volume), kg: g(na.kN * 1000 / b) }; });
+if (ha.length) return { ok: false, motivo: "material sem peso específico na NBR 6120: " + ha.join(", ") + " (informe o material com a espécie/tipo)", kg: null, kN: null, porMaterial: la };
+return { ok: true, kg: g(ja * 1000 / b), kN: h(ja), porMaterial: la, motivo: "" };
+}
+function x(ga, ha, ia) {
+var ja = e(ga, 0);
+if (!(ja > 0)) return { ok: false, motivo: "sem volume", kg: null };
+if (ia && !/^(alvenaria|concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ia)) return { ok: false, motivo: "o serviço principal não é de volume (" + ia + "): o peso da peça não sai dele", kg: null };
+if (!ia && !/^(ALVENARIA|CONCRETAGEM|CONCRETO)/i.test(d(ha))) return { ok: false, motivo: "o serviço principal não é de alvenaria nem de concreto: o peso da peça não sai dele", kg: null };
+var ka = ia ? /^(concreto|parede_concreto|fundacao_concreto|premoldado)/.test(ia) : /^CONCRETAGEM/i.test(d(ha));
+var la = v(ka ? "Concreto armado" : ha);
+if (!la) return { ok: false, motivo: "a descrição do serviço não casa com material da NBR 6120", kg: null };
+var ma = ja * la.kNm3;
+return { ok: true, kg: g(ma * 1000 / b), kN: h(ma), porMaterial: [{ material: la.nome, entrada: la.id, kNm3: la.kNm3, ref: la.ref, volume: h(ja), kg: g(ma * 1000 / b) }], motivo: "" };
+}
+function y(ga, ha) {
+var ia = { mo: 0, mat: 0, eq: 0, total: 0 }, ja = {}, ka = 0, la = 0, ma = [];
+f(ga).forEach(function (oa) {
+if (oa.status !== "ok") { ma.push(oa); return; }
+la++;
+ia.mo += oa.custo.mo; ia.mat += oa.custo.mat; ia.eq += oa.custo.eq; ia.total += oa.custo.total;
+ka += e(oa.duracaoDias);
+f(oa.horas).forEach(function (pa) {
+var qa = ja[pa.chave] || (ja[pa.chave] = { funcao: pa.funcao, h: 0, direta: 0, via: {} });
+qa.h += e(pa.h); qa.direta += e(pa.direta); f(pa.via).forEach(function (ra) { qa.via[ra] = 1; });
+});
+});
+var na = s(ja, ha);
+return { custo: { mo: g(ia.mo), mat: g(ia.mat), eq: g(ia.eq), total: g(ia.total) }, horas: na.horas, horasTotal: na.horasTotal,
+prazoParaleloDias: na.duracaoDias, funcaoCritica: na.funcaoCritica, prazoSequencialDias: g(ka), horasDia: na.horasDia,
+linhasOk: la, problemas: ma.length };
+}
+function z(ga, ha, ia) {
+var ja = ga.moDe, ka = h(e(ga.quantidade, 0));
+var la = t({ id: ga.id, codigo: ja.codigo, unidade: ja.unidade || "UN", quantidade: ka, descricao: ja.descricao, rotulo: ga.rotulo }, ha, ia);
+if (la.status !== "ok" || !la.unitario) return { codigo: "", descricao: "Mão de obra de instalação — " + d(ga.rotulo), unidade: "", unidadeQto: ga.unidade, quantidade: ka, status: "pendente", horas: [], servico: ga.id,
+avisos: [(ja.unidade ? "instalação: a mão de obra da composição " + ja.codigo + " não saiu da base carregada (" + (la.status || "?") + ")" : "instalação: a composição análoga " + ja.codigo + " (" + d(ja.observacao) + ") não está na base carregada") + " — só o material entra; confira a mão de obra"] };
+var ma = e(la.unitario.mo, 0);
+return { codigo: "MO-ANAL:" + ja.codigo, descricao: "Mão de obra de instalação pela composição SINAPI " + ja.codigo + (ja.unidade ? "" : " (peça análoga)") + " — " + d(la.descricao), unidade: ja.unidade || "UN", unidadeQto: ga.unidade, quantidade: ka, status: "ok",
+horas: la.horas, horasTotal: la.horasTotal, duracaoDias: la.duracaoDias, funcaoCritica: la.funcaoCritica, servico: ga.id, unitario: { mo: ma, mat: 0, eq: 0, total: ma }, custo: { mo: ma * ka, mat: 0, eq: 0, total: ma * ka },
+codigoOrigem: "mo-analoga", moAnaloga: ja, avisos: ["instalação de " + d(ga.rotulo) + ": só a mão de obra da composição " + ja.codigo + " (" + d(ja.observacao) + "); o material está na linha da peça"] };
+}
+function A(ga, ha) {
+var ia = ga.moDe, ja = [];
+if (!ia || !f(ia.insumos).length || !ha || typeof ha.obter !== "function") return ja;
+var ka = ha.obter(ia.codigo); if (!ka) return ja;
+f(ia.insumos).forEach(function (la) { f(ka.insumos).forEach(function (ma) {
+if (String(ma.codigo) !== String(la)) return;
+var na = h(e(ga.quantidade, 0) * e(ma.coeficiente, 1)), oa = e(ma.custoUnitario, 0);
+ja.push({ codigo: "INS-ANAL:" + la, descricao: "Material de fixação pela composição SINAPI " + ia.codigo + " — " + d(ma.descricao), unidade: d(ma.unidade) || "UN", unidadeQto: ga.unidade, quantidade: na, status: "ok", horas: [], horasTotal: 0, duracaoDias: 0, servico: ga.id,
+unitario: { mo: 0, mat: oa, eq: 0, total: oa }, custo: { mo: 0, mat: oa * na, eq: 0, total: oa * na }, codigoOrigem: "insumo-analogo", avisos: ["fixação de " + d(ga.rotulo) + ": insumo " + la + " da composição " + ia.codigo + " (" + d(ia.observacao) + ")"] });
+}); });
+return ja;
+}
+function B(ga, ha, ia) { return [C(z(ga, ha, ia))].concat(A(ga, ha).map(C)); }
+function C(ga) {
+if (ga.custo) ga.custo = { mo: g(ga.custo.mo), mat: g(ga.custo.mat), eq: g(ga.custo.eq), total: g(ga.custo.total) };
+return ga;
+}
+function D(ga) {
+var ha = /\(([^)]*)\)/.exec(ga || ""), ia = ha ? ha[1] : "";
+if (/sob consulta/i.test(ia)) return "fabricante " + ia + ", sem preço público; valor = o maior preço de varejo lido da categoria";
+return "peça sem preço público; valor = o maior preço lido na categoria" + (ia ? " (" + ia + ")" : "");
+}
+function E(ga, ha, ia, ja, ka) {
+var la = j("HidPrecoMercado", "./hidprecomercado.js"), ma = h(e(ia.quantidade, 1)), na = d(ga.tipo && ga.tipo.nome), oa = e(ha.Ref_acab_qtd, 0);
+var pa = [{ id: d(ha.Ref_mercado), n: 1, acab: false }];
+if (d(ha.Ref_acab) && oa > 0) pa.push({ id: d(ha.Ref_acab), n: oa, acab: true });
+var qa = pa.map(function (ta) { return la && la.ref ? la.ref(ta.id) : null; });
+if (qa.some(function (ta) { return !ta; })) {
+var ra = { codigo: "", descricao: d(ia.descricao) + " — " + na, unidade: "", unidadeQto: ia.unidade, quantidade: ma, status: "pendente", horas: [], servico: "principal",
+avisos: [la ? "a referência de mercado desta peça não está na tabela: cotar" : "a referência de mercado desta peça não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"] };
+if (!la) ra.faltaMercado = true;
+return [ra];
+}
+var sa = pa.map(function (ta, ua) {
+var va = qa[ua], wa = h(ma * ta.n), xa = ta.acab && ta.n > 1;
+var ya = va.estimativa ? "ESTIMATIVA: " + d(va.nota) : d(va.texto) + (va.nFontes === 1 ? " — 1 fonte, conferir" : "");
+var za = !ta.acab ? "Misturador de embutir, bruto " + d(ha.Codigo) + " (" + na + ") — " + ya
+: (xa ? "Acabamento para registro " + d(va.fabricante) + " " + d(va.modelo) + " " + d(va.codigoFabricante) + ", " + ta.n + " por misturador de embutir — acabamento de referência — troque pela linha escolhida — " + ya
+: "Acabamento do misturador de embutir " + d(ha.Codigo) + " (" + d(va.fabricante) + " " + d(va.modelo) + " " + d(va.codigoFabricante) + ") — " + ya);
+var Aa = g(e(va.valor) * wa), Ba = {}; Object.keys(va).forEach(function (Da) { Ba[Da] = va[Da]; }); Ba.texto = ya;
+var Ca = { codigo: "REF-MERC:" + va.id, descricao: za, unidade: (d(va.unidade) || "UN").toUpperCase(), unidadeQto: ia.unidade, quantidade: wa, status: "ok", horas: [], horasTotal: 0, servico: "principal",
+unitario: g(e(va.valor)), custo: { mo: 0, mat: Aa, eq: 0, total: Aa }, codigoOrigem: "mercado", referenciaMercado: Ba, rotulo: ta.acab ? "Acabamento do misturador" : "Fornecimento do misturador",
+avisos: ["sem composição SINAPI: " + ya + " — " + d(va.criterio)] };
+if (xa) Ca.provisorio = { motivo: "acabamento de referência — troque pela linha escolhida" };
+else if (va.estimativa) Ca.provisorio = { motivo: ya };
+else if (e(va.nFontes, 0) === 1) Ca.provisorio = { motivo: "1 fonte — conferir" };
+return Ca;
+});
+if (d(ha.Mo_composicao)) sa.push(C(z({ id: "principal", rotulo: "Instalação do misturador de embutir", unidade: ia.unidade, quantidade: ma,
+moDe: { codigo: d(ha.Mo_composicao), unidade: "UN", descricao: "misturador monocomando de chuveiro", observacao: "a composição do misturador de chuveiro, a mais próxima: só a mão de obra" } }, ja, ka)));
+return sa;
+}
+function F(ga, ha, ia, ja, ka) {
+if (!ga || !ga.quantitativo) return { linhas: [], resumo: y([], ia), peso: { ok: false, motivo: "família não avaliada", kg: null } };
+var la = ga.quantitativo, ma = [];
+var na = j("BimParam", "./bimparam.js"), oa = ka && na && na.quantidade ? na.quantidade(ka, "quantidade") : null;
+if (oa) {
+var pa = ka.porId && ka.porId.RA_FAM_UNIDADE ? ka.porId.RA_FAM_UNIDADE.valor : la.unidade, qa = {};
+Object.keys(la).forEach(function (Ua) { qa[Ua] = la[Ua]; });
+qa.quantidade = oa.valorOrc != null ? oa.valorOrc : oa.valor; qa.unidade = pa; qa.param = oa.def.id; la = qa;
+}
+var ra = {}, sa = [];
+f(ja).forEach(function (Ua) {
+var Va = /^servico:(.+)$/.exec(d(Ua.medida));
+if (Va) ra[Va[1].toLowerCase()] = Ua; else sa.push(Ua);
+});
+if (la.ambientacao === true && !f(ja).length) return { linhas: [], resumo: y([], ia), peso: { ok: false, motivo: "ambientação: fora do orçamento", kg: null } };
+function ta(Ua) { return f(Ua).length > 0 && f(ja).some(function (Va) { return f(Ua).indexOf(d(Va.codigo)) >= 0 && e(Va.fator, 1) > 0 && ua(Va.codigo); }); }
+function ua(Ua) { return t({ id: "eq", codigo: d(Ua), unidade: la.unidade, quantidade: 1 }, ha, ia).status === "ok"; }
+var va = ta(la.equivale);
+ma.push(t({ id: "principal", codigo: va ? "" : la.codigo, unidade: la.unidade, quantidade: la.quantidade, descricao: la.descricao, rotulo: "Quantitativo da família" }, ha, ia));
+ma[0].codigoOrigem = la.codigoOrigem || "";
+if (la.param) ma[0].param = la.param;
+var wa = ga.valores || {}, xa = e(wa.Preco_unitario, 0);
+if (ma[0].status === "sem-codigo" && xa > 0 && d(wa.Fonte_preco) && d(wa.Peca_catalogo) && k(la.unidade) === "un") {
+var ya = d(wa.Peca_catalogo), za = h(e(la.quantidade, 1)), Aa = g(xa * za);
+var Ba = d(wa.Fonte_preco).replace(/\s*-?\s*DUVIDAS[-A-Z_]*/gi, "").trim();
+var Ca = Ba + (d(wa.Data_preco) && Ba.indexOf(d(wa.Data_preco)) < 0 ? " (" + d(wa.Data_preco) + ")" : "");
+var Da = wa.Preco_provisorio === true || /^\s*provis/i.test(d(wa.Fonte_preco));
+var Ea = Da ? (d(wa.Motivo_preco) || D(d(wa.Fonte_preco))) : "";
+var Fa = { id: "MOB:" + ya, valor: xa, unidade: "un", texto: Ca, data: d(wa.Data_preco), criterio: "preço público da peça (fornecimento, sem montagem e sem frete)", url: d(wa.Url_ficha) };
+if (Da) { Fa.provisorio = true; Fa.motivo = Ea; }
+ma[0] = { codigo: "REF-MERC:" + Fa.id, descricao: d(la.descricao) + " — " + d(ga.tipo && ga.tipo.nome) + (Da ? " — PREÇO PROVISÓRIO, cotar com o fornecedor (" + Ea + (d(wa.Data_preco) ? "; " + d(wa.Data_preco) : "") + ")" : " — preço: " + Ca),
+unidade: "UN", unidadeQto: la.unidade, quantidade: za, status: "ok", horas: [], horasTotal: 0, servico: "principal",
+unitario: g(xa), custo: { mo: 0, mat: Aa, eq: 0, total: Aa }, codigoOrigem: "mercado", referenciaMercado: Fa, rotulo: "Fornecimento da peça",
+avisos: [(Da ? "PREÇO PROVISÓRIO — cotar com o fornecedor (" + Ea + "): " : "peça de varejo sem composição: ") + Ca] };
+if (Da) ma[0].provisorio = { motivo: Ea };
+if (/^INC-EXT-/.test(ya)) B({ id: "montagem", quantidade: za, unidade: "un", rotulo: "Montagem do extintor (suporte e fixação na parede)", moDe: { codigo: "101908", descricao: "EXTINTOR DE INCÊNDIO PORTÁTIL COM CARGA DE PQS DE 4 KG, CLASSE BC - FORNECIMENTO E INSTALAÇÃO", observacao: "extintor portátil fornecido e instalado: encanador + auxiliar e 2 buchas com parafuso para o suporte", insumos: ["4350"] } }, ha, ia).forEach(function (Ua) { ma.push(Ua); });
+else if (/^INC-PLACA-/.test(ya)) {
+var Ga = g(e(wa.Ref_fixacao_valor, 0)), Ha = d(wa.Ref_fixacao_fonte);
+if (Ga > 0 && Ha) {
+var Ia = g(Math.max(0, Ga - xa)) * za, Ja = g(Ia);
+var Ka = { codigo: "REF-MERC:" + d(wa.Ref_fixacao_cod), descricao: "Fixação da placa — referência " + Ha + " (R$ " + String(Ga).replace(".", ",") + " por unidade, inclusive fixação)" + (Ja > 0 ? ": diferencial sobre o preço da peça" : ": já coberta pelo preço da peça (R$ " + String(xa).replace(".", ",") + " ≥ referência)"),
+unidade: "UN", unidadeQto: "un", quantidade: za, status: "ok", horas: [], horasTotal: 0, servico: "montagem", rotulo: "Fixação da placa", unitario: g(Ja / (za || 1)), custo: { mo: 0, mat: Ja, eq: 0, total: Ja },
+codigoOrigem: "mercado", provisorio: { motivo: "fixação pela referência SETOP-MG (sem composição SINAPI de fixação de placa de emergência)" }, avisos: ["PROVISÓRIO: " + Ha + " — a SINAPI 06/2026 não tem composição de fixação de placa de emergência"] };
+ma.push(Ka);
+} else ma.push({ codigo: "", descricao: "Fixação da placa de sinalização de emergência (" + d(ga.tipo && ga.tipo.nome) + ")", unidade: "", unidadeQto: "un", quantidade: za, status: "pendente", horas: [], servico: "montagem", rotulo: "Fixação da placa", avisos: ["sem referência de fixação no catálogo deste tipo de placa: cotar"] });
+}
+}
+f(ga.servicos).forEach(function (Ua) {
+var Va = ra[String(Ua.id).toLowerCase()], Wa = Va ? d(Va.codigo) : d(Ua.codigo);
+if (Va) delete ra[String(Ua.id).toLowerCase()];
+if (!Wa) {
+if (Ua.falta && Ua.quantidade > 0 && !va) ma.push({ codigo: "", descricao: Ua.descricao, unidade: "", unidadeQto: Ua.unidade, quantidade: Ua.quantidade, status: "pendente", horas: [], servico: Ua.id, rotulo: Ua.descricao, avisos: [Ua.falta] });
+return;
+}
+if (!Va && (va || ta(Ua.equivale))) return;
+if (Ua.alternativa === true && !Va && !(Ua.quantidade > 0)) return;
+var Xa = t({ id: Ua.id, codigo: Wa, unidade: Ua.unidade, quantidade: Ua.quantidade * (Va ? e(Va.fator, 1) : 1), descricao: Ua.descricao, rotulo: Ua.descricao }, ha, ia);
+Xa.codigoOrigem = Va ? "instancia" : Ua.codigoOrigem; Xa.medida = "servico:" + Ua.id; ma.push(Xa);
+});
+Object.keys(ra).forEach(function (Ua) {
+var Va = t({ id: "inst-" + Ua, codigo: ra[Ua].codigo, unidade: "", quantidade: 0 }, null, ia);
+Va.status = "unidade"; Va.avisos = ["a família não tem mais o serviço \"" + Ua + "\""]; ma.push(Va);
+});
+sa.forEach(function (Ua, Va) {
+if (Ua.medida === "un") {
+var Wa = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: "un", quantidade: e(Ua.fator, 1), rotulo: Ua.rotulo || "Peça (contagem)" }, ha, ia);
+Wa.codigoOrigem = "instancia"; Wa.medida = "un"; Wa.fator = e(Ua.fator, 1); ma.push(Wa); return;
+}
+if (Ua.medida !== "quantidade") {
+var Xa = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: "", quantidade: 0 }, null, ia);
+Xa.status = "unidade"; Xa.avisos = ["família colocada só aceita a medida \"quantidade da família\" ou um serviço dela"]; ma.push(Xa); return;
+}
+var Ya = t({ id: "inst" + Va, codigo: Ua.codigo, unidade: la.unidade, quantidade: la.quantidade * e(Ua.fator, 1), rotulo: Ua.rotulo || "Camada da peça" }, ha, ia);
+Ya.codigoOrigem = "instancia"; Ya.medida = "quantidade"; Ya.fator = e(Ua.fator, 1); if (la.param) Ya.param = la.param; ma.push(Ya);
+});
+if (la.porServicos && ma[0] && ma[0].status === "sem-codigo" && ma.slice(1).some(function (Ua) { return Ua.status === "ok"; })) ma.shift();
+else if (ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && f(ja).length &&
+ma.slice(1).some(function (Ua) { return Ua.status === "ok" && Ua.codigoOrigem === "instancia"; })) ma.shift();
+if (ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && d(wa.Ref_mercado) && k(la.unidade) === "un")
+ma = E(ga, wa, la, ha, ia).concat(ma.slice(1));
+var La = ma.slice(1).some(function (Ua) { return Ua.status === "fora-escopo"; });
+var Ma = j("FamiliaCusto", "./familiacusto.js"), Na = Ma && !va && ma[0] && ma[0].status === "sem-codigo" && ma[0].servico === "principal" && !la.ambientacao && !La ? Ma.linha(ga.famId, ga.tipo && ga.tipo.id) : null, Oa = "";
+if (Na && Na.tipo === "incluso") { Oa = Na.motivo; ma.shift(); }
+else if (Na) {
+var Pa = la.param, Qa = t({ id: "principal", codigo: Na.codigo, unidade: la.unidade, quantidade: la.quantidade, descricao: la.descricao, rotulo: "Custo do tipo da família" }, ha, ia);
+Qa.codigoOrigem = "familia-custo"; if (Pa) Qa.param = Pa;
+var Ra = Na.tipo === "propria" && Qa.status === "ok" ? ha.obter(Na.codigo) : null;
+if (Ra && Ra.provisorio) Qa.provisorio = { motivo: Ra.provisorio };
+if (Ra && Ra.observacao) Qa.avisos.push(Ra.observacao);
+ma[0] = Qa;
+}
+var Sa = Ma && !va && !La && ma[0] && ma[0].status === "ok" && (wa.Ferragem || wa.Olho_magico) ? j("FerragemPorta", "./ferragemporta.js") : null;
+if (Sa && Sa.itens) Ma.daFerragem(Sa.itens(ga.famId, wa)).forEach(function (Ua) {
+var Va = t({ id: "ferragem", codigo: Ua.codigo, unidade: "un", quantidade: Ua.quantidade * (la.unidade && k(la.unidade) === "un" ? e(la.quantidade) || 1 : 1), descricao: "", rotulo: "Ferragem escolhida na porta" }, ha, ia), Wa = Va.status === "ok" ? ha.obter(Ua.codigo) : null;
+Va.codigoOrigem = "familia-custo"; if (Wa && Wa.provisorio) Va.provisorio = { motivo: Wa.provisorio }; if (Wa && Wa.observacao) Va.avisos.push(Wa.observacao);
+ma.push(Va);
+});
+ma.forEach(C);
+var Ta = { linhas: ma, resumo: y(ma, ia), peso: w(ga.solidos) };
+if (va) Ta.pecaDaInstancia = true;
+if (Oa) Ta.incluso = Oa;
+return Ta;
+}
+function G(ga, ha, ia, ja) {
+var ka = j("Marmoraria", "./marmoraria.js"), la = j("MarmPrecos", "./marmprecos.js");
+if (!ka || !la || !ia || !ia.tabela || !ka.ehMarmoraria(ga.famId) || !ha || !ha.valores) return null;
+var ma; try { ma = ka.montar(ha.valores, { ambiente: /cozinha/.test(ga.famId) ? "cozinha" : "banheiro" }); } catch (sa) { return null; }
+var na = la.orcar([{ rotulo: String(ga.id), id: ga.id, def: ma }], ia.tabela, { km: ia.km }), oa = na.bancadas[0], pa = [];
+f(oa && oa.itens).forEach(function (sa) {
+var ta = sa.quantidadeCobrada != null ? sa.quantidadeCobrada : sa.quantidade, ua = sa.unidade, va = !sa.pendente && sa.total != null;
+pa.push({ codigo: "MARM:" + sa.chave, descricao: "Marmoraria — " + sa.descricao + (sa.obs ? " (" + sa.obs + ")" : ""), unidade: ua, unidadeQto: ua, quantidade: h(ta),
+status: va ? "ok" : "pendente", custo: va ? { mo: 0, mat: g(sa.total), eq: 0, total: g(sa.total) } : null, unitario: va ? { mo: 0, mat: sa.unitario, eq: 0, total: sa.unitario } : null,
+horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: va ? f(na.avisos).filter(function (wa) { return /^pedra:/.test(sa.chave); }) : ["preencha o preço na Tabela de preços da marmoraria"], servico: sa.chave, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+});
+var qa = { perdaModo: 1, perdaPct: 1, instalacaoModo: 1, instalacaoValor: 1 };
+function ra(sa, ta, ua) {
+pa.push({ codigo: sa, descricao: "Marmoraria — " + ta, unidade: "un", unidadeQto: "un", quantidade: 0, status: "pendente", custo: null, unitario: null,
+horas: [], horasTotal: 0, duracaoDias: 0, funcaoCritica: null, avisos: [ua], servico: sa, rotulo: "Tabela da marmoraria", fonte: "tabela da marmoraria" });
+}
+f(na.pendencias).forEach(function (sa) { if (sa.chave === "_param" && qa[sa.campo]) ra("MARM:_param:" + sa.campo, sa.texto, sa.texto); });
+f(na.naoIncluso).forEach(function (sa) { if (sa !== "Frete") ra("MARM:fora:" + sa, sa + " — não fornecido pela marmoraria (tabela)", "orçar à parte: a tabela da marmoraria marca \"não fornecemos\""); });
+return { linhas: pa, resumo: y(pa, ja), peso: w(ha.solidos), rotulo: "bancada " + ga.id };
 }
 var H = { parede: "parede", laje: "laje", pilar: "pilar", viga: "viga", escada: "escada", guarda: "guarda", cobertura: "cobertura", rampa: "rampa", forro: "forro", ambiente: "ambiente" };
 var I = { topossolido: "topossolido", subregiao: "subregiao", plataforma: "plataforma", divisa: "divisa", compTerreno: "componente_terreno" };
 var J = { topossolido: "topos", subregiao: "subregioes", plataforma: "plataformas", divisa: "divisas", componente_terreno: "componentes" };
-Object.keys(I).forEach(function (fa) { H[fa] = I[fa]; });
+Object.keys(I).forEach(function (ga) { H[ga] = I[ga]; });
 H.telhado = "telhado"; H.borda = "borda"; H.fundacao = "fundacao";
 var K = { cobertura: 1, guarda: 1, forro: 1, ambiente: 1, topossolido: 1, subregiao: 1, plataforma: 1, divisa: 1, componente_terreno: 1, telhado: 1, borda: 1 };
 var L = ["area", "areaBruta", "volume", "comprimento", "areaForma", "areaProjecao", "un", "kgPorM3", "areaFora", "areaDentro", "massa", "corte", "aterro", "areaEspelho", "comprimentoCorrimao",
 "espigao", "rincao", "beiral", "empena", "acoKg", "contraventoKg", "calcoKg", "contrarrufoM", "escavacao", "reaterro", "lastro", "lastroArea", "aco", "estacas", "volumeEstacas", "acoEstacas"];
-function M(fa) { if (!fa || fa.tipo === "volume") return null; return fa.planos ? "cobertura" : (H[fa.tipo] || null); }
-function N(fa, ga, ha) {
-var ia = j("BimParam", "./bimparam.js"), ja = ha || M(fa);
-if (!ia || !ia.resolver || !ja || !fa) return null;
-var ka = fa;
-if (fa.id == null) { ka = {}; Object.keys(fa).forEach(function (pa) { ka[pa] = fa[pa]; }); ka.id = "peca"; }
-if (J[ja]) {
-var la = { caixas: [], coberturas: [], familias: [], terreno: { topos: [], subregioes: [], plataformas: [], divisas: [], componentes: [] } };
-la.terreno[J[ja]].push(ka);
-return ia.resolver(la, {}).porId[String(ka.id)] || null;
+function M(ga) { if (!ga || ga.tipo === "volume") return null; return ga.planos ? "cobertura" : (H[ga.tipo] || null); }
+function N(ga, ha, ia) {
+var ja = j("BimParam", "./bimparam.js"), ka = ia || M(ga);
+if (!ja || !ja.resolver || !ka || !ga) return null;
+var la = ga;
+if (ga.id == null) { la = {}; Object.keys(ga).forEach(function (qa) { la[qa] = ga[qa]; }); la.id = "peca"; }
+if (J[ka]) {
+var ma = { caixas: [], coberturas: [], familias: [], terreno: { topos: [], subregioes: [], plataformas: [], divisas: [], componentes: [] } };
+ma.terreno[J[ka]].push(la);
+return ja.resolver(ma, {}).porId[String(la.id)] || null;
 }
-var ma = ja === "cobertura" ? { caixas: [], coberturas: [ka], familias: [] } : (ja === "forro" ? { caixas: [], coberturas: [], familias: [], forros: [ka] }
-: (ja === "ambiente" ? { caixas: [], coberturas: [], familias: [], ambientes: [ka] } : { caixas: [ka], coberturas: [], familias: [] }));
-var na = { telhado: "telhados", borda: "bordas", fundacao: "fundacoes" };
-if (na[ja]) { ma = { caixas: [], coberturas: [], familias: [] }; ma[na[ja]] = [ka]; }
-var oa = {}; oa[String(ka.id)] = e(ga, 0);
-return ia.resolver(ma, { areaVaos: oa }).porId[String(ka.id)] || null;
+var na = ka === "cobertura" ? { caixas: [], coberturas: [la], familias: [] } : (ka === "forro" ? { caixas: [], coberturas: [], familias: [], forros: [la] }
+: (ka === "ambiente" ? { caixas: [], coberturas: [], familias: [], ambientes: [la] } : { caixas: [la], coberturas: [], familias: [] }));
+var oa = { telhado: "telhados", borda: "bordas", fundacao: "fundacoes" };
+if (oa[ka]) { na = { caixas: [], coberturas: [], familias: [] }; na[oa[ka]] = [la]; }
+var pa = {}; pa[String(la.id)] = e(ha, 0);
+return ja.resolver(na, { areaVaos: pa }).porId[String(la.id)] || null;
 }
-function O(fa, ga) {
-var ha = j("BimParam", "./bimparam.js"), ia = H[fa];
-if (!ha || !ha.medidasOrc || !ia) return null;
-var ja = {}; ha.medidasOrc(ia, !!(ga && ga.conjunto)).forEach(function (ka) { ja[ka] = 1; });
-ja.un = 1; if (ja.volume && !K[ia]) ja.kgPorM3 = 1;
-return L.filter(function (ka) { return ja[ka]; });
+function O(ga, ha) {
+var ia = j("BimParam", "./bimparam.js"), ja = H[ga];
+if (!ia || !ia.medidasOrc || !ja) return null;
+var ka = {}; ia.medidasOrc(ja, !!(ha && ha.conjunto)).forEach(function (la) { ka[la] = 1; });
+ka.un = 1; if (ka.volume && !K[ja]) ka.kgPorM3 = 1;
+return L.filter(function (la) { return ka[la]; });
 }
-function P(fa, ga) {
-var ha = j("BimParam", "./bimparam.js"), ia = {};
-ha.medidasOrc(ga, true).forEach(function (ja) { var ka = ha.quantidade(fa, ja); if (ka) ia[ja] = { valor: ka.valorOrc != null ? ka.valorOrc : ka.valor, exato: ka.valor, def: ka.def }; });
-ia.un = { valor: 1, def: null };
-return ia;
+function P(ga, ha) {
+var ia = j("BimParam", "./bimparam.js"), ja = {};
+ia.medidasOrc(ha, true).forEach(function (ka) { var la = ia.quantidade(ga, ka); if (la) ja[ka] = { valor: la.valorOrc != null ? la.valorOrc : la.valor, exato: la.valor, def: la.def }; });
+ja.un = { valor: 1, def: null };
+return ja;
 }
-function Q(fa, ga, ha, ia, ja) {
-var ka = j("BimEdit", "./bimedit.js"), la = [];
-var ma = (ka && ka.MEDIDAS_ORC) || {}, na = M(fa);
-var oa = na ? (ja || N(fa, ga)) : null, pa = null, qa = {};
-if (oa) { pa = P(oa, na); Object.keys(pa).forEach(function (va) { qa[va] = pa[va].valor; }); }
-else if (na) {
-var ra = t({ id: "s0", codigo: "", unidade: "", quantidade: 0 }, null, ia);
-ra.status = "sem-base"; ra.avisos = ["o registro de parâmetros (js/bimparam.js) não carregou: sem ele o orçamento da peça não sai (a quantidade é do registro)"];
-return { linhas: f(fa && fa.servicos).length ? [ra] : [], resumo: y([], ia), peso: { ok: false, motivo: "registro de parâmetros não carregado", kg: null }, medidas: qa };
-} else qa = ka && ka.medidasDe ? ka.medidasDe(fa, ga) : {};
-f(ka && ka.limparServicos ? ka.limparServicos(fa && fa.servicos) : fa && fa.servicos).forEach(function (va, wa) {
-var xa = va.medida, ya = e(va.fator, 1), za = xa === "kgPorM3" ? "volume" : xa, Aa;
-var Ba = pa && pa[za] ? pa[za].def : null;
-var Ca = xa === "kgPorM3" ? ma.kgPorM3 : (Ba ? Ba.un : ma[xa]);
-if (!ma[xa] || qa[za] == null) {
-var Da = t({ id: "s" + wa, codigo: va.codigo, unidade: "", quantidade: 0 }, null, ia);
-Da.status = "unidade"; Da.avisos = ["a medida \"" + xa + "\" não existe para " + (fa && fa.tipo ? fa.tipo : "este elemento")]; Da.medida = xa; la.push(Da); return;
+function Q(ga, ha, ia, ja, ka) {
+var la = j("BimEdit", "./bimedit.js"), ma = [];
+var na = (la && la.MEDIDAS_ORC) || {}, oa = M(ga);
+var pa = oa ? (ka || N(ga, ha)) : null, qa = null, ra = {};
+if (pa) { qa = P(pa, oa); Object.keys(qa).forEach(function (wa) { ra[wa] = qa[wa].valor; }); }
+else if (oa) {
+var sa = t({ id: "s0", codigo: "", unidade: "", quantidade: 0 }, null, ja);
+sa.status = "sem-base"; sa.avisos = ["o registro de parâmetros (js/bimparam.js) não carregou: sem ele o orçamento da peça não sai (a quantidade é do registro)"];
+return { linhas: f(ga && ga.servicos).length ? [sa] : [], resumo: y([], ja), peso: { ok: false, motivo: "registro de parâmetros não carregado", kg: null }, medidas: ra };
+} else ra = la && la.medidasDe ? la.medidasDe(ga, ha) : {};
+f(la && la.limparServicos ? la.limparServicos(ga && ga.servicos) : ga && ga.servicos).forEach(function (wa, xa) {
+var ya = wa.medida, za = e(wa.fator, 1), Aa = ya === "kgPorM3" ? "volume" : ya, Ba;
+var Ca = qa && qa[Aa] ? qa[Aa].def : null;
+var Da = ya === "kgPorM3" ? na.kgPorM3 : (Ca ? Ca.un : na[ya]);
+if (!na[ya] || ra[Aa] == null) {
+var Ea = t({ id: "s" + xa, codigo: wa.codigo, unidade: "", quantidade: 0 }, null, ja);
+Ea.status = "unidade"; Ea.avisos = ["a medida \"" + ya + "\" não existe para " + (ga && ga.tipo ? ga.tipo : "este elemento")]; Ea.medida = ya; ma.push(Ea); return;
 }
-Aa = e(qa[za]) * ya;
-var Ea = t({ id: "s" + wa, codigo: va.codigo, unidade: Ca, quantidade: Aa, rotulo: va.rotulo || "" }, ha, ia);
-Ea.medida = xa; Ea.fator = ya; Ea.codigoOrigem = "elemento";
-if (Ba) { Ea.param = Ba.id; Ea.paramNome = Ba.nome; } else if (oa && xa === "un") Ea.param = "CONTAGEM";
-la.push(C(Ea));
+Ba = e(ra[Aa]) * za;
+var Fa = t({ id: "s" + xa, codigo: wa.codigo, unidade: Da, quantidade: Ba, rotulo: wa.rotulo || "" }, ia, ja);
+Fa.medida = ya; Fa.fator = za; Fa.codigoOrigem = "elemento";
+if (Ca) { Fa.param = Ca.id; Fa.paramNome = Ca.nome; } else if (pa && ya === "un") Fa.param = "CONTAGEM";
+ma.push(C(Fa));
 });
-var sa = ia && typeof ia.classeDe === "function" ? ia.classeDe : null;
-var ta = la[0], ua;
-if (ta && ta.status === "ok") ua = x(qa.volume, ta.descricao, sa ? sa(ta.codigo) : null);
-else ua = { ok: false, motivo: la.length ? "o serviço principal não está orçado" : "sem serviço (dê um código à peça)", kg: null };
-return { linhas: la, resumo: y(la, ia), peso: ua, medidas: qa };
+var ta = ja && typeof ja.classeDe === "function" ? ja.classeDe : null;
+var ua = ma[0], va;
+if (ua && ua.status === "ok") va = x(ra.volume, ua.descricao, ta ? ta(ua.codigo) : null);
+else va = { ok: false, motivo: ma.length ? "o serviço principal não está orçado" : "sem serviço (dê um código à peça)", kg: null };
+return { linhas: ma, resumo: y(ma, ja), peso: va, medidas: ra };
 }
 var R = { area: "Área", comprimento: "Perímetro", volume: "Volume" };
-function S(fa, ga, ha, ia, ja) {
-var ka = j("BimEdit", "./bimedit.js"), la = j("BimAcabamento", "./bimacabamento.js"), ma = j("BimParam", "./bimparam.js"), na = [];
-var oa = (ka && ka.MEDIDAS_AMBIENTE) || { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2" };
-var pa = (ka && ka.MEDIDAS_AMBIENTE_REG) || { area: "m2", comprimento: "m", volume: "m3" };
-var qa = ka && ka.limparServicosAmbiente ? ka.limparServicosAmbiente(fa && fa.servicos) : [];
-var ra = !!(ga && ga.estado === "delimitado") || (!ga && fa && fa.calc && fa.calc.estado === "delimitado"), sa = d(fa && fa.nome) || "Ambiente";
-var ta = null;
-if (qa.some(function (ua) { return pa[ua.medida] && !oa[ua.medida]; })) ta = ja || (fa ? N(fa, 0, "ambiente") : null);
-qa.forEach(function (ua, va) {
-var wa = !!pa[ua.medida] && !oa[ua.medida], xa = wa && ta && ma && ma.quantidade ? ma.quantidade(ta, ua.medida) : null;
-var ya = wa ? (xa ? xa.def.un : pa[ua.medida]) : oa[ua.medida], za = e(ua.fator, 1), Aa = !wa && la ? la.itemDoServico(ua) : null;
-var Ba = (ua.rotulo || (Aa && Aa.rotulo) || (wa ? R[ua.medida] + " do ambiente" : ua.medida)) + " — " + sa, Ca;
-var Da = !!(ga && ga.partesPiso) && ua.medida === "areaPiso" && !(Aa && Aa.id === "contrapiso");
-var Ea = !ra ? null : (wa ? (xa ? (xa.valorOrc != null ? xa.valorOrc : xa.valor) : null) : (ga ? ga[Da ? "areaPisoBase" : ua.medida] : null));
-if (Ea == null) {
-var Fa = !ra ? ((ga && ga.avisos && ga.avisos[0]) || "ambiente sem região fechada: sem quantidade — pendente")
-: (wa && !ma ? "o registro de parâmetros (js/bimparam.js) não carregou: sem ele a medida do ambiente não sai"
-: ua.medida === "pecasPiso" || ua.medida === "pecasParede" ? "sem paginação " + (ua.medida === "pecasPiso" ? "de piso" : "de revestimento") + " aplicada neste ambiente: pagine em Acabamentos › Piso e revestimento — pendente"
-: "a medida \"" + ua.medida + "\" não existe para este ambiente — pendente");
-Ca = { codigo: ua.codigo, descricao: Ba, unidade: "", unidadeQto: ya, quantidade: 0, status: "pendente", horas: [], servico: "a" + va, rotulo: Ba, avisos: [Fa] };
+function S(ga, ha, ia, ja, ka) {
+var la = j("BimEdit", "./bimedit.js"), ma = j("BimAcabamento", "./bimacabamento.js"), na = j("BimParam", "./bimparam.js"), oa = [];
+var pa = (la && la.MEDIDAS_AMBIENTE) || { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2" };
+var qa = (la && la.MEDIDAS_AMBIENTE_REG) || { area: "m2", comprimento: "m", volume: "m3" };
+var ra = la && la.limparServicosAmbiente ? la.limparServicosAmbiente(ga && ga.servicos) : [];
+var sa = !!(ha && ha.estado === "delimitado") || (!ha && ga && ga.calc && ga.calc.estado === "delimitado"), ta = d(ga && ga.nome) || "Ambiente";
+var ua = null;
+if (ra.some(function (va) { return qa[va.medida] && !pa[va.medida]; })) ua = ka || (ga ? N(ga, 0, "ambiente") : null);
+ra.forEach(function (va, wa) {
+var xa = !!qa[va.medida] && !pa[va.medida], ya = xa && ua && na && na.quantidade ? na.quantidade(ua, va.medida) : null;
+var za = xa ? (ya ? ya.def.un : qa[va.medida]) : pa[va.medida], Aa = e(va.fator, 1), Ba = !xa && ma ? ma.itemDoServico(va) : null;
+var Ca = (va.rotulo || (Ba && Ba.rotulo) || (xa ? R[va.medida] + " do ambiente" : va.medida)) + " — " + ta, Da;
+var Ea = !!(ha && ha.partesPiso) && va.medida === "areaPiso" && !(Ba && Ba.id === "contrapiso");
+var Fa = !sa ? null : (xa ? (ya ? (ya.valorOrc != null ? ya.valorOrc : ya.valor) : null) : (ha ? ha[Ea ? "areaPisoBase" : va.medida] : null));
+if (Fa == null) {
+var Ga = !sa ? ((ha && ha.avisos && ha.avisos[0]) || "ambiente sem região fechada: sem quantidade — pendente")
+: (xa && !na ? "o registro de parâmetros (js/bimparam.js) não carregou: sem ele a medida do ambiente não sai"
+: va.medida === "pecasPiso" || va.medida === "pecasParede" ? "sem paginação " + (va.medida === "pecasPiso" ? "de piso" : "de revestimento") + " aplicada neste ambiente: pagine em Acabamentos › Piso e revestimento — pendente"
+: "a medida \"" + va.medida + "\" não existe para este ambiente — pendente");
+Da = { codigo: va.codigo, descricao: Ca, unidade: "", unidadeQto: za, quantidade: 0, status: "pendente", horas: [], servico: "a" + wa, rotulo: Ca, avisos: [Ga] };
 } else {
-Ca = C(t({ id: "a" + va, codigo: ua.codigo, unidade: ya, quantidade: e(Ea) * za, rotulo: Ba }, ha, ia));
-if (xa) { Ca.param = xa.def.id; Ca.paramNome = xa.def.nome; }
-if (Da && !(e(Ea) > 0)) Ca.avisos.push("as partes delimitadas cobrem o piso inteiro (" + sa + "): nada sobrou para este acabamento");
+Da = C(t({ id: "a" + wa, codigo: va.codigo, unidade: za, quantidade: e(Fa) * Aa, rotulo: Ca }, ia, ja));
+if (ya) { Da.param = ya.def.id; Da.paramNome = ya.def.nome; }
+if (Ea && !(e(Fa) > 0)) Da.avisos.push("as partes delimitadas cobrem o piso inteiro (" + ta + "): nada sobrou para este acabamento");
 }
-if (ga && ga.partesPiso && ga.partesPiso.length && ua.medida === "pecasPiso") Ca.avisos.push("a paginação conta o piso inteiro, sem descontar as partes delimitadas (" + sa + "): confira as peças");
-Ca.medida = ua.medida; Ca.fator = za; Ca.codigoOrigem = "ambiente"; if (ua.acab) Ca.acab = ua.acab;
-var Ga = ga && ga.paginacao, Ha = ua.medida === "areaPiso" || ua.medida === "pecasPiso", Ia = ua.medida === "areaParede" || ua.medida === "pecasParede";
-if (Ga && (Aa ? Aa.id !== "contrapiso" : true) && (Ha || Ia)) {
-if (Ha && Ga.piso) Ca.paginacao = { pecas: Ga.piso.pecas, perdaPct: Ga.piso.perdaPct, reservaPct: Ga.piso.reservaPct, cortadas: Ga.piso.cortadas, peca: Ga.piso.peca, m2Compra: Ga.piso.m2Compra, estado: Ga.piso.estado };
-if (Ia && Ga.paredes.length) Ca.paginacao = { pecas: Ga.pecasParede, faces: Ga.paredes.length, peca: Ga.paredes.map(function (Ja) { return Ja.peca; }).filter(function (Ja, Ka, La) { return La.indexOf(Ja) === Ka; }).join(", "), estado: Ga.paredes.every(function (Ja) { return Ja.estado === "ok"; }) ? "ok" : "desatualizada" };
-(Ha ? [Ga.piso && Ga.piso.estado !== "ok" ? "paginação do piso " + (Ga.piso.estado === "desatualizada" ? "desatualizada — repaginar" : "sem contorno") + " (" + sa + "): " + Ga.piso.motivo : null]
-: Ga.paredes.filter(function (Ja) { return Ja.estado !== "ok"; }).map(function (Ja) { return "paginação da parede " + Ja.chave + " " + (Ja.estado === "desatualizada" ? "desatualizada — repaginar" : "sem face") + " (" + sa + "): " + Ja.motivo; }))
-.forEach(function (Ja) { if (Ja && Ca.avisos.indexOf(Ja) < 0) Ca.avisos.push(Ja); });
+if (ha && ha.partesPiso && ha.partesPiso.length && va.medida === "pecasPiso") Da.avisos.push("a paginação conta o piso inteiro, sem descontar as partes delimitadas (" + ta + "): confira as peças");
+Da.medida = va.medida; Da.fator = Aa; Da.codigoOrigem = "ambiente"; if (va.acab) Da.acab = va.acab;
+var Ha = ha && ha.paginacao, Ia = va.medida === "areaPiso" || va.medida === "pecasPiso", Ja = va.medida === "areaParede" || va.medida === "pecasParede";
+if (Ha && (Ba ? Ba.id !== "contrapiso" : true) && (Ia || Ja)) {
+if (Ia && Ha.piso) Da.paginacao = { pecas: Ha.piso.pecas, perdaPct: Ha.piso.perdaPct, reservaPct: Ha.piso.reservaPct, cortadas: Ha.piso.cortadas, peca: Ha.piso.peca, m2Compra: Ha.piso.m2Compra, estado: Ha.piso.estado };
+if (Ja && Ha.paredes.length) Da.paginacao = { pecas: Ha.pecasParede, faces: Ha.paredes.length, peca: Ha.paredes.map(function (Ka) { return Ka.peca; }).filter(function (Ka, La, Ma) { return Ma.indexOf(Ka) === La; }).join(", "), estado: Ha.paredes.every(function (Ka) { return Ka.estado === "ok"; }) ? "ok" : "desatualizada" };
+(Ia ? [Ha.piso && Ha.piso.estado !== "ok" ? "paginação do piso " + (Ha.piso.estado === "desatualizada" ? "desatualizada — repaginar" : "sem contorno") + " (" + ta + "): " + Ha.piso.motivo : null]
+: Ha.paredes.filter(function (Ka) { return Ka.estado !== "ok"; }).map(function (Ka) { return "paginação da parede " + Ka.chave + " " + (Ka.estado === "desatualizada" ? "desatualizada — repaginar" : "sem face") + " (" + ta + "): " + Ka.motivo; }))
+.forEach(function (Ka) { if (Ka && Da.avisos.indexOf(Ka) < 0) Da.avisos.push(Ka); });
 }
-na.push(Ca);
+oa.push(Da);
 });
-f(ga && ga.partesPiso).forEach(function (ua) {
-var va = "Piso (parte: " + ua.material + ") — " + sa, wa = C(t({ id: ua.id, codigo: ua.codigo, unidade: "m2", quantidade: e(ua.area), rotulo: va, descricao: va }, ha, ia));
-wa.servico = "parte:" + ua.id; wa.medida = "areaPiso"; wa.fator = 1; wa.codigoOrigem = "ambiente"; wa.acab = "piso"; wa.parte = ua.id;
-na.push(wa);
+f(ha && ha.partesPiso).forEach(function (va) {
+var wa = "Piso (parte: " + va.material + ") — " + ta, xa = C(t({ id: va.id, codigo: va.codigo, unidade: "m2", quantidade: e(va.area), rotulo: wa, descricao: wa }, ia, ja));
+xa.servico = "parte:" + va.id; xa.medida = "areaPiso"; xa.fator = 1; xa.codigoOrigem = "ambiente"; xa.acab = "piso"; xa.parte = va.id;
+oa.push(xa);
 });
-f(la && la.ACABS).forEach(function (ua) {
-var va = d(fa && fa[ua.campo]); if (!va) return;
-if (qa.some(function (wa) { return wa.acab === ua.id || (!wa.acab && wa.medida === ua.medida); })) return;
-na.push({ codigo: "", descricao: ua.nome + " \"" + va + "\" sem composição", unidade: "", unidadeQto: oa[ua.medida], quantidade: 0, status: "sem-codigo", horas: [], servico: "acab:" + ua.id,
+f(ma && ma.ACABS).forEach(function (va) {
+var wa = d(ga && ga[va.campo]); if (!wa) return;
+if (ra.some(function (xa) { return xa.acab === va.id || (!xa.acab && xa.medida === va.medida); })) return;
+oa.push({ codigo: "", descricao: va.nome + " \"" + wa + "\" sem composição", unidade: "", unidadeQto: pa[va.medida], quantidade: 0, status: "sem-codigo", horas: [], servico: "acab:" + va.id,
 avisos: ["escolha a composição em Propriedades do ambiente › Acabamentos e clique Aplicar por ambiente"] });
 });
-return { linhas: na, resumo: y(na, ia), peso: false, quantidades: ga || null };
+return { linhas: oa, resumo: y(oa, ja), peso: false, quantidades: ha || null };
 }
-function T(fa) {
-var ga = {}, ha = [];
-function ia(ka, la) {
-var ma = la.status === "ok" ? la.codigo + "|" + k(la.unidade) : "~" + la.status + "|" + la.codigo + "|" + la.descricao + "|" + k(la.unidadeQto);
-if (la.bloco) ma = la.bloco + "#" + ma;
-var na = /ESTIMATIVA/.test(d(la.rotulo)) ? d(la.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
-if (na) ma = "est#" + ma;
-var oa = ga[ma];
-if (!oa) {
-oa = ga[ma] = { chave: ma, codigo: la.codigo, descricao: la.descricao, unidade: la.unidade || la.unidadeQto, status: la.status, quantidade: 0, bloco: la.bloco || null,
-custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: la.unitario, horasAcc: {}, elementos: [], avisos: [] };
-ha.push(ma);
+function T(ga) {
+var ha = {}, ia = [];
+function ja(la, ma) {
+var na = ma.status === "ok" ? ma.codigo + "|" + k(ma.unidade) : "~" + ma.status + "|" + ma.codigo + "|" + ma.descricao + "|" + k(ma.unidadeQto);
+if (ma.bloco) na = ma.bloco + "#" + na;
+var oa = /ESTIMATIVA/.test(d(ma.rotulo)) ? d(ma.rotulo).replace(/^.*?ESTIMATIVA/, "ESTIMATIVA") : "";
+if (oa) na = "est#" + na;
+var pa = ha[na];
+if (!pa) {
+pa = ha[na] = { chave: na, codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade || ma.unidadeQto, status: ma.status, quantidade: 0, bloco: ma.bloco || null,
+custo: { mo: 0, mat: 0, eq: 0, total: 0 }, unitario: ma.unitario, horasAcc: {}, elementos: [], avisos: [] };
+ia.push(na);
 }
-if (la.provisorio) oa.provisorio = la.provisorio;
-if (la.semPrecoBase) oa.semPrecoBase = true;
-if (na) oa.estimativa = na;
-oa.quantidade += e(la.quantidade);
-if (oa.elementos.indexOf(ka) < 0) oa.elementos.push(ka);
-la.avisos.forEach(function (pa) { if (oa.avisos.indexOf(pa) < 0) oa.avisos.push(pa); });
-if (la.status === "ok") {
-oa.custo.mo += la.custo.mo; oa.custo.mat += la.custo.mat; oa.custo.eq += la.custo.eq; oa.custo.total += la.custo.total;
-la.horas.forEach(function (pa) { var qa = oa.horasAcc[pa.chave] || (oa.horasAcc[pa.chave] = { funcao: pa.funcao, h: 0, direta: 0, via: {} }); qa.h += pa.h; qa.direta += pa.direta; pa.via.forEach(function (ra) { qa.via[ra] = 1; }); });
+if (ma.provisorio) pa.provisorio = ma.provisorio;
+if (ma.semPrecoBase) pa.semPrecoBase = true;
+if (oa) pa.estimativa = oa;
+pa.quantidade += e(ma.quantidade);
+if (pa.elementos.indexOf(la) < 0) pa.elementos.push(la);
+ma.avisos.forEach(function (qa) { if (pa.avisos.indexOf(qa) < 0) pa.avisos.push(qa); });
+if (ma.status === "ok") {
+pa.custo.mo += ma.custo.mo; pa.custo.mat += ma.custo.mat; pa.custo.eq += ma.custo.eq; pa.custo.total += ma.custo.total;
+ma.horas.forEach(function (qa) { var ra = pa.horasAcc[qa.chave] || (pa.horasAcc[qa.chave] = { funcao: qa.funcao, h: 0, direta: 0, via: {} }); ra.h += qa.h; ra.direta += qa.direta; qa.via.forEach(function (sa) { ra.via[sa] = 1; }); });
 }
 }
-function ja() {
-var ka = ha.map(function (la) {
-var ma = ga[la], na = s(ma.horasAcc, fa);
-return { codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade, status: ma.status, quantidade: h(ma.quantidade),
-custo: ma.status === "ok" ? { mo: g(ma.custo.mo), mat: g(ma.custo.mat), eq: g(ma.custo.eq), total: g(ma.custo.total) } : null,
-unitario: ma.unitario, horas: na.horas, horasTotal: na.horasTotal, duracaoDias: na.duracaoDias, funcaoCritica: na.funcaoCritica,
-elementos: ma.elementos, avisos: ma.avisos, bloco: ma.bloco || undefined, provisorio: ma.provisorio || undefined, estimativa: ma.estimativa || undefined,
-semPrecoBase: ma.semPrecoBase || undefined };
+function ka() {
+var la = ia.map(function (ma) {
+var na = ha[ma], oa = s(na.horasAcc, ga);
+return { codigo: na.codigo, descricao: na.descricao, unidade: na.unidade, status: na.status, quantidade: h(na.quantidade),
+custo: na.status === "ok" ? { mo: g(na.custo.mo), mat: g(na.custo.mat), eq: g(na.custo.eq), total: g(na.custo.total) } : null,
+unitario: na.unitario, horas: oa.horas, horasTotal: oa.horasTotal, duracaoDias: oa.duracaoDias, funcaoCritica: oa.funcaoCritica,
+elementos: na.elementos, avisos: na.avisos, bloco: na.bloco || undefined, provisorio: na.provisorio || undefined, estimativa: na.estimativa || undefined,
+semPrecoBase: na.semPrecoBase || undefined };
 });
-ka.forEach(function (la) { if (!la.semPrecoBase) delete la.semPrecoBase; });
-ka.forEach(function (la) { if (!la.provisorio) delete la.provisorio; if (!la.estimativa) delete la.estimativa; });
-ka.forEach(function (la) { if (!la.bloco) delete la.bloco; });
-return ka;
+la.forEach(function (ma) { if (!ma.semPrecoBase) delete ma.semPrecoBase; });
+la.forEach(function (ma) { if (!ma.provisorio) delete ma.provisorio; if (!ma.estimativa) delete ma.estimativa; });
+la.forEach(function (ma) { if (!ma.bloco) delete ma.bloco; });
+return la;
 }
-return { soma: ia, fechar: ja };
+return { soma: ja, fechar: ka };
 }
 var U = [["infra", "Terreno e infraestrutura", "Infraestrutura"], ["fundacao", "Fundação", "Estrutura"], ["estrutura", "Estrutura", "Estrutura"], ["paredes", "Paredes", "Arquitetura"], ["cobertura", "Cobertura", "Arquitetura"],
 ["esquadrias", "Esquadrias e guarda-corpos", "Arquitetura"], ["acabamento", "Revestimentos, pisos, forros, impermeabilização e pintura", "Arquitetura"],
@@ -148667,463 +149521,494 @@ var U = [["infra", "Terreno e infraestrutura", "Infraestrutura"], ["fundacao", "
 ["industrial", "Fluidos industriais", "Industrial"], ["piscina", "Piscina", "Piscina"], ["mobiliario", "Mobiliário e equipamentos", "Mobiliário"], ["outros", "Outros serviços", "Outros"], ["demolicao", "Demolição (reforma)", "Demolição"]];
 var V = { agua_fria: "hid_af", agua_quente: "hid_aq", esgoto: "hid_es", ventilacao: "hid_es", pluvial: "hid_ap", gas: "gas", incendio: "incendio", industrial: "industrial", piscina: "piscina", ar: "clima", frigorigeno: "clima", dreno: "clima", bandeja: "ele_infra" };
 var W = { parede: "paredes", laje: "estrutura", pilar: "estrutura", viga: "estrutura", escada: "estrutura", rampa: "estrutura", guarda: "esquadrias", forro: "acabamento", fundacao: "fundacao", telhado: "cobertura", borda: "cobertura", cobertura: "cobertura", platibanda: "cobertura" };
-function X(fa) { return fa && fa.cob ? "cobertura" : W[fa && fa.tipo] || "outros"; }
-function Y(fa) {
-if (fa.pecaOrc === "cabo") return "ele_fiacao"; var ga = V[fa.sistema]; if (ga) return ga;
-if (fa.sistema === "eletrica") return !fa.pecaOrc || /^(caixa|passante|rasgo|condulete|conexao)/.test(fa.pecaOrc) ? "ele_infra" : "ele_pontos";
+function X(ga) { return ga && ga.cob ? "cobertura" : W[ga && ga.tipo] || "outros"; }
+function Y(ga) {
+if (ga.pecaOrc === "cabo") return "ele_fiacao"; var ha = V[ga.sistema]; if (ha) return ha;
+if (ga.sistema === "eletrica") return !ga.pecaOrc || /^(caixa|passante|rasgo|condulete|conexao)/.test(ga.pecaOrc) ? "ele_infra" : "ele_pontos";
 return "outros";
 }
-function Z(fa, ga) {
-var ha = d(fa), ia = d(ga);
-if (/^(porta|janela|guarda_corpo)$/.test(ia)) return "esquadrias"; if (/piscina|dry-pump/.test(ha)) return "piscina"; if (/^ra-telhado/.test(ha)) return "cobertura"; if (/^(ra-caixa-dagua|ra-bomb|acs-)/.test(ha)) return "hid_loucas"; if (/^ele-eq-/.test(ha)) return "mobiliario"; if (/^(ra-)?gas-/.test(ha)) return "gas"; if (/^(ra-)?inc-/.test(ha)) return "incendio"; if (/^(ra-)?clim-/.test(ha)) return "clima";
-if (/^ele-/.test(ha) || /^(luminaria|dispositivo_eletrico|equipamento_eletrico)$/.test(ia)) return "ele_pontos"; if (/^hid-/.test(ha) || /^(loucas|aparelho|acessorio_tubo|conexao_tubo)$/.test(ia)) return "hid_loucas";
-if (/^(pilar|viga|laje|escada)$/.test(ia)) return "estrutura"; if (ia === "alvenaria") return "paredes"; if (ia === "piso") return "acabamento"; if (W[ia]) return W[ia]; if (/^(mobiliario|planejado|cozinha|banho|lazer|equipamento)$/.test(ia)) return "mobiliario"; return "outros";
+function Z(ga, ha) {
+var ia = d(ga), ja = d(ha);
+if (/^(porta|janela|guarda_corpo)$/.test(ja)) return "esquadrias"; if (/piscina|dry-pump/.test(ia)) return "piscina"; if (/^ra-telhado/.test(ia)) return "cobertura"; if (/^(ra-caixa-dagua|ra-bomb|acs-)/.test(ia)) return "hid_loucas"; if (/^ele-eq-/.test(ia)) return "mobiliario"; if (/^(ra-)?gas-/.test(ia)) return "gas"; if (/^(ra-)?inc-/.test(ia)) return "incendio"; if (/^(ra-)?clim-/.test(ia)) return "clima";
+if (/^ele-/.test(ia) || /^(luminaria|dispositivo_eletrico|equipamento_eletrico)$/.test(ja)) return "ele_pontos"; if (/^hid-/.test(ia) || /^(loucas|aparelho|acessorio_tubo|conexao_tubo)$/.test(ja)) return "hid_loucas";
+if (/^(pilar|viga|laje|escada)$/.test(ja)) return "estrutura"; if (ja === "alvenaria") return "paredes"; if (ja === "piso") return "acabamento"; if (W[ja]) return W[ja]; if (/^(mobiliario|planejado|cozinha|banho|lazer|equipamento)$/.test(ja)) return "mobiliario"; return "outros";
 }
 var _ = [["infra", /^(PLANTIO|EXECUCAO DE (PASSEIO|PAVIMENTO|ESCORAS)|ASSENTAMENTO DE GUIA|ESCAVACAO|REATERRO|ATERRO)/], ["cobertura", /^(TELHAMENTO|TRAMA DE|RUFO|CALHA|CUMEEIRA|SUBCOBERTURA|FABRICACAO E INSTALACAO DE (TESOURA|ESTRUTURA PONTALETADA))/],
 ["esquadrias", /^(JANELA|PORTA|KIT DE PORTA|GUARDA-CORPO|CORRIMAO|PORTAO|GRADIL)/], ["paredes", /^(ALVENARIA|PAREDE )/],
 ["acabamento", /^(REVESTIMENTO|ACABAMENTO|FORRO|PISO|CONTRAPISO|CHAPISCO|EMBOCO|MASSA UNICA|REBOCO|PINTURA|APLICACAO (MANUAL|MECANICA) DE (FUNDO|PINTURA|MASSA)|FUNDO SELADOR|TEXTURA|IMPERMEABILIZACAO|PROTECAO MECANICA|RODAPE|SOLEIRA|PEITORIL|CHAPIM)/],
-["estrutura", /^(CONCRETAGEM|ARMACAO|MONTAGEM E DESMONTAGEM DE FORMA|FABRICACAO DE FORMA|LASTRO|(VIGA|PILAR|LAJE|ESCADA) )/]];
-function $(fa) {
-var ga = d(fa).toUpperCase(); if (ga.normalize) ga = ga.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-for (var ha = 0; ha < _.length; ha++) if (_[ha][1].test(ga)) return _[ha][0]; return "outros";
+["estrutura", /^(CONCRETAGEM|ARMACAO|MONTAGEM E DESMONTAGEM DE FORMA|FABRICACAO DE FORMA|LASTRO|(VIGA|PILAR|LAJE|ESCADA) |ESTRUTURA METALICA|CHAPAS DE ACO PARA LIGACOES|PARAFUSO ESTRUTURAL|JOGO DE 4 PORCAS|CHUMBADOR DE ACO|GALVANIZACAO A FOGO)/]];
+function $(ga) {
+var ha = d(ga).toUpperCase(); if (ha.normalize) ha = ha.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+for (var ia = 0; ia < _.length; ia++) if (_[ia][1].test(ha)) return _[ia][0]; return "outros";
 }
-function aa(fa, ga) {
-var ha = {}; f(fa && fa.elementos).forEach(function (ia) { f(ia.linhas).forEach(function (ja) { var ka = ja.bloco === "demolicao" ? "demolicao" : ia.etapa || "outros"; if (ka === "outros") ka = $(ja.descricao); (ha[ka] = ha[ka] || T(ga)).soma(ia.id, ja); }); });
-return U.filter(function (ia) { return ha[ia[0]]; }).map(function (ia) {
-var ja = ha[ia[0]].fechar(), ka = { mo: 0, mat: 0, eq: 0, total: 0 }; ja.forEach(function (la) { if (la.status === "ok") Object.keys(ka).forEach(function (ma) { ka[ma] = g(ka[ma] + la.custo[ma]); }); });
-return { id: ia[0], nome: ia[1], disciplina: ia[2], porComposicao: ja, custo: ka };
+function aa(ga, ha) {
+var ia = {}; f(ga && ga.elementos).forEach(function (ja) { f(ja.linhas).forEach(function (ka) { var la = ka.bloco === "demolicao" ? "demolicao" : ja.etapa || "outros"; if (la === "outros") la = $(ka.descricao); (ia[la] = ia[la] || T(ha)).soma(ja.id, ka); }); });
+return U.filter(function (ja) { return ia[ja[0]]; }).map(function (ja) {
+var ka = ia[ja[0]].fechar(), la = { mo: 0, mat: 0, eq: 0, total: 0 }; ka.forEach(function (ma) { if (ma.status === "ok") Object.keys(la).forEach(function (na) { la[na] = g(la[na] + ma.custo[na]); }); });
+return { id: ja[0], nome: ja[1], disciplina: ja[2], porComposicao: ka, custo: la };
 });
 }
-function ba(fa, ga, ha, ia) {
-var ja = j("BimEdit", "./bimedit.js");
-var ka = j("BimOpcoes", "./bimopcoes.js"), la = j("BimFases", "./bimfases.js");
-if (ka && ka.filtrar && fa && fa.opcoes) fa = ka.filtrar(fa, ia && ia.escolhaOpcoes);
-var ma = la && la.paraOrcamento ? la.paraOrcamento(fa, ia) : null, na = fa;
-if (ma) fa = ma.estado;
-var oa = na;
-if (ma && ma.fora && ma.fora.length && Array.isArray(na.familias)) {
-var pa = {};
-ma.fora.forEach(function (ob) { pa[String(ob.id)] = true; });
-oa = {};
-Object.keys(na).forEach(function (ob) { oa[ob] = na[ob]; });
-oa.familias = na.familias.filter(function (ob) { return !ob || ob.id == null || !pa[String(ob.id)]; });
+function ba(ga, ha, ia, ja) { var ka = ca(ga, ha, ia, ja); while (ka.passo()) { } return ka.saida; }
+function ca(ga, ha, ia, ja) {
+var ka = [], la = null, ma = 40;
+function na(Za) { ka.push(Za); }
+function oa(Za, _a, $a) {
+var ab = [];
+for (var bb = 0; bb < Za.length; bb += ma) ab.push((function (cb) { return function () { if (_a) Ha = _a; for (var db = cb; db < Math.min(cb + ma, Za.length); db++) $a(Za[db], db); }; })(bb));
+ka = ab.concat(ka);
 }
-var qa = (ja && ja.vaosDasParedes) ? ja.vaosDasParedes(oa, ga) : {};
-var ra = j("BimParam", "./bimparam.js"), sa = null;
-if (ra && ra.resolver) sa = ra.resolver(oa, { avaliarFam: typeof ga === "function" ? ga : null, categoriaFam: ia && ia.categoriaFam, niveis: ia && ia.niveis });
-function ta(ob) { return sa && sa.porId ? sa.porId[String(ob)] || null : null; }
-var ua = [], va = [], wa = T(ia), xa = 0, ya = 0, za = 0, Aa = "outros";
-function Ba(ob, pb, qb) {
-if (qb && qb.linhas && qb.linhas.some(function (tb) { return tb.status === "fora-escopo"; })) {
-var rb = qb.linhas.filter(function (tb) { return tb.status !== "sem-codigo"; }), sb = rb.some(function (tb) { return tb.status === "ok"; });
-qb = { linhas: rb, resumo: sb ? y(rb, ia) : null, peso: sb ? qb.peso : false };
+function pa() { var Za = ka.shift(); if (Za) Za(); return ka.length > 0; }
+var qa = j("BimEdit", "./bimedit.js");
+var ra = j("BimOpcoes", "./bimopcoes.js"), sa = j("BimFases", "./bimfases.js");
+if (ra && ra.filtrar && ga && ga.opcoes) ga = ra.filtrar(ga, ja && ja.escolhaOpcoes);
+var ta = sa && sa.paraOrcamento ? sa.paraOrcamento(ga, ja) : null, ua = ga;
+if (ta) ga = ta.estado;
+var va = ua;
+if (ta && ta.fora && ta.fora.length && Array.isArray(ua.familias)) {
+var wa = {};
+ta.fora.forEach(function (Za) { wa[String(Za.id)] = true; });
+va = {};
+Object.keys(ua).forEach(function (Za) { va[Za] = ua[Za]; });
+va.familias = ua.familias.filter(function (Za) { return !Za || Za.id == null || !wa[String(Za.id)]; });
 }
-ua.push({ id: ob, etapa: Aa, rotulo: pb, linhas: qb.linhas, resumo: qb.resumo, peso: qb.peso });
-if (qb.peso && qb.peso.ok) { xa += qb.peso.kg; ya++; } else if (qb.peso !== false) za++;
-qb.linhas.forEach(function (tb) {
-va.push(tb); wa.soma(ob, tb);
+var xa = {};
+na(function () { if (qa && qa.vaosDasParedes) xa = qa.vaosDasParedes(va, ha); });
+var ya = j("BimParam", "./bimparam.js"), za = null;
+na(function () { if (ya && ya.resolver) za = ya.resolver(va, { avaliarFam: typeof ha === "function" ? ha : null, categoriaFam: ja && ja.categoriaFam, niveis: ja && ja.niveis }); });
+function Aa(Za) { return za && za.porId ? za.porId[String(Za)] || null : null; }
+var Ba = [], Ca = [], Da = T(ja), Ea = 0, Fa = 0, Ga = 0, Ha = "outros";
+function Ia(Za, _a, $a) {
+if ($a && $a.linhas && $a.linhas.some(function (cb) { return cb.status === "fora-escopo"; })) {
+var ab = $a.linhas.filter(function (cb) { return cb.status !== "sem-codigo"; }), bb = ab.some(function (cb) { return cb.status === "ok"; });
+$a = { linhas: ab, resumo: bb ? y(ab, ja) : null, peso: bb ? $a.peso : false };
+}
+Ba.push({ id: Za, etapa: Ha, rotulo: _a, linhas: $a.linhas, resumo: $a.resumo, peso: $a.peso });
+if ($a.peso && $a.peso.ok) { Ea += $a.peso.kg; Fa++; } else if ($a.peso !== false) Ga++;
+$a.linhas.forEach(function (cb) {
+Ca.push(cb); Da.soma(Za, cb);
 });
 }
-var Ca = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rampa: "Rampa", telhado: "Telhado", borda: "Borda do telhado", fundacao: "Fundação" };
-function Da(ob, pb) {
-var qb = (Ca[pb] || "Cobertura") + " sem composição";
-return { linhas: [{ codigo: "", descricao: qb, unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["dê uma composição à peça em Propriedades › Orçamento"], horas: [], servico: "principal" }],
-resumo: null, peso: pb === "forro" ? false : { ok: false, kg: null, motivo: "sem serviço (dê um código à peça)" } };
+var Ja = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", forro: "Forro", rampa: "Rampa", telhado: "Telhado", borda: "Borda do telhado", fundacao: "Fundação" };
+function Ka(Za, _a) {
+var $a = (Ja[_a] || "Cobertura") + " sem composição";
+return { linhas: [{ codigo: "", descricao: $a, unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["dê uma composição à peça em Propriedades › Orçamento"], horas: [], servico: "principal" }],
+resumo: null, peso: _a === "forro" ? false : { ok: false, kg: null, motivo: "sem serviço (dê um código à peça)" } };
 }
-var Ea = {}; f(fa && fa.telhados).forEach(function (ob) { if (ob && ob.id != null && f(ob.servicos).length) Ea[String(ob.id)] = 1; });
-f(fa && fa.caixas).forEach(function (ob) {
-if (!f(ob.servicos).length && ob.cob && ob.cob.telhado != null && Ea[String(ob.cob.telhado)]) return;
-Aa = X(ob);
-if (!f(ob.servicos).length) { Ba(ob.id, (ob.tipo || "elemento") + " " + ob.id, Da(ob, ob.tipo)); return; }
-Ba(ob.id, (ob.tipo || "elemento") + " " + ob.id, Q(ob, qa[ob.id] ? qa[ob.id].areaVaos : 0, ha, ia, ta(ob.id)));
+var La = {}; f(ga && ga.telhados).forEach(function (Za) { if (Za && Za.id != null && f(Za.servicos).length) La[String(Za.id)] = 1; });
+na(function () { oa(f(ga && ga.caixas), null, function (Za) {
+if (!f(Za.servicos).length && Za.cob && Za.cob.telhado != null && La[String(Za.cob.telhado)]) return;
+Ha = X(Za);
+if (!f(Za.servicos).length) { Ia(Za.id, (Za.tipo || "elemento") + " " + Za.id, Ka(Za, Za.tipo)); return; }
+Ia(Za.id, (Za.tipo || "elemento") + " " + Za.id, Q(Za, xa[Za.id] ? xa[Za.id].areaVaos : 0, ia, ja, Aa(Za.id)));
+}); });
+var Ma = j("BimPintar", "./bimpintar.js");
+var Na = {};
+function Oa(Za) {
+if (Na.hasOwnProperty(Za)) return Na[Za];
+var _a = j("SinapiMapa", "./sinapimapa.js"), $a = null;
+if (_a && _a.porClasse && _a.porClasse[Za] && ia && typeof ia.obter === "function") {
+_a.porClasse[Za].forEach(function (ab) {
+var bb = ia.obter(ab); if (!bb || !l(bb.unidade, "m2")) return;
+var cb = e(bb.custoUnitario, e(bb.custoMO) + e(bb.custoMAT) + e(bb.custoEQ));
+if (cb > 0 && (!$a || cb > $a.cu)) $a = { codigo: ab, cu: cb };
 });
-Aa = "acabamento";
-var Fa = j("BimPintar", "./bimpintar.js");
-var Ga = {};
-function Ha(ob) {
-if (Ga.hasOwnProperty(ob)) return Ga[ob];
-var pb = j("SinapiMapa", "./sinapimapa.js"), qb = null;
-if (pb && pb.porClasse && pb.porClasse[ob] && ha && typeof ha.obter === "function") {
-pb.porClasse[ob].forEach(function (rb) {
-var sb = ha.obter(rb); if (!sb || !l(sb.unidade, "m2")) return;
-var tb = e(sb.custoUnitario, e(sb.custoMO) + e(sb.custoMAT) + e(sb.custoEQ));
-if (tb > 0 && (!qb || tb > qb.cu)) qb = { codigo: rb, cu: tb };
-});
 }
-return (Ga[ob] = qb);
+return (Na[Za] = $a);
 }
-if (Fa && Fa.servicosOrc) Fa.servicosOrc(fa, qa).forEach(function (ob) {
-var pb, qb = !ob.codigo && ob.aOrcar ? Ha(ob.servicoTipo === "Pintura" ? "pintura_parede" : "revestimento_parede") : null;
-if (qb) {
-pb = C(t({ id: ob.id, codigo: qb.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "pintura-referencia";
-pb.provisorio = { motivo: "PROVISÓRIO — composição de referência " + qb.codigo + " (maior preço público da classe); cotar o material " + ob.material };
-(pb.avisos = pb.avisos || []).push(pb.provisorio.motivo);
+na(function () { Ha = "acabamento"; if (Ma && Ma.servicosOrc) Ma.servicosOrc(ga, xa).forEach(function (Za) {
+var _a, $a = !Za.codigo && Za.aOrcar ? Oa(Za.servicoTipo === "Pintura" ? "pintura_parede" : "revestimento_parede") : null;
+if ($a) {
+_a = C(t({ id: Za.id, codigo: $a.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "pintura-referencia";
+_a.provisorio = { motivo: "PROVISÓRIO — composição de referência " + $a.codigo + " (maior preço público da classe); cotar o material " + Za.material };
+(_a.avisos = _a.avisos || []).push(_a.provisorio.motivo);
 }
-else if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "pintura"; }
-else pb = { codigo: "", descricao: (ob.servicoTipo || "Pintura") + " \"" + ob.material + "\" sem composição", unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "sem-codigo", horas: [], servico: ob.id,
-avisos: [ob.aOrcar ? "a orçar: o sistema ainda não tem composição própria para este acabamento — informe o código na barra de opções do Pintar ou oriente pela regra do orçamento (maior preço público, marcado provisório)"
+else if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "pintura"; }
+else _a = { codigo: "", descricao: (Za.servicoTipo || "Pintura") + " \"" + Za.material + "\" sem composição", unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "sem-codigo", horas: [], servico: Za.id,
+avisos: [Za.aOrcar ? "a orçar: o sistema ainda não tem composição própria para este acabamento — informe o código na barra de opções do Pintar ou oriente pela regra do orçamento (maior preço público, marcado provisório)"
 : "escolha a composição na barra de opções do Pintar (ou pinte de novo a face com o código)"] };
-pb.medida = "pintura"; pb.face = ob.face; pb.regiao = ob.regiao; pb.material = ob.material;
-if (ob.aOrcar) pb.aOrcar = true;
-if (ob.servicoTipo) pb.servicoTipo = ob.servicoTipo;
-if (ob.premissa) { pb.premissa = ob.premissa; (pb.avisos = pb.avisos || []).push("Premissa: " + ob.premissa); }
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
-Aa = "paredes";
-var Ia = j("BimGraute", "./bimgraute.js");
-if (Ia && Ia.servicosOrc) Ia.servicosOrc(fa, qa).forEach(function (ob) {
-var pb;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, descricao: ob.descricao, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = ob.origemCodigo === "projeto" ? "projeto" : "graute"; }
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-pb.medida = ob.medida;
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
-Aa = "cobertura";
-f(fa && fa.coberturas).forEach(function (ob) {
-if (!f(ob.servicos).length) { Ba(ob.id, "cobertura " + ob.id, Da(ob, "cobertura")); return; }
-Ba(ob.id, "cobertura " + ob.id, Q(ob, 0, ha, ia, ta(ob.id)));
-});
-Aa = "acabamento";
-f(fa && fa.forros).forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = "forro " + (d(ob.tipoForro && ob.tipoForro.rotulo) || "") + " " + ob.id;
-if (!f(ob.servicos).length) { Ba(ob.id, pb, Da(ob, "forro")); return; }
-if (ob.ok === false) {
-var qb = "forro sem contorno (" + (f(ob.avisos)[0] || "região não fechada") + "): sem quantidade — pendente";
-Ba(ob.id, pb, { linhas: (ja && ja.limparServicos ? ja.limparServicos(ob.servicos) : []).map(function (sb, tb) {
-return { codigo: sb.codigo, descricao: "Forro " + ob.id, unidade: "", unidadeQto: (ja.MEDIDAS_ORC || {})[sb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + tb, medida: sb.medida, avisos: [qb] };
+_a.medida = "pintura"; _a.face = Za.face; _a.regiao = Za.regiao; _a.material = Za.material;
+if (Za.aOrcar) _a.aOrcar = true;
+if (Za.servicoTipo) _a.servicoTipo = Za.servicoTipo;
+if (Za.premissa) { _a.premissa = Za.premissa; (_a.avisos = _a.avisos || []).push("Premissa: " + Za.premissa); }
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
+}); });
+var Pa = j("BimGraute", "./bimgraute.js");
+na(function () { Ha = "paredes"; if (Pa && Pa.servicosOrc) Pa.servicosOrc(ga, xa).forEach(function (Za) {
+var _a;
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = Za.origemCodigo === "projeto" ? "projeto" : "graute"; }
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+_a.medida = Za.medida;
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
+}); });
+na(function () { Ha = "cobertura";
+f(ga && ga.coberturas).forEach(function (Za) {
+if (!f(Za.servicos).length) { Ia(Za.id, "cobertura " + Za.id, Ka(Za, "cobertura")); return; }
+Ia(Za.id, "cobertura " + Za.id, Q(Za, 0, ia, ja, Aa(Za.id)));
+}); });
+na(function () { Ha = "acabamento";
+f(ga && ga.forros).forEach(function (Za) {
+if (!Za || Za.id == null) return;
+var _a = "forro " + (d(Za.tipoForro && Za.tipoForro.rotulo) || "") + " " + Za.id;
+if (!f(Za.servicos).length) { Ia(Za.id, _a, Ka(Za, "forro")); return; }
+if (Za.ok === false) {
+var $a = "forro sem contorno (" + (f(Za.avisos)[0] || "região não fechada") + "): sem quantidade — pendente";
+Ia(Za.id, _a, { linhas: (qa && qa.limparServicos ? qa.limparServicos(Za.servicos) : []).map(function (bb, cb) {
+return { codigo: bb.codigo, descricao: "Forro " + Za.id, unidade: "", unidadeQto: (qa.MEDIDAS_ORC || {})[bb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + cb, medida: bb.medida, avisos: [$a] };
 }), resumo: null, peso: false });
 return;
 }
-var rb = Q(ob, 0, ha, ia, ta(ob.id)); rb.peso = false;
-Ba(ob.id, pb, rb);
-});
-Aa = "infra";
-var Ja = fa && fa.terreno;
-function Ka(ob, pb) { return (Math.round(ob * Math.pow(10, pb)) / Math.pow(10, pb)).toFixed(pb).replace(".", ","); }
-function La(ob) {
-var pb = [], qb = function (zb) { return f(ob.servicos).some(function (Ab) { return Ab && Ab.medida === zb; }); };
-function rb(zb, Ab, Bb, Cb, Db, Eb) {
-if (!(Cb > 0) || qb(zb)) return;
-var Fb = { codigo: "", descricao: Ab, unidade: "", unidadeQto: Bb, quantidade: h(Cb), status: "pendente", avisos: Db, horas: [], servico: zb, medida: zb };
-if (Eb) Fb.chave = Eb;
-pb.push(Fb);
+var ab = Q(Za, 0, ia, ja, Aa(Za.id)); ab.peso = false;
+Ia(Za.id, _a, ab);
+}); });
+na(function () { Ha = "infra";
+var Za = ga && ga.terreno;
+function _a(pb, qb) { return (Math.round(pb * Math.pow(10, qb)) / Math.pow(10, qb)).toFixed(qb).replace(".", ","); }
+function $a(pb) {
+var qb = [], rb = function (Ab) { return f(pb.servicos).some(function (Bb) { return Bb && Bb.medida === Ab; }); };
+function sb(Ab, Bb, Cb, Db, Eb, Fb) {
+if (!(Db > 0) || rb(Ab)) return;
+var Gb = { codigo: "", descricao: Bb, unidade: "", unidadeQto: Cb, quantidade: h(Db), status: "pendente", avisos: Eb, horas: [], servico: Ab, medida: Ab };
+if (Fb) Gb.chave = Fb;
+qb.push(Gb);
 }
-var sb = "escolha a composição em Propriedades da plataforma › Orçamento (candidatos da base SINAPI carregada) — sem composição, pendente";
-if (ob.areaTalude != null) {
-rb("areaTalude", "Terraplenagem: proteção do talude (área)", "m2", e(ob.areaTalude, 0), ["área de talude medida pela malha (m²); " + sb]);
-rb("areaLimpeza", "Terraplenagem: limpeza do terreno (área dentro do pé do talude)", "m2", e(ob.areaLimpeza, 0), [sb]);
-if (ob.vegetal && e(ob.vegetal.volume, 0) > 0) rb("vegetal", "Terraplenagem: camada vegetal removida (" + Ka(e(ob.vegetal.espessura, 0), 2) + " m de espessura)", "m3", e(ob.vegetal.volume, 0), ["a base SINAPI não tem composição de camada vegetal em m³ (a de limpeza é em m²): sem candidato, pendente"]);
+var tb = "escolha a composição em Propriedades da plataforma › Orçamento (candidatos da base SINAPI carregada) — sem composição, pendente";
+if (pb.areaTalude != null) {
+sb("areaTalude", "Terraplenagem: proteção do talude (área)", "m2", e(pb.areaTalude, 0), ["área de talude medida pela malha (m²); " + tb]);
+sb("areaLimpeza", "Terraplenagem: limpeza do terreno (área dentro do pé do talude)", "m2", e(pb.areaLimpeza, 0), [tb]);
+if (pb.vegetal && e(pb.vegetal.volume, 0) > 0) sb("vegetal", "Terraplenagem: camada vegetal removida (" + _a(e(pb.vegetal.espessura, 0), 2) + " m de espessura)", "m3", e(pb.vegetal.volume, 0), ["a base SINAPI não tem composição de camada vegetal em m³ (a de limpeza é em m²): sem candidato, pendente"]);
 }
-var tb = ob.transporte;
-if (tb && tb.quantidade > 0 && tb.chave) {
-var ub = tb.unidade === "m3" ? "transporteVol" : "transporteMomento", vb = Ka(tb.dmt_m, 2);
-var wb = ["DMT " + vb + " m pelos centros de massa (método declarado no memorial); faixa: " + tb.faixaRotulo + (tb.unidade === "m3" ? "" : "; quantidade = m³ × km (" + Ka(tb.volume, 3) + " m³ × " + Ka(tb.dmt_m / 1000, 4) + " km)"),
-"chave estável: escav_carga_transp, dmt_m = " + vb + ", faixa = " + tb.faixa, sb,
+var ub = pb.transporte;
+if (ub && ub.quantidade > 0 && ub.chave) {
+var vb = ub.unidade === "m3" ? "transporteVol" : "transporteMomento", wb = _a(ub.dmt_m, 2);
+var xb = ["DMT " + wb + " m pelos centros de massa (método declarado no memorial); faixa: " + ub.faixaRotulo + (ub.unidade === "m3" ? "" : "; quantidade = m³ × km (" + _a(ub.volume, 3) + " m³ × " + _a(ub.dmt_m / 1000, 4) + " km)"),
+"chave estável: escav_carga_transp, dmt_m = " + wb + ", faixa = " + ub.faixa, tb,
 "cuidado com a duplicidade: se a composição de escavação do corte já inclui carga e transporte até essa DMT, esta linha não se soma a ela"];
-rb(ub, "Terraplenagem: transporte do corte aos aterros (DMT " + vb + " m)", tb.unidade, tb.quantidade, wb, tb.chave);
+sb(vb, "Terraplenagem: transporte do corte aos aterros (DMT " + wb + " m)", ub.unidade, ub.quantidade, xb, ub.chave);
 }
-if (tb && tb.botaFora > 1e-6) {
-var xb = tb.botaForaDmt_m;
-rb("botaFora", "Terraplenagem: bota-fora (sobra de corte)", "m3", tb.botaFora, [xb == null ? "DMT até o bota-fora NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + Ka(xb, 0) + " m — escolha a composição de transporte dessa faixa", sb]);
+if (ub && ub.botaFora > 1e-6) {
+var yb = ub.botaForaDmt_m;
+sb("botaFora", "Terraplenagem: bota-fora (sobra de corte)", "m3", ub.botaFora, [yb == null ? "DMT até o bota-fora NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + _a(yb, 0) + " m — escolha a composição de transporte dessa faixa", tb]);
 }
-if (tb && tb.emprestimo > 1e-6) {
-var yb = tb.emprestimoDmt_m;
-rb("emprestimo", "Terraplenagem: empréstimo (aterro a complementar de jazida)", "m3", tb.emprestimo, [yb == null ? "DMT até a jazida NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + Ka(yb, 0) + " m — escolha a composição de transporte dessa faixa", sb]);
+if (ub && ub.emprestimo > 1e-6) {
+var zb = ub.emprestimoDmt_m;
+sb("emprestimo", "Terraplenagem: empréstimo (aterro a complementar de jazida)", "m3", ub.emprestimo, [zb == null ? "DMT até a jazida NÃO informada (campo da plataforma): o transporte dessa parcela fica pendente" : "DMT informada: " + _a(zb, 0) + " m — escolha a composição de transporte dessa faixa", tb]);
 }
-return pb;
+return qb;
 }
-if (Ja) {
-f(Ja.plataformas).forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = "plataforma " + (d(ob.nome) || ob.id);
-if (!f(ob.servicos).length || ob.ok === false) {
-var qb = [];
-[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (sb) {
-var tb = e(ob[sb[0]], 0);
-var ub = ob.ok === false ? "plataforma sem terreno medido embaixo (" + (f(ob.avisos)[0] || "sem topossólido") + "): sem quantidade — pendente"
-: "escolha a composição de " + sb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente";
-if (ob.ok !== false && !(tb > 0)) return;
-qb.push({ codigo: "", descricao: sb[1], unidade: "", unidadeQto: "m3", quantidade: h(tb), status: "pendente", avisos: [ub], horas: [], servico: sb[0], medida: sb[0] });
+if (Za) {
+f(Za.plataformas).forEach(function (pb) {
+if (!pb || pb.id == null) return;
+var qb = "plataforma " + (d(pb.nome) || pb.id);
+if (!f(pb.servicos).length || pb.ok === false) {
+var rb = [];
+[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (tb) {
+var ub = e(pb[tb[0]], 0);
+var vb = pb.ok === false ? "plataforma sem terreno medido embaixo (" + (f(pb.avisos)[0] || "sem topossólido") + "): sem quantidade — pendente"
+: "escolha a composição de " + tb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente";
+if (pb.ok !== false && !(ub > 0)) return;
+rb.push({ codigo: "", descricao: tb[1], unidade: "", unidadeQto: "m3", quantidade: h(ub), status: "pendente", avisos: [vb], horas: [], servico: tb[0], medida: tb[0] });
 });
-if (ob.ok !== false) La(ob).forEach(function (sb) { qb.push(sb); });
-if (qb.length) Ba(ob.id, pb, { linhas: qb, resumo: null, peso: false });
+if (pb.ok !== false) $a(pb).forEach(function (tb) { rb.push(tb); });
+if (rb.length) Ia(pb.id, qb, { linhas: rb, resumo: null, peso: false });
 return;
 }
-var rb = Q(ob, 0, ha, ia, ta(ob.id)); rb.peso = false;
-[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (sb) {
-var tb = e(ob[sb[0]], 0);
-if (!(tb > 0) || f(ob.servicos).some(function (ub) { return ub && ub.medida === sb[0]; })) return;
-rb.linhas.push({ codigo: "", descricao: sb[1], unidade: "", unidadeQto: "m3", quantidade: h(tb), status: "pendente", horas: [], servico: sb[0], medida: sb[0],
-avisos: ["escolha a composição de " + sb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente"] });
+var sb = Q(pb, 0, ia, ja, Aa(pb.id)); sb.peso = false;
+[["corte", "Terraplenagem: corte (escavação)", "escavação"], ["aterro", "Terraplenagem: aterro (preenchimento)", "aterro"]].forEach(function (tb) {
+var ub = e(pb[tb[0]], 0);
+if (!(ub > 0) || f(pb.servicos).some(function (vb) { return vb && vb.medida === tb[0]; })) return;
+sb.linhas.push({ codigo: "", descricao: tb[1], unidade: "", unidadeQto: "m3", quantidade: h(ub), status: "pendente", horas: [], servico: tb[0], medida: tb[0],
+avisos: ["escolha a composição de " + tb[2] + " em Propriedades da plataforma › Orçamento (SINAPI, movimento de terra) — sem composição, pendente"] });
 });
-La(ob).forEach(function (sb) { rb.linhas.push(sb); });
-Ba(ob.id, pb, rb);
+$a(pb).forEach(function (tb) { sb.linhas.push(tb); });
+Ia(pb.id, qb, sb);
 });
-[].concat(f(Ja.topos), f(Ja.subregioes), f(Ja.divisas), f(Ja.componentes)).forEach(function (ob) {
-if (!ob || ob.id == null || !f(ob.servicos).length) return;
-var pb = Q(ob, 0, ha, ia, ta(ob.id)); pb.peso = false;
-Ba(ob.id, (d(ob.nome) || ob.tipo) + " " + ob.id, pb);
+[].concat(f(Za.topos), f(Za.subregioes), f(Za.divisas), f(Za.componentes)).forEach(function (pb) {
+if (!pb || pb.id == null || !f(pb.servicos).length) return;
+var qb = Q(pb, 0, ia, ja, Aa(pb.id)); qb.peso = false;
+Ia(pb.id, (d(pb.nome) || pb.tipo) + " " + pb.id, qb);
 });
 }
-var Ma = j("InfViaOps", "./infviaops.js"), Na = (fa && fa.infVias) ? fa : (na && na.infVias ? na : null);
-if (Ma && Na) {
-var Oa = [];
+var ab = j("InfViaOps", "./infviaops.js"), bb = (ga && ga.infVias) ? ga : (ua && ua.infVias ? ua : null);
+if (ab && bb) {
+var cb = [];
 try {
-var Pa = (typeof window !== "undefined" && window.Analitico) || null, Qa = Pa && Pa.carregado && Pa._porCodigo ? Object.keys(Pa._porCodigo).map(function (ob) { return Pa._porCodigo[ob]; }) : null;
-Oa = Ma.linhasOrcDe({ infVias: Na.infVias, terreno: fa.terreno || (na && na.terreno) }, Qa);
-} catch (ob) { Oa = []; }
-if (Oa.length) Ba("infvias", "vias (corredores, interseções e famílias)", { linhas: Oa.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var db = (typeof window !== "undefined" && window.Analitico) || null, eb = db && db.carregado && db._porCodigo ? Object.keys(db._porCodigo).map(function (pb) { return db._porCodigo[pb]; }) : null;
+cb = ab.linhasOrcDe({ infVias: bb.infVias, terreno: ga.terreno || (ua && ua.terreno) }, eb);
+} catch (pb) { cb = []; }
+if (cb.length) Ia("infvias", "vias (corredores, interseções e famílias)", { linhas: cb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-var Ra = j("InfCerca", "./infcerca.js"), Sa = (fa && fa.cercas) ? fa.cercas : (na && na.cercas ? na.cercas : null);
-if (Ra && Ra.linhasOrc && Sa && Sa.length) {
-var Ta = [];
+var fb = j("InfCerca", "./infcerca.js"), gb = (ga && ga.cercas) ? ga.cercas : (ua && ua.cercas ? ua.cercas : null);
+if (fb && fb.linhasOrc && gb && gb.length) {
+var hb = [];
 try {
-var Ua = (typeof window !== "undefined" && window.Analitico) || null, Va = Ua && Ua.carregado && Ua._porCodigo ? Object.keys(Ua._porCodigo).map(function (ob) { return Ua._porCodigo[ob]; }) : null;
-Ta = Ra.linhasOrc(Sa, Va);
-} catch (ob) { Ta = []; }
-if (Ta.length) Ba("infcercas", "cercas", { linhas: Ta.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var ib = (typeof window !== "undefined" && window.Analitico) || null, jb = ib && ib.carregado && ib._porCodigo ? Object.keys(ib._porCodigo).map(function (pb) { return ib._porCodigo[pb]; }) : null;
+hb = fb.linhasOrc(gb, jb);
+} catch (pb) { hb = []; }
+if (hb.length) Ia("infcercas", "cercas", { linhas: hb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-var Wa = j("InfBueiro", "./infbueiro.js"), Xa = (fa && fa.bueiros) ? fa.bueiros : (na && na.bueiros ? na.bueiros : null);
-if (Wa && Wa.linhasOrc && Xa && Xa.length) {
-var Ya = [];
+var kb = j("InfBueiro", "./infbueiro.js"), lb = (ga && ga.bueiros) ? ga.bueiros : (ua && ua.bueiros ? ua.bueiros : null);
+if (kb && kb.linhasOrc && lb && lb.length) {
+var mb = [];
 try {
-var Za = (typeof window !== "undefined" && window.Analitico) || null, _a = Za && Za.carregado && Za._porCodigo ? Object.keys(Za._porCodigo).map(function (ob) { return Za._porCodigo[ob]; }) : null;
-Ya = Wa.linhasOrc(Xa, _a);
-} catch (ob) { Ya = []; }
-if (Ya.length) Ba("infbueiros", "bueiros", { linhas: Ya.map(function (ob) { ob.horas = []; return ob; }), resumo: null, peso: false });
+var nb = (typeof window !== "undefined" && window.Analitico) || null, ob = nb && nb.carregado && nb._porCodigo ? Object.keys(nb._porCodigo).map(function (pb) { return nb._porCodigo[pb]; }) : null;
+mb = kb.linhasOrc(lb, ob);
+} catch (pb) { mb = []; }
+if (mb.length) Ia("infbueiros", "bueiros", { linhas: mb.map(function (pb) { pb.horas = []; return pb; }), resumo: null, peso: false });
 }
-[["InfIlum", "./infilum.js", "infIlum", "infilum"], ["InfSinal", "./infsinal.js", "infSinal", "infsinal"]].forEach(function (ob) {
-var pb = j(ob[0], ob[1]), qb = (fa && fa[ob[2]]) ? fa : (na && na[ob[2]] ? na : null), rb = [];
-if (!pb || !pb.linhasOrcDe || !qb) return;
+[["InfIlum", "./infilum.js", "infIlum", "infilum"], ["InfSinal", "./infsinal.js", "infSinal", "infsinal"]].forEach(function (pb) {
+var qb = j(pb[0], pb[1]), rb = (ga && ga[pb[2]]) ? ga : (ua && ua[pb[2]] ? ua : null), sb = [];
+if (!qb || !qb.linhasOrcDe || !rb) return;
 try {
-var sb = (typeof window !== "undefined" && window.Analitico) || null, tb = sb && sb.carregado && sb._porCodigo ? Object.keys(sb._porCodigo).map(function (ub) { return sb._porCodigo[ub]; }) : null;
-rb = pb.linhasOrcDe(qb, tb);
-} catch (ub) { rb = []; }
-if (rb.length) Ba(ob[3], ob[3] === "infilum" ? "iluminação viária" : "sinalização viária", { linhas: rb.map(function (ub) { ub.horas = []; return ub; }), resumo: null, peso: false });
-});
-[["telhados", "telhado"], ["bordas", "borda"], ["fundacoes", "fundacao"]].forEach(function (ob) {
-f(fa && fa[ob[0]]).forEach(function (pb) {
-if (!pb || pb.id == null) return;
-Aa = W[ob[1]];
-var qb = Ca[ob[1]].toLowerCase() + " " + pb.id;
-if (!f(pb.servicos).length) {
-var rb = Da(pb, ob[1]); if (ob[1] !== "fundacao") rb.peso = false;
-if (ob[1] === "borda" && pb.tipoBorda === "testeira" && pb.ok && e(pb.comprimento, 0) > 0 && f(fa && fa.telhados).some(function (ub) { return ub && String(ub.id) === String(pb.telhado) && ub.conjunto; })) {
-rb.linhas[0].descricao = "Testeira do conjunto (" + String(Math.round(e(pb.alturaEf, 0) * 1000) / 10).replace(".", ",") + " cm de altura) sem composição";
-rb.linhas[0].unidadeQto = "m"; rb.linhas[0].quantidade = e(pb.comprimento, 0); rb.linhas[0].medida = "comprimento";
-rb.linhas[0].avisos = ["FORA do total: não há composição para a testeira (o 100327 é rufo de corte de 33 cm e a testeira tem a altura acima mais as dobras, desenvolvimento não conferido); a quantidade está aqui para o orçamentista compor"];
+var tb = (typeof window !== "undefined" && window.Analitico) || null, ub = tb && tb.carregado && tb._porCodigo ? Object.keys(tb._porCodigo).map(function (vb) { return tb._porCodigo[vb]; }) : null;
+sb = qb.linhasOrcDe(rb, ub);
+} catch (vb) { sb = []; }
+if (sb.length) Ia(pb[3], pb[3] === "infilum" ? "iluminação viária" : "sinalização viária", { linhas: sb.map(function (vb) { vb.horas = []; return vb; }), resumo: null, peso: false });
+}); });
+[["telhados", "telhado"], ["bordas", "borda"], ["fundacoes", "fundacao"]].forEach(function (Za) {
+na(function () { oa(f(ga && ga[Za[0]]), W[Za[1]], function (_a) {
+if (!_a || _a.id == null) return;
+var $a = Ja[Za[1]].toLowerCase() + " " + _a.id;
+if (!f(_a.servicos).length) {
+var ab = Ka(_a, Za[1]); if (Za[1] !== "fundacao") ab.peso = false;
+if (Za[1] === "borda" && _a.tipoBorda === "testeira" && _a.ok && e(_a.comprimento, 0) > 0 && f(ga && ga.telhados).some(function (db) { return db && String(db.id) === String(_a.telhado) && db.conjunto; })) {
+ab.linhas[0].descricao = "Testeira do conjunto (" + String(Math.round(e(_a.alturaEf, 0) * 1000) / 10).replace(".", ",") + " cm de altura) sem composição";
+ab.linhas[0].unidadeQto = "m"; ab.linhas[0].quantidade = e(_a.comprimento, 0); ab.linhas[0].medida = "comprimento";
+ab.linhas[0].avisos = ["FORA do total: não há composição para a testeira (o 100327 é rufo de corte de 33 cm e a testeira tem a altura acima mais as dobras, desenvolvimento não conferido); a quantidade está aqui para o orçamentista compor"];
 }
-Ba(pb.id, qb, rb); return;
+Ia(_a.id, $a, ab); return;
 }
-if (pb.ok === false) {
-var sb = Ca[ob[1]].toLowerCase() + " sem geometria (" + (f(pb.avisos)[0] || "confira as Propriedades") + "): sem quantidade — pendente";
-Ba(pb.id, qb, { linhas: (ja && ja.limparServicos ? ja.limparServicos(pb.servicos) : []).map(function (ub, vb) {
-return { codigo: ub.codigo, descricao: Ca[ob[1]] + " " + pb.id, unidade: "", unidadeQto: (ja.MEDIDAS_ORC || {})[ub.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + vb, medida: ub.medida, avisos: [sb] };
+if (_a.ok === false) {
+var bb = Ja[Za[1]].toLowerCase() + " sem geometria (" + (f(_a.avisos)[0] || "confira as Propriedades") + "): sem quantidade — pendente";
+Ia(_a.id, $a, { linhas: (qa && qa.limparServicos ? qa.limparServicos(_a.servicos) : []).map(function (db, eb) {
+return { codigo: db.codigo, descricao: Ja[Za[1]] + " " + _a.id, unidade: "", unidadeQto: (qa.MEDIDAS_ORC || {})[db.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "s" + eb, medida: db.medida, avisos: [bb] };
 }), resumo: null, peso: false });
 return;
 }
-var tb = Q(pb, 0, ha, ia, ta(pb.id)); if (ob[1] !== "fundacao") tb.peso = false;
-if (ob[1] === "fundacao") tb.linhas.forEach(function (ub) {
-if ((ub.medida === "aco" || ub.medida === "acoEstacas") && ub.status === "unidade") { ub.status = "pendente"; ub.avisos = ["informe a taxa de aço (kg/m³) " + (ub.medida === "aco" ? "da fundação" : "das estacas") + " em Propriedades — sem ela o aço não tem quantidade"]; }
+var cb = Q(_a, 0, ia, ja, Aa(_a.id)); if (Za[1] !== "fundacao") cb.peso = false;
+if (Za[1] === "fundacao") cb.linhas.forEach(function (db) {
+if ((db.medida === "aco" || db.medida === "acoEstacas") && db.status === "unidade") { db.status = "pendente"; db.avisos = ["informe a taxa de aço (kg/m³) " + (db.medida === "aco" ? "da fundação" : "das estacas") + " em Propriedades — sem ela o aço não tem quantidade"]; }
 });
-Ba(pb.id, qb, tb);
+Ia(_a.id, $a, cb);
+}); });
 });
-});
-f(fa && fa.volumes).forEach(function (ob) {
-var pb = "volume " + (ob.categoria || "") + " " + ob.id; Aa = W[ob.categoria] || "outros";
-if (!f(ob.servicos).length) { var qb = Da(ob, "volume"); qb.linhas[0].descricao = "Volume (" + (ob.categoria || "genérico") + ") sem composição"; Ba(ob.id, pb, qb); return; }
-Ba(ob.id, pb, Q(ob, 0, ha, ia));
-});
-var $a = j("BimInst", "./biminst.js");
-f(fa && fa.familias).forEach(function (ob) {
-var pb = typeof ga === "function" ? ga(ob.famId, ob.tipoId, ob.inst) : null;
-if (pb && $a && $a.familiaMep && $a.familiaMep(pb, ob)) return;
-Aa = Z(ob.famId, (pb && pb.categoria) || (ia && (ia.categoriaFam || ia.categoriaFamFases) ? (ia.categoriaFam || ia.categoriaFamFases)(ob.famId) : ""));
-if (!pb) {
-Ba(ob.id, "família " + ob.famId, { linhas: [{ codigo: "", descricao: "família \"" + ob.famId + "\" não está na biblioteca deste aparelho", unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["família não carregada"], horas: [], servico: "principal" }], resumo: null, peso: { ok: false, kg: null, motivo: "família não carregada" } });
+na(function () { oa(f(ga && ga.volumes), null, function (Za) {
+var _a = "volume " + (Za.categoria || "") + " " + Za.id; Ha = W[Za.categoria] || "outros";
+if (!f(Za.servicos).length) { var $a = Ka(Za, "volume"); $a.linhas[0].descricao = "Volume (" + (Za.categoria || "genérico") + ") sem composição"; Ia(Za.id, _a, $a); return; }
+Ia(Za.id, _a, Q(Za, 0, ia, ja));
+}); });
+var Qa = j("BimInst", "./biminst.js");
+na(function () { oa(f(ga && ga.familias), null, function (Za) {
+var _a = typeof ha === "function" ? ha(Za.famId, Za.tipoId, Za.inst) : null;
+if (_a && Qa && Qa.familiaMep && Qa.familiaMep(_a, Za)) return;
+Ha = Z(Za.famId, (_a && _a.categoria) || (ja && (ja.categoriaFam || ja.categoriaFamFases) ? (ja.categoriaFam || ja.categoriaFamFases)(Za.famId) : ""));
+if (!_a) {
+Ia(Za.id, "família " + Za.famId, { linhas: [{ codigo: "", descricao: "família \"" + Za.famId + "\" não está na biblioteca deste aparelho", unidade: "", unidadeQto: "", quantidade: 0, status: "sem-codigo", avisos: ["família não carregada"], horas: [], servico: "principal" }], resumo: null, peso: { ok: false, kg: null, motivo: "família não carregada" } });
 return;
 }
-var qb = ia && ia.marmoraria ? G(ob, pb, ia.marmoraria, ia) : null;
-if (qb) { Ba(ob.id, qb.rotulo, qb); return; }
-Ba(ob.id, (pb.quantitativo && pb.quantitativo.descricao) || ob.famId, F(pb, ha, ia, ob.servicos, ta(ob.id)));
+var $a = ja && ja.marmoraria ? G(Za, _a, ja.marmoraria, ja) : null;
+if ($a) { Ia(Za.id, $a.rotulo, $a); return; }
+Ia(Za.id, (_a.quantitativo && _a.quantitativo.descricao) || Za.famId, F(_a, ia, ja, Za.servicos, Aa(Za.id)));
+}); });
+na(function () { Ha = "acabamento";
+var Za = j("BimAcabamento", "./bimacabamento.js"), _a = f(ga && ga.ambientes);
+if (Za && _a.length) {
+var $a = Za.quantidades(va, { avaliarFam: typeof ha === "function" ? ha : null, vaos: xa, forroDe: ja && ja.forroDe, niveis: ja && ja.niveis });
+_a.forEach(function (ab) {
+if (!ab || ab.id == null) return;
+var bb = S(ab, $a.porId[String(ab.id)], ia, ja, Aa(ab.id));
+if (bb.linhas.length) Ia(ab.id, "ambiente " + (d(ab.nome) || "Ambiente") + (ab.calc && ab.calc.numeroAuto && !ab.numero ? " " + ab.calc.numeroAuto : (ab.numero ? " " + ab.numero : "")), bb);
 });
-Aa = "acabamento";
-var ab = j("BimAcabamento", "./bimacabamento.js"), bb = f(fa && fa.ambientes);
-if (ab && bb.length) {
-var cb = ab.quantidades(oa, { avaliarFam: typeof ga === "function" ? ga : null, vaos: qa, forroDe: ia && ia.forroDe, niveis: ia && ia.niveis });
-bb.forEach(function (ob) {
-if (!ob || ob.id == null) return;
-var pb = S(ob, cb.porId[String(ob.id)], ha, ia, ta(ob.id));
-if (pb.linhas.length) Ba(ob.id, "ambiente " + (d(ob.nome) || "Ambiente") + (ob.calc && ob.calc.numeroAuto && !ob.numero ? " " + ob.calc.numeroAuto : (ob.numero ? " " + ob.numero : "")), pb);
+} });
+var Ra = j("BimInst", "./biminst.js");
+var Sa = { tomada: 1, interruptor: 1, luminaria: 1, quadro: 1, placa: 1, fita_led: 1, driver_led: 1 }, Ta = null, Ua = {};
+var Va = function (Za) {
+var _a = j("FamiliaCusto", "./familiacusto.js"); if (!_a || !Sa[d(Za.pecaOrc)] || Za.referenciaMercado || Za.mercadoSemPrecoId) return null;
+if (Za.codigo) { var $a = ia.obter(d(Za.codigo)); if (!$a || !$a._semPrecoUF) return null; }
+if (!Ta) { Ta = {}; f(ga.familias).forEach(function (eb) { if (eb && eb.id != null) Ta[String(eb.id)] = eb; }); }
+var ab = Ta[String(Za.id)], bb = ab && !f(Aa(ab.id)).some(function (eb) { return eb && d(eb.codigo) === "FORA-ESCOPO"; }) ? _a.linha(ab.famId, ab.tipoId) : null; if (!bb || bb.tipo === "incluso") return null;
+var cb = t({ id: Za.id, codigo: bb.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo }, ia, ja); if (cb.status !== "ok") return null;
+cb.codigoOrigem = "familia-custo"; var db = bb.tipo === "propria" ? ia.obter(bb.codigo) : null;
+if (db && db.provisorio) cb.provisorio = { motivo: db.provisorio };
+if (db && db.observacao) cb.avisos.push(db.observacao);
+if (Za.codigo) cb.avisos.push("a composição SINAPI " + Za.codigo + " é publicada sem o preço do material: no lugar dela entra a composição própria");
+return C(cb);
+};
+na(function () { if (Ra && Ra.servicosOrc && ga && ga.instalacoes) oa(Ra.servicosOrc(ga, ha), null, function (Za) {
+var _a; Ha = Y(Za);
+if (Ua[String(Za.id)] && Sa[d(Za.pecaOrc)]) return;
+var $a = null, ab = Va(Za);
+if (ab) { Ua[String(Za.id)] = 1; Ia(Za.id, Za.rotulo, { linhas: [ab], resumo: null, peso: false }); return; }
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, descricao: Za.descricao, rotulo: Za.rotulo, semPrecoPendente: !!Za.mercadoSemPrecoId }, ia, ja)); _a.codigoOrigem = "mapa";
+if (Za.moDe) { $a = [_a].concat(B(Za, ia, ja)); (_a.avisos = _a.avisos || []).push(Za.observacao); }
+else if (Za.moFalta) (_a.avisos = _a.avisos || []).push(Za.moFalta);
+else if (/usada como análoga|usada a de esgoto:subcoletor /.test(d(Za.observacao))) (_a.avisos = _a.avisos || []).push(Za.observacao);
+if (_a.semPrecoUF && Za.mercadoSemPreco && e(Za.mercadoSemPreco.valor) > 0) {
+var bb = Za.mercadoSemPreco, cb = h(Za.quantidade), db = g(e(bb.valor) * cb);
+var eb = { codigo: "REF-MERC:" + bb.id, descricao: Za.rotulo + " — material: " + bb.texto, unidade: (bb.unidade || "UN").toUpperCase(), unidadeQto: Za.unidade, quantidade: cb, status: "ok", horas: [], servico: Za.id,
+unitario: g(e(bb.valor)), custo: { mo: 0, mat: db, eq: 0, total: db }, codigoOrigem: "mercado", referenciaMercado: bb,
+avisos: ["a composição SINAPI " + Za.codigo + " não tem preço publicado nesta UF: o material pela " + bb.texto + " — " + bb.criterio + "; a mão de obra pela própria " + Za.codigo + " (analítico)"] };
+eb.provisorio = { motivo: bb.provisorio && bb.motivo ? bb.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
+if (!eb.provisorio && e(bb.nFontes, 0) === 1) eb.provisorio = { motivo: "1 fonte — conferir" };
+$a = [eb, C(z({ id: Za.id, rotulo: Za.rotulo, unidade: Za.unidade, quantidade: Za.quantidade,
+moDe: { codigo: Za.codigo, unidade: _a.unidade, descricao: _a.descricao, observacao: "a própria composição " + Za.codigo + ", sem preço de material nesta UF" } }, ia, ja))];
+}
+else if (_a.semPrecoUF) { _a.faltaMercado = true; _a.avisos.push("a referência de mercado do material (" + Za.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
+else if (Za.referenciaMercado && e(Za.referenciaMercado.valor) > 0) {
+var fb = Za.referenciaMercado, gb = h(Za.quantidade), hb = g(e(fb.valor) * gb);
+_a = { codigo: "REF-MERC:" + fb.id, descricao: Za.rotulo + " — " + fb.texto, unidade: (fb.unidade || "UN").toUpperCase(), unidadeQto: Za.unidade, quantidade: gb, status: "ok", horas: [], servico: Za.id,
+unitario: g(e(fb.valor)), custo: { mo: 0, mat: hb, eq: 0, total: hb }, codigoOrigem: "mercado", referenciaMercado: fb,
+avisos: ["sem composição SINAPI (" + Za.motivo + "): " + fb.texto + " — " + fb.criterio] };
+if (fb.provisorio) _a.provisorio = { motivo: fb.motivo || "provisório — cotar com o fornecedor" };
+if (!_a.provisorio && e(fb.nFontes, 0) === 1) _a.provisorio = { motivo: "1 fonte — conferir" };
+if (Za.moDe) $a = [_a].concat(B(Za, ia, ja)); else if (Za.moFalta) _a.avisos.push(Za.moFalta);
+}
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+if (Za.semPrecoBase) _a.semPrecoBase = true;
+Ia(Za.id, Za.rotulo, { linhas: $a || [_a], resumo: null, peso: false });
+}); });
+var Wa = j("EleCircuitos", "./elecircuitos.js");
+var Xa = j("InstMontagem", "./instmontagem.js");
+var Ya = [];
+na(function () { if (ga && Wa && Wa.servicosOrc) { try { Ya = Wa.servicosOrc(ga, ha) || []; } catch (Za) { Ya = []; } } });
+na(function () { if (ga && Xa) { try { Ya = Ya.concat(Xa.extrasEletrica(ga, ha)); } catch (Za) { } } });
+na(function () {
+oa(Ya, "ele_fiacao", function (Za) {
+var _a;
+if (Za.codigo) { _a = C(t({ id: Za.id, codigo: Za.codigo, unidade: Za.unidade, quantidade: Za.quantidade, rotulo: Za.rotulo }, ia, ja)); _a.codigoOrigem = "eletrica"; if (Za.observacao) (_a.avisos = _a.avisos || []).push(Za.observacao);
+if (Za.provisorio || /provisório/.test(d(Za.observacao))) _a.provisorio = { motivo: Za.observacao || "provisório — cotar com o fornecedor" }; }
+else _a = { codigo: "", descricao: Za.rotulo, unidade: "", unidadeQto: Za.unidade, quantidade: h(Za.quantidade), status: "pendente", avisos: [Za.motivo], horas: [], servico: Za.id };
+Ia(Za.id, Za.rotulo, { linhas: [_a], resumo: null, peso: false });
 });
-}
-var db = j("BimInst", "./biminst.js");
-if (db && db.servicosOrc && fa && fa.instalacoes) db.servicosOrc(fa, ga).forEach(function (ob) {
-var pb; Aa = Y(ob);
-var qb = null;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, descricao: ob.descricao, rotulo: ob.rotulo, semPrecoPendente: !!ob.mercadoSemPrecoId }, ha, ia)); pb.codigoOrigem = "mapa";
-if (ob.moDe) { qb = [pb].concat(B(ob, ha, ia)); (pb.avisos = pb.avisos || []).push(ob.observacao); }
-else if (ob.moFalta) (pb.avisos = pb.avisos || []).push(ob.moFalta);
-else if (/usada como análoga|usada a de esgoto:subcoletor /.test(d(ob.observacao))) (pb.avisos = pb.avisos || []).push(ob.observacao);
-if (pb.semPrecoUF && ob.mercadoSemPreco && e(ob.mercadoSemPreco.valor) > 0) {
-var rb = ob.mercadoSemPreco, sb = h(ob.quantidade), tb = g(e(rb.valor) * sb);
-var ub = { codigo: "REF-MERC:" + rb.id, descricao: ob.rotulo + " — material: " + rb.texto, unidade: (rb.unidade || "UN").toUpperCase(), unidadeQto: ob.unidade, quantidade: sb, status: "ok", horas: [], servico: ob.id,
-unitario: g(e(rb.valor)), custo: { mo: 0, mat: tb, eq: 0, total: tb }, codigoOrigem: "mercado", referenciaMercado: rb,
-avisos: ["a composição SINAPI " + ob.codigo + " não tem preço publicado nesta UF: o material pela " + rb.texto + " — " + rb.criterio + "; a mão de obra pela própria " + ob.codigo + " (analítico)"] };
-ub.provisorio = { motivo: rb.provisorio && rb.motivo ? rb.motivo : "referência de mercado da fita/driver — conferir com o fornecedor" };
-if (!ub.provisorio && e(rb.nFontes, 0) === 1) ub.provisorio = { motivo: "1 fonte — conferir" };
-qb = [ub, C(z({ id: ob.id, rotulo: ob.rotulo, unidade: ob.unidade, quantidade: ob.quantidade,
-moDe: { codigo: ob.codigo, unidade: pb.unidade, descricao: pb.descricao, observacao: "a própria composição " + ob.codigo + ", sem preço de material nesta UF" } }, ha, ia))];
-}
-else if (pb.semPrecoUF) { pb.faltaMercado = true; pb.avisos.push("a referência de mercado do material (" + ob.mercadoSemPrecoId + ") não está carregada — o orçamento a carrega sozinho; se não carregar, abra Instalações e recalcule"); } }
-else if (ob.referenciaMercado && e(ob.referenciaMercado.valor) > 0) {
-var vb = ob.referenciaMercado, wb = h(ob.quantidade), xb = g(e(vb.valor) * wb);
-pb = { codigo: "REF-MERC:" + vb.id, descricao: ob.rotulo + " — " + vb.texto, unidade: (vb.unidade || "UN").toUpperCase(), unidadeQto: ob.unidade, quantidade: wb, status: "ok", horas: [], servico: ob.id,
-unitario: g(e(vb.valor)), custo: { mo: 0, mat: xb, eq: 0, total: xb }, codigoOrigem: "mercado", referenciaMercado: vb,
-avisos: ["sem composição SINAPI (" + ob.motivo + "): " + vb.texto + " — " + vb.criterio] };
-if (vb.provisorio) pb.provisorio = { motivo: vb.motivo || "provisório — cotar com o fornecedor" };
-if (!pb.provisorio && e(vb.nFontes, 0) === 1) pb.provisorio = { motivo: "1 fonte — conferir" };
-if (ob.moDe) qb = [pb].concat(B(ob, ha, ia)); else if (ob.moFalta) pb.avisos.push(ob.moFalta);
-}
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-if (ob.semPrecoBase) pb.semPrecoBase = true;
-Ba(ob.id, ob.rotulo, { linhas: qb || [pb], resumo: null, peso: false });
 });
-Aa = "ele_fiacao";
-var eb = j("EleCircuitos", "./elecircuitos.js");
-var fb = j("InstMontagem", "./instmontagem.js");
-if (fa && (eb && eb.servicosOrc || fb)) { var gb = []; try { gb = eb && eb.servicosOrc ? eb.servicosOrc(fa, ga) : []; } catch (ob) { gb = []; }
-if (fb) { try { gb = gb.concat(fb.extrasEletrica(fa, ga)); } catch (ob) { } }
-gb.forEach(function (ob) {
-var pb;
-if (ob.codigo) { pb = C(t({ id: ob.id, codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia)); pb.codigoOrigem = "eletrica"; if (ob.observacao) (pb.avisos = pb.avisos || []).push(ob.observacao);
-if (ob.provisorio || /provisório/.test(d(ob.observacao))) pb.provisorio = { motivo: ob.observacao || "provisório — cotar com o fornecedor" }; }
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", avisos: [ob.motivo], horas: [], servico: ob.id };
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: null, peso: false });
-});
+na(function () { Ha = "ele_fiacao"; if (ta) {
+var Za = ja && (ja.categoriaFamFases || ja.categoriaFam);
+ta.demolir.forEach(function ($a) {
+var ab = sa.servicoDemolicao($a, ta.mapa), bb = ab.rotulo || ("Demolição — " + $a.rotulo), cb, db = null;
+if (ab.codigo && ab.medida !== "un") {
+var eb = $a.origem === "familia" && ya && ya.resolver && Za ? ya.resolver({ caixas: [], coberturas: [], familias: [$a.el] }, { avaliarFam: typeof ha === "function" ? ha : null, categoriaFam: Za }).porId[String($a.id)] : Aa($a.id);
+db = eb && ya && ya.quantidade ? ya.quantidade(eb, ab.medida) : null;
 }
-if (ma) {
-var hb = ia && (ia.categoriaFamFases || ia.categoriaFam);
-ma.demolir.forEach(function (ob) {
-var pb = la.servicoDemolicao(ob, ma.mapa), qb = pb.rotulo || ("Demolição — " + ob.rotulo), rb, sb = null;
-if (pb.codigo && pb.medida !== "un") {
-var tb = ob.origem === "familia" && ra && ra.resolver && hb ? ra.resolver({ caixas: [], coberturas: [], familias: [ob.el] }, { avaliarFam: typeof ga === "function" ? ga : null, categoriaFam: hb }).porId[String(ob.id)] : ta(ob.id);
-sb = tb && ra && ra.quantidade ? ra.quantidade(tb, pb.medida) : null;
-}
-if (!pb.codigo) rb = { codigo: "", descricao: qb + " (" + ob.rotulo + ")", unidade: "", unidadeQto: (ja && ja.MEDIDAS_ORC || {})[pb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao", avisos: [pb.motivo] };
-else if (pb.medida !== "un" && !sb) rb = { codigo: pb.codigo, descricao: qb + " (" + ob.rotulo + ")", unidade: "", unidadeQto: (ja && ja.MEDIDAS_ORC || {})[pb.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao",
-avisos: ["a medida \"" + pb.medida + "\" não existe para " + ob.rotulo + " no registro de parâmetros — pendente"] };
+if (!ab.codigo) cb = { codigo: "", descricao: bb + " (" + $a.rotulo + ")", unidade: "", unidadeQto: (qa && qa.MEDIDAS_ORC || {})[ab.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao", avisos: [ab.motivo] };
+else if (ab.medida !== "un" && !db) cb = { codigo: ab.codigo, descricao: bb + " (" + $a.rotulo + ")", unidade: "", unidadeQto: (qa && qa.MEDIDAS_ORC || {})[ab.medida] || "", quantidade: 0, status: "pendente", horas: [], servico: "demolicao",
+avisos: ["a medida \"" + ab.medida + "\" não existe para " + $a.rotulo + " no registro de parâmetros — pendente"] };
 else {
-rb = C(t({ id: "demolicao", codigo: pb.codigo, unidade: sb ? sb.def.un : "un", quantidade: sb ? (sb.valorOrc != null ? sb.valorOrc : sb.valor) : 1, rotulo: qb }, ha, ia));
-if (sb) { rb.param = sb.def.id; rb.paramNome = sb.def.nome; }
+cb = C(t({ id: "demolicao", codigo: ab.codigo, unidade: db ? db.def.un : "un", quantidade: db ? (db.valorOrc != null ? db.valorOrc : db.valor) : 1, rotulo: bb }, ia, ja));
+if (db) { cb.param = db.def.id; cb.paramNome = db.def.nome; }
 }
-rb.bloco = "demolicao"; rb.medida = pb.medida; rb.codigoOrigem = pb.fonte || "mapa"; rb.fase = ma.fase; rb.statusFase = ob.status;
-Ba(ob.id, qb + " — " + ob.rotulo, { linhas: [rb], resumo: y([rb], ia), peso: false });
+cb.bloco = "demolicao"; cb.medida = ab.medida; cb.codigoOrigem = ab.fonte || "mapa"; cb.fase = ta.fase; cb.statusFase = $a.status;
+Ia($a.id, bb + " — " + $a.rotulo, { linhas: [cb], resumo: y([cb], ja), peso: false });
 });
-var ib = na && na.fases && na.fases.reforma ? j("BimConstruirDemolir", "./bimconstruirdemolir.js") : null;
-if (ib) ib.servicosOrc(na, { avaliarFam: typeof ga === "function" ? ga : null, vaos: qa, forroDe: ia && ia.forroDe, niveis: ia && ia.niveis }).forEach(function (ob) {
-var pb;
-if (ob.codigo) pb = C(t({ id: "demolicao", codigo: ob.codigo, unidade: ob.unidade, quantidade: ob.quantidade, rotulo: ob.rotulo }, ha, ia));
-else pb = { codigo: "", descricao: ob.rotulo, unidade: "", unidadeQto: ob.unidade, quantidade: h(ob.quantidade), status: "pendente", horas: [], servico: "demolicao", avisos: [ob.motivo] };
-pb.bloco = "demolicao"; pb.medida = "area"; pb.codigoOrigem = "mapa"; pb.fase = ma.fase; pb.statusFase = "existente";
-Ba(ob.id, ob.rotulo, { linhas: [pb], resumo: y([pb], ia), peso: false });
+var _a = ua && ua.fases && ua.fases.reforma ? j("BimConstruirDemolir", "./bimconstruirdemolir.js") : null;
+if (_a) _a.servicosOrc(ua, { avaliarFam: typeof ha === "function" ? ha : null, vaos: xa, forroDe: ja && ja.forroDe, niveis: ja && ja.niveis }).forEach(function ($a) {
+var ab;
+if ($a.codigo) ab = C(t({ id: "demolicao", codigo: $a.codigo, unidade: $a.unidade, quantidade: $a.quantidade, rotulo: $a.rotulo }, ia, ja));
+else ab = { codigo: "", descricao: $a.rotulo, unidade: "", unidadeQto: $a.unidade, quantidade: h($a.quantidade), status: "pendente", horas: [], servico: "demolicao", avisos: [$a.motivo] };
+ab.bloco = "demolicao"; ab.medida = "area"; ab.codigoOrigem = "mapa"; ab.fase = ta.fase; ab.statusFase = "existente";
+Ia($a.id, $a.rotulo, { linhas: [ab], resumo: y([ab], ja), peso: false });
 });
-}
-var jb = wa.fechar();
-var kb = jb.filter(function (ob) { return ob.status === "ok"; });
-var lb = y(kb.map(function (ob) { return { status: "ok", custo: ob.custo, duracaoDias: ob.duracaoDias, horas: ob.horas }; }), ia);
-var mb = {
-porComposicao: jb, elementos: ua, resumo: lb,
-peso: { kg: g(xa), comPeso: ya, semPeso: za },
-pendencias: jb.filter(function (ob) { return ob.status !== "ok" && ob.status !== "fora-escopo"; }),
-foraEscopo: jb.filter(function (ob) { return ob.status === "fora-escopo"; }),
-pendenciasPreco: jb.filter(function (ob) { return ob.status === "ok" && ob.provisorio; })
+} });
+na(function () {
+var Za = Da.fechar();
+var _a = Za.filter(function (cb) { return cb.status === "ok"; });
+var $a = y(_a.map(function (cb) { return { status: "ok", custo: cb.custo, duracaoDias: cb.duracaoDias, horas: cb.horas }; }), ja);
+var ab = {
+porComposicao: Za, elementos: Ba, resumo: $a,
+peso: { kg: g(Ea), comPeso: Fa, semPeso: Ga },
+pendencias: Za.filter(function (cb) { return cb.status !== "ok" && cb.status !== "fora-escopo"; }),
+foraEscopo: Za.filter(function (cb) { return cb.status === "fora-escopo"; }),
+pendenciasPreco: Za.filter(function (cb) { return cb.status === "ok" && cb.provisorio; })
 };
-if (ma) {
-var nb = function (ob) { return g(kb.filter(function (pb) { return (pb.bloco || "construcao") === ob; }).reduce(function (pb, qb) { return pb + qb.custo.total; }, 0)); };
-mb.fases = { fase: ma.fase, lista: ma.lista, n: ma.n, avisos: ma.avisos,
-construcao: nb("construcao"), demolicao: nb("demolicao"),
-demolidos: ma.demolir.map(function (ob) { return ob.id; }),
-existentes: ma.existentes.map(function (ob) { return { id: ob.id, rotulo: ob.rotulo }; }),
-fora: ma.fora.map(function (ob) { return { id: ob.id, rotulo: ob.rotulo, status: ob.status }; }) };
+if (ta) {
+var bb = function (cb) { return g(_a.filter(function (db) { return (db.bloco || "construcao") === cb; }).reduce(function (db, eb) { return db + eb.custo.total; }, 0)); };
+ab.fases = { fase: ta.fase, lista: ta.lista, n: ta.n, avisos: ta.avisos,
+construcao: bb("construcao"), demolicao: bb("demolicao"),
+demolidos: ta.demolir.map(function (cb) { return cb.id; }),
+existentes: ta.existentes.map(function (cb) { return { id: cb.id, rotulo: cb.rotulo }; }),
+fora: ta.fora.map(function (cb) { return { id: cb.id, rotulo: cb.rotulo, status: cb.status }; }) };
 }
-if (na && na.opcoesEscolha) mb.opcoes = na.opcoesEscolha;
-return mb;
+if (ua && ua.opcoesEscolha) ab.opcoes = ua.opcoesEscolha;
+la = ab;
+});
+return { passo: pa, get saida() { return la; } };
 }
-function ca(fa, ga, ha) {
-return {
-obter: function (ia) {
-var ja = fa && fa.obter ? fa.obter(ia) : null;
-if (!ja && ha && ha.obter && /^PROP-/i.test(String(ia))) { var ka = ha.obter(ia); if (ka) { var la = {}; Object.keys(ka).forEach(function (ya) { la[ya] = ka[ya]; }); la._precoFonte = "propria"; return la; } }
-if (!ja) {
-var ma = ga && ga.obter ? ga.obter(ia) : null, na = null;
-if (ma && /insumo/i.test(String(ma.tipo || ma.tipoItem || "")) && e(ma.custoUnitario, 0) > 0) na = { descricao: ma.descricao, unidade: ma.unidade, custoUnitario: e(ma.custoUnitario, 0), categoria: ma.categoria, origem: "sintético da UF" };
-else if (fa && fa.insumo) { var oa = fa.insumo(ia); if (oa && e(oa.custoUnitario, 0) > 0) na = { descricao: oa.descricao, unidade: oa.unidade, custoUnitario: e(oa.custoUnitario, 0), categoria: oa.categoria, origem: oa.origemPreco === "SP" ? "analítico (preço de SP atribuído pela CAIXA)" : "analítico" }; }
-if (!na) return null;
-var pa = String(na.categoria || "").toUpperCase(), qa = na.custoUnitario, ra = /M[ÃA]O/.test(pa) ? qa : 0, sa = /EQUIP/.test(pa) ? qa : 0;
-return { codigo: String(ia), descricao: na.descricao, unidade: na.unidade, custoUnitario: qa, custoMO: ra, custoMAT: ra || sa ? 0 : qa, custoEQ: sa, insumos: [], tipoItem: "insumo",
-_precoFonte: "insumo", _precoAviso: "insumo SINAPI " + ia + " (não é composição): só o fornecimento, pelo preço do insumo (" + na.origem + ")" };
+function da(ga, ha, ia) {
+var ja = {
+obter: function (ka) {
+var la = ga && ga.obter ? ga.obter(ka) : null;
+if (!la && ia && ia.obter && /^PROP-/i.test(String(ka))) { var ma = ia.obter(ka); if (ma) { var na = {}; Object.keys(ma).forEach(function (Ca) { na[Ca] = ma[Ca]; }); na._precoFonte = "propria"; return na; } }
+if (!la && /^PROP-/i.test(String(ka))) { var oa = j("FamiliaCusto", "./familiacusto.js"), pa = oa ? oa.compor(ka, ja) : null; if (pa) { pa._precoFonte = "propria"; return pa; } }
+if (!la) {
+var qa = ha && ha.obter ? ha.obter(ka) : null, ra = null;
+if (qa && /insumo/i.test(String(qa.tipo || qa.tipoItem || "")) && e(qa.custoUnitario, 0) > 0) ra = { descricao: qa.descricao, unidade: qa.unidade, custoUnitario: e(qa.custoUnitario, 0), categoria: qa.categoria, origem: "sintético da UF" };
+else if (ga && ga.insumo) { var sa = ga.insumo(ka); if (sa && e(sa.custoUnitario, 0) > 0) ra = { descricao: sa.descricao, unidade: sa.unidade, custoUnitario: e(sa.custoUnitario, 0), categoria: sa.categoria, origem: sa.origemPreco === "SP" ? "analítico (preço de SP atribuído pela CAIXA)" : "analítico" }; }
+if (!ra) return null;
+var ta = String(ra.categoria || "").toUpperCase(), ua = ra.custoUnitario, va = /M[ÃA]O/.test(ta) ? ua : 0, wa = /EQUIP/.test(ta) ? ua : 0;
+return { codigo: String(ka), descricao: ra.descricao, unidade: ra.unidade, custoUnitario: ua, custoMO: va, custoMAT: va || wa ? 0 : ua, custoEQ: wa, insumos: [], tipoItem: "insumo",
+_precoFonte: "insumo", _precoAviso: "insumo SINAPI " + ka + " (não é composição): só o fornecimento, pelo preço do insumo (" + ra.origem + ")" };
 }
-var ta = ga && ga.obter ? ga.obter(ia) : null, ua = ta ? e(ta.custoUnitario, NaN) : NaN;
-if (!ta && ga && typeof ga.obterSemPreco === "function" && ga.obterSemPreco(ia)) {
-var va = {}; Object.keys(ja).forEach(function (ya) { va[ya] = ja[ya]; }); va._semPrecoUF = true; return va;
+var xa = ha && ha.obter ? ha.obter(ka) : null, ya = xa ? e(xa.custoUnitario, NaN) : NaN;
+if (!xa && ha && typeof ha.obterSemPreco === "function" && ha.obterSemPreco(ka)) {
+var za = {}; Object.keys(la).forEach(function (Ca) { za[Ca] = la[Ca]; }); za._semPrecoUF = true; return za;
 }
-if (!ta || !isFinite(ua) || Math.abs(ua - e(ja.custoUnitario)) < 0.005) return ja;
-var wa = e(ja.custoMO) + e(ja.custoMAT) + e(ja.custoEQ), xa = {};
-Object.keys(ja).forEach(function (ya) { xa[ya] = ja[ya]; });
-xa.custoUnitario = ua;
-xa.custoMO = wa > 0 ? ua * e(ja.custoMO) / wa : 0; xa.custoMAT = wa > 0 ? ua * e(ja.custoMAT) / wa : ua; xa.custoEQ = wa > 0 ? ua * e(ja.custoEQ) / wa : 0;
-xa._precoFonte = "sintetica";
-if (Math.abs(ua - e(ja.custoUnitario)) > 0.005 * Math.max(Math.abs(ua), 0.01))
-xa._precoAviso = "preço da base do orçamento (" + g(ua) + ") difere do analítico (" + g(ja.custoUnitario) + ") em mais de 0,5%: MO/MAT/EQ na proporção do analítico — confira a competência das duas bases";
-return xa;
+if (!xa || !isFinite(ya) || Math.abs(ya - e(la.custoUnitario)) < 0.005) return la;
+var Aa = e(la.custoMO) + e(la.custoMAT) + e(la.custoEQ), Ba = {};
+Object.keys(la).forEach(function (Ca) { Ba[Ca] = la[Ca]; });
+Ba.custoUnitario = ya;
+Ba.custoMO = Aa > 0 ? ya * e(la.custoMO) / Aa : 0; Ba.custoMAT = Aa > 0 ? ya * e(la.custoMAT) / Aa : ya; Ba.custoEQ = Aa > 0 ? ya * e(la.custoEQ) / Aa : 0;
+Ba._precoFonte = "sintetica";
+if (Math.abs(ya - e(la.custoUnitario)) > 0.005 * Math.max(Math.abs(ya), 0.01))
+Ba._precoAviso = "preço da base do orçamento (" + g(ya) + ") difere do analítico (" + g(la.custoUnitario) + ") em mais de 0,5%: MO/MAT/EQ na proporção do analítico — confira a competência das duas bases";
+return Ba;
 }
 };
+return ja;
 }
-function da(fa, ga) {
-ga = ga || {};
-if (ga.porDisciplina) {
-var ha = { nome: ga.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [] };
-aa(fa, ga.opcoes).forEach(function (la) {
-if (ga.disciplinas && ga.disciplinas.indexOf(la.disciplina) < 0) return;
-var ma = da({ porComposicao: la.porComposicao }, {}); ma.itens.forEach(function (na) { na.etapa = la.nome; });
-if (ma.itens.length) ha.etapas.push({ id: la.id, nome: la.nome, disciplina: la.disciplina, custo: la.custo, itens: ma.itens.length });
-ha.itens = ha.itens.concat(ma.itens); ha.fora = ha.fora.concat(ma.fora); ha.foraEscopo = ha.foraEscopo.concat(ma.foraEscopo);
+function ea(ga, ha) {
+ha = ha || {};
+if (ha.porDisciplina) {
+var ia = { nome: ha.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [], ordem: [] };
+aa(ga, ha.opcoes).forEach(function (ma) {
+if (ha.disciplinas && ha.disciplinas.indexOf(ma.disciplina) < 0) return;
+var na = ea({ porComposicao: ma.porComposicao }, {}); na.itens.forEach(function (oa) { oa.etapa = ma.nome; });
+na.fora.forEach(function (oa) { oa.etapa = ma.nome; });
+if (na.itens.length || na.fora.length) ia.ordem.push({ id: ma.id, nome: ma.nome, disciplina: ma.disciplina });
+if (na.itens.length) ia.etapas.push({ id: ma.id, nome: ma.nome, disciplina: ma.disciplina, custo: ma.custo, itens: na.itens.length });
+ia.itens = ia.itens.concat(na.itens); ia.fora = ia.fora.concat(na.fora); ia.foraEscopo = ia.foraEscopo.concat(na.foraEscopo);
 });
-return ha;
+return ia;
 }
-var ia = [], ja = [], ka = [];
-f(fa && fa.porComposicao).forEach(function (la) {
-if (la.status === "ok" && la.quantidade > 0) {
-var ma = { codigo: la.codigo, descricao: la.descricao, unidade: la.unidade, quantidade: h(la.quantidade), elementos: la.elementos.slice() };
-if (la.bloco === "demolicao") ma.bloco = "demolicao";
-if (/^REF-MERC:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), baseFonte: "MERCADO" };
-if (/^MO-ANAL:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), custoMO: g(la.custo.mo / la.quantidade), baseFonte: "SINAPI-MO" };
-if (ma.mercado && la.provisorio) ma.mercado.provisorio = { motivo: la.provisorio.motivo };
-if (/^MARM:/.test(String(la.codigo)) && la.custo && la.quantidade > 0) ma.mercado = { custoUnitario: g(la.custo.total / la.quantidade), baseFonte: "MARMORARIA" };
-if (la.estimativa) { ma.estimativa = { motivo: la.estimativa }; ma.descricao = d(ma.descricao) + " — " + la.estimativa; }
-ia.push(ma);
+var ja = [], ka = [], la = [];
+f(ga && ga.porComposicao).forEach(function (ma) {
+if (ma.status === "ok" && ma.quantidade > 0) {
+var na = { codigo: ma.codigo, descricao: ma.descricao, unidade: ma.unidade, quantidade: h(ma.quantidade), elementos: ma.elementos.slice() };
+if (ma.bloco === "demolicao") na.bloco = "demolicao";
+if (/^REF-MERC:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), baseFonte: "MERCADO" };
+if (/^MO-ANAL:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), custoMO: g(ma.custo.mo / ma.quantidade), baseFonte: "SINAPI-MO" };
+if (/^PROP-/.test(String(ma.codigo)) && ma.provisorio) na.provisorio = { motivo: ma.provisorio.motivo };
+if (na.mercado && ma.provisorio) na.mercado.provisorio = { motivo: ma.provisorio.motivo };
+if (/^MARM:/.test(String(ma.codigo)) && ma.custo && ma.quantidade > 0) na.mercado = { custoUnitario: g(ma.custo.total / ma.quantidade), baseFonte: "MARMORARIA" };
+if (ma.estimativa) { na.estimativa = { motivo: ma.estimativa }; na.descricao = d(na.descricao) + " — " + ma.estimativa; }
+ja.push(na);
 }
-else if (la.semPrecoBase && la.status === "pendente" && la.quantidade > 0) {
-ia.push({ codigo: "", descricao: la.descricao + " (sem composição SINAPI)", unidade: la.unidade, quantidade: h(la.quantidade), elementos: la.elementos.slice(),
-semPreco: { motivo: (la.avisos || [])[0] || "sem composição SINAPI" } });
+else if (ma.semPrecoBase && ma.status === "pendente" && ma.quantidade > 0) {
+ja.push({ codigo: "", descricao: ma.descricao + " (sem composição SINAPI)", unidade: ma.unidade, quantidade: h(ma.quantidade), elementos: ma.elementos.slice(),
+semPreco: { motivo: (ma.avisos || [])[0] || "sem composição SINAPI" } });
 }
-else if (la.status === "fora-escopo") ka.push({ codigo: la.codigo, descricao: la.descricao, status: la.status, quantidade: la.quantidade, motivo: (la.avisos || [])[0] || "fora do escopo da obra", elementos: la.elementos.slice() });
-else ja.push({ codigo: la.codigo, descricao: la.descricao, status: la.status, quantidade: la.quantidade, motivo: (la.avisos || [])[0] || (la.status === "ok" ? "quantidade zero" : la.status), elementos: la.elementos.slice() });
+else if (ma.status === "fora-escopo") la.push({ codigo: ma.codigo, descricao: ma.descricao, status: ma.status, quantidade: ma.quantidade, motivo: (ma.avisos || [])[0] || "fora do escopo da obra", elementos: ma.elementos.slice() });
+else ka.push({ codigo: ma.codigo, descricao: ma.descricao, status: ma.status, unidade: ma.unidade, quantidade: ma.quantidade, motivo: (ma.avisos || [])[0] || (ma.status === "ok" ? "quantidade zero" : ma.status), elementos: ma.elementos.slice() });
 });
-return { nome: ga.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: ia, fora: ja, foraEscopo: ka };
+return { nome: ha.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: ja, fora: ka, foraEscopo: la };
 }
-var ea = {
+var fa = {
 VERSAO: 1,
 unidadeChave: k, mesmaUnidade: l, funcaoDe: m, chaveFuncao: n,
-orcar: t, linhaMoAnaloga: z, daFamilia: F, daMarmoraria: G, daElemento: Q, daAmbiente: S, doModelo: ba, resumir: y,
+orcar: t, linhaMoAnaloga: z, daFamilia: F, daMarmoraria: G, daElemento: Q, daAmbiente: S, doModelo: ba, doModeloPassos: ca, resumir: y,
 medidasDaCategoria: O, pecaRegistro: N,
 volumeSolido: u, pesoSolidos: w, pesoPorDescricao: x,
-baseComPreco: ca, paraOrcamento: da, porDisciplina: aa, etapaFamilia: Z, etapaInst: Y, etapaServico: $
+baseComPreco: da, paraOrcamento: ea, porDisciplina: aa, etapaFamilia: Z, etapaInst: Y, etapaServico: $
 };
-a.OrcModelo = ea;
-if (typeof module !== "undefined" && module.exports) module.exports = ea;
+a.OrcModelo = fa;
+if (typeof module !== "undefined" && module.exports) module.exports = fa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/biminstsinapi.js ==== */
@@ -168104,7 +168989,7 @@ m(d, [
 "p7-cota-elevacao", "p7-cota-inclinacao", "p7-tipos", "p7-texto", "p7-simbolo", "p7-nota-chave",
 "p7-linha-detalhe", "p7-regiao", "p7-mascara", "p7-componente", "p7-legenda", "p7-nuvem", "p7-revisoes",
 "planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
-"qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
+"qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim",
 "equipamentos",
 "home", "zoom-janela", "zoom-anterior", "orbita", "voo", "nav-mouse", "pessoa", "mesa", "imersivo", "ultra", "atalhos",
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
@@ -168999,6 +169884,7 @@ e.NOVOS = {
 "templates": { id: "templates", rotulo: "Template\n.optpl", icone: "prancha", grande: true, dica: "Salvar este projeto como TEMPLATE OrçaPRO (.optpl: níveis, famílias, estilos das vistas) ou começar um projeto a partir de um." },
 "familias-param": { id: "familias-param", rotulo: "Famílias\nparamétricas", icone: "familia", grande: true, dica: "A biblioteca de famílias paramétricas (RA, suas e importadas): escolher o tipo, colocar no modelo, editar, exportar .opfam." },
 "editor-familia": { id: "editor-familia", rotulo: "Nova\nfamília", icone: "editar", grande: true, dica: "Criar uma família paramétrica: parâmetros de tipo e instância, fórmulas, tipos, geometria, vão e quantitativo." },
+"orc-vivo": { id: "orc-vivo", rotulo: "Orçamento em\ntempo real", icone: "dinheiro", grande: true, tipo: "alterna", dica: "Abre ao lado do 3D o custo por disciplina, só das que já existem no modelo. Colocou, mudou ou apagou uma peça, o valor acompanha e diz quanto somou ou tirou. Clique para abrir em etapas, itens, quantidades e preço unitário; pode ir para outra janela, no segundo monitor." },
 "orc-modelo": { id: "orc-modelo", rotulo: "Orçamento\ndo modelo", icone: "calculadora", grande: true, dica: "O modelo já orçado: cada peça com composição SINAPI soma custo MO/MAT/EQ, horas de cada função, prazo com a equipe e peso — e o botão cria o orçamento da obra com os itens." },
 "componente": { id: "componente", rotulo: "Componente", icone: "familia", grande: true, dica: "Colocar uma família (mobiliário, louça, equipamento, pilar…). Escolha o tipo na biblioteca e clique no modelo." },
 "acervo": { id: "acervo", rotulo: "Acervo", icone: "familia", grande: true, dica: "NativBIM Acervo: móveis, louças, luminárias, esquadrias e equipamentos prontos — busque a peça e arraste para o modelo (ou clique e coloque)." },
@@ -169081,7 +169967,7 @@ e.LAYOUT_B1 = [
 { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }] },
 { id: "quantitativos", rotulo: "Quantitativos", paineis: [
 { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-{ nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+{ nome: "Orçamento", ids: ["orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim"] },
 { nome: "Equipamentos", ids: ["equipamentos"] }] },
 { id: "icamento", rotulo: "Içamento", paineis: [
 { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
@@ -170898,85 +171784,88 @@ q.id = "bimpd";
 q.setAttribute("data-rv-tema", m.tema === "escuro" ? "escuro" : "claro");
 q.setAttribute("data-rv-desenho", this.temaDesenho());
 this._raiz = q;
-try { if (a.BimAparencia) a.BimAparencia.marcar(); } catch (I) {}
+try { if (a.BimAparencia) a.BimAparencia.marcar(); } catch (J) {}
 q.appendChild(this._titulo(m));
 q.appendChild(this._abas());
 q.appendChild(b("div", "rv-fita"));
 var r = b("div", "rv-corpo");
 var s = {}, t = {}, u = {};
-["esq", "dir", "base", "topo"].forEach(function (I) {
-var J = b("div", "rv-zona rv-zona-" + I + (I === "esq" ? " rv-lateral" : ""));
-J.setAttribute("data-z", I); J.setAttribute("data-vazia", "1"); s[I] = J;
-var K = b("div", "rv-borda rv-borda-" + I + (I === "esq" ? " rv-lat-aba" : ""));
-K.setAttribute("data-z", I); K.setAttribute("data-n", "0"); t[I] = K;
-var L = b("div", "rv-alca rv-alca-" + I + (I === "esq" ? " rv-alca-lat" : I === "dir" ? " rv-alca-dir" : " rv-alca-h"));
-L.setAttribute("data-z", I); L.setAttribute("data-vazia", "1"); L.setAttribute("role", "separator"); L.tabIndex = 0;
-L.setAttribute("aria-orientation", I === "esq" || I === "dir" ? "vertical" : "horizontal");
-L.title = I === "esq" || I === "dir" ? "Arraste para alargar ou estreitar o painel (setas do teclado também)" : "Arraste para mudar a altura do painel (setas do teclado também)";
-u[I] = L;
+["esq", "dir", "base", "topo"].forEach(function (J) {
+var K = b("div", "rv-zona rv-zona-" + J + (J === "esq" ? " rv-lateral" : ""));
+K.setAttribute("data-z", J); K.setAttribute("data-vazia", "1"); s[J] = K;
+var L = b("div", "rv-borda rv-borda-" + J + (J === "esq" ? " rv-lat-aba" : ""));
+L.setAttribute("data-z", J); L.setAttribute("data-n", "0"); t[J] = L;
+var M = b("div", "rv-alca rv-alca-" + J + (J === "esq" ? " rv-alca-lat" : J === "dir" ? " rv-alca-dir" : " rv-alca-h"));
+M.setAttribute("data-z", J); M.setAttribute("data-vazia", "1"); M.setAttribute("role", "separator"); M.tabIndex = 0;
+M.setAttribute("aria-orientation", J === "esq" || J === "dir" ? "vertical" : "horizontal");
+M.title = J === "esq" || J === "dir" ? "Arraste para alargar ou estreitar o painel (setas do teclado também)" : "Arraste para mudar a altura do painel (setas do teclado também)";
+u[J] = M;
 });
 var v = this._lateral();
 var w = b("div", "rv-direita rv-doca rv-ferr");
 this._direita = w;
 var x = b("div", "rv-doca rv-revest");
 this._revest = x;
-var y = b("div", "rv-guarda");
-y.setAttribute("aria-hidden", "true");
-y.appendChild(v.props); y.appendChild(v.nav); y.appendChild(w); y.appendChild(x);
-var z = b("div", "rv-flut");
-var A = b("div", "rv-centro");
-var B = b("div", "rv-area");
-B.appendChild(this._docs());
-var C = b("div", "rv-palco");
-this._palco = C;
-var D = b("div", "rv-disc-selo");
-D.setAttribute("aria-hidden", "true");
+var y = b("div", "rv-doca rv-custo");
+this._custo = y;
+var z = b("div", "rv-guarda");
+z.setAttribute("aria-hidden", "true");
+z.appendChild(v.props); z.appendChild(v.nav); z.appendChild(w); z.appendChild(x); z.appendChild(y);
+var A = b("div", "rv-flut");
+var B = b("div", "rv-centro");
+var C = b("div", "rv-area");
+C.appendChild(this._docs());
+var D = b("div", "rv-palco");
+this._palco = D;
+var E = b("div", "rv-disc-selo");
+E.setAttribute("aria-hidden", "true");
+D.appendChild(E);
 C.appendChild(D);
+C.appendChild(this._vistabar());
+B.appendChild(t.topo); B.appendChild(s.topo); B.appendChild(u.topo);
 B.appendChild(C);
-B.appendChild(this._vistabar());
-A.appendChild(t.topo); A.appendChild(s.topo); A.appendChild(u.topo);
-A.appendChild(B);
-A.appendChild(u.base); A.appendChild(s.base); A.appendChild(t.base);
+B.appendChild(u.base); B.appendChild(s.base); B.appendChild(t.base);
 r.appendChild(t.esq); r.appendChild(s.esq); r.appendChild(u.esq);
-try { if (a.BimCaixaUI && a.BimCaixa) r.appendChild(a.BimCaixaUI.montar()); } catch (I) {}
-r.appendChild(A);
+try { if (a.BimCaixaUI && a.BimCaixa) r.appendChild(a.BimCaixaUI.montar()); } catch (J) {}
+r.appendChild(B);
 r.appendChild(u.dir); r.appendChild(s.dir); r.appendChild(t.dir);
+r.appendChild(A);
 r.appendChild(z);
-r.appendChild(y);
 q.appendChild(r);
 this._zonas = s;
 q.appendChild(this._status());
 try {
-var E = +localStorage.getItem("orcapro:bim:escala-ui"); if (E >= 0.7 && E <= 1.3) q.style.setProperty("--rv-ui", String(E));
-} catch (I) {}
-try { if (localStorage.getItem("orcapro:bim:pele") === "revit") q.classList.add("bim-pele-revit"); } catch (I) {}
+var F = +localStorage.getItem("orcapro:bim:escala-ui"); if (F >= 0.7 && F <= 1.3) q.style.setProperty("--rv-ui", String(F));
+} catch (J) {}
+try { if (localStorage.getItem("orcapro:bim:pele") === "revit") q.classList.add("bim-pele-revit"); } catch (J) {}
 try {
-var F = i(), G = h();
-if (F && G && F.filtrando() && !F.temNaAba(G.abaAtiva(), F.atual(), true, G)) {
-var H = F.abaInicial(F.atual(), G); if (H) G.irPara(H);
+var G = i(), H = h();
+if (G && H && G.filtrando() && !G.temNaAba(H.abaAtiva(), G.atual(), true, H)) {
+var I = G.abaInicial(G.atual(), H); if (I) H.irPara(I);
 }
-} catch (I) {}
+} catch (J) {}
 this._aplicarDisc();
 l.innerHTML = "";
 l.appendChild(q);
 this._doca = null;
 if (a.BimDocaUI && a.BimDoca) {
 this._doca = a.BimDocaUI.montar(q, {
-zonas: s, bordas: t, alcas: u, corpo: r, centro: A, flutEl: z, guarda: y,
+zonas: s, bordas: t, alcas: u, corpo: r, centro: B, flutEl: A, guarda: z,
 paineis: { props: { el: v.props }, nav: { el: v.nav }, ferr: { el: w },
-revest: { el: x, abrir: function () { p.painelRevest(true); }, fechar: function () { if (a.BimRevestUI) a.BimRevestUI.fechar(); else p.painelRevest(false); } } },
-usuario: function () { try { return (a.Auth && Auth._usuario && (Auth._usuario._usuarioId || Auth._usuario.uid || Auth._usuario.email)) || ""; } catch (I) { return ""; } },
-rotulo: function (I) {
-if (I === "ferr") { var J = document.getElementById("bim-drawer-tit"); return (J && J.textContent && J.textContent.trim()) || "Ferramentas"; }
+revest: { el: x, abrir: function () { p.painelRevest(true); }, fechar: function () { if (a.BimRevestUI) a.BimRevestUI.fechar(); else p.painelRevest(false); } },
+custo: { el: y, abrir: function () { p.painelCusto(true); }, fechar: function () { if (a.OrcVivoUI) a.OrcVivoUI.fechar(); else p.painelCusto(false); } } },
+usuario: function () { try { return (a.Auth && Auth._usuario && (Auth._usuario._usuarioId || Auth._usuario.uid || Auth._usuario.email)) || ""; } catch (J) { return ""; } },
+rotulo: function (J) {
+if (J === "ferr") { var K = document.getElementById("bim-drawer-tit"); return (K && K.textContent && K.textContent.trim()) || "Ferramentas"; }
 return "";
 },
-visivel: function (I) { return I === "ferr" ? q.getAttribute("data-rv-direita") === "1" : (I === "revest" ? q.getAttribute("data-rv-revest") === "1" : true); },
+visivel: function (J) { return J === "ferr" ? q.getAttribute("data-rv-direita") === "1" : (J === "revest" || J === "custo" ? q.getAttribute("data-rv-" + J) === "1" : true); },
 largFerr: function () { return p._dirLarg || 0; },
-salvarLargFerr: function (I) {
-p._dirLarg = I;
-try { localStorage.setItem("orcapro:bim:direita-w:" + (p._dirChave || ""), String(I)); } catch (J) {}
+salvarLargFerr: function (J) {
+p._dirLarg = J;
+try { localStorage.setItem("orcapro:bim:direita-w:" + (p._dirChave || ""), String(J)); } catch (K) {}
 },
-status: function (I) { p.status(I); },
+status: function (J) { p.status(J); },
 foco: function () { p.alternarFoco(); },
 onLayout: function () { if (p._opts && typeof p._opts.onLayout === "function") p._opts.onLayout(); }
 });
@@ -170984,27 +171873,27 @@ onLayout: function () { if (p._opts && typeof p._opts.onLayout === "function") p
 this.pintarFita();
 this.pintarProps(null);
 this.pintarArvore(m.arvore || null);
-this._onKey = function (I) {
+this._onKey = function (J) {
 if (!p._raiz || !document.body.contains(p._raiz)) return;
-var J = I.target || {};
-var K = /^(INPUT|TEXTAREA|SELECT)$/.test(J.tagName || "") || J.isContentEditable;
-if (K) return;
-if (I.key === "F11" && !I.ctrlKey && !I.altKey && !I.metaKey) { p.alternarFoco(); I.preventDefault(); I.stopPropagation(); return; }
-if (I.key === "F1" && I.ctrlKey && !I.altKey && !I.metaKey && p._doca) { p._doca.fitaRec(); I.preventDefault(); return; }
-if (I.key === "Escape" && !p._focoTravado && p.focoAtivo()) { p.alternarFoco(false); I.preventDefault(); I.stopPropagation(); return; }
-if (I.key === "Escape") { var L = j() && j().cancelar(); if (L) { p.pintarFita(); I.preventDefault(); } }
-else if (I.key === "Enter" && !p._semRepetir && !(J.closest && J.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var M = j(); if (M && M.ultimo()) { M.repetir(); p.pintarFita(); I.preventDefault(); } }
-else if ((I.ctrlKey || I.metaKey) && !I.altKey && (I.key === "z" || I.key === "Z") && !I.shiftKey) { p.executar("desfazer"); I.preventDefault(); }
-else if ((I.ctrlKey || I.metaKey) && !I.altKey && (I.key === "y" || I.key === "Y" || ((I.key === "z" || I.key === "Z") && I.shiftKey))) { p.executar("refazer"); I.preventDefault(); }
-else if ((I.key === "g" || I.key === "G") && !I.ctrlKey && !I.altKey && !I.metaKey && h() && h().comando("grade")) {
-var N = 0, O = function () { clearTimeout(N); a.removeEventListener("keydown", O, true); };
-N = setTimeout(function () { O(); p.executar("grade"); }, 280); I.preventDefault();
-a.addEventListener("keydown", O, true);
+var K = J.target || {};
+var L = /^(INPUT|TEXTAREA|SELECT)$/.test(K.tagName || "") || K.isContentEditable;
+if (L) return;
+if (J.key === "F11" && !J.ctrlKey && !J.altKey && !J.metaKey) { p.alternarFoco(); J.preventDefault(); J.stopPropagation(); return; }
+if (J.key === "F1" && J.ctrlKey && !J.altKey && !J.metaKey && p._doca) { p._doca.fitaRec(); J.preventDefault(); return; }
+if (J.key === "Escape" && !p._focoTravado && p.focoAtivo()) { p.alternarFoco(false); J.preventDefault(); J.stopPropagation(); return; }
+if (J.key === "Escape") { var M = j() && j().cancelar(); if (M) { p.pintarFita(); J.preventDefault(); } }
+else if (J.key === "Enter" && !p._semRepetir && !(K.closest && K.closest(".modal-bg")) && !document.getElementById("modal-bg")) { var N = j(); if (N && N.ultimo()) { N.repetir(); p.pintarFita(); J.preventDefault(); } }
+else if ((J.ctrlKey || J.metaKey) && !J.altKey && (J.key === "z" || J.key === "Z") && !J.shiftKey) { p.executar("desfazer"); J.preventDefault(); }
+else if ((J.ctrlKey || J.metaKey) && !J.altKey && (J.key === "y" || J.key === "Y" || ((J.key === "z" || J.key === "Z") && J.shiftKey))) { p.executar("refazer"); J.preventDefault(); }
+else if ((J.key === "g" || J.key === "G") && !J.ctrlKey && !J.altKey && !J.metaKey && h() && h().comando("grade")) {
+var O = 0, P = function () { clearTimeout(O); a.removeEventListener("keydown", P, true); };
+O = setTimeout(function () { P(); p.executar("grade"); }, 280); J.preventDefault();
+a.addEventListener("keydown", P, true);
 }
 };
 document.addEventListener("keydown", this._onKey);
-if (typeof m.onPalco === "function") m.onPalco(C);
-return { raiz: q, palco: C };
+if (typeof m.onPalco === "function") m.onPalco(D);
+return { raiz: q, palco: D };
 },
 _ALTERNATIVA: {
 "exportar-ifc": "Por enquanto: \"Enviar ao Revit\" leva o orçamento e o avanço para o plugin dentro do Revit.",
@@ -171042,7 +171931,7 @@ if (typeof UI !== "undefined" && UI.toast) UI.toast(o, "aviso");
 desmontar: function () {
 if (this._onKey) { document.removeEventListener("keydown", this._onKey); this._onKey = null; }
 if (this._fecharDisc) { document.removeEventListener("pointerdown", this._fecharDisc, true); document.removeEventListener("keydown", this._fecharDisc, true); this._fecharDisc = null; }
-this._raiz = null; this._palco = null; this._revest = null; this._btnSairFoco = null; this._focoMini = null;
+this._raiz = null; this._palco = null; this._revest = null; this._custo = null; this._btnSairFoco = null; this._focoMini = null;
 try { if (this._roFita) this._roFita.disconnect(); } catch (l) {}
 this._roFita = null; this._roFitaEl = null; this._fitaSig = null;
 try { if (this._doca && a.BimDocaUI) a.BimDocaUI.desmontar(); } catch (l) {}
@@ -172626,6 +173515,17 @@ try { if (h()) h().setAtivo("revestimentos", q); this.pintarFita(); } catch (r) 
 if (o !== q && typeof this._opts.onLayout === "function") this._opts.onLayout();
 return q;
 },
+custoAberto: function () { return !!(this._raiz && this._raiz.getAttribute("data-rv-custo") === "1"); },
+painelCusto: function (l) {
+var m = this._raiz, n = this._doca; if (!m || !this._custo || !a.OrcVivoUI) return false;
+var o = this.custoAberto(), p = o && this._custo.classList.contains("rv-pn-off"), q = l == null ? (!o || p) : !!l;
+m.setAttribute("data-rv-custo", q ? "1" : "0");
+if (q) a.OrcVivoUI.montar(this._custo);
+if (n) { if (q) n.mostrar("custo"); n.render(); n.aplicarTamanhos(); }
+try { if (h()) h().setAtivo("orc-vivo", q); this.pintarFita(); } catch (r) {}
+if (o !== q && typeof this._opts.onLayout === "function") this._opts.onLayout();
+return q;
+},
 _limitarDir: function (l) {
 var m = (this._raiz && this._raiz.clientWidth) || (window.innerWidth || 1400);
 return Math.round(Math.max(280, Math.min(l, m * 0.75)));
@@ -173965,10 +174865,10 @@ try {
 (function (a) {
 "use strict";
 var b = 1;
-var c = ["props", "nav", "ferr", "revest"];
+var c = ["props", "nav", "ferr", "revest", "custo"];
 var d = ["esq", "dir", "base", "topo"];
-var e = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos" };
-var f = { props: "esq", nav: "esq", ferr: "dir", revest: "dir" };
+var e = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos", custo: "Orçamento em tempo real" };
+var f = { props: "esq", nav: "esq", ferr: "dir", revest: "dir", custo: "dir" };
 var g = { revest: "ferr", ferr: "revest" };
 var h = {
 esq: { min: 200, max: 700, pad: 268 }, dir: { min: 280, max: 900, pad: 320 },
@@ -173986,7 +174886,7 @@ return {
 v: b,
 zonas: {
 esq: [{ abas: ["props"], ativa: "props", tam: 62 }, { abas: ["nav"], ativa: "nav", tam: 38 }],
-dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 100 }],
+dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 50 }, { abas: ["custo"], ativa: "custo", tam: 50 }],
 base: [], topo: []
 },
 tam: { esq: h.esq.pad, dir: h.dir.pad, base: h.base.pad, topo: h.topo.pad },
@@ -174176,14 +175076,14 @@ Q.tam.dir = 380;
 return s(Q);
 }
 if (P === "instalacoes") {
-Q = w(Q, "props", "dir", {});
+Q = w(Q, "props", "dir", { indice: 1 });
 Q = C(Q, "dir", 0, 58);
 Q = z(Q, "nav", true);
 Q.tam.dir = 420;
 return s(Q);
 }
 if (P === "ampla") {
-Q = z(Q, "props", true); Q = z(Q, "nav", true); Q = z(Q, "ferr", true); Q = z(Q, "revest", true);
+Q = z(Q, "props", true); Q = z(Q, "nav", true); Q = z(Q, "ferr", true); Q = z(Q, "revest", true); Q = z(Q, "custo", true);
 Q = D(Q, true);
 return s(Q);
 }
@@ -174437,7 +175337,7 @@ var Ga = g.zonas[Ea], Ha = g.alcas[Ea];
 while (Ga.firstChild) Ga.removeChild(Ga.firstChild);
 var Ia = z(Ea, Fa);
 Ga.setAttribute("data-vazia", Ia.length ? "0" : "1");
-Ga.setAttribute("data-ferr", Ia.some(function (Ja) { return Ja.vis.indexOf("ferr") >= 0 || Ja.vis.indexOf("revest") >= 0; }) ? "1" : "0");
+Ga.setAttribute("data-ferr", Ia.some(function (Ja) { return Ja.vis.indexOf("ferr") >= 0 || Ja.vis.indexOf("revest") >= 0 || Ja.vis.indexOf("custo") >= 0; }) ? "1" : "0");
 if (Ha) Ha.setAttribute("data-vazia", Ia.length ? "0" : "1");
 Ia.forEach(function (Ja, Ka) {
 if (Ka > 0) {
@@ -190309,10 +191209,13 @@ try { if (m.marmTabela && a.MarmPrecos && a.MarmModulo && MarmModulo.liberado())
 return n;
 },
 baseCarregada: function () { return !!(a.Analitico && Analitico.carregado); },
+propria: function (m) {
+var n = null; try { n = a.Bases && Bases.obter ? Bases.obter("PROPRIA", m) : null; } catch (o) { n = null; }
+return n || (a.PropriasRA ? PropriasRA.obter(m) : null) || (a.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(m) : null);
+},
 base: function () {
 if (!this.baseCarregada() || !a.OrcModelo) return null;
-var m = { obter: function (n) { var o = null; try { o = a.Bases && Bases.obter ? Bases.obter("PROPRIA", n) : null; } catch (p) { o = null; } return o || (a.PropriasRA ? PropriasRA.obter(n) : null) || (a.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(n) : null); } };
-return OrcModelo.baseComPreco(Analitico, a.Sinapi && Sinapi.obter ? Sinapi : null, m);
+return OrcModelo.baseComPreco(Analitico, a.Sinapi && Sinapi.obter ? Sinapi : null, { obter: this.propria });
 },
 rotuloBase: function () {
 if (!this.baseCarregada()) return "base SINAPI analítica não carregada";
@@ -190627,16 +191530,25 @@ return true;
 calcular: function () {
 var m = this.base(), n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
 if (!m || !n || !a.OrcModelo) return null;
-var o = OrcModelo.doModelo(n.estado, BIM.familiaAvaliar, m, this.opcoes()), p = this;
-var q = a.Carregar, r = o && (o.elementos || []).some(function (s) { return (s.linhas || []).some(function (t) { return t && t.faltaMercado; }); });
-if (r && !a.HidPrecoMercado && !this._hidroPedido && q && q.grupo && q.temGrupo && q.temGrupo("hidro")) {
-this._hidroPedido = true;
-q.grupo("hidro").then(function () { p.aoMudarModelo(); }, function () { p._hidroPedido = false; });
-}
+var o = OrcModelo.doModelo(n.estado, BIM.familiaAvaliar, m, this.opcoes());
+this._pedirMercado(o);
 return o;
+},
+calcularPassos: function () {
+var m = this.base(), n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
+return m && n && a.OrcModelo ? OrcModelo.doModeloPassos(n.estado, BIM.familiaAvaliar, m, this.opcoes()) : null;
+},
+_pedirMercado: function (m) {
+var n = this;
+var o = a.Carregar, p = m && (m.elementos || []).some(function (q) { return (q.linhas || []).some(function (r) { return r && r.faltaMercado; }); });
+if (p && !a.HidPrecoMercado && !this._hidroPedido && o && o.grupo && o.temGrupo && o.temGrupo("hidro")) {
+this._hidroPedido = true;
+o.grupo("hidro").then(function () { n.aoMudarModelo(); }, function () { n._hidroPedido = false; });
+}
 },
 aoMudarModelo: function () {
 var m = this; clearTimeout(this._t);
+if (a.OrcVivoUI) OrcVivoUI.aoMudarModelo();
 this._t = setTimeout(function () { var n = document.getElementById("bim-orcmod"); if (n && n.style.display !== "none") m.renderPainel(); }, 150);
 },
 _css: function () {
@@ -190795,48 +191707,48 @@ UI.modal("Enviar ao orçamento da obra", C, [
 },
 montarOrc: function (m, n) {
 var o = a.Gestao, p = Orcamento.novo({ nome: "Orçamento do modelo — " + (n ? n.nome : "BIM"), obra: n ? n.nome : "" });
-var q = {}, r = null, s = 0;
-m.itens.forEach(function (t) {
-var u = t.etapa || (t.bloco === "demolicao" ? "Demolição (reforma)" : m.nome);
-r = q[u]; if (!r) { Orcamento.addEtapa(p, u); r = q[u] = p.etapas[p.etapas.length - 1]; }
-if (t.semPreco) {
-Orcamento.addItem(p, r.id, { codigo: "", descricao: t.descricao, unidade: t.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, t.quantidade);
-var v = r.itens[r.itens.length - 1]; if (v) { v.bimElementos = (t.elementos || []).slice(0, 200); v.semPrecoBase = { motivo: t.semPreco.motivo }; }
+var q = {}, r = null, s = 0, t = [];
+m.itens.forEach(function (u) {
+var v = u.etapa || (u.bloco === "demolicao" ? "Demolição (reforma)" : m.nome);
+r = q[v]; if (!r) { Orcamento.addEtapa(p, v); r = q[v] = p.etapas[p.etapas.length - 1]; }
+if (u.semPreco) {
+Orcamento.addItem(p, r.id, { codigo: "", descricao: u.descricao, unidade: u.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, u.quantidade);
+var w = r.itens[r.itens.length - 1]; if (w) { w.bimElementos = (u.elementos || []).slice(0, 200); w.semPrecoBase = { motivo: u.semPreco.motivo }; }
 s++;
 return;
 }
-if (t.mercado) {
-Orcamento.addItem(p, r.id, { codigo: t.codigo, descricao: t.descricao, unidade: t.unidade, custoUnitario: t.mercado.custoUnitario, custoMO: t.mercado.custoMO || 0, custoMAT: t.mercado.custoMO ? 0 : t.mercado.custoUnitario, custoEQ: 0, baseFonte: t.mercado.baseFonte || "MERCADO" }, t.quantidade);
-var w = r.itens[r.itens.length - 1]; if (w) w.bimElementos = (t.elementos || []).slice(0, 200);
-if (w && t.mercado.provisorio) w.precoProvisorio = { motivo: t.mercado.provisorio.motivo, desde: "modelo" };
+if (u.mercado) {
+Orcamento.addItem(p, r.id, { codigo: u.codigo, descricao: u.descricao, unidade: u.unidade, custoUnitario: u.mercado.custoUnitario, custoMO: u.mercado.custoMO || 0, custoMAT: u.mercado.custoMO ? 0 : u.mercado.custoUnitario, custoEQ: 0, baseFonte: u.mercado.baseFonte || "MERCADO" }, u.quantidade);
+var x = r.itens[r.itens.length - 1]; if (x) x.bimElementos = (u.elementos || []).slice(0, 200);
+if (x && u.mercado.provisorio) x.precoProvisorio = { motivo: u.mercado.provisorio.motivo, desde: "modelo" };
 return;
 }
-var x = null;
-if (/^PROP-/i.test(String(t.codigo))) {
-var y = null; try { y = a.Bases && Bases.obter ? Bases.obter("PROPRIA", t.codigo) : null; } catch (F) { y = null; } if (!y && a.PropriasRA) y = PropriasRA.obter(t.codigo);
-if (y) { var z = JSON.parse(JSON.stringify(y)); z.baseFonte = "PROPRIA"; if (!(Number(z.custoUnitario) > 0)) s++; Orcamento.addItem(p, r.id, z, t.quantidade); var A = r.itens[r.itens.length - 1]; if (A) A.bimElementos = (t.elementos || []).slice(0, 200); return; }
+var y = null;
+if (/^PROP-/i.test(String(u.codigo))) {
+var z = l.propria(u.codigo);
+if (z) { var A = JSON.parse(JSON.stringify(z)); A.baseFonte = "PROPRIA"; if (!(Number(A.custoUnitario) > 0)) s++; Orcamento.addItem(p, r.id, A, u.quantidade); var B = r.itens[r.itens.length - 1]; if (B) B.bimElementos = (u.elementos || []).slice(0, 200); if (B && u.provisorio) B.precoProvisorio = { motivo: u.provisorio.motivo, desde: "modelo" }; return; }
 }
-try { x = a.Bases && Bases.obter ? Bases.obter("SINAPI", t.codigo) : null; } catch (F) { x = null; }
-if (!x && a.Sinapi && Sinapi.obter) x = Sinapi.obter(t.codigo);
-var B;
-if (x) {
-B = JSON.parse(JSON.stringify(x)); B.baseFonte = "SINAPI";
-var C = Analitico.quebra(t.codigo, x.custoUnitario); B.custoMO = C.custoMO; B.custoMAT = C.custoMAT; B.custoEQ = C.custoEQ;
+try { y = a.Bases && Bases.obter ? Bases.obter("SINAPI", u.codigo) : null; } catch (H) { y = null; }
+if (!y && a.Sinapi && Sinapi.obter) y = Sinapi.obter(u.codigo);
+var C;
+if (y) {
+C = JSON.parse(JSON.stringify(y)); C.baseFonte = "SINAPI";
+var D = Analitico.quebra(u.codigo, y.custoUnitario); C.custoMO = D.custoMO; C.custoMAT = D.custoMAT; C.custoEQ = D.custoEQ;
 } else {
-var D = Analitico.obter(t.codigo);
-if (!D) { s++; return; }
-B = { codigo: D.codigo, descricao: D.descricao, unidade: D.unidade, custoUnitario: D.custoUnitario, custoMO: D.custoMO, custoMAT: D.custoMAT, custoEQ: D.custoEQ, baseFonte: "SINAPI" };
+var E = Analitico.obter(u.codigo), F = E ? null : l.base(); if (!E && F) E = F.obter(u.codigo);
+if (!E) { s++; t.push(u); return; }
+C = { codigo: E.codigo, descricao: E.descricao, unidade: E.unidade, custoUnitario: E.custoUnitario, custoMO: E.custoMO, custoMAT: E.custoMAT, custoEQ: E.custoEQ, baseFonte: "SINAPI" };
 }
-if (!(Number(B.custoUnitario) > 0)) s++;
-if (t.estimativa && t.estimativa.motivo) B.descricao = String(B.descricao || "") + " — " + t.estimativa.motivo;
-Orcamento.addItem(p, r.id, B, t.quantidade);
-var E = r.itens[r.itens.length - 1];
-if (E && t.estimativa) E.estimativa = { motivo: t.estimativa.motivo, desde: "modelo" };
-if (E) E.bimElementos = (t.elementos || []).slice(0, 200);
+if (!(Number(C.custoUnitario) > 0)) s++;
+if (u.estimativa && u.estimativa.motivo) C.descricao = String(C.descricao || "") + " — " + u.estimativa.motivo;
+Orcamento.addItem(p, r.id, C, u.quantidade);
+var G = r.itens[r.itens.length - 1];
+if (G && u.estimativa) G.estimativa = { motivo: u.estimativa.motivo, desde: "modelo" };
+if (G) G.bimElementos = (u.elementos || []).slice(0, 200);
 });
 p.origemBim = { obraId: (o && o._bimSel) || null, em: (d() && d().agoraISO) ? d().agoraISO() : new Date().toISOString(),
 base: this.rotuloBase(), composicoes: m.itens.length, fora: m.fora.length };
-return { orc: p, semPreco: s };
+return { orc: p, semPreco: s, semLinha: t };
 },
 planilhaXlsx: function (m) {
 var n = this;
@@ -190902,6 +191814,306 @@ return s;
 };
 a.OrcModeloUI = l;
 if (typeof module !== "undefined" && module.exports) module.exports = l;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/orcvivo.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(p) { return Array.isArray(p) ? p : []; }
+function c(p) { p = Number(p); return isFinite(p) ? p : 0; }
+function d(p) { return Math.round(c(p) * 100) / 100; }
+function e(p) { return String(p == null ? "" : p).replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+function f(p, q) { return p === "fundacao" ? "Fundação" : (q || "Outros"); }
+function g(p, q, r, s) { return [p, e(q) || e(r), s || ""].join("|"); }
+function h(p, q) {
+var r = String(p || "");
+return r === "MERCADO" ? "preço de mercado" : r === "MARMORARIA" ? "tabela da marmoraria" : r === "PROPRIA" ? "composição própria" : r === "SINAPI-MO" ? "mão de obra SINAPI" : q ? "SINAPI" : "";
+}
+function i(p, q, r) {
+var s = { custo: d(r.custoDireto), preco: d(r.precoVenda), bdiPct: c(r.pct), mo: d(r.mo), mat: d(r.mat), eq: d(r.eq), semPreco: 0, foraEscopo: 0, itens: 0, disciplinas: [] };
+var t = {}, u = {};
+function v(z, A, B) {
+var C = f(z, B), D = C + "|" + A, E = t[C], F = u[D];
+if (!E) { E = t[C] = { id: C, nome: C, custo: 0, preco: 0, semPreco: 0, itens: 0, etapas: [] }; s.disciplinas.push(E); }
+if (!F) { F = u[D] = { id: D, nome: A, curto: A.indexOf(C + ": ") === 0 ? A.charAt(C.length + 2).toUpperCase() + A.slice(C.length + 3) : A, custo: 0, preco: 0, semPreco: 0, itens: [] }; E.etapas.push(F); }
+return { d: E, e: F };
+}
+var w = {}; b(p.etapas).forEach(function (z) { w[z.nome] = z; });
+b(p.ordem).forEach(function (z) { w[z.nome] = z; v(z.id, z.nome, z.disciplina); });
+function x(z, A) {
+var B = w[z] || {}, C = v(B.id || "outros", z || "Outros serviços", B.disciplina);
+A.chave = g(z, A.codigo, A.descricao, A.unidade); A.grupo = C.d.nome; A.etapa = C.e.nome;
+C.e.itens.push(A); C.d.itens++; s.itens++;
+if (A.semPreco) { C.e.semPreco++; C.d.semPreco++; s.semPreco++; }
+C.e.custo = d(C.e.custo + A.custo); C.d.custo = d(C.d.custo + A.custo);
+C.e.preco = d(C.e.preco + A.preco); C.d.preco = d(C.d.preco + A.preco);
+}
+b(r.linhas).forEach(function (z) {
+var A = z.item || {}, B = !(c(z.custoUnitario) > 0);
+x(z.etapaNome, {
+codigo: e(z.codigo), descricao: e(z.descricao), unidade: z.unidade, quantidade: c(z.quantidade),
+custoUnit: c(z.custoUnitario), custo: d(z.custoTotal), precoUnit: c(z.precoUnit), preco: d(z.precoTotal),
+mo: c(A.custoMO), mat: c(A.custoMAT), eq: c(A.custoEQ), fonte: h(A.baseFonte, z.codigo), elementos: b(A.bimElementos).slice(),
+provisorio: A.precoProvisorio ? A.precoProvisorio.motivo : "", estimativa: A.estimativa ? A.estimativa.motivo : "",
+semPreco: B ? ((A.semPrecoBase && A.semPrecoBase.motivo) || "o código está na base, mas sem preço") : ""
+});
+});
+function y(z, A) {
+x(z.etapa, { codigo: e(z.codigo), descricao: e(z.descricao) || (z.codigo ? "código " + z.codigo : "peça sem composição"), unidade: z.unidade || "", quantidade: c(z.quantidade),
+custoUnit: 0, custo: 0, precoUnit: 0, preco: 0, mo: 0, mat: 0, eq: 0, fonte: "", elementos: b(z.elementos).slice(), provisorio: "", estimativa: "", semPreco: A });
+}
+b(p.fora).forEach(function (z) { y(z, e(z.motivo) || "sem preço"); });
+b(q && q.semLinha).forEach(function (z) { y(z, "o código " + z.codigo + " não está na base de preço carregada"); });
+s.foraEscopo = b(p.foraEscopo).length;
+s.disciplinas = s.disciplinas.filter(function (z) { return z.itens > 0; });
+s.disciplinas.forEach(function (z) {
+z.etapas = z.etapas.filter(function (A) { return A.itens.length > 0; });
+z.etapas.forEach(function (A) { A.itens.sort(function (B, C) { return (C.custo - B.custo) || (B.descricao < C.descricao ? -1 : B.descricao > C.descricao ? 1 : 0); }); });
+});
+return s;
+}
+function j(p) { var q = {}; b(p && p.disciplinas).forEach(function (r) { r.etapas.forEach(function (s) { s.itens.forEach(function (t) { var u = q[t.chave]; if (!u) q[t.chave] = { item: t, q: t.quantidade, c: t.custo, p: t.preco }; else { u.q += t.quantidade; u.c += t.custo; u.p += t.preco; } }); }); }); return q; }
+function k(p, q) {
+if (!p || !q) return null;
+var r = j(p), s = j(q), t = [], u = {}, v = {};
+function w(x) {
+if (v[x]) return; v[x] = 1;
+var y = r[x], z = s[x], A = (z || y).item, B = { chave: x, descricao: A.descricao, unidade: A.unidade, grupo: A.grupo, semPreco: !!(z && z.item.semPreco), novo: !y, saiu: !z,
+quantidade: Math.round(((z ? z.q : 0) - (y ? y.q : 0)) * 1e4) / 1e4, custo: d((z ? z.c : 0) - (y ? y.c : 0)), preco: d((z ? z.p : 0) - (y ? y.p : 0)) };
+if (!B.quantidade && !B.custo) return;
+t.push(B); u[B.grupo] = u[B.grupo] || { custo: 0, preco: 0 }; u[B.grupo].custo = d(u[B.grupo].custo + B.custo); u[B.grupo].preco = d(u[B.grupo].preco + B.preco);
+}
+Object.keys(s).forEach(w); Object.keys(r).forEach(w);
+if (!t.length) return null;
+t.sort(function (x, y) { return Math.abs(y.custo) - Math.abs(x.custo); });
+return { custo: d(q.custo - p.custo), preco: d(q.preco - p.preco), semPreco: q.semPreco - p.semPreco, itens: t, grupos: u };
+}
+var l = /^(PVC|CPVC|PPR|PEX|PEAD|PE|DN|MDF|MDP|NBR|ABNT|LED|PVA|EPS|XPS|EPDM|GLP|CA|RF|TR|QDC|DR|DPS|TV|IP|BWC|UE|RA|PROP|SAE|ASTM|MPA|ACM|OSB|CLT|HDPE|FCK|KVA|BTU|VRF|SICRO|SINAPI|II|III|IV|W|U|C|L|H|I)$/;
+function m(p) {
+var q = e(p), r = (q.match(/[A-ZÀ-Ú]/g) || []).length, s = (q.match(/[a-zà-ú]/g) || []).length;
+if (r < 6 || s > r * 0.25) return q;
+q = q.replace(/[^\s(),;\/]+/g, function (t) {
+if (/^M[2²][.:]?$/.test(t)) return "m²" + t.slice(2); if (/^M[3³][.:]?$/.test(t)) return "m³" + t.slice(2);
+if (/_/.test(t) || l.test(t.replace(/[.:]$/, ""))) return t;
+if (/\d/.test(t)) return t.replace(/(\d)X(?=\d)/g, "$1x").replace(/(\d)(CM|MM|M|KG|KN|W|V)$/, function (u, v, w) { return v + (w === "W" || w === "V" ? w : w.toLowerCase()); });
+return t.toLowerCase();
+});
+return q.charAt(0).toUpperCase() + q.slice(1);
+}
+function n(p, q) {
+if (!p || !p.itens.length) return "";
+var r = m(p.itens[0].descricao), s = p.itens.length - 1; q = q || 60;
+if (r.length > q) r = r.slice(0, q - 1).replace(/[\s,;.\-]+$/, "") + "…";
+return r + (s > 0 ? " e mais " + s : "");
+}
+var o = { arvore: i, diferenca: k, resumo: n, legivel: m, grupoDe: f };
+a.OrcVivo = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/orcvivoui.js ==== */
+try {
+(function (a) {
+"use strict";
+var b = "orcapro:bim:orcvivo:v1", c = "orc-vivo", d = "Orçamento em tempo real";
+var e = 120, f = 8, g = 36, h = 180, i = 7000, j = 60;
+var k = { "Infraestrutura": "#8d7a5f", "Fundação": "#a5793f", "Estrutura": "#6b7686", "Arquitetura": "#c2693d", "Hidrossanitário": "#1f7fd6", "Gás": "#d9a400", "Incêndio": "#d0342c", "Elétrica": "#e08a00",
+"Climatização": "#1aa3a3", "Industrial": "#51607a", "Piscina": "#27a8d8", "Mobiliário": "#8b6fae", "Demolição": "#7a4a4a", "Outros": "#8a929c" };
+var l = { caixa: null, no: null, arv: null, base: null, dif: null, difEm: 0, sig: "", velho: true, fazendo: false, aberto: {}, todos: {}, sel: "", bdi: false, t: null, rel: null, job: 0, mouse: false, roda: 0, jan: null, ligado: false, ms: 0, maior: 0, contas: 0 };
+function m(da) { return String(da == null ? "" : da).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function n(da) { var ea = a.Util; return ea && ea.fmtMoeda ? ea.fmtMoeda(da) : "R$ " + Number(da || 0).toFixed(2).replace(".", ","); }
+function o(da, ea) { var fa = a.Util; return fa && fa.fmtNum ? fa.fmtNum(da, ea) : Number(da || 0).toFixed(ea).replace(".", ","); }
+function p(da) { var ea = Math.abs(da) >= 100 ? 1 : Math.abs(da - Math.round(da)) < 1e-6 ? 0 : 2; return o(da, ea); }
+function q(da) { var ea = String(da || "").toLowerCase(); return ea === "m2" ? "m²" : ea === "m3" ? "m³" : ea; }
+function r(da) { return (da > 0 ? "+ " : da < 0 ? "− " : "") + n(Math.abs(da)); }
+function s(da, ea) { return a.Icones && a.Icones.solo ? a.Icones.solo(da, ea || 16) : ""; }
+function t() { return a.performance && performance.now ? performance.now() : new Date().getTime(); }
+function u(da) { try { if (a.BimShell) BimShell.status(da); } catch (ea) {} }
+function v() { return a.OrcModeloUI; }
+function w() { return a.BimShell && BimShell.painelCusto ? BimShell : null; }
+function x(da) { return l.bdi ? da.preco : da.custo; }
+function y() { try { var da = JSON.parse(localStorage.getItem(b) || "{}") || {}; l.bdi = da.bdi === true; } catch (ea) {} }
+function z() { try { localStorage.setItem(b, JSON.stringify({ bdi: l.bdi })); } catch (da) {} }
+function A() { return !!(l.jan && l.jan.destacada && l.jan.destacada()); }
+function B() { var da = w(); return !!l.no && (A() || !!(da && da.custoAberto())); }
+function C() {
+var da = null, ea = a.Gestao, fa = v(); try { da = a.BimProjetosUI && BimProjetosUI.atual ? BimProjetosUI.atual() : null; } catch (ga) {}
+return [da ? da.id : "", (ea && ea._bimSel) || "", fa ? fa.rotuloBase() : ""].join("|");
+}
+function D() {
+l.velho = true; l.job++; l.fazendo = false;
+if (!B()) return;
+clearTimeout(l.t); l.t = setTimeout(G, e);
+}
+function E() { return l.mouse || t() - l.roda < h; }
+function F(da) {
+if (typeof a.requestIdleCallback === "function") a.requestIdleCallback(da, { timeout: 250 }); else setTimeout(da, 16);
+}
+function G() {
+var da = v(); if (!B() || !da) return;
+if (!da.baseCarregada()) { O(); return; }
+var ea = ++l.job, fa = null, ga, ha = 0, ia = 0, ja = 0, ka = f, la, ma, na, oa;
+ga = [
+function () { fa = da.calcularPassos(); return !!fa; },
+function () { la = fa.saida; da._pedirMercado(la); ma = OrcModelo.paraOrcamento(la, { porDisciplina: true, opcoes: da.opcoes() }); return true; },
+function () { na = da.montarOrc(ma, null); return true; },
+function () { oa = OrcVivo.arvore(ma, na, Orcamento.calcular(na.orc)); return true; }
+];
+l.fazendo = true; J();
+function pa() {
+if (ea !== l.job || !B()) return;
+if (E()) { setTimeout(pa, 60); return; }
+var qa = t(), ra;
+if (ja) ka = Math.max(f, Math.min(g, (qa - ja) / 3));
+try {
+do {
+if (fa && !fa.fim) fa.fim = !fa.passo();
+else if (!ga.shift()()) { H("Abra um projeto ou comece a modelar para ver o custo aqui."); return; }
+} while (ga.length && t() - qa < ka);
+} catch (sa) { try { console.warn("[orçamento em tempo real]", sa); } catch (ta) {} H("Não consegui calcular este modelo agora. O valor anterior saiu da tela para não enganar; mexa no modelo ou toque em Recalcular."); return; }
+ja = t(); ra = ja - qa; ha += ra; if (ra > ia) ia = ra;
+if (ga.length) { F(pa); return; }
+l.ms = Math.round(ha); l.maior = Math.round(ia); l.contas++; l.fazendo = false; l.velho = false;
+I(oa);
+}
+F(pa);
+}
+function H(da) { l.fazendo = false; l.arv = null; l.dif = null; l.erro = da; O(); }
+function I(da) {
+var ea = C(), fa = l.arv && l.sig === ea ? OrcVivo.diferenca(l.arv, da) : null;
+if (fa) { l.dif = fa; l.difEm = new Date().getTime(); clearTimeout(l.tDif); l.tDif = setTimeout(function () { var ga = l.no && l.no.querySelector(".ocv-dif"); if (ga) ga.classList.add("ocv-velha"); }, i); }
+else if (l.sig !== ea) { l.dif = null; l.aberto = {}; l.sel = ""; }
+l.sig = ea; l.arv = da; l.erro = "";
+O(fa);
+}
+function J() { var da = l.no && l.no.querySelector(".ocv-topo"); if (da) da.setAttribute("data-fazendo", l.fazendo ? "1" : "0"); }
+function K(da) { return da ? '<span class="ocv-sem" title="' + da + (da === 1 ? " item" : " itens") + ' sem preço: não entra no valor">' + da + " sem preço</span>" : ""; }
+function L(da) {
+var ea = l.aberto["i:" + da.chave], fa, ga = da.semPreco ? '<b class="ocv-sem">sem preço</b>' : "<b>" + n(x(da)) + "</b>";
+fa = '<li class="ocv-item" data-sel="' + (l.sel === da.chave ? 1 : 0) + '"><button type="button" class="ocv-l" data-ocv="item" data-k="' + m(da.chave) + '" aria-expanded="' + (ea ? "true" : "false") + '" title="Acender no 3D">' +
+'<span class="ocv-nm">' + m(OrcVivo.legivel(da.descricao)) + "</span><span class=\"ocv-v\">" + ga + '<small>' + (da.quantidade ? p(da.quantidade) + " " + m(q(da.unidade)) : "") + (da.semPreco ? "" : " × " + n(l.bdi ? da.precoUnit : da.custoUnit)) + "</small></span></button>";
+if (ea) {
+fa += '<div class="ocv-det"><dl>';
+if (da.semPreco) fa += "<dt>Por que falta</dt><dd>" + m(da.semPreco) + "</dd>";
+fa += "<dt>Código</dt><dd>" + (da.codigo ? m(da.codigo) + (da.fonte ? " <small>" + m(da.fonte) + "</small>" : "") : "sem código") + "</dd>";
+fa += "<dt>Quantidade</dt><dd>" + o(da.quantidade, 3) + " " + m(q(da.unidade)) + "</dd>";
+if (!da.semPreco) {
+fa += "<dt>Unitário</dt><dd>" + n(da.custoUnit) + " <small>com BDI " + n(da.precoUnit) + "</small></dd>";
+fa += "<dt>Mão de obra</dt><dd>" + n(da.mo) + "</dd><dt>Material</dt><dd>" + n(da.mat) + "</dd>" + (da.eq > 0 ? "<dt>Equipamento</dt><dd>" + n(da.eq) + "</dd>" : "");
+fa += '<dt class="ocv-por">por ' + m(q(da.unidade)) + ', custo direto</dt>';
+}
+if (da.provisorio) fa += "<dt>Atenção</dt><dd>" + m(da.provisorio) + "</dd>";
+else if (da.estimativa) fa += "<dt>Atenção</dt><dd>" + m(da.estimativa) + "</dd>";
+fa += "</dl>" + (da.elementos.length ? '<button type="button" class="ocv-ver" data-ocv="ver" data-k="' + m(da.chave) + '">' + s("olho", 14) + " Aproximar " + (da.elementos.length === 1 ? "da peça" : "das " + da.elementos.length + " peças") + "</button>" : "") + "</div>";
+}
+return fa + "</li>";
+}
+function M(da) {
+var ea = "e:" + da.id, fa = l.aberto[ea], ga = l.todos[ea], ha = ga ? da.itens : da.itens.slice(0, j), ia;
+ia = '<li class="ocv-etapa"><button type="button" class="ocv-l" data-ocv="abrir" data-k="' + m(ea) + '" aria-expanded="' + (fa ? "true" : "false") + '"><span class="ocv-nm">' + m(da.curto) + "</span>" + K(da.semPreco) + '<span class="ocv-v"><b>' + n(x(da)) + "</b></span></button>";
+if (fa) ia += '<ul class="ocv-itens">' + ha.map(L).join("") + (ha.length < da.itens.length ? '<li><button type="button" class="ocv-mais" data-ocv="todos" data-k="' + m(ea) + '">Mostrar os outros ' + (da.itens.length - ha.length) + " itens</button></li>" : "") + "</ul>";
+return ia + "</li>";
+}
+function N(da, ea, fa) {
+var ga = "d:" + da.id, ha = l.aberto[ga], ia = ea > 0 ? x(da) / ea * 100 : 0, ja = fa && fa.grupos[da.nome], ka = ja ? (l.bdi ? ja.preco : ja.custo) : 0;
+var la = '<li class="ocv-disc" style="--ocv-c:' + (k[da.nome] || k.Outros) + '"><button type="button" class="ocv-l" data-ocv="abrir" data-k="' + m(ga) + '" aria-expanded="' + (ha ? "true" : "false") + '">' +
+'<span class="ocv-nm">' + m(da.nome) + "</span>" + K(da.semPreco) + '<span class="ocv-v"><b' + (ka ? ' class="ocv-pisca' + (ka < 0 ? " ocv-desce" : "") + '"' : "") + ">" + n(x(da)) + "</b></span>" +
+'<span class="ocv-barra" aria-hidden="true"><i style="width:' + ia.toFixed(1) + '%"></i></span></button>';
+if (ha) la += '<ul class="ocv-etapas">' + (da.etapas.length === 1 ? '<li class="ocv-etapa ocv-unica"><ul class="ocv-itens">' + da.etapas[0].itens.slice(0, l.todos["e:" + da.etapas[0].id] ? 1e9 : j).map(L).join("") +
+(!l.todos["e:" + da.etapas[0].id] && da.etapas[0].itens.length > j ? '<li><button type="button" class="ocv-mais" data-ocv="todos" data-k="' + m("e:" + da.etapas[0].id) + '">Mostrar os outros ' + (da.etapas[0].itens.length - j) + " itens</button></li>" : "") + "</ul></li>" : da.etapas.map(M).join("")) + "</ul>";
+return la + "</li>";
+}
+function O(da) {
+if (!l.no) return;
+var ea = l.arv, fa = v(), ga = l.no.querySelector(".ocv-rol"), ha = ga ? ga.scrollTop : 0, ia = l.no.ownerDocument, ja = ia.activeElement, ka = ja && l.no.contains(ja) ? [ja.getAttribute("data-ocv"), ja.getAttribute("data-k")] : null, la;
+if (fa && !fa.baseCarregada()) {
+la = '<div class="ocv-vazio"><p>' + (fa._carregando ? "Carregando a base de preços SINAPI…" : "O custo precisa da base de preços SINAPI, e ela ainda não foi carregada.") + "</p>" + (fa._carregando ? "" : '<button type="button" class="ocv-bt" data-ocv="base">Carregar a base</button>') + "</div>";
+} else if (!ea) {
+la = '<div class="ocv-vazio"><p>' + m(l.erro || "Calculando o custo do modelo…") + "</p>" + (l.erro ? '<button type="button" class="ocv-bt" data-ocv="refazer">Recalcular</button>' : "") + "</div>";
+} else {
+var ma = l.dif ? (l.bdi ? l.dif.preco : l.dif.custo) : 0, na = l.dif ? l.dif.semPreco : 0;
+la = '<div class="ocv-topo" data-fazendo="' + (l.fazendo ? 1 : 0) + '">' +
+'<div class="ocv-linha1"><div class="ocv-modo" role="group" aria-label="Qual valor mostrar"><button type="button" data-ocv="direto" aria-pressed="' + !l.bdi + '">Custo direto</button><button type="button" data-ocv="bdi" aria-pressed="' + l.bdi + '">Com BDI ' + o(ea.bdiPct, 2) + "%</button></div>" +
+'<button type="button" class="ocv-jan" data-ocv="janela" title="' + (A() ? "Voltar para a tela principal" : "Abrir em outra janela (segundo monitor)") + '" aria-label="' + (A() ? "Voltar para a tela principal" : "Abrir em outra janela") + '">' + s(A() ? "janela" : "janelaNova", 16) + "</button></div>" +
+'<output class="ocv-total" data-ocv-total="' + x(ea) + '">' + n(x(ea)) + "</output>" +
+'<p class="ocv-dif' + (l.dif && new Date().getTime() - l.difEm > i ? " ocv-velha" : "") + (da ? " ocv-nova" : "") + '" aria-live="polite">' + (l.dif ? '<b class="' + (ma < 0 ? "ocv-menos" : ma > 0 ? "ocv-maisv" : "") + '">' + (ma ? r(ma) : na > 0 ? "sem preço" : na < 0 ? "pendência resolvida" : "mesmo valor") + "</b> " + m(OrcVivo.resumo(l.dif, 52)) + (ma && na > 0 ? ' <span class="ocv-sem">' + na + (na === 1 ? " ficou" : " ficaram") + " sem preço</span>" : "") : "Coloque, mude ou apague uma peça: o valor acompanha.") + "</p></div>";
+la += '<div class="ocv-rol">' + (ea.disciplinas.length ? '<ul class="ocv-lista">' + ea.disciplinas.map(function (qa) { return N(qa, x(ea), da); }).join("") + "</ul>" : '<div class="ocv-vazio"><p>O modelo ainda não tem peça para orçar. A primeira que você colocar aparece aqui.</p></div>') + "</div>";
+la += '<div class="ocv-pe">' + (ea.semPreco ? '<p class="ocv-falta"><b>' + ea.semPreco + (ea.semPreco === 1 ? " item sem preço" : " itens sem preço") + "</b>, fora do total. Estão marcados em cada disciplina.</p>" : "") +
+"<p>" + m(fa ? fa.rotuloBase() : "") + (ea.foraEscopo ? " · " + ea.foraEscopo + " fora do escopo da obra" : "") + '</p><button type="button" class="ocv-lk" data-ocv="orcamento">Gerar o orçamento deste modelo</button></div>';
+}
+l.no.innerHTML = la;
+ga = l.no.querySelector(".ocv-rol"); if (ga) ga.scrollTop = ha;
+if (ka) { var oa = l.no.querySelectorAll("[data-ocv]"), pa; for (pa = 0; pa < oa.length; pa++) if (oa[pa].getAttribute("data-ocv") === ka[0] && oa[pa].getAttribute("data-k") === ka[1]) { try { oa[pa].focus({ preventScroll: true }); } catch (qa) {} break; } }
+if (A()) V();
+}
+function P(da) { var ea = null; ((l.arv && l.arv.disciplinas) || []).forEach(function (fa) { fa.etapas.forEach(function (ga) { ga.itens.forEach(function (ha) { if (ha.chave === da) ea = ha; }); }); }); return ea; }
+function Q(da) { return da.elementos.map(function (ea) { return "edit:" + ea; }); }
+function R(da) {
+if (!a.BIM || !BIM.selecionar) return;
+BIM.selecionar(da ? Q(da) : [], "trocar");
+if (da) u(da.elementos.length ? da.elementos.length + (da.elementos.length === 1 ? " peça acesa no 3D: " : " peças acesas no 3D: ") + OrcVivo.legivel(da.descricao).slice(0, 80) : "Este item não vem de uma peça só: é calculado do conjunto do modelo.");
+}
+function S(da) {
+var ea = da.target && da.target.closest ? da.target.closest("[data-ocv]") : null, fa, ga, ha; if (!ea || !l.no.contains(ea)) return;
+fa = ea.getAttribute("data-ocv"); ga = ea.getAttribute("data-k");
+if (fa === "abrir") { l.aberto[ga] = !l.aberto[ga]; O(); }
+else if (fa === "todos") { l.todos[ga] = true; O(); }
+else if (fa === "item") { ha = P(ga); var ia = !l.aberto["i:" + ga]; if (l.sel && l.sel !== ga) delete l.aberto["i:" + l.sel]; l.aberto["i:" + ga] = ia; l.sel = ia ? ga : ""; O(); R(ia ? ha : null); }
+else if (fa === "ver") { ha = P(ga); if (ha) { R(ha); try { BIM.enquadrarUids(Q(ha)); } catch (ja) {} } }
+else if (fa === "direto" || fa === "bdi") { l.bdi = fa === "bdi"; z(); O(); }
+else if (fa === "base") { T(); }
+else if (fa === "refazer") { l.erro = ""; O(); G(); }
+else if (fa === "janela") { if (A()) l.jan.voltar(); else X(); }
+else if (fa === "orcamento") { try { BimShell.executar("orc-modelo"); } catch (ja) {} }
+}
+function T() { var da = v(); if (!da) return; da.carregarBase(function () { G(); }); O(); }
+var U = ["--rv-painel-bg", "--rv-painel-tx", "--rv-painel-cab", "--rv-linha", "--rv-linha-forte", "--rv-hover", "--rv-ativo", "--rv-ativo-borda", "--rv-tx-fraco", "--rv-foco", "--rv-tela", "--rv-tela-2"];
+function V() { try { var da = document.querySelector(".bim-revit"), ea = da && getComputedStyle(da); if (ea) U.forEach(function (fa) { l.no.style.setProperty(fa, ea.getPropertyValue(fa)); }); if (da) l.no.setAttribute("data-rv-tema", da.getAttribute("data-rv-tema") || ""); } catch (fa) {} }
+function W() {
+var da = "", ea = document.styleSheets, fa, ga; for (fa = 0; fa < ea.length; fa++) { if (!/bim-orcvivo\.css/.test(ea[fa].href || "")) continue; try { for (ga = 0; ga < ea[fa].cssRules.length; ga++) da += ea[fa].cssRules[ga].cssText + "\n"; } catch (ha) {} }
+return da + ".ocv{height:100%;font-size:14px}.ocv-topo,.ocv-rol,.ocv-pe,.ocv-vazio{padding-left:max(4px,calc(50% - 400px));padding-right:max(4px,calc(50% - 400px))}.ocv-topo>*,.ocv-pe>*{margin-left:12px!important;margin-right:12px!important}" +
+".ocv-disc>.ocv-l .ocv-nm{font-size:15px}.ocv-item .ocv-nm,.ocv-det dl{font-size:13px}.ocv-total{font-size:34px}.ocv-sem,.ocv-v small,.ocv-pe{font-size:12px}.ocv-det dl{max-width:420px}.ocv-dif{min-height:0}";
+}
+function X() {
+if (!a.JanelaDestacavel || !l.no) return;
+var da = w(), ea = JanelaDestacavel.destacar(l.no, { titulo: d, nome: "orcapro-orcvivo", css: W(), aoVoltar: function () { l.jan = null; U.forEach(function (fa) { l.no.style.removeProperty(fa); }); l.no.removeAttribute("data-rv-tema"); if (da && da._raiz) da.painelCusto(true); O(); } });
+if (!ea || ea.ok === false) return;
+l.jan = ea; if (da) da.painelCusto(false); O();
+}
+function Y() {
+if (l.ligado) return; l.ligado = true;
+document.addEventListener("pointerdown", function () { l.mouse = true; }, true);
+["pointerup", "pointercancel"].forEach(function (da) { document.addEventListener(da, function () { l.mouse = false; }, true); });
+document.addEventListener("pointermove", function (da) { if (l.mouse && !da.buttons) l.mouse = false; }, true);
+document.addEventListener("wheel", function () { l.roda = t(); }, { capture: true, passive: true });
+}
+function Z() {
+clearInterval(l.rel);
+l.rel = setInterval(function () { if (!B()) { clearInterval(l.rel); return; } if (!l.fazendo && l.arv && l.sig !== C()) D(); }, 1500);
+}
+function _(da) {
+Y(); y();
+if (!l.no) { l.no = document.createElement("div"); l.no.className = "ocv"; l.no.addEventListener("click", S); }
+if (A()) { l.jan.focar(); return; }
+l.caixa = da; if (l.no.parentNode !== da) da.appendChild(l.no);
+O(); Z();
+setTimeout(function () { var ea = v(); if (!B() || !ea) return; if (!ea.baseCarregada()) T(); else if (l.velho || !l.arv || l.sig !== C()) G(); }, 30);
+}
+function $() { var da = w(); if (A()) { l.jan.focar(); return true; } return da ? da.painelCusto(true) : false; }
+function aa() { var da = w(); l.job++; l.fazendo = false; l.velho = true; clearTimeout(l.t); return da ? da.painelCusto(false) : false; }
+function ba(da) {
+if (!da || !a.OrcVivo || !a.OrcModeloUI) return false;
+da[c] = function () { if (A()) { l.jan.focar(); return true; } var ea = w(); return ea ? (ea.painelCusto(), true) : false; };
+return true;
+}
+var ca = {
+TITULO: d, registrar: ba, montar: _, abrir: $, fechar: aa, aberto: B, aoMudarModelo: D, outraJanela: X,
+estado: function () { return { arvore: l.arv, diferenca: l.dif, velho: l.velho, fazendo: l.fazendo, destacado: A(), bdi: l.bdi, sel: l.sel, ms: l.ms, maiorFatia: l.maior, contas: l.contas, erro: l.erro || "" }; },
+_no: function () { return l.no; }
+};
+a.OrcVivoUI = ca;
+if (typeof module !== "undefined" && module.exports) module.exports = ca;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/biminstui.js ==== */
@@ -297864,7 +299076,7 @@ var W = [
 ];
 var X = [
 { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-{ nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+{ nome: "Orçamento", ids: ["orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim"] },
 { nome: "Equipamentos", ids: ["equipamentos"] },
 { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
 ];
@@ -398419,6 +399631,7 @@ d("orcamento", "Orçamento e obra", "Quantidades, custo e prazo", "#57C28D", "co
 c("orcamento", "Orçamento do modelo", "Quantidades do 3D, composições, preços, insumos e pedido de material.", [
 ["Orçamento",
 ["quantitativos", "Quantitativos do modelo", "Medidas direto do 3D", "qto"],
+["tempo-real", "Orçamento em tempo real", "Custo por disciplina enquanto modela", "orc-vivo"],
 ["orcamento", "Orçamento do modelo", "Composições e preços", "orc-modelo"],
 ["eap", "Gerar orçamento", "Estrutura de etapas", "eap"],
 ["insumos", "Insumos do modelo", "Materiais e mão de obra", "insumos-modelo"],

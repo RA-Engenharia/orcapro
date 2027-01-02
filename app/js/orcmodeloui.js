@@ -1,4 +1,4 @@
-/*RA:54cd08020c419e575e523589d5e7e1a5:76ee8bcba488d3d1b8ef9d3b845248fd*/
+/*RA:725515e4c781df4650c66afe41f32f8d:705d3958b9976fece23faed7bd26609c*/
 (function (a) {
 "use strict";
 var b = "orcapro:bim:orcmodelo:v1";
@@ -30,10 +30,13 @@ try { if (m.marmTabela && a.MarmPrecos && a.MarmModulo && MarmModulo.liberado())
 return n;
 },
 baseCarregada: function () { return !!(a.Analitico && Analitico.carregado); },
+propria: function (m) {
+var n = null; try { n = a.Bases && Bases.obter ? Bases.obter("PROPRIA", m) : null; } catch (o) { n = null; }
+return n || (a.PropriasRA ? PropriasRA.obter(m) : null) || (a.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(m) : null);
+},
 base: function () {
 if (!this.baseCarregada() || !a.OrcModelo) return null;
-var m = { obter: function (n) { var o = null; try { o = a.Bases && Bases.obter ? Bases.obter("PROPRIA", n) : null; } catch (p) { o = null; } return o || (a.PropriasRA ? PropriasRA.obter(n) : null) || (a.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(n) : null); } };
-return OrcModelo.baseComPreco(Analitico, a.Sinapi && Sinapi.obter ? Sinapi : null, m);
+return OrcModelo.baseComPreco(Analitico, a.Sinapi && Sinapi.obter ? Sinapi : null, { obter: this.propria });
 },
 rotuloBase: function () {
 if (!this.baseCarregada()) return "base SINAPI analítica não carregada";
@@ -348,16 +351,25 @@ return true;
 calcular: function () {
 var m = this.base(), n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
 if (!m || !n || !a.OrcModelo) return null;
-var o = OrcModelo.doModelo(n.estado, BIM.familiaAvaliar, m, this.opcoes()), p = this;
-var q = a.Carregar, r = o && (o.elementos || []).some(function (s) { return (s.linhas || []).some(function (t) { return t && t.faltaMercado; }); });
-if (r && !a.HidPrecoMercado && !this._hidroPedido && q && q.grupo && q.temGrupo && q.temGrupo("hidro")) {
-this._hidroPedido = true;
-q.grupo("hidro").then(function () { p.aoMudarModelo(); }, function () { p._hidroPedido = false; });
-}
+var o = OrcModelo.doModelo(n.estado, BIM.familiaAvaliar, m, this.opcoes());
+this._pedirMercado(o);
 return o;
+},
+calcularPassos: function () {
+var m = this.base(), n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
+return m && n && a.OrcModelo ? OrcModelo.doModeloPassos(n.estado, BIM.familiaAvaliar, m, this.opcoes()) : null;
+},
+_pedirMercado: function (m) {
+var n = this;
+var o = a.Carregar, p = m && (m.elementos || []).some(function (q) { return (q.linhas || []).some(function (r) { return r && r.faltaMercado; }); });
+if (p && !a.HidPrecoMercado && !this._hidroPedido && o && o.grupo && o.temGrupo && o.temGrupo("hidro")) {
+this._hidroPedido = true;
+o.grupo("hidro").then(function () { n.aoMudarModelo(); }, function () { n._hidroPedido = false; });
+}
 },
 aoMudarModelo: function () {
 var m = this; clearTimeout(this._t);
+if (a.OrcVivoUI) OrcVivoUI.aoMudarModelo();
 this._t = setTimeout(function () { var n = document.getElementById("bim-orcmod"); if (n && n.style.display !== "none") m.renderPainel(); }, 150);
 },
 _css: function () {
@@ -516,48 +528,48 @@ UI.modal("Enviar ao orçamento da obra", C, [
 },
 montarOrc: function (m, n) {
 var o = a.Gestao, p = Orcamento.novo({ nome: "Orçamento do modelo — " + (n ? n.nome : "BIM"), obra: n ? n.nome : "" });
-var q = {}, r = null, s = 0;
-m.itens.forEach(function (t) {
-var u = t.etapa || (t.bloco === "demolicao" ? "Demolição (reforma)" : m.nome);
-r = q[u]; if (!r) { Orcamento.addEtapa(p, u); r = q[u] = p.etapas[p.etapas.length - 1]; }
-if (t.semPreco) {
-Orcamento.addItem(p, r.id, { codigo: "", descricao: t.descricao, unidade: t.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, t.quantidade);
-var v = r.itens[r.itens.length - 1]; if (v) { v.bimElementos = (t.elementos || []).slice(0, 200); v.semPrecoBase = { motivo: t.semPreco.motivo }; }
+var q = {}, r = null, s = 0, t = [];
+m.itens.forEach(function (u) {
+var v = u.etapa || (u.bloco === "demolicao" ? "Demolição (reforma)" : m.nome);
+r = q[v]; if (!r) { Orcamento.addEtapa(p, v); r = q[v] = p.etapas[p.etapas.length - 1]; }
+if (u.semPreco) {
+Orcamento.addItem(p, r.id, { codigo: "", descricao: u.descricao, unidade: u.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, u.quantidade);
+var w = r.itens[r.itens.length - 1]; if (w) { w.bimElementos = (u.elementos || []).slice(0, 200); w.semPrecoBase = { motivo: u.semPreco.motivo }; }
 s++;
 return;
 }
-if (t.mercado) {
-Orcamento.addItem(p, r.id, { codigo: t.codigo, descricao: t.descricao, unidade: t.unidade, custoUnitario: t.mercado.custoUnitario, custoMO: t.mercado.custoMO || 0, custoMAT: t.mercado.custoMO ? 0 : t.mercado.custoUnitario, custoEQ: 0, baseFonte: t.mercado.baseFonte || "MERCADO" }, t.quantidade);
-var w = r.itens[r.itens.length - 1]; if (w) w.bimElementos = (t.elementos || []).slice(0, 200);
-if (w && t.mercado.provisorio) w.precoProvisorio = { motivo: t.mercado.provisorio.motivo, desde: "modelo" };
+if (u.mercado) {
+Orcamento.addItem(p, r.id, { codigo: u.codigo, descricao: u.descricao, unidade: u.unidade, custoUnitario: u.mercado.custoUnitario, custoMO: u.mercado.custoMO || 0, custoMAT: u.mercado.custoMO ? 0 : u.mercado.custoUnitario, custoEQ: 0, baseFonte: u.mercado.baseFonte || "MERCADO" }, u.quantidade);
+var x = r.itens[r.itens.length - 1]; if (x) x.bimElementos = (u.elementos || []).slice(0, 200);
+if (x && u.mercado.provisorio) x.precoProvisorio = { motivo: u.mercado.provisorio.motivo, desde: "modelo" };
 return;
 }
-var x = null;
-if (/^PROP-/i.test(String(t.codigo))) {
-var y = null; try { y = a.Bases && Bases.obter ? Bases.obter("PROPRIA", t.codigo) : null; } catch (F) { y = null; } if (!y && a.PropriasRA) y = PropriasRA.obter(t.codigo);
-if (y) { var z = JSON.parse(JSON.stringify(y)); z.baseFonte = "PROPRIA"; if (!(Number(z.custoUnitario) > 0)) s++; Orcamento.addItem(p, r.id, z, t.quantidade); var A = r.itens[r.itens.length - 1]; if (A) A.bimElementos = (t.elementos || []).slice(0, 200); return; }
+var y = null;
+if (/^PROP-/i.test(String(u.codigo))) {
+var z = l.propria(u.codigo);
+if (z) { var A = JSON.parse(JSON.stringify(z)); A.baseFonte = "PROPRIA"; if (!(Number(A.custoUnitario) > 0)) s++; Orcamento.addItem(p, r.id, A, u.quantidade); var B = r.itens[r.itens.length - 1]; if (B) B.bimElementos = (u.elementos || []).slice(0, 200); if (B && u.provisorio) B.precoProvisorio = { motivo: u.provisorio.motivo, desde: "modelo" }; return; }
 }
-try { x = a.Bases && Bases.obter ? Bases.obter("SINAPI", t.codigo) : null; } catch (F) { x = null; }
-if (!x && a.Sinapi && Sinapi.obter) x = Sinapi.obter(t.codigo);
-var B;
-if (x) {
-B = JSON.parse(JSON.stringify(x)); B.baseFonte = "SINAPI";
-var C = Analitico.quebra(t.codigo, x.custoUnitario); B.custoMO = C.custoMO; B.custoMAT = C.custoMAT; B.custoEQ = C.custoEQ;
+try { y = a.Bases && Bases.obter ? Bases.obter("SINAPI", u.codigo) : null; } catch (H) { y = null; }
+if (!y && a.Sinapi && Sinapi.obter) y = Sinapi.obter(u.codigo);
+var C;
+if (y) {
+C = JSON.parse(JSON.stringify(y)); C.baseFonte = "SINAPI";
+var D = Analitico.quebra(u.codigo, y.custoUnitario); C.custoMO = D.custoMO; C.custoMAT = D.custoMAT; C.custoEQ = D.custoEQ;
 } else {
-var D = Analitico.obter(t.codigo);
-if (!D) { s++; return; }
-B = { codigo: D.codigo, descricao: D.descricao, unidade: D.unidade, custoUnitario: D.custoUnitario, custoMO: D.custoMO, custoMAT: D.custoMAT, custoEQ: D.custoEQ, baseFonte: "SINAPI" };
+var E = Analitico.obter(u.codigo), F = E ? null : l.base(); if (!E && F) E = F.obter(u.codigo);
+if (!E) { s++; t.push(u); return; }
+C = { codigo: E.codigo, descricao: E.descricao, unidade: E.unidade, custoUnitario: E.custoUnitario, custoMO: E.custoMO, custoMAT: E.custoMAT, custoEQ: E.custoEQ, baseFonte: "SINAPI" };
 }
-if (!(Number(B.custoUnitario) > 0)) s++;
-if (t.estimativa && t.estimativa.motivo) B.descricao = String(B.descricao || "") + " — " + t.estimativa.motivo;
-Orcamento.addItem(p, r.id, B, t.quantidade);
-var E = r.itens[r.itens.length - 1];
-if (E && t.estimativa) E.estimativa = { motivo: t.estimativa.motivo, desde: "modelo" };
-if (E) E.bimElementos = (t.elementos || []).slice(0, 200);
+if (!(Number(C.custoUnitario) > 0)) s++;
+if (u.estimativa && u.estimativa.motivo) C.descricao = String(C.descricao || "") + " — " + u.estimativa.motivo;
+Orcamento.addItem(p, r.id, C, u.quantidade);
+var G = r.itens[r.itens.length - 1];
+if (G && u.estimativa) G.estimativa = { motivo: u.estimativa.motivo, desde: "modelo" };
+if (G) G.bimElementos = (u.elementos || []).slice(0, 200);
 });
 p.origemBim = { obraId: (o && o._bimSel) || null, em: (d() && d().agoraISO) ? d().agoraISO() : new Date().toISOString(),
 base: this.rotuloBase(), composicoes: m.itens.length, fora: m.fora.length };
-return { orc: p, semPreco: s };
+return { orc: p, semPreco: s, semLinha: t };
 },
 planilhaXlsx: function (m) {
 var n = this;

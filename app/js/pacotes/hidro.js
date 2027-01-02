@@ -77312,6 +77312,7 @@ var s = a.FamiliaUI, t = a.FamFicha, u = a.JanelasFlut; if (!s || !t || !d() || 
 var v = s.obter(o), w = !!(p || (s._tiposSel && s._tiposSel[o])); if (!v) return null;
 var x = null; try { x = t.montar(v, p || (s._tiposSel || {})[o] || "", w); } catch (B) { x = null; if (a.console) console.error("ficha da família", B); }
 if (!x) { h("Não achei os dados desta família."); return null; }
+try { if (a.FamiliaCusto && FamiliaCusto.ficha) x.grupos = FamiliaCusto.ficha(v, x.tipoId).concat(f(x.grupos)); } catch (B) { if (a.console) console.error("custo na ficha", B); }
 i();
 var y = f(v.tipos).length > 1 ? '<label>Tipo <select data-hfp-tipo>' + f(v.tipos).map(function (B) { return '<option value="' + g(B.id) + '"' + (B.id === x.tipoId ? " selected" : "") + ">" + g(B.nome) + "</option>"; }).join("") + "</select></label>" : "";
 var z = '<div class="hfp-topo">' + y + '<button type="button" class="btn sm primary" data-hfp-colocar>Colocar no modelo</button></div>';

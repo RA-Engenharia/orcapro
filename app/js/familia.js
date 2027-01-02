@@ -1,4 +1,4 @@
-/*RA:d9cb3d18af6d2e331dc112b4caa2361c:c301c229e574e5012daa9212bb53b4b4*/
+/*RA:e114e90d4c41f5f7dbf6cc9140e6caff:0cde42441e31dc92ea270786b648a9ef*/
 (function (a) {
 "use strict";
 var b = {
@@ -641,7 +641,7 @@ qa = B(U, da, fa, Q(fa), ba, aa, _);
 ra = ba.slice(ta);
 qa.forEach(function (Ka) { fa.forEach(function (La) { if (Ka.solidos.indexOf(String(La.derivado || La.id)) >= 0) La.parte = Ka.id; }); });
 }
-var ua = { ok: !ba.length, erros: ba, tipo: { id: Z.id, nome: Z.nome }, valores: aa, solidos: fa, abertura: ja, quantitativo: oa, semQuantitativo: !!U.semQuantitativo, servicos: pa, caixa: Q(fa), conectores: ha,
+var ua = { ok: !ba.length, erros: ba, famId: U.id, tipo: { id: Z.id, nome: Z.nome }, valores: aa, solidos: fa, abertura: ja, quantitativo: oa, semQuantitativo: !!U.semQuantitativo, servicos: pa, caixa: Q(fa), conectores: ha,
 partesMoveis: qa, errosPartes: ra };
 if (fa.some(function (Ka) { return Ka.naParede; })) { var va = fa.filter(function (Ka) { return !Ka.naParede; }); if (va.length) ua.caixaObstaculo = Q(va); }
 if (ga.$interior) { ua.$interior = ga.$interior; delete ga.$interior; }

@@ -1,4 +1,4 @@
-/*RA:dd4158d773fdb35d681e392c761842c1:0a816f4f306a2eb4a21dbb8e8fd17f38*/
+/*RA:782031dc84dd09d3a8b6d6a33c3560b4:6862f2b1b7fa6cd7ea9e863fbfd4709a*/
 (function (a) {
 "use strict";
 var b = a.FinStatus;
@@ -6808,6 +6808,7 @@ Z.editarArmar("ambiente", {});
 BimShell.status("Aplicar por ambiente: clique DENTRO de um cômodo fechado por paredes — o ambiente nasce (ou é escolhido) e os acabamentos ficam em Propriedades.");
 return true;
 };
+if (window.OrcVivoUI) OrcVivoUI.registrar(V);
 V["orc-modelo"] = function () { T._famSync(); T._bimAbrirPainel("orcmod"); if (window.OrcModeloUI) OrcModeloUI.renderPainel(); return true; };
 ["tubo", "conexao", "aparelho", "eletroduto"].forEach(function (Y) { V[Y] = function (Z) { return window.BimInstUI ? BimInstUI.comando(Y, Z || {}, T) : false; }; });
 V["familia-ia"] = function () { if (!window.IAFamilia) return false; T._famSync(); IAFamilia.abrir(T._iaCtx()); return true; };

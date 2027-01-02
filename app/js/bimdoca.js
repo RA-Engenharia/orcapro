@@ -1,11 +1,11 @@
-/*RA:ff66527c3907dae0588a6d04ffa1e28d:8bd185110891f489a5461383496441aa*/
+/*RA:5f901d9523b617f8d959fd8400b1dd58:fdc270b9c11224756ae6bd91654f66fb*/
 (function (a) {
 "use strict";
 var b = 1;
-var c = ["props", "nav", "ferr", "revest"];
+var c = ["props", "nav", "ferr", "revest", "custo"];
 var d = ["esq", "dir", "base", "topo"];
-var e = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos" };
-var f = { props: "esq", nav: "esq", ferr: "dir", revest: "dir" };
+var e = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos", custo: "Orçamento em tempo real" };
+var f = { props: "esq", nav: "esq", ferr: "dir", revest: "dir", custo: "dir" };
 var g = { revest: "ferr", ferr: "revest" };
 var h = {
 esq: { min: 200, max: 700, pad: 268 }, dir: { min: 280, max: 900, pad: 320 },
@@ -23,7 +23,7 @@ return {
 v: b,
 zonas: {
 esq: [{ abas: ["props"], ativa: "props", tam: 62 }, { abas: ["nav"], ativa: "nav", tam: 38 }],
-dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 100 }],
+dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 50 }, { abas: ["custo"], ativa: "custo", tam: 50 }],
 base: [], topo: []
 },
 tam: { esq: h.esq.pad, dir: h.dir.pad, base: h.base.pad, topo: h.topo.pad },
@@ -213,14 +213,14 @@ Q.tam.dir = 380;
 return s(Q);
 }
 if (P === "instalacoes") {
-Q = w(Q, "props", "dir", {});
+Q = w(Q, "props", "dir", { indice: 1 });
 Q = C(Q, "dir", 0, 58);
 Q = z(Q, "nav", true);
 Q.tam.dir = 420;
 return s(Q);
 }
 if (P === "ampla") {
-Q = z(Q, "props", true); Q = z(Q, "nav", true); Q = z(Q, "ferr", true); Q = z(Q, "revest", true);
+Q = z(Q, "props", true); Q = z(Q, "nav", true); Q = z(Q, "ferr", true); Q = z(Q, "revest", true); Q = z(Q, "custo", true);
 Q = D(Q, true);
 return s(Q);
 }

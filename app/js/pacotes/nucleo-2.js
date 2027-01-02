@@ -13072,6 +13072,7 @@ Z.editarArmar("ambiente", {});
 BimShell.status("Aplicar por ambiente: clique DENTRO de um cômodo fechado por paredes — o ambiente nasce (ou é escolhido) e os acabamentos ficam em Propriedades.");
 return true;
 };
+if (window.OrcVivoUI) OrcVivoUI.registrar(V);
 V["orc-modelo"] = function () { T._famSync(); T._bimAbrirPainel("orcmod"); if (window.OrcModeloUI) OrcModeloUI.renderPainel(); return true; };
 ["tubo", "conexao", "aparelho", "eletroduto"].forEach(function (Y) { V[Y] = function (Z) { return window.BimInstUI ? BimInstUI.comando(Y, Z || {}, T) : false; }; });
 V["familia-ia"] = function () { if (!window.IAFamilia) return false; T._famSync(); IAFamilia.abrir(T._iaCtx()); return true; };
@@ -92621,5 +92622,5 @@ document.body.appendChild(j); j.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e337d6a2da"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=9e44e3d3ea","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=bef963d852"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=fbb4556bad"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=97237cde6a"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=39eec640a1"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=7f591801d5","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=1d07f84581"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=fbb4556bad"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=97237cde6a"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

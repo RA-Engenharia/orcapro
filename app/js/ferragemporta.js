@@ -1,4 +1,4 @@
-/*RA:3cbeff458e7d3b41ee706ad6081a9469:dceb53ec70ef607deb2b86c45f9e7632*/
+/*RA:bc1797e4adf2b8df44062ee6deea3acb:c21551da9ef5d5b6e9959f82756b8130*/
 (function (a) {
 "use strict";
 var b = "Simples", c = ["Externa (cilindro)", "Interna (chave)", "Banheiro (tranqueta)"], d = ["ext", "int", "wc"];
@@ -12,9 +12,9 @@ var e = {
 "Pado FDE-101 (senha e digital)": { fam: "ra-fer-eletronica-pado-fde101", ele: 1, com: "ra-fer-macaneta-451", sobe: 0.25 }
 };
 var f = [b].concat(Object.keys(e));
-function g(u, v) { if (a[u]) return a[u]; if (typeof require === "function") { try { return require(v); } catch (w) { return null; } } return null; }
-function h(u) { return u === true || u === 1 || u === "1" || /^(sim|true)$/i.test(String(u)); }
-function i(u) { return Math.round(u * 1e5) / 1e5; }
+function g(v, w) { if (a[v]) return a[v]; if (typeof require === "function") { try { return require(w); } catch (x) { return null; } } return null; }
+function h(v) { return v === true || v === 1 || v === "1" || /^(sim|true)$/i.test(String(v)); }
+function i(v) { return Math.round(v * 1e5) / 1e5; }
 function j() {
 return [
 { nome: "Ferragem", tipoDado: "texto", escopo: "instancia", valor: b, opcoes: f.slice(), grupo: "Ferragem", descricao: "Maçaneta ou fechadura eletrônica desta porta" },
@@ -26,96 +26,106 @@ return [
 ];
 }
 var k = {}, l = 0;
-function m(u, v, w) {
-var x = g("Familia", "./familia.js"), y = g("FamiliasFerragem", "./familiasferragem.js"), z = y && y.obter(u); if (!x || !z) return null;
-var A = x.avaliar(z, v || z.tipos[0].id, w); return A && A.ok !== false && A.solidos && A.solidos.length ? A : null;
+function m(v, w, x) {
+var y = g("Familia", "./familia.js"), z = g("FamiliasFerragem", "./familiasferragem.js"), A = z && z.obter(v); if (!y || !A) return null;
+var B = y.avaliar(A, w || A.tipos[0].id, x); return B && B.ok !== false && B.solidos && B.solidos.length ? B : null;
 }
-function n(u, v, w, x) {
-var y = {}, z = [];
-u.forEach(function (A) {
-if (A.forma !== "malha" || !A.f || !A.f.length) return;
-var B = x(A), C = /^metal cromado( acetinado)?$/i.test(A.material) ? "Inox acetinado" : A.material; if (!B) return; var D = B.id + "|" + C;
-if (!y[D]) { y[D] = { id: B.id + "_" + z.length, nome: B.nome, parte: B.parte, material: C, niv: [{ v: [], f: [] }, { v: [], f: [] }, { v: [], f: [] }] }; z.push(D); }
-[A, (A.lod || [])[0], (A.lod || [])[1]].forEach(function (E, F) {
-if (!E || !E.v) E = F === 2 && (A.lod || [])[0] && A.lod[0].v ? A.lod[0] : A;
-var G = y[D].niv[F], H = G.v.length / 3, I, J = E.v, K = E.f;
-for (I = 0; I < J.length; I += 3) { var L = v(J[I] + (A.x || 0), J[I + 1] + (A.y || 0), J[I + 2] + (A.z || 0)); G.v.push(i(L[0]), i(L[1]), i(L[2])); }
-for (I = 0; I < K.length; I += 3) { if (w) G.f.push(H + K[I], H + K[I + 2], H + K[I + 1]); else G.f.push(H + K[I], H + K[I + 1], H + K[I + 2]); }
+function n(v, w, x, y) {
+var z = {}, A = [];
+v.forEach(function (B) {
+if (B.forma !== "malha" || !B.f || !B.f.length) return;
+var C = y(B), D = /^metal cromado( acetinado)?$/i.test(B.material) ? "Inox acetinado" : B.material; if (!C) return; var E = C.id + "|" + D;
+if (!z[E]) { z[E] = { id: C.id + "_" + A.length, nome: C.nome, parte: C.parte, material: D, niv: [{ v: [], f: [] }, { v: [], f: [] }, { v: [], f: [] }] }; A.push(E); }
+[B, (B.lod || [])[0], (B.lod || [])[1]].forEach(function (F, G) {
+if (!F || !F.v) F = G === 2 && (B.lod || [])[0] && B.lod[0].v ? B.lod[0] : B;
+var H = z[E].niv[G], I = H.v.length / 3, J, K = F.v, L = F.f;
+for (J = 0; J < K.length; J += 3) { var M = w(K[J] + (B.x || 0), K[J + 1] + (B.y || 0), K[J + 2] + (B.z || 0)); H.v.push(i(M[0]), i(M[1]), i(M[2])); }
+for (J = 0; J < L.length; J += 3) { if (x) H.f.push(I + L[J], I + L[J + 2], I + L[J + 1]); else H.f.push(I + L[J], I + L[J + 1], I + L[J + 2]); }
 });
 });
-return z.map(function (A) {
-var B = y[A], C = { id: B.id, nome: B.nome, forma: "malha", origemForma: "receita", suave: true, x: 0, y: 0, z: 0, v: B.niv[0].v, f: B.niv[0].f, material: B.material, cor: "", ferragem: true, lod: [B.niv[1], B.niv[2]] };
-if (B.parte) C.parte = B.parte; return C;
+return A.map(function (B) {
+var C = z[B], D = { id: C.id, nome: C.nome, forma: "malha", origemForma: "receita", suave: true, x: 0, y: 0, z: 0, v: C.niv[0].v, f: C.niv[0].f, material: C.material, cor: "", ferragem: true, lod: [C.niv[1], C.niv[2]] };
+if (C.parte) D.parte = C.parte; return D;
 });
 }
-function o(u, v) { if (k[u]) return k[u]; if (l > 120) { k = {}; l = 0; } l++; return (k[u] = v()); }
-function p(u) {
-var v = JSON.stringify(u), w = o(v, function () {
-var x = /eletronica/.test(u.id), y = u.lado * u.fora, z = { Altura_instalacao: u.y, Espessura_porta: u.esp };
-if (x) { z.Lado = y; z.Aceso = !!u.aceso; } else z.Acabamento_material = u.acab;
-var A = m(u.id, u.tipo, z); if (!A) return [];
-var B = +A.valores.Backset || 0.055, C = x ? 1 : y, D = u.fora * C, E = u.fora;
-return n(A.solidos, function (F, G, H) { return [D * F - u.lado * B, G, E * H]; }, D * E < 0, function (F) {
-if (/^(caixa|tub|pivo)$/.test(F.id)) return null;
-if (u.passiva && /^(cilindro|plug|sulco|chave|trinco|lingueta|testa|pt|contratesta|tq|fe|ros_c)/.test(F.id)) return null;
-if (F.id === "contratesta") return { id: "fk_b", nome: "Contratesta", parte: "" };
-return /^(al[ab]|alav|col)/.test(F.id) ? { id: u.pre + "ma", nome: "Maçaneta", parte: u.parte } : { id: u.pre + "fk", nome: x ? "Fechadura eletrônica" : "Fechadura", parte: u.parte };
+function o(v, w) { if (k[v]) return k[v]; if (l > 120) { k = {}; l = 0; } l++; return (k[v] = w()); }
+function p(v) {
+var w = JSON.stringify(v), x = o(w, function () {
+var y = /eletronica/.test(v.id), z = v.lado * v.fora, A = { Altura_instalacao: v.y, Espessura_porta: v.esp };
+if (y) { A.Lado = z; A.Aceso = !!v.aceso; } else A.Acabamento_material = v.acab;
+var B = m(v.id, v.tipo, A); if (!B) return [];
+var C = +B.valores.Backset || 0.055, D = y ? 1 : z, E = v.fora * D, F = v.fora;
+return n(B.solidos, function (G, H, I) { return [E * G - v.lado * C, H, F * I]; }, E * F < 0, function (G) {
+if (/^(caixa|tub|pivo)$/.test(G.id)) return null;
+if (v.passiva && /^(cilindro|plug|sulco|chave|trinco|lingueta|testa|pt|contratesta|tq|fe|ros_c)/.test(G.id)) return null;
+if (G.id === "contratesta") return { id: "fk_b", nome: "Contratesta", parte: "" };
+return /^(al[ab]|alav|col)/.test(G.id) ? { id: v.pre + "ma", nome: "Maçaneta", parte: v.parte } : { id: v.pre + "fk", nome: y ? "Fechadura eletrônica" : "Fechadura", parte: v.parte };
 });
 });
-return w.map(function (x) { var y = {}, z; for (z in x) y[z] = x[z]; y.id = x.id.indexOf(u.pre + "ma") === 0 ? "ma" + x.id : x.id; y.x = u.x; y.z = u.zc; return y; });
+return x.map(function (y) { var z = {}, A; for (A in y) z[A] = y[A]; z.id = y.id.indexOf(v.pre + "ma") === 0 ? "ma" + y.id : y.id; z.x = v.x; z.z = v.zc; return z; });
 }
-function q(u, v, w, x, y) {
-var z = o("dob|" + w + "|" + u.s + "|" + u.m1, function () {
-var A = m("ra-fer-dobradica", "1500-35x3", { Altura_instalacao: 0, Acabamento_material: w, Aberto: false, Com_parafusos: true }); if (!A) return [];
-function B(F) { return function (G, H, I) { if (F) { G = -G; I = -I; } return [-u.m1 * I, H, -u.s * G]; }; }
-var C = u.s * u.m1 > 0, D = /^(fen_|esc_|marca|anel|bola)/;
-function E(F) { return n(A.solidos.filter(function (G) { return !D.test(G.id) && (A.partesMoveis[0].solidos.indexOf(G.id) >= 0) === (F === "b"); }), B(F === "b"), C, function () { return { id: "dob" + F, nome: "Dobradiça", parte: F === "b" ? "P" : "" }; }); }
-return E("a").concat(E("b"));
+function q(v, w, x, y, z) {
+var A = o("dob|" + x + "|" + v.s + "|" + v.m1, function () {
+var B = m("ra-fer-dobradica", "1500-35x3", { Altura_instalacao: 0, Acabamento_material: x, Aberto: false, Com_parafusos: true }); if (!B) return [];
+function C(G) { return function (H, I, J) { if (G) { H = -H; J = -J; } return [-v.m1 * J, I, -v.s * H]; }; }
+var D = v.s * v.m1 > 0, E = /^(fen_|esc_|marca|anel|bola)/;
+function F(G) { return n(B.solidos.filter(function (H) { return !E.test(H.id) && (B.partesMoveis[0].solidos.indexOf(H.id) >= 0) === (G === "b"); }), C(G === "b"), D, function () { return { id: "dob" + G, nome: "Dobradiça", parte: G === "b" ? "P" : "" }; }); }
+return F("a").concat(F("b"));
 });
-return z.map(function (A) { var B = {}, C; for (C in A) B[C] = A[C]; B.id = "fd" + y + A.id; if (A.parte) B.parte = x; else delete B.parte; B.x = u.x; B.y = v; B.z = u.z; return B; });
+return A.map(function (B) { var C = {}, D; for (D in B) C[D] = B[D]; C.id = "fd" + z + B.id; if (B.parte) C.parte = y; else delete C.parte; C.x = v.x; C.y = w; C.z = v.z; return C; });
 }
-function r(u, v, w, x, y) {
-var z = 1e9, A = -1e9; y.forEach(function (C) { if (C.parte !== x || !/^f/.test(C.id)) return; for (var D = 1; D < C.v.length; D += 3) { z = Math.min(z, C.v[D]); A = Math.max(A, C.v[D]); } }); if (!(A > 1)) return [];
-var B = o("fecho|" + w + "|" + v, function () {
-var C = m("ra-fer-fecho-400", "20", { Altura_instalacao: 0, Acabamento_material: w }); if (!C) return [];
-function D(E) { return n(C.solidos.filter(function (F) { return !/^(calha_f|marca|haste|guia)/.test(F.id); }), function (F, G, H) { return [v * (H + 0.0004), E * G, -v * E * F]; }, false, function () { return { id: E > 0 ? "fcb" : "fct", nome: "Fecho da folha fixa", parte: "P" }; }); }
-return D(1).concat(D(-1));
+function r(v, w, x, y, z) {
+var A = 1e9, B = -1e9; z.forEach(function (D) { if (D.parte !== y || !/^f/.test(D.id)) return; for (var E = 1; E < D.v.length; E += 3) { A = Math.min(A, D.v[E]); B = Math.max(B, D.v[E]); } }); if (!(B > 1)) return [];
+var C = o("fecho|" + x + "|" + w, function () {
+var D = m("ra-fer-fecho-400", "20", { Altura_instalacao: 0, Acabamento_material: x }); if (!D) return [];
+function E(F) { return n(D.solidos.filter(function (G) { return !/^(calha_f|marca|haste|guia)/.test(G.id); }), function (G, H, I) { return [w * (I + 0.0004), F * H, -w * F * G]; }, false, function () { return { id: F > 0 ? "fcb" : "fct", nome: "Fecho da folha fixa", parte: "P" }; }); }
+return E(1).concat(E(-1));
 });
-return B.map(function (C) { var D = {}, E; for (E in C) D[E] = C[E]; D.parte = x; D.x = u.borda; D.y = /^fcb/.test(C.id) ? i(z + 0.1) : i(A - 0.1); D.z = (u.zA + u.zB) / 2; return D; });
+return C.map(function (D) { var E = {}, F; for (F in D) E[F] = D[F]; E.parte = y; E.x = v.borda; E.y = /^fcb/.test(D.id) ? i(A + 0.1) : i(B - 0.1); E.z = (v.zA + v.zB) / 2; return E; });
 }
-function s(u, v) {
-var w = (v && v.valores) || {}, x = e[String(w.Ferragem || "")], y = h(w.Olho_magico); if (!x && !y) return u;
-var z = String(w.Acabamento_ferragem || "Metal cromado").toLowerCase(), A = [], B = [], C = [], D = (v.partesMoveis || []);
-u.forEach(function (P) { if (x && P.pega) { B.push(P); return; } if (x && P.dobras) { C = C.concat(P.dobras); return; } A.push(P); });
-if (x && !B.length) return u;
-var E = Math.max(0, c.indexOf(String(w.Uso_fechadura || c[0]))), F = h(w.Teclado_outro_lado) ? -1 : 1, G = 1;
-B.forEach(function (P, Q) {
-var R = P.pega, S = Math.abs(R.zA - R.zB), T = (R.zB > R.zA ? 1 : -1) * F; G = T;
-var U = B.length > 1 && Q === 0, V = -R.dir, W = { x: R.borda, lado: V, fora: T, zc: (R.zA + R.zB) / 2, esp: S, y: R.y, acab: z, aceso: w.Teclado_aceso == null || h(w.Teclado_aceso), parte: P.parte, pre: "k" + Q, passiva: U };
-function X(_, $, aa, ba) { var ca = {}, da; for (da in W) ca[da] = W[da]; ca.id = _; ca.tipo = $; ca.y = i(aa); ca.pre = ba; var ea = p(ca); A = A.concat(ea); return ea.length; }
-var Y, Z = x.tipo || (x.uso ? d[E] : "");
-if (!x.ele) Y = X(x.fam, Z, R.y, W.pre);
-else if (U) Y = X(x.com || "ra-fer-macaneta-451", "int", R.y, W.pre);
-else { Y = X(x.fam, "", R.y + (x.sobe || 0), W.pre); if (Y && x.com) X(x.com, "int", R.y, W.pre + "m"); }
-if (Y && U) A = A.concat(r(R, V, z, P.parte, u));
-if (!Y) A.push(P);
+function s(v, w) {
+var x = (w && w.valores) || {}, y = e[String(x.Ferragem || "")], z = h(x.Olho_magico); if (!y && !z) return v;
+var A = String(x.Acabamento_ferragem || "Metal cromado").toLowerCase(), B = [], C = [], D = [], E = (w.partesMoveis || []);
+v.forEach(function (Q) { if (y && Q.pega) { C.push(Q); return; } if (y && Q.dobras) { D = D.concat(Q.dobras); return; } B.push(Q); });
+if (y && !C.length) return v;
+var F = Math.max(0, c.indexOf(String(x.Uso_fechadura || c[0]))), G = h(x.Teclado_outro_lado) ? -1 : 1, H = 1;
+C.forEach(function (Q, R) {
+var S = Q.pega, T = Math.abs(S.zA - S.zB), U = (S.zB > S.zA ? 1 : -1) * G; H = U;
+var V = C.length > 1 && R === 0, W = -S.dir, X = { x: S.borda, lado: W, fora: U, zc: (S.zA + S.zB) / 2, esp: T, y: S.y, acab: A, aceso: x.Teclado_aceso == null || h(x.Teclado_aceso), parte: Q.parte, pre: "k" + R, passiva: V };
+function Y($, aa, ba, ca) { var da = {}, ea; for (ea in X) da[ea] = X[ea]; da.id = $; da.tipo = aa; da.y = i(ba); da.pre = ca; var fa = p(da); B = B.concat(fa); return fa.length; }
+var Z, _ = y.tipo || (y.uso ? d[F] : "");
+if (!y.ele) Z = Y(y.fam, _, S.y, X.pre);
+else if (V) Z = Y(y.com || "ra-fer-macaneta-451", "int", S.y, X.pre);
+else { Z = Y(y.fam, "", S.y + (y.sobe || 0), X.pre); if (Z && y.com) Y(y.com, "int", S.y, X.pre + "m"); }
+if (Z && V) B = B.concat(r(S, W, A, Q.parte, v));
+if (!Z) B.push(Q);
 });
-C.forEach(function (P, Q) {
-var R = "", S = 1e9; D.forEach(function (T) { if (!T.eixoPonto) return; var U = Math.abs(T.eixoPonto[0] - P.x) + Math.abs(T.eixoPonto[2] - P.z); if (U < S) { S = U; R = T.id; } });
-P.ys.forEach(function (T, U) { A = A.concat(q(P, T, z, R, Q + "" + U)); });
+D.forEach(function (Q, R) {
+var S = "", T = 1e9; E.forEach(function (U) { if (!U.eixoPonto) return; var V = Math.abs(U.eixoPonto[0] - Q.x) + Math.abs(U.eixoPonto[2] - Q.z); if (V < T) { T = V; S = U.id; } });
+Q.ys.forEach(function (U, V) { B = B.concat(q(Q, U, A, S, R + "" + V)); });
 });
+if (z) {
+var I = v.filter(function (Q) { return /^(fo|fe|fd)$/.test(Q.id) && Q.parte; }).pop();
+if (I) {
+var J = 1e9, K = -1e9, L = 1e9, M = -1e9, N; for (N = 0; N < I.v.length; N += 3) { J = Math.min(J, I.v[N]); K = Math.max(K, I.v[N]); L = Math.min(L, I.v[N + 2]); M = Math.max(M, I.v[N + 2]); }
+if (!C.length) { var O = v.filter(function (Q) { return Q.pega; })[0]; if (O) H = (O.pega.zB > O.pega.zA ? 1 : -1) * G; }
+var P = m("ra-fer-olho-magico", "3555", { Altura_instalacao: 1.5, Espessura_porta: i(M - L), Acabamento_material: A });
+if (P) B = B.concat(n(P.solidos, function (Q, R, S) { return [H * Q + (J + K) / 2, R, H * S + (L + M) / 2]; }, false, function () { return { id: "olho", nome: "Olho mágico", parte: I.parte }; }));
+}
+}
+return B;
+}
+function t(v, w) {
+var x = w || {}, y = e[String(x.Ferragem || "")], z = [], A = Math.max(0, c.indexOf(String(x.Uso_fechadura || c[0])));
 if (y) {
-var H = u.filter(function (P) { return /^(fo|fe|fd)$/.test(P.id) && P.parte; }).pop();
-if (H) {
-var I = 1e9, J = -1e9, K = 1e9, L = -1e9, M; for (M = 0; M < H.v.length; M += 3) { I = Math.min(I, H.v[M]); J = Math.max(J, H.v[M]); K = Math.min(K, H.v[M + 2]); L = Math.max(L, H.v[M + 2]); }
-if (!B.length) { var N = u.filter(function (P) { return P.pega; })[0]; if (N) G = (N.pega.zB > N.pega.zA ? 1 : -1) * F; }
-var O = m("ra-fer-olho-magico", "3555", { Altura_instalacao: 1.5, Espessura_porta: i(L - K), Acabamento_material: z });
-if (O) A = A.concat(n(O.solidos, function (P, Q, R) { return [G * P + (I + J) / 2, Q, G * R + (K + L) / 2]; }, false, function () { return { id: "olho", nome: "Olho mágico", parte: H.parte }; }));
+if (y.com) { z.push({ fam: y.com, tipo: "int", qtd: 1, troca: true }); z.push({ fam: y.fam, tipo: "padrao", qtd: 1 }); }
+else z.push({ fam: y.fam, tipo: y.ele ? "padrao" : y.tipo || d[A], qtd: 1, troca: true });
+if (/-2f$/.test(String(v))) z.push({ fam: "ra-fer-fecho-400", tipo: "20", qtd: 2 });
 }
+if (h(x.Olho_magico)) z.push({ fam: "ra-fer-olho-magico", tipo: "3555", qtd: 1 });
+return z;
 }
-return A;
-}
-var t = { SIMPLES: b, OPCOES: f, USOS: c, MODELOS: e, parametros: j, trocar: s };
-a.FerragemPorta = t;
-if (typeof module !== "undefined" && module.exports) module.exports = t;
+var u = { SIMPLES: b, itens: t, OPCOES: f, USOS: c, MODELOS: e, parametros: j, trocar: s };
+a.FerragemPorta = u;
+if (typeof module !== "undefined" && module.exports) module.exports = u;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

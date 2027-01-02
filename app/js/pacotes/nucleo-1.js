@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.689",
+versao: "1.2.690",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -9061,8 +9061,10 @@ obter: function (e, f) {
 if (f === undefined) { f = e; e = null; }
 e = e ? String(e).toUpperCase() : null;
 if ((!e || e === "SINAPI") && typeof Sinapi !== "undefined") { var g = Sinapi.obter(f); if (g) return g; }
-if (e && e !== "SINAPI") { var h = b.filter(function (k) { return k.fonte === e; })[0]; return h ? (h.porCodigo[String(f)] || null) : null; }
-for (var i = 0; i < b.length; i++) { var j = b[i].porCodigo[String(f)]; if (j) return j; }
+if (e && e !== "SINAPI") { var h = b.filter(function (l) { return l.fonte === e; })[0]; var i = h ? (h.porCodigo[String(f)] || null) : null;
+if (!i && e === "PROPRIA" && /^PROP-/i.test(String(f)) && typeof FamiliaCusto !== "undefined") i = FamiliaCusto.obter(f);
+return i; }
+for (var j = 0; j < b.length; j++) { var k = b[j].porCodigo[String(f)]; if (k) return k; }
 return null;
 },
 obterComFonte: function (e) {

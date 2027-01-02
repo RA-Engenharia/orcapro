@@ -1,4 +1,4 @@
-/*RA:d5e6fe0c3706ef78a0a3a6b65bc000e8:e8a69fe47d2bb2a09cec30d95a8304e3*/
+/*RA:b69e554a757fcfb798d52387cb9fe741:0d16ce4ee86c4a2ed50aa5e3a926190f*/
 (function (a) {
 "use strict";
 function b(ua) { return Object.prototype.toString.call(ua) === "[object Array]" ? ua : []; }
@@ -312,7 +312,7 @@ var W = [
 ];
 var X = [
 { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-{ nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+{ nome: "Orçamento", ids: ["orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim"] },
 { nome: "Equipamentos", ids: ["equipamentos"] },
 { nome: "Tabelas e legenda", ids: ["tabela-quantidades", "levantamento-material", "p7-legenda"] }
 ];

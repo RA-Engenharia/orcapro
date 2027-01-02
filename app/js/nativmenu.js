@@ -1,4 +1,4 @@
-/*RA:a49fd1424fd1f46b8dca35dff8f58956:6cfd83942c6c0132ab25166c5b3077d7*/
+/*RA:06e96fb763f6e1dd80899f4067951b32:839ed3620b0adac47d4d6d6378568846*/
 (function (a) {
 "use strict";
 function b(t) { return Object.prototype.toString.call(t) === "[object Array]" ? t : []; }
@@ -358,6 +358,7 @@ d("orcamento", "Orçamento e obra", "Quantidades, custo e prazo", "#57C28D", "co
 c("orcamento", "Orçamento do modelo", "Quantidades do 3D, composições, preços, insumos e pedido de material.", [
 ["Orçamento",
 ["quantitativos", "Quantitativos do modelo", "Medidas direto do 3D", "qto"],
+["tempo-real", "Orçamento em tempo real", "Custo por disciplina enquanto modela", "orc-vivo"],
 ["orcamento", "Orçamento do modelo", "Composições e preços", "orc-modelo"],
 ["eap", "Gerar orçamento", "Estrutura de etapas", "eap"],
 ["insumos", "Insumos do modelo", "Materiais e mão de obra", "insumos-modelo"],

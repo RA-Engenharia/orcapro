@@ -1,0 +1,63 @@
+/*RA:38a75732b48103314b35ee51151fb338:d740df64cd1762eeea65ab1392a21af5*/
+.bim-revit .rv-custo { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.bim-revit .rv-custo.rv-pn-off { display: none; }
+.ocv { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: 12px; line-height: 1.35; --ocv-alta: #b3261e; --ocv-baixa: #0b7a43; --ocv-alerta: #9a5b00; }
+[data-rv-tema="escuro"] .ocv, .ocv[data-rv-tema="escuro"] { --ocv-alta: #ff9a90; --ocv-baixa: #6fdba4; --ocv-alerta: #ffc46b; }
+.ocv ul { list-style: none; margin: 0; padding: 0; }
+.ocv p, .ocv dl, .ocv dd { margin: 0; }
+.ocv button { font: inherit; color: inherit; cursor: pointer; }
+.ocv :focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
+.ocv-topo { flex: 0 0 auto; padding: 8px 12px 10px; border-bottom: 1px solid var(--rv-linha); }
+.ocv-linha1 { display: flex; align-items: center; gap: 6px; }
+.ocv-modo { flex: 1; display: flex; border: 1px solid var(--rv-linha-forte); border-radius: 5px; overflow: hidden; }
+.ocv-modo button { flex: 1; height: 26px; padding: 0 6px; border: 0; background: var(--rv-tela); font-size: 11.5px; white-space: nowrap; }
+.ocv-modo button + button { border-left: 1px solid var(--rv-linha-forte); }
+.ocv-modo button:hover { background: var(--rv-hover); }
+.ocv-modo button[aria-pressed="true"] { background: var(--rv-ativo); font-weight: 650; }
+.ocv-jan { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 5px; background: transparent; padding: 0; }
+.ocv-jan:hover { background: var(--rv-hover); }
+.ocv-total { display: block; margin-top: 8px; font-size: 24px; line-height: 1.15; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; transition: opacity .15s; }
+.ocv-topo[data-fazendo="1"] .ocv-total { opacity: .55; }
+.ocv-dif { margin-top: 3px !important; min-height: 32px; margin-bottom: 0; color: var(--rv-tx-fraco); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; transition: opacity .6s; }
+.ocv-dif b { font-variant-numeric: tabular-nums; color: var(--rv-painel-tx); }
+.ocv-dif b.ocv-maisv { color: var(--ocv-alta); } .ocv-dif b.ocv-menos { color: var(--ocv-baixa); }
+.ocv-dif.ocv-velha { opacity: .72; }
+.ocv-rol { flex: 1 1 auto; min-height: 60px; overflow: auto; overscroll-behavior: contain; }
+.ocv-l { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; text-align: left; border: 0; background: transparent; }
+.ocv-l:hover { background: var(--rv-hover); }
+.ocv-nm { flex: 1 1 0; min-width: 0; }
+.ocv-v { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ocv-v b { font-weight: 600; } .ocv-v small { display: block; color: var(--rv-tx-fraco); font-size: 10.5px; }
+.ocv-sem { color: var(--ocv-alerta); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.ocv-disc { border-bottom: 1px solid var(--rv-linha); }
+.ocv-disc > .ocv-l { position: relative; padding: 9px 12px 8px 26px; }
+.ocv-disc > .ocv-l .ocv-nm { font-weight: 600; font-size: 12.5px; }
+.ocv-l[aria-expanded]::before { content: ""; position: absolute; }
+.ocv-disc > .ocv-l::before, .ocv-etapa > .ocv-l::before { left: 12px; top: 14px; width: 5px; height: 5px; border-style: solid; border-color: var(--rv-tx-fraco); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .12s; }
+.ocv-l[aria-expanded="true"]::before { transform: rotate(45deg); }
+.ocv-barra { flex: 0 0 100%; height: 3px; border-radius: 2px; background: var(--rv-linha); overflow: hidden; }
+.ocv-barra i { display: block; height: 100%; min-width: 2px; background: var(--ocv-c); transition: width .25s; }
+.ocv-etapas { padding-bottom: 6px; }
+.ocv-etapa > .ocv-l { position: relative; padding: 6px 12px 6px 40px; }
+.ocv-etapa > .ocv-l::before { left: 27px; top: 11px; }
+.ocv-item > .ocv-l { padding: 6px 12px 6px 40px; align-items: flex-start; flex-wrap: nowrap; }
+.ocv-unica .ocv-item > .ocv-l, .ocv-unica .ocv-det { padding-left: 26px; }
+.ocv-item .ocv-nm { font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ocv-item > .ocv-l[aria-expanded="true"] .ocv-nm { display: block; }
+.ocv-item[data-sel="1"] { background: var(--rv-ativo); }
+.ocv-det { padding: 2px 12px 10px 40px; }
+.ocv-det dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 11.5px; }
+.ocv-det dt { color: var(--rv-tx-fraco); } .ocv-det dd { text-align: right; font-variant-numeric: tabular-nums; }
+.ocv-det dd small { color: var(--rv-tx-fraco); } .ocv-det dt.ocv-por { grid-column: 1 / -1; font-size: 10.5px; text-align: right; }
+.ocv-ver, .ocv-bt { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-top: 8px; padding: 0 10px; border: 1px solid var(--rv-linha-forte); border-radius: 5px; background: var(--rv-tela); }
+.ocv-ver:hover, .ocv-bt:hover { background: var(--rv-hover); }
+.ocv-mais, .ocv-lk { border: 0; background: transparent; padding: 6px 0; color: var(--rv-foco); text-decoration: underline; text-underline-offset: 2px; }
+.ocv .ocv-mais { padding-left: 40px; color: var(--rv-foco); } .ocv .ocv-lk { color: var(--rv-foco); }
+.ocv-pe { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--rv-linha); background: var(--rv-tela-2); color: var(--rv-tx-fraco); font-size: 11px; }
+.ocv-falta { margin-bottom: 4px !important; color: var(--rv-painel-tx); } .ocv-falta b { color: var(--ocv-alerta); }
+.ocv-pe .ocv-lk { padding: 4px 0 0; }
+.ocv-vazio { padding: 20px 16px; color: var(--rv-tx-fraco); }
+@keyframes ocvPisca { 0% { background: color-mix(in srgb, var(--ocv-alta) 28%, transparent); } 100% { background: transparent; } }
+@keyframes ocvDesce { 0% { background: color-mix(in srgb, var(--ocv-baixa) 28%, transparent); } 100% { background: transparent; } }
+.ocv-pisca { border-radius: 3px; animation: ocvPisca 1.6s ease-out; } .ocv-pisca.ocv-desce { animation-name: ocvDesce; }
+@media (prefers-reduced-motion: reduce) { .ocv *, .ocv *::before { animation: none !important; transition: none !important; } }

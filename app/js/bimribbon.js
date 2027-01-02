@@ -1,4 +1,4 @@
-/*RA:6c4e51a3c083f71a655649e5f034a460:ef6521c94fee36898c01ba77ab201b44*/
+/*RA:23e0de85a9ae74c1d110f8a78824cae4:98ad582239a408e0162cf42e4a5c8ca3*/
 (function (a) {
 "use strict";
 function b(i) { return Object.prototype.toString.call(i) === "[object Array]" ? i : []; }
@@ -415,6 +415,7 @@ e.NOVOS = {
 "templates": { id: "templates", rotulo: "Template\n.optpl", icone: "prancha", grande: true, dica: "Salvar este projeto como TEMPLATE OrçaPRO (.optpl: níveis, famílias, estilos das vistas) ou começar um projeto a partir de um." },
 "familias-param": { id: "familias-param", rotulo: "Famílias\nparamétricas", icone: "familia", grande: true, dica: "A biblioteca de famílias paramétricas (RA, suas e importadas): escolher o tipo, colocar no modelo, editar, exportar .opfam." },
 "editor-familia": { id: "editor-familia", rotulo: "Nova\nfamília", icone: "editar", grande: true, dica: "Criar uma família paramétrica: parâmetros de tipo e instância, fórmulas, tipos, geometria, vão e quantitativo." },
+"orc-vivo": { id: "orc-vivo", rotulo: "Orçamento em\ntempo real", icone: "dinheiro", grande: true, tipo: "alterna", dica: "Abre ao lado do 3D o custo por disciplina, só das que já existem no modelo. Colocou, mudou ou apagou uma peça, o valor acompanha e diz quanto somou ou tirou. Clique para abrir em etapas, itens, quantidades e preço unitário; pode ir para outra janela, no segundo monitor." },
 "orc-modelo": { id: "orc-modelo", rotulo: "Orçamento\ndo modelo", icone: "calculadora", grande: true, dica: "O modelo já orçado: cada peça com composição SINAPI soma custo MO/MAT/EQ, horas de cada função, prazo com a equipe e peso — e o botão cria o orçamento da obra com os itens." },
 "componente": { id: "componente", rotulo: "Componente", icone: "familia", grande: true, dica: "Colocar uma família (mobiliário, louça, equipamento, pilar…). Escolha o tipo na biblioteca e clique no modelo." },
 "acervo": { id: "acervo", rotulo: "Acervo", icone: "familia", grande: true, dica: "NativBIM Acervo: móveis, louças, luminárias, esquadrias e equipamentos prontos — busque a peça e arraste para o modelo (ou clique e coloque)." },
@@ -497,7 +498,7 @@ e.LAYOUT_B1 = [
 { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] }] },
 { id: "quantitativos", rotulo: "Quantitativos", paineis: [
 { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
-{ nome: "Orçamento", ids: ["orc-modelo", "eap", "rastrear", "req-bim"] },
+{ nome: "Orçamento", ids: ["orc-vivo", "orc-modelo", "eap", "rastrear", "req-bim"] },
 { nome: "Equipamentos", ids: ["equipamentos"] }] },
 { id: "icamento", rotulo: "Içamento", paineis: [
 { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },

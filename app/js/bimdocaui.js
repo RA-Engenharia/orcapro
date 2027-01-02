@@ -1,4 +1,4 @@
-/*RA:35c5dd6029729ddb206649e01d778fe9:91bc66468b674f1a1e6641885a8863a0*/
+/*RA:ddd9d4d237273882cf444b76f4d4b6b2:59a7ab35629587e3c960bca1c059416c*/
 (function (a) {
 "use strict";
 function b() { return a.BimDoca; }
@@ -172,7 +172,7 @@ var Ga = g.zonas[Ea], Ha = g.alcas[Ea];
 while (Ga.firstChild) Ga.removeChild(Ga.firstChild);
 var Ia = z(Ea, Fa);
 Ga.setAttribute("data-vazia", Ia.length ? "0" : "1");
-Ga.setAttribute("data-ferr", Ia.some(function (Ja) { return Ja.vis.indexOf("ferr") >= 0 || Ja.vis.indexOf("revest") >= 0; }) ? "1" : "0");
+Ga.setAttribute("data-ferr", Ia.some(function (Ja) { return Ja.vis.indexOf("ferr") >= 0 || Ja.vis.indexOf("revest") >= 0 || Ja.vis.indexOf("custo") >= 0; }) ? "1" : "0");
 if (Ha) Ha.setAttribute("data-vazia", Ia.length ? "0" : "1");
 Ia.forEach(function (Ja, Ka) {
 if (Ka > 0) {
