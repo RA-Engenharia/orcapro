@@ -1,4 +1,4 @@
-/*RA:199a045105769980ec14dfd156bd79eb:5ce74282d2c70bc3dee1d4a5fa0565d4*/
+/*RA:d2b45732c4dbbe7ea34d82517634494e:8411dba24196cdf613bc5b9d62b40d5c*/
 (function (a) {
 "use strict";
 function b() { return a.RenderMat; }
@@ -29,7 +29,7 @@ return [G * K, H * K, I * K, -(y * F - z * E) * K, (x * F - z * D) * K, -(x * E 
 }
 function u(w) {
 this.o = w; this.grupos = {}; this.ordem = []; this.materiais = []; this.pecas = []; this.luzesIfc = {}; this.tri = 0; this.semUv = 0;
-this.min = [Infinity, Infinity, Infinity]; this.max = [-Infinity, -Infinity, -Infinity]; this.yParede = Infinity; this.terreno = false;
+this.min = [Infinity, Infinity, Infinity]; this.max = [-Infinity, -Infinity, -Infinity]; this.yParede = Infinity; this.terreno = false; this.aguas = []; this.piscinas = {};
 }
 u.prototype.grupo = function (w, x) {
 var y = this.grupos[w];
@@ -176,6 +176,7 @@ _nomesProjeto: function (w) { try { var x = a.BimMateriaisUI; return x && x.ativ
 _projeto: function (w) { try { var x = a.BimMateriaisUI; return w && x && x.ativo() && x.renderDe ? x.renderDe(w) : null; } catch (y) { return null; } },
 _peca: function (w, x, y, z) {
 var A = w.userData.matOrig || w.material, B = [], C = y[w.userData.expressID];
+if (w.userData.agua) B.push(g(A && A.userData && A.userData.nomeMaterial) || "Água");
 if (x.mid === "edit" && z && z[w.userData.expressID]) B.push(z[w.userData.expressID]);
 f(C && C.materiais).forEach(function (F) { var G = g(F && F.n).trim(); if (G && B.indexOf(G) < 0) B.push(G); });
 var D = A && A.userData && A.userData.nomeMaterial; if (D && B.indexOf(D) < 0) B.push(D);
@@ -300,12 +301,14 @@ if (ra && (ra.fora || ra.dentro)) {
 var sa = Math.sin(ra.rotY), ta = Math.cos(ra.rotY), ua = ra.inv ? -1 : 1;
 var va = Q(la, ra.fora || la.materiais[0]), wa = Q(la, ra.dentro || la.materiais[0]);
 var xa = P(va.id, la, va.nome), ya = P(wa.id, la, wa.nome);
-F.malha(ia, function (Ba, Ca) { var Da = (Ba[Ca * 3] * sa + Ba[Ca * 3 + 2] * ta) * ua; return Da > 0.5 ? ya : xa; });
+F.malha(ia, function (Ea, Fa) { var Ga = (Ea[Fa * 3] * sa + Ea[Fa * 3 + 2] * ta) * ua; return Ga > 0.5 ? ya : xa; });
 return;
 }
 var za = Q(la, null), Aa = P(za.id, la, za.nome, la.cortina ? "|cortina" : "");
 if (Aa && la.cortina) Aa.cortina = true;
 if (Aa) F.malha(ia, function () { return Aa; });
+if (za.id === "agua") F.aguas.push(F.caixa(ia));
+if (ia.userData.piscina) { var Ba = F.caixa(ia), Ca = F.piscinas[ia.userData.expressID]; if (!Ca) F.piscinas[ia.userData.expressID] = Ba; else for (var Da = 0; Da < 3; Da++) { Ca.min[Da] = Math.min(Ca.min[Da], Ba.min[Da]); Ca.max[Da] = Math.max(Ca.max[Da], Ba.max[Da]); } }
 });
 });
 try {
@@ -352,11 +355,9 @@ var V = A.material(T.chao) ? T.chao : "grama", W = (isFinite(F.yParede) ? F.yPar
 var X = [(F.min[0] + F.max[0]) / 2, (F.min[2] + F.max[2]) / 2], Y = Math.max(40, 5 * Math.max(F.max[0] - F.min[0], F.max[2] - F.min[2]));
 var Z = { materiais: [], ifc: "", alfa: 1, cor: null }, _ = P(V, Z, "", "|chao");
 var $ = [];
-F.ordem.forEach(function (ga) {
-var ha = F.grupos[ga], ia = F.materiais[ha.mat]; if (!ia || ia.id !== "agua" || !ha.pos.n) return;
-var ja = ha.pos.a, ka = [Infinity, Infinity], la = [-Infinity, -Infinity];
-for (var ma = 0; ma < ha.pos.n; ma += 3) { if (ja[ma] < ka[0]) ka[0] = ja[ma]; if (ja[ma] > la[0]) la[0] = ja[ma]; if (ja[ma + 2] < ka[1]) ka[1] = ja[ma + 2]; if (ja[ma + 2] > la[1]) la[1] = ja[ma + 2]; }
-if (isFinite(ka[0])) $.push([{ x: ka[0] + C[0], z: ka[1] + C[2] }, { x: la[0] + C[0], z: ka[1] + C[2] }, { x: la[0] + C[0], z: la[1] + C[2] }, { x: ka[0] + C[0], z: la[1] + C[2] }]);
+F.aguas.concat(Object.keys(F.piscinas).map(function (ga) { return F.piscinas[ga]; })).filter(function (ga) { return ga.min[1] < W; }).map(function (ga) { return [ga.min[0], ga.min[2], ga.max[0], ga.max[2]]; }).forEach(function (ga, ha, ia) {
+if (ia.some(function (ja, ka) { return ka !== ha && ja[0] <= ga[0] && ja[1] <= ga[1] && ja[2] >= ga[2] && ja[3] >= ga[3] && (ka < ha || ja[0] < ga[0] || ja[1] < ga[1] || ja[2] > ga[2] || ja[3] > ga[3]); })) return;
+$.push([{ x: ga[0] + C[0], z: ga[1] + C[2] }, { x: ga[2] + C[0], z: ga[1] + C[2] }, { x: ga[2] + C[0], z: ga[3] + C[2] }, { x: ga[0] + C[0], z: ga[3] + C[2] }]);
 });
 if (_) _.chao = true;
 if (_) B._pelicula(F, _, [{ x: X[0] - Y + C[0], z: X[1] - Y + C[2] }, { x: X[0] + Y + C[0], z: X[1] - Y + C[2] }, { x: X[0] + Y + C[0], z: X[1] + Y + C[2] }, { x: X[0] - Y + C[0], z: X[1] + Y + C[2] }], $, W + C[1], 1);

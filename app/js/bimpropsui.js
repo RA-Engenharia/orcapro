@@ -1,4 +1,4 @@
-/*RA:4a3b71cae7ed9fca905c1f6e9ffcb09d:475bf6d96bfea6273e2558117bab1690*/
+/*RA:7ed9b12ab83fbd7a7e05199611406dec:88fdf3b3542811cd8917467b71a9b67d*/
 (function (a) {
 "use strict";
 function b(v) { return Array.isArray(v) ? v : []; }
@@ -11,7 +11,7 @@ function h() { return a.BimArq || null; }
 var i = "‹vários›";
 var j = { comprimento: 1, area: 1, volume: 1, angulo: 1, inclinacao: 1, massa: 1, secao: 1, inteiro: 1, numero: 1 };
 function k(v, w) {
-var x = String(w), y = b(v && v.caixas).concat(b(v && v.coberturas)).concat(b(v && v.familias)).concat(b(v && v.forros)).concat(b(v && v.rodapes)).concat(b(v && v.ambientes));
+var x = String(w), y = b(v && v.caixas).concat(b(v && v.coberturas)).concat(b(v && v.familias)).concat(b(v && v.forros)).concat(b(v && v.rodapes)).concat(b(v && v.volumes)).concat(b(v && v.ambientes));
 var z = v && v.terreno; if (z) y = y.concat(b(z.topos), b(z.subregioes), b(z.plataformas), b(z.divisas), b(z.componentes));
 y = y.concat(b(v && v.telhados)).concat(b(v && v.bordas)).concat(b(v && v.fundacoes));
 for (var A = 0; A < y.length; A++) if (y[A] && String(y[A].id) === x) return y[A];
@@ -21,14 +21,15 @@ function l(v) { return !!v && (v.nivelBase != null || v.nivelId != null) && v.de
 function m(v, w) {
 var x = c(v).trim().replace(/\s+/g, " ");
 if (!x) return { ok: false, erro: "Digite um valor." };
-var y = /^(-?[\d.,]+)\s*(mm|cm|m|m²|m2|m³|m3|°|%|kg|kg\/m|cm²|cm⁴|cm³|cm⁶|m²\/m)?$/i.exec(x);
+var y = /^(-?[\d.,]+)\s*(mm|cm|m|m²|m2|m³|m3|°|%|kg|kg\/m|cm²|cm⁴|cm³|cm⁶|m²\/m|L|litros?)?$/i.exec(x);
 if (!y) return { ok: false, erro: "Número inválido: \"" + x + "\"." };
 var z = y[1];
 if (z.indexOf(",") >= 0) z = z.replace(/\./g, "").replace(",", ".");
 else if ((z.match(/\./g) || []).length > 1) z = z.replace(/\./g, "");
+else if (w === "L" && /^-?[1-9]\d{0,2}\.\d{3}$/.test(z)) z = z.replace(".", "");
 var A = parseFloat(z);
 if (!isFinite(A)) return { ok: false, erro: "Número inválido: \"" + x + "\"." };
-var B = (y[2] || "").toLowerCase();
+var B = (y[2] || "").toLowerCase(); if (/^litros?$/.test(B)) B = "l";
 if (w === "m" && B === "cm") A = A / 100;
 else if (w === "m" && B === "mm") A = A / 1000;
 else if (B && w && B !== w.toLowerCase() && !(B === "m2" && w === "m²") && !(B === "m3" && w === "m³")) return { ok: false, erro: "Unidade \"" + y[2] + "\" não serve aqui (o parâmetro é em " + w + ")." };
@@ -365,6 +366,12 @@ B.push(sa);
 });
 } else if ((E = /^ajustarAmbiente\.(\w+)$/.exec(A))) {
 w.forEach(function (ra) { var sa = {}; sa[E[1]] = y === "" || y == null ? null : y; B.push({ op: "ajustarAmbiente", id: ra, campos: sa }); });
+} else if ((E = /^volagua\.(ligada|altura|litros|pct)$/.exec(A))) {
+w.forEach(function (ra) {
+var sa = {}; if (E[1] === "ligada") { B.push({ op: "volProps", id: ra, agua: y ? {} : null }); return; }
+if (y !== "" && y != null) sa[E[1]] = y;
+B.push({ op: "volProps", id: ra, agua: sa });
+});
 } else if (A === "ajustar.tipoPiso") {
 w.forEach(function (ra) { B.push({ op: "ajustar", id: ra, campos: { tipoPiso: y } }); });
 } else if (A === "ajustar.linhaLoc") {
@@ -656,6 +663,7 @@ return I && J && I[J] ? I[J] : null;
 } catch (K) { return null; }
 },
 nomeMaterialProj: function (H) { try { var I = a.BimMateriaisUI && a.BimMateriaisUI.ativo() ? a.BimMateriaisUI.porId(H) : null; return I ? I.nome : null; } catch (J) { return null; } },
+volumes: true,
 mep: true
 };
 var E = {};
@@ -730,6 +738,7 @@ if (v.length === 1) {
 var y = v[0];
 if (y.op === "instancia") return x.instanciaAlterar ? x.instanciaAlterar(y.id, { famId: y.famId, tipoId: y.tipoId, inst: y.inst }) : false;
 if (y.op === "instAlterar" || y.op === "instSistema") return x.instOp ? x.instOp(y) : false;
+if (y.op === "volProps") return x.volumeProps ? x.volumeProps(y.id, y) : false;
 return x.b2Op ? x.b2Op(y) : false;
 }
 return x.editarLote ? x.editarLote(this.empacotar(v, w, ++this._seq + "-" + Date.now().toString(36))) : false;

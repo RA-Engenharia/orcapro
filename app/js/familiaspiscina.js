@@ -1,23 +1,27 @@
-/*RA:7ad2a0ff7cd7d9e1eecf12d36e6f47ca:8e0745b6e89ecdce70289ff119ef3a5a*/
+/*RA:845106207df2a7ef84bc671d84ee8c19:3d4e4920bf1173ba92b6b31597b5fae0*/
 (function (a) {
 "use strict";
 var b = "Dimensões", c = "Produto", d = "Instalação", e = "Quantidades", f = "Materiais", g = "Conferir";
-function h(H, I, J, K, L, M) { return { nome: H, tipoDado: I, escopo: J, valor: K, grupo: L, descricao: M || "" }; }
-function i(H, I, J, K, L) { return { nome: H, tipoDado: I, escopo: "instancia", formula: J, grupo: K, descricao: L || "" }; }
-function j(H, I, J, K, L, M, N, O, P, Q) {
-var R = { id: H, nome: I, forma: "caixa", x: J, y: K, z: L, dx: M, dy: N, dz: O, material: P };
-Object.keys(Q || {}).forEach(function (S) { R[S] = Q[S]; });
-return R;
+function h(I, J, K, L, M, N) { return { nome: I, tipoDado: J, escopo: K, valor: L, grupo: M, descricao: N || "" }; }
+function i(I, J, K, L, M) { return { nome: I, tipoDado: J, escopo: "instancia", formula: K, grupo: L, descricao: M || "" }; }
+function j(I, J, K, L, M, N, O, P, Q, R) {
+var S = { id: I, nome: J, forma: "caixa", x: K, y: L, z: M, dx: N, dy: O, dz: P, material: Q };
+Object.keys(R || {}).forEach(function (T) { S[T] = R[T]; });
+return S;
 }
-function k(H, I, J, K, L, M, N, O, P, Q) {
-var R = { id: H, nome: I, forma: "cilindro", eixo: J, x: K, y: L, z: M, raio: N, altura: O, material: P };
-Object.keys(Q || {}).forEach(function (S) { R[S] = Q[S]; });
-return R;
+function k(I, J, K, L, M, N, O, P, Q, R) {
+var S = { id: I, nome: J, forma: "cilindro", eixo: K, x: L, y: M, z: N, raio: O, altura: P, material: Q };
+Object.keys(R || {}).forEach(function (T) { S[T] = R[T]; });
+return S;
 }
-function l(H, I, J, K) { return { id: H, descricao: I + " — orçar à parte (sem composição SINAPI vinculada)", unidade: J, quantidade: K, codigo: "" }; }
-var m = 4, n = 6;
-var o = "Premissa RA (não vem do catálogo): ";
-var p = [
+function l(I, J, K, L) { return { id: I, descricao: J + " — orçar à parte (sem composição SINAPI vinculada)", unidade: K, quantidade: L, codigo: "" }; }
+function m() {
+var I = a.BimAgua || (typeof require === "function" ? (function () { try { return require("./bimagua.js"); } catch (J) { return null; } })() : null);
+return I ? I.parametros("piscina") : [];
+}
+var n = 4, o = 6;
+var p = "Premissa RA (não vem do catálogo): ";
+var q = [
 { id: "splash-cancun-3", nome: "Splash Cancún 3 m (3,00 x 1,80 x 0,80) — banco com hidromassagem", fab: "Splash", modelo: "Cancún 3 m", C: 3.00, L: 1.80, P: 0.80,
 banco: true, degraus: true, hidro: "de série (banco com hidromassagem)", jatos: 4, fonte: "https://www.splashpiscinas.com/piscinas/cancun (19/10/2026)",
 conferir: "Nº de jatos não informado pelo fabricante (4 = premissa RA); volume em litros não informado; folga de escavação do fabricante não publicada; degraus/banco em desenho esquemático." },
@@ -43,8 +47,8 @@ conferir: "Nº de jatos não informado (4 = premissa RA); litros e preço não i
 banco: false, degraus: true, hidro: "\"opção de adicionar mais bicos\"", jatos: 0, fonte: "https://www.jcnpiscinas.com.br/piscinasfibra/piscina-3-50-metros-florenza-fibra (19/10/2026)",
 conferir: "Fabricante do casco não informado pela revenda; banco/escada/litros não informados." }
 ];
-function q() {
-var H = [
+function r() {
+var I = [
 h("Fabricante", "texto", "tipo", "", c, "Fabricante do modelo (catálogo público)"),
 h("Modelo_catalogo", "texto", "tipo", "", c, "Nome do modelo no catálogo"),
 h("Fonte", "texto", "tipo", "", c, "Endereço e data da consulta"),
@@ -56,22 +60,22 @@ h("Largura", "comprimento", "tipo", 1.80, b, "Largura externa do casco (medida d
 h("Profundidade", "comprimento", "tipo", 0.80, b, "Profundidade total do casco (medida de catálogo; o catálogo não diz se há fundo inclinado)"),
 h("Banco", "simnao", "tipo", true, b, "Tem banco na extremidade do comprimento"),
 h("Degraus", "simnao", "tipo", true, b, "Tem escada interna de degraus"),
-h("N_degraus", "inteiro", "tipo", 3, b, o + "nº de degraus (1 a " + m + ")"),
-h("N_jatos", "inteiro", "instancia", 0, b, "Jatos de hidromassagem visíveis no banco (0 a " + n + "). Nº do fabricante não é publicado: o valor dos tipos com hidro de série é premissa RA"),
-h("Espessura_casco", "comprimento", "tipo", 0.02, b, o + "espessura de DESENHO do casco; a do fabricante não é publicada e não vale para cálculo"),
-h("Borda_larg", "comprimento", "tipo", 0.10, b, o + "largura da bordinha/capa além da parede do casco"),
-h("Borda_esp", "comprimento", "tipo", 0.04, b, o + "espessura da bordinha/capa"),
-h("Banco_prof", "comprimento", "tipo", 0.45, b, o + "extensão do banco ao longo do comprimento"),
-h("Esc_larg", "comprimento", "tipo", 0.60, b, o + "largura da faixa da escada interna"),
-h("Prof_degrau", "comprimento", "tipo", 0.30, b, o + "piso (profundidade) de cada degrau"),
-h("Fator_forma", "numero", "tipo", 0.70, e, o + "relação entre o volume de água e a caixa externa C x L x P (a ficha do fabricante, quando vier, substitui). Referência de ordem de grandeza: modelos de outro fabricante com litros publicados dão 0,77 e 0,92"),
-h("Nivel_agua_abaixo", "comprimento", "instancia", 0.10, b, o + "distância da superfície da água até o topo da borda"),
+h("N_degraus", "inteiro", "tipo", 3, b, p + "nº de degraus (1 a " + n + ")"),
+h("N_jatos", "inteiro", "instancia", 0, b, "Jatos de hidromassagem visíveis no banco (0 a " + o + "). Nº do fabricante não é publicado: o valor dos tipos com hidro de série é premissa RA"),
+h("Espessura_casco", "comprimento", "tipo", 0.02, b, p + "espessura de DESENHO do casco; a do fabricante não é publicada e não vale para cálculo"),
+h("Borda_larg", "comprimento", "tipo", 0.10, b, p + "largura da bordinha/capa além da parede do casco"),
+h("Borda_esp", "comprimento", "tipo", 0.04, b, p + "espessura da bordinha/capa"),
+h("Banco_prof", "comprimento", "tipo", 0.45, b, p + "extensão do banco ao longo do comprimento"),
+h("Esc_larg", "comprimento", "tipo", 0.60, b, p + "largura da faixa da escada interna"),
+h("Prof_degrau", "comprimento", "tipo", 0.30, b, p + "piso (profundidade) de cada degrau"),
+h("Fator_forma", "numero", "tipo", 0.70, e, p + "relação entre o volume de água e a caixa externa C x L x P (a ficha do fabricante, quando vier, substitui). Referência de ordem de grandeza: modelos de outro fabricante com litros publicados dão 0,77 e 0,92"),
+h("Nivel_agua_abaixo", "comprimento", "instancia", 0.10, b, p + "distância da superfície da água até o topo da borda"),
 h("Com_agua", "simnao", "instancia", true, b, "Desenhar a superfície/volume da água (translúcido)"),
 h("Mostrar_calcada", "simnao", "instancia", false, b, "Desenhar a calçada em volta (por padrão o deck é modelado à parte)"),
 h("Folga_escavacao", "comprimento", "instancia", 0.20, d, "Folga da cava por lado — Fibralagos, Manual de Instalação: ~20 cm além das paredes. O manual do modelo escolhido manda"),
 h("Talude", "numero", "instancia", 0, d, "Inclinação da parede da cava (H por V). 0 = parede vertical; o solo define (sondagem)"),
 h("Lastro_esp", "comprimento", "instancia", 0.10, d, "Base/lastro sob o casco — Fibralagos: concreto liso e nivelado de 5 a 10 cm (Bramarfi: areia 5 a 7 cm)"),
-h("Calcada_larg", "comprimento", "instancia", 0.60, d, o + "largura da calçada/deck em volta da borda"),
+h("Calcada_larg", "comprimento", "instancia", 0.60, d, p + "largura da calçada/deck em volta da borda"),
 h("Disp_C", "comprimento", "instancia", 0, d, "Comprimento livre do terreno para a cava (0 = não conferir)"),
 h("Disp_L", "comprimento", "instancia", 0, d, "Largura livre do terreno para a cava (0 = não conferir)"),
 h("Material_casco", "material", "tipo", "Fibra azul", f, "Cor do casco"),
@@ -98,43 +102,45 @@ i("Vol_reaterro", "volume", "max(0; Vol_escavacao - Vol_lastro - Vol_casco_exter
 i("Area_calcada", "area", "(Comprimento + 2*(Borda_larg + Calcada_larg))*(Largura + 2*(Borda_larg + Calcada_larg)) - (Comprimento + 2*Borda_larg)*(Largura + 2*Borda_larg)", e, "Calçada em volta da borda (m²)"),
 i("Volume_agua_L", "numero", "se(Volume_fabricante_L > 0; Volume_fabricante_L; Comprimento*Largura*Profundidade*Fator_forma*1000)", e, "Litros: ficha do fabricante, ou ESTIMATIVA pelo fator de forma"),
 i("Volume_agua_m3", "volume", "Volume_agua_L/1000", e, "Volume de água em m³")
-];
-var I = [];
-I.push(j("fundo", "Fundo do casco", "0", "0 - Profundidade", "0", "Comprimento", "Espessura_casco", "Largura", "Material_casco"));
-I.push(j("p-z-", "Parede lateral (−Z)", "0", "0 - Profundidade", "0 - (Largura - Espessura_casco)/2", "Comprimento", "Profundidade - Borda_esp", "Espessura_casco", "Material_casco"));
-I.push(j("p-z+", "Parede lateral (+Z)", "0", "0 - Profundidade", "(Largura - Espessura_casco)/2", "Comprimento", "Profundidade - Borda_esp", "Espessura_casco", "Material_casco"));
-I.push(j("p-x-", "Parede de topo (−X)", "0 - (Comprimento - Espessura_casco)/2", "0 - Profundidade", "0", "Espessura_casco", "Profundidade - Borda_esp", "Larg_interna", "Material_casco"));
-I.push(j("p-x+", "Parede de topo (+X)", "(Comprimento - Espessura_casco)/2", "0 - Profundidade", "0", "Espessura_casco", "Profundidade - Borda_esp", "Larg_interna", "Material_casco"));
-I.push(j("bo-z-", "Borda (−Z)", "0", "0 - Borda_esp", "0 - (Largura/2 + (Borda_larg - Espessura_casco)/2)", "Comprimento + 2*Borda_larg", "Borda_esp", "Borda_larg + Espessura_casco", "Material_borda"));
-I.push(j("bo-z+", "Borda (+Z)", "0", "0 - Borda_esp", "Largura/2 + (Borda_larg - Espessura_casco)/2", "Comprimento + 2*Borda_larg", "Borda_esp", "Borda_larg + Espessura_casco", "Material_borda"));
-I.push(j("bo-x-", "Borda (−X)", "0 - (Comprimento/2 + (Borda_larg - Espessura_casco)/2)", "0 - Borda_esp", "0", "Borda_larg + Espessura_casco", "Borda_esp", "Larg_interna", "Material_borda"));
-I.push(j("bo-x+", "Borda (+X)", "Comprimento/2 + (Borda_larg - Espessura_casco)/2", "0 - Borda_esp", "0", "Borda_larg + Espessura_casco", "Borda_esp", "Larg_interna", "Material_borda"));
-I.push(j("banco", "Banco", "0 - Comp_interno/2 + Banco_prof/2", "0 - Profundidade + Espessura_casco", "Banco_cen_z", "Banco_prof", "Profundidade - Espessura_casco - Banco_alt", "Banco_len_z", "Material_casco", { visivel: "Banco" }));
-var J;
-for (J = 1; J <= m; J++) {
-I.push(j("degrau" + J, "Degrau " + J, "0 - Comp_interno/2 + (" + J + " - 0.5)*Prof_degrau", "0 - Profundidade + Espessura_casco", "0 - Larg_interna/2 + Esc_larg/2",
-"Prof_degrau", "Profundidade - Espessura_casco - " + J + "*Alt_degrau", "Esc_larg", "Material_casco", { visivel: "Degraus e N_degraus >= " + J }));
+].concat(m());
+var J = [];
+J.push(j("fundo", "Fundo do casco", "0", "0 - Profundidade", "0", "Comprimento", "Espessura_casco", "Largura", "Material_casco"));
+J.push(j("p-z-", "Parede lateral (−Z)", "0", "0 - Profundidade", "0 - (Largura - Espessura_casco)/2", "Comprimento", "Profundidade - Borda_esp", "Espessura_casco", "Material_casco"));
+J.push(j("p-z+", "Parede lateral (+Z)", "0", "0 - Profundidade", "(Largura - Espessura_casco)/2", "Comprimento", "Profundidade - Borda_esp", "Espessura_casco", "Material_casco"));
+J.push(j("p-x-", "Parede de topo (−X)", "0 - (Comprimento - Espessura_casco)/2", "0 - Profundidade", "0", "Espessura_casco", "Profundidade - Borda_esp", "Larg_interna", "Material_casco"));
+J.push(j("p-x+", "Parede de topo (+X)", "(Comprimento - Espessura_casco)/2", "0 - Profundidade", "0", "Espessura_casco", "Profundidade - Borda_esp", "Larg_interna", "Material_casco"));
+J.push(j("bo-z-", "Borda (−Z)", "0", "0 - Borda_esp", "0 - (Largura/2 + (Borda_larg - Espessura_casco)/2)", "Comprimento + 2*Borda_larg", "Borda_esp", "Borda_larg + Espessura_casco", "Material_borda"));
+J.push(j("bo-z+", "Borda (+Z)", "0", "0 - Borda_esp", "Largura/2 + (Borda_larg - Espessura_casco)/2", "Comprimento + 2*Borda_larg", "Borda_esp", "Borda_larg + Espessura_casco", "Material_borda"));
+J.push(j("bo-x-", "Borda (−X)", "0 - (Comprimento/2 + (Borda_larg - Espessura_casco)/2)", "0 - Borda_esp", "0", "Borda_larg + Espessura_casco", "Borda_esp", "Larg_interna", "Material_borda"));
+J.push(j("bo-x+", "Borda (+X)", "Comprimento/2 + (Borda_larg - Espessura_casco)/2", "0 - Borda_esp", "0", "Borda_larg + Espessura_casco", "Borda_esp", "Larg_interna", "Material_borda"));
+J.push(j("banco", "Banco", "0 - Comp_interno/2 + Banco_prof/2", "0 - Profundidade + Espessura_casco", "Banco_cen_z", "Banco_prof", "Profundidade - Espessura_casco - Banco_alt", "Banco_len_z", "Material_casco", { visivel: "Banco" }));
+var K;
+for (K = 1; K <= n; K++) {
+J.push(j("degrau" + K, "Degrau " + K, "0 - Comp_interno/2 + (" + K + " - 0.5)*Prof_degrau", "0 - Profundidade + Espessura_casco", "0 - Larg_interna/2 + Esc_larg/2",
+"Prof_degrau", "Profundidade - Espessura_casco - " + K + "*Alt_degrau", "Esc_larg", "Material_casco", { visivel: "Degraus e N_degraus >= " + K }));
 }
-for (J = 1; J <= n; J++) {
-I.push(k("jato" + J, "Jato " + J, "x", "0 - Comp_interno/2", "Jato_y", "Banco_cen_z + (" + J + " - 1 - (N_jatos - 1)/2)*Jato_passo", "0.03", "0.02", "Metal cromado", { visivel: "N_jatos >= " + J }));
+for (K = 1; K <= o; K++) {
+J.push(k("jato" + K, "Jato " + K, "x", "0 - Comp_interno/2", "Jato_y", "Banco_cen_z + (" + K + " - 1 - (N_jatos - 1)/2)*Jato_passo", "0.03", "0.02", "Metal cromado", { visivel: "N_jatos >= " + K }));
 }
-I.push(j("agua", "Água", "0", "0 - Profundidade + Espessura_casco", "0", "Comp_interno", "Profundidade - Espessura_casco - Nivel_agua_abaixo", "Larg_interna", "Material_agua", { visivel: "Com_agua" }));
-I.push(j("cal-z-", "Calçada (−Z)", "0", "0 - 0.04", "0 - (Largura/2 + Borda_larg + Calcada_larg/2)", "Comprimento + 2*(Borda_larg + Calcada_larg)", "0.04", "Calcada_larg", "Concreto", { visivel: "Mostrar_calcada" }));
-I.push(j("cal-z+", "Calçada (+Z)", "0", "0 - 0.04", "Largura/2 + Borda_larg + Calcada_larg/2", "Comprimento + 2*(Borda_larg + Calcada_larg)", "0.04", "Calcada_larg", "Concreto", { visivel: "Mostrar_calcada" }));
-I.push(j("cal-x-", "Calçada (−X)", "0 - (Comprimento/2 + Borda_larg + Calcada_larg/2)", "0 - 0.04", "0", "Calcada_larg", "0.04", "Largura + 2*Borda_larg", "Concreto", { visivel: "Mostrar_calcada" }));
-I.push(j("cal-x+", "Calçada (+X)", "Comprimento/2 + Borda_larg + Calcada_larg/2", "0 - 0.04", "0", "Calcada_larg", "0.04", "Largura + 2*Borda_larg", "Concreto", { visivel: "Mostrar_calcada" }));
+J.push(j("agua", "Água", "0", "0 - Profundidade + Espessura_casco", "0", "Comp_interno", "Profundidade - Espessura_casco - Nivel_agua_abaixo", "Larg_interna", "Material_agua", { visivel: "Com_agua" }));
+J.push(j("cal-z-", "Calçada (−Z)", "0", "0 - 0.04", "0 - (Largura/2 + Borda_larg + Calcada_larg/2)", "Comprimento + 2*(Borda_larg + Calcada_larg)", "0.04", "Calcada_larg", "Concreto", { visivel: "Mostrar_calcada" }));
+J.push(j("cal-z+", "Calçada (+Z)", "0", "0 - 0.04", "Largura/2 + Borda_larg + Calcada_larg/2", "Comprimento + 2*(Borda_larg + Calcada_larg)", "0.04", "Calcada_larg", "Concreto", { visivel: "Mostrar_calcada" }));
+J.push(j("cal-x-", "Calçada (−X)", "0 - (Comprimento/2 + Borda_larg + Calcada_larg/2)", "0 - 0.04", "0", "Calcada_larg", "0.04", "Largura + 2*Borda_larg", "Concreto", { visivel: "Mostrar_calcada" }));
+J.push(j("cal-x+", "Calçada (+X)", "Comprimento/2 + Borda_larg + Calcada_larg/2", "0 - 0.04", "0", "Calcada_larg", "0.04", "Largura + 2*Borda_larg", "Concreto", { visivel: "Mostrar_calcada" }));
 return {
 id: "ra-piscina-fibra", nome: "Piscina de fibra (casco de mercado)", categoria: "generico", hospedagem: "livre", previa: "modelador",
 descricao: "Piscina de fibra residencial com os modelos de catálogo como TIPOS (dimensões externas com fonte). Casco com bordinha, banco, degraus, jatos de hidromassagem e água. " +
 "Origem no centro, no nível do piso acabado; o casco desce. Quantitativo: escavação (folga e talude), lastro, reaterro, calçada e volume de água. " +
 "Hidráulica da piscina é outra frente. Candidatos de orçamento na base (NÃO vinculados): escavação manual de vala 93358, reaterro manual 104737, lastro de concreto magro 96620 — o casco e a hidromassagem são \"orçar à parte\".",
-parametros: H,
-tipos: p.map(function (K) {
-return { id: K.id, nome: K.nome, valores: {
-Fabricante: K.fab, Modelo_catalogo: K.modelo, Fonte: K.fonte, Conferir: K.conferir, Hidromassagem: K.hidro,
-Comprimento: K.C, Largura: K.L, Profundidade: K.P, Banco: K.banco, Degraus: K.degraus, N_jatos: K.jatos } };
+agua: { tipo: "piscina", interior: { caixa: { dx: "Comp_interno", dz: "Larg_interna" } }, fundo: "0 - Profundidade + Espessura_casco", borda: "-0.01", normal: "0 - Nivel_agua_abaixo", capacidade: "Volume_agua_L", capacidadeNoNormal: true,
+descontos: ["banco", "degrau"], substitui: ["agua"], servico: "agua" },
+parametros: I,
+tipos: q.map(function (L) {
+return { id: L.id, nome: L.nome, valores: {
+Fabricante: L.fab, Modelo_catalogo: L.modelo, Fonte: L.fonte, Conferir: L.conferir, Hidromassagem: L.hidro,
+Comprimento: L.C, Largura: L.L, Profundidade: L.P, Banco: L.banco, Degraus: L.degraus, N_jatos: L.jatos } };
 }),
-solidos: I,
+solidos: J,
 servicos: [
 l("escavacao", "Escavação da cava da piscina (com folga e talude)", "m3", "Vol_escavacao"),
 l("lastro", "Lastro/berço sob o casco da piscina", "m3", "Vol_lastro"),
@@ -145,14 +151,14 @@ l("agua", "Volume de água (primeiro enchimento)", "m3", "Volume_agua_m3")
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Casco de piscina de fibra (fornecimento e instalação — orçar à parte)" }
 };
 }
-var r = [
+var s = [
 { id: "fm30", nome: "Filtro FM 30 + bomba BMCP 25 (+ hidromassagem BHPC 50)", filtro: "FM 30", fD: 0.325, fH: 0.77, bA: 0.24, bB: 0.14, bC: 0.18, vazao: 3.5, cv: "1/4",
 conferir: "Diâmetro/altura do filtro e envelope da bomba lidos das tabelas/desenhos do catálogo (sem legenda em texto): conferir no desenho da página. BHPC: potência 1/2 cv (BHPC 50)." },
 { id: "fm36", nome: "Filtro FM 36 + bomba BMCP 33 (+ hidromassagem BHPC 75)", filtro: "FM 36", fD: 0.380, fH: 0.82, bA: 0.24, bB: 0.14, bC: 0.18, vazao: 5.0, cv: "1/3",
 conferir: "Idem: tabela dimensional FM 36 (A=820, B=380 mm) e desenho único da BMCP; BHPC 75 = 3/4 cv." }
 ];
-function s() {
-var H = [
+function t() {
+var I = [
 h("Filtro", "texto", "tipo", "FM 30", c, "Filtro de areia (Sodramar, Catálogo Técnico Filtros e Bombas REV007 de 04/08/2026, p. 08-09)"),
 h("Vazao_filtro_m3h", "numero", "tipo", 3.5, c, "Vazão de filtragem do filtro (catálogo)"),
 h("Bomba_cv", "texto", "tipo", "1/4", c, "Bomba de filtração correspondente (catálogo)"),
@@ -166,14 +172,14 @@ h("Com_hidro", "simnao", "instancia", true, b, "Tem bomba de hidromassagem na ca
 h("Hidro_A", "comprimento", "tipo", 0.358, b, "Bomba de hidromassagem BHPC: comprimento (p. 35, A)"),
 h("Hidro_B", "comprimento", "tipo", 0.15, b, "BHPC: largura (B)"),
 h("Hidro_C", "comprimento", "tipo", 0.185, b, "BHPC: altura (C)"),
-h("Folga_servico", "comprimento", "instancia", 0.15, b, o + "espaço livre entre equipamentos e paredes para manutenção"),
-h("Folga_topo", "comprimento", "instancia", 0.20, b, o + "folga acima do filtro (retrolavagem e válvula)"),
-h("Esp_parede", "comprimento", "instancia", 0.14, b, o + "parede de alvenaria de bloco 14 cm (reboco por dentro e por fora não incluído)"),
-h("Esp_fundo", "comprimento", "instancia", 0.10, b, o + "laje de fundo"),
-h("Esp_tampa", "comprimento", "instancia", 0.08, b, o + "tampa de concreto removível"),
+h("Folga_servico", "comprimento", "instancia", 0.15, b, p + "espaço livre entre equipamentos e paredes para manutenção"),
+h("Folga_topo", "comprimento", "instancia", 0.20, b, p + "folga acima do filtro (retrolavagem e válvula)"),
+h("Esp_parede", "comprimento", "instancia", 0.14, b, p + "parede de alvenaria de bloco 14 cm (reboco por dentro e por fora não incluído)"),
+h("Esp_fundo", "comprimento", "instancia", 0.10, b, p + "laje de fundo"),
+h("Esp_tampa", "comprimento", "instancia", 0.08, b, p + "tampa de concreto removível"),
 h("Acima_do_piso", "comprimento", "instancia", 0, b, "Quanto a tampa fica ACIMA do piso (0 = totalmente enterrada; > 0 = semienterrada)"),
 h("Tampa_aberta", "simnao", "instancia", false, b, "Tampa retirada: mostra os equipamentos"),
-h("Folga_escavacao", "comprimento", "instancia", 0.30, d, o + "folga de escavação por lado para executar a alvenaria"),
+h("Folga_escavacao", "comprimento", "instancia", 0.30, d, p + "folga de escavação por lado para executar a alvenaria"),
 h("Material_parede", "material", "tipo", "Concreto", f, "Parede"),
 h("Material_tampa", "material", "tipo", "Aço", f, "Tampa"),
 i("N_itens", "inteiro", "2 + se(Com_hidro; 1; 0)", b, "Itens em fila: filtro, bomba e (opcional) bomba de hidromassagem"),
@@ -188,36 +194,36 @@ i("Vol_escavacao", "volume", "(Ext_C + 2*Folga_escavacao)*(Ext_L + 2*Folga_escav
 i("Area_alvenaria", "area", "2*(Interno_C + Interno_L + 2*Esp_parede)*Interno_H", e, "Alvenaria (face média x altura interna)"),
 i("Vol_concreto", "volume", "Ext_C*Ext_L*(Esp_fundo + Esp_tampa)", e, "Laje de fundo + tampa")
 ];
-var I = [];
-I.push(j("fundo", "Laje de fundo", "0", "Y_fundo", "0", "Ext_C", "Esp_fundo", "Ext_L", "Material_parede"));
-I.push(j("p-z-", "Parede (−Z)", "0", "Y_fundo + Esp_fundo", "0 - (Ext_L - Esp_parede)/2", "Ext_C", "Interno_H", "Esp_parede", "Material_parede"));
-I.push(j("p-z+", "Parede (+Z)", "0", "Y_fundo + Esp_fundo", "(Ext_L - Esp_parede)/2", "Ext_C", "Interno_H", "Esp_parede", "Material_parede"));
-I.push(j("p-x-", "Parede (−X)", "0 - (Ext_C - Esp_parede)/2", "Y_fundo + Esp_fundo", "0", "Esp_parede", "Interno_H", "Interno_L", "Material_parede"));
-I.push(j("p-x+", "Parede (+X)", "(Ext_C - Esp_parede)/2", "Y_fundo + Esp_fundo", "0", "Esp_parede", "Interno_H", "Interno_L", "Material_parede"));
-I.push(j("tampa", "Tampa", "0", "Acima_do_piso - Esp_tampa", "0", "Ext_C", "Esp_tampa", "Ext_L", "Material_tampa", { visivel: "nao(Tampa_aberta)" }));
-var J = "Y_fundo + Esp_fundo";
-var K = "0 - Interno_C/2 + Folga_servico + Filtro_D/2";
-var L = "0 - Interno_C/2 + 2*Folga_servico + Filtro_D + Bomba_A/2";
-var M = "0 - Interno_C/2 + 3*Folga_servico + Filtro_D + Bomba_A + Hidro_A/2";
-I.push(k("filtro", "Filtro de areia " + "(catálogo)", "y", K, J, "0", "Filtro_D/2", "Filtro_H", "Equipamento azul", { visivel: "Tampa_aberta" }));
-I.push(j("bomba", "Motobomba de filtração", L, J, "0", "Bomba_A", "Bomba_C", "Bomba_B", "Equipamento preto", { visivel: "Tampa_aberta" }));
-I.push(k("valvula", "Válvula seletora do filtro", "y", K, J + " + Filtro_H - 0.12", "0", "0.045", "0.12", "Equipamento preto", { visivel: "Tampa_aberta" }));
-I.push(k("filtro-base", "Base do filtro", "y", K, J, "0", "Filtro_D/2 + 0.01", "0.04", "Equipamento preto", { visivel: "Tampa_aberta" }));
-I.push(k("motor", "Motor da bomba de filtração", "y", L + " + Bomba_A*0.12", J + " + 0.01", "0", "Bomba_B/2 * 0.9", "Bomba_C - 0.01", "Equipamento azul", { visivel: "Tampa_aberta" }));
-I.push(k("pre-filtro", "Pré-filtro da bomba", "y", L + " - Bomba_A*0.3", J + " + 0.01", "0", "Bomba_B/2 * 0.8", "Bomba_C*0.8", "Equipamento preto", { visivel: "Tampa_aberta" }));
-I.push(j("tubo", "Tubo de recalque (barra)", "0 - Interno_C/2 + 1.5*Folga_servico + Filtro_D", J + " + Filtro_H - 0.09", "0 - Interno_L/2 + 0.05", "Folga_servico + Bomba_A*0.5", "0.05", "0.05", "Equipamento azul", { visivel: "Tampa_aberta" }));
-I.push(j("bomba-hidro", "Motobomba de hidromassagem", M, J, "0", "Hidro_A", "Hidro_C", "Hidro_B", "Equipamento preto", { visivel: "Tampa_aberta e Com_hidro" }));
+var J = [];
+J.push(j("fundo", "Laje de fundo", "0", "Y_fundo", "0", "Ext_C", "Esp_fundo", "Ext_L", "Material_parede"));
+J.push(j("p-z-", "Parede (−Z)", "0", "Y_fundo + Esp_fundo", "0 - (Ext_L - Esp_parede)/2", "Ext_C", "Interno_H", "Esp_parede", "Material_parede"));
+J.push(j("p-z+", "Parede (+Z)", "0", "Y_fundo + Esp_fundo", "(Ext_L - Esp_parede)/2", "Ext_C", "Interno_H", "Esp_parede", "Material_parede"));
+J.push(j("p-x-", "Parede (−X)", "0 - (Ext_C - Esp_parede)/2", "Y_fundo + Esp_fundo", "0", "Esp_parede", "Interno_H", "Interno_L", "Material_parede"));
+J.push(j("p-x+", "Parede (+X)", "(Ext_C - Esp_parede)/2", "Y_fundo + Esp_fundo", "0", "Esp_parede", "Interno_H", "Interno_L", "Material_parede"));
+J.push(j("tampa", "Tampa", "0", "Acima_do_piso - Esp_tampa", "0", "Ext_C", "Esp_tampa", "Ext_L", "Material_tampa", { visivel: "nao(Tampa_aberta)" }));
+var K = "Y_fundo + Esp_fundo";
+var L = "0 - Interno_C/2 + Folga_servico + Filtro_D/2";
+var M = "0 - Interno_C/2 + 2*Folga_servico + Filtro_D + Bomba_A/2";
+var N = "0 - Interno_C/2 + 3*Folga_servico + Filtro_D + Bomba_A + Hidro_A/2";
+J.push(k("filtro", "Filtro de areia " + "(catálogo)", "y", L, K, "0", "Filtro_D/2", "Filtro_H", "Equipamento azul", { visivel: "Tampa_aberta" }));
+J.push(j("bomba", "Motobomba de filtração", M, K, "0", "Bomba_A", "Bomba_C", "Bomba_B", "Equipamento preto", { visivel: "Tampa_aberta" }));
+J.push(k("valvula", "Válvula seletora do filtro", "y", L, K + " + Filtro_H - 0.12", "0", "0.045", "0.12", "Equipamento preto", { visivel: "Tampa_aberta" }));
+J.push(k("filtro-base", "Base do filtro", "y", L, K, "0", "Filtro_D/2 + 0.01", "0.04", "Equipamento preto", { visivel: "Tampa_aberta" }));
+J.push(k("motor", "Motor da bomba de filtração", "y", M + " + Bomba_A*0.12", K + " + 0.01", "0", "Bomba_B/2 * 0.9", "Bomba_C - 0.01", "Equipamento azul", { visivel: "Tampa_aberta" }));
+J.push(k("pre-filtro", "Pré-filtro da bomba", "y", M + " - Bomba_A*0.3", K + " + 0.01", "0", "Bomba_B/2 * 0.8", "Bomba_C*0.8", "Equipamento preto", { visivel: "Tampa_aberta" }));
+J.push(j("tubo", "Tubo de recalque (barra)", "0 - Interno_C/2 + 1.5*Folga_servico + Filtro_D", K + " + Filtro_H - 0.09", "0 - Interno_L/2 + 0.05", "Folga_servico + Bomba_A*0.5", "0.05", "0.05", "Equipamento azul", { visivel: "Tampa_aberta" }));
+J.push(j("bomba-hidro", "Motobomba de hidromassagem", N, K, "0", "Hidro_A", "Hidro_C", "Hidro_B", "Equipamento preto", { visivel: "Tampa_aberta e Com_hidro" }));
 return {
 id: "ra-casa-maquinas-piscina", nome: "Casa de máquinas da piscina (enterrada/semienterrada)", categoria: "generico", hospedagem: "livre", previa: "modelador",
 descricao: "Abrigo de alvenaria/concreto com tampa, dimensionado pelo filtro e pelas bombas do catálogo Sodramar (REV007 de 04/08/2026): " +
 "interno = equipamentos em fila + folga de serviço. Só volume e arquitetura; tubulação e hidráulica são outra frente. Origem no centro, no piso; desce. " +
 "Folgas e espessuras são premissa RA (parâmetros). Orçamento: orçar à parte.",
-parametros: H,
-tipos: r.map(function (N) {
-return { id: N.id, nome: N.nome, valores: { Filtro: N.filtro, Vazao_filtro_m3h: N.vazao, Bomba_cv: N.cv, Conferir: N.conferir, Filtro_D: N.fD, Filtro_H: N.fH,
-Bomba_A: N.bA, Bomba_B: N.bB, Bomba_C: N.bC } };
+parametros: I,
+tipos: s.map(function (O) {
+return { id: O.id, nome: O.nome, valores: { Filtro: O.filtro, Vazao_filtro_m3h: O.vazao, Bomba_cv: O.cv, Conferir: O.conferir, Filtro_D: O.fD, Filtro_H: O.fH,
+Bomba_A: O.bA, Bomba_B: O.bB, Bomba_C: O.bC } };
 }),
-solidos: I,
+solidos: J,
 servicos: [
 l("escavacao", "Escavação da casa de máquinas", "m3", "Vol_escavacao"),
 l("alvenaria", "Alvenaria das paredes da casa de máquinas", "m2", "Area_alvenaria"),
@@ -229,8 +235,8 @@ l("bomba_hidro", "Motobomba de hidromassagem (catálogo)", "un", "se(Com_hidro; 
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Casa de máquinas da piscina (orçar à parte)" }
 };
 }
-var t = 20;
-var u = [
+var u = 20;
+var v = [
 { id: "zamia-8", nome: "Vidro 8 mm — folha até 800 mm, altura até 2,50 m (SeeGlass ONE, Zamia)", esp: 0.008, larg: 0.80, hMax8: 2.5, hMax10: 3.0, nMax: 0,
 conferir: "Altura máx. 2500 mm (8 mm) / 3000 mm (10 mm) e painel até 800 mm: Zamia. Seção dos perfis e passo de empilhamento: o site não traz — usado o da Acristalia (28 mm) como premissa." },
 { id: "zamia-10", nome: "Vidro 10 mm — folha até 800 mm, altura até 3,00 m (SeeGlass ONE, Zamia)", esp: 0.010, larg: 0.80, hMax8: 2.5, hMax10: 3.0, nMax: 0,
@@ -240,8 +246,8 @@ conferir: "Painel até 700 mm, altura até 3000 mm, 8 ou 10 mm, até 20 painéis
 { id: "acristalia-8", nome: "Vidro 8 mm — folha até 700 mm, altura até 2,00 m (Basic Pro, Acristalia)", esp: 0.008, larg: 0.70, hMax8: 2.0, hMax10: 2.0, nMax: 0,
 conferir: "Folha até 700 x 2000 mm, peso máx. 35 kg/folha, zona de armazenagem D = 28 x N + 17,5 mm (ficha p. 7). Seções dos trilhos: desenho p. 8 sem legenda — premissa RA." }
 ];
-function v(H, I, J) {
-var K = [
+function w(I, J, K) {
+var L = [
 h("Sistema", "texto", "tipo", "", c, "Sistema de envidraçamento de catálogo"),
 h("Conferir", "texto", "tipo", "", g, "O que o catálogo não traz ou é premissa — conferir"),
 h("Vao", "comprimento", "instancia", 3.00, b, "Largura do vão entre apoios (a pele de vidro fecha o vão inteiro)"),
@@ -256,12 +262,12 @@ h("Const_pilha", "comprimento", "tipo", 0.0175, b, "Constante da zona de armazen
 h("Embutido", "simnao", "tipo", true, b, "Trilho inferior embutido no piso (vão térreo livre)"),
 h("Trilho_inf_alt", "comprimento", "tipo", 0.035, b, "Altura do trilho inferior (Acristalia p. 8, leitura do desenho sem legenda: a conferir)"),
 h("Trilho_sup_alt", "comprimento", "tipo", 0.0505, b, "Altura do trilho superior (Acristalia p. 8, leitura do desenho: a conferir)"),
-h("Trilho_larg", "comprimento", "tipo", 0.05, b, o + "largura (profundidade) dos trilhos"),
-h("Junta", "comprimento", "tipo", 0.005, b, o + "junta/escova entre folhas fechadas"),
-h("Folga_inf", "comprimento", "tipo", 0.012, b, o + "folga entre o fundo do vidro e o trilho"),
-h("Encaixe_sup", "comprimento", "tipo", 0.02, b, o + "quanto o vidro entra no trilho superior"),
-h("Perfil_folha_alt", "comprimento", "tipo", 0.03, b, o + "altura dos perfis de topo e de base da folha"),
-h("Folga_lateral", "comprimento", "tipo", 0.02, b, o + "folga entre o apoio e a pilha de folhas recolhidas"),
+h("Trilho_larg", "comprimento", "tipo", 0.05, b, p + "largura (profundidade) dos trilhos"),
+h("Junta", "comprimento", "tipo", 0.005, b, p + "junta/escova entre folhas fechadas"),
+h("Folga_inf", "comprimento", "tipo", 0.012, b, p + "folga entre o fundo do vidro e o trilho"),
+h("Encaixe_sup", "comprimento", "tipo", 0.02, b, p + "quanto o vidro entra no trilho superior"),
+h("Perfil_folha_alt", "comprimento", "tipo", 0.03, b, p + "altura dos perfis de topo e de base da folha"),
+h("Folga_lateral", "comprimento", "tipo", 0.02, b, p + "folga entre o apoio e a pilha de folhas recolhidas"),
 h("Pilha_a_direita", "simnao", "instancia", true, b, "Lado do empilhamento: verdadeiro = +X (direita de quem olha de dentro), falso = −X"),
 h("Pilha_para_fora", "simnao", "instancia", true, b, "A pilha de folhas recolhidas fica do lado +Z (fora) ou −Z (dentro)"),
 h("Aberto", "simnao", "instancia", false, b, "Posição para o 3D: aberto (todas as folhas empilhadas)"),
@@ -273,7 +279,7 @@ i("N_folhas", "inteiro", "max(1; teto(Vao/Larg_max_folha - 0.0001))", b, "Nº de
 i("Folha_larg", "comprimento", "(Vao - (N_folhas - 1)*Junta)/N_folhas", b, "Largura de cada folha"),
 i("Folha_alt", "comprimento", "Altura - Trilho_sup_alt + Encaixe_sup - Folga_inf", b, "Altura do vidro"),
 i("Altura_ok", "simnao", "Altura <= se(Espessura_vidro >= 0.0095; Altura_max_10; Altura_max_8) + 0.0001", b, "A altura respeita o limite do sistema para a espessura do vidro"),
-i("Folhas_ok", "simnao", "N_folhas <= " + t + " e (N_folhas_max <= 0 ou N_folhas <= N_folhas_max)", b, "O nº de folhas respeita o limite do sistema"),
+i("Folhas_ok", "simnao", "N_folhas <= " + u + " e (N_folhas_max <= 0 ou N_folhas <= N_folhas_max)", b, "O nº de folhas respeita o limite do sistema"),
 i("Zona_pilha", "comprimento", "Passo_pilha*N_folhas + Const_pilha", b, "Comprimento ocupado pela pilha de folhas recolhidas (a vão livre = Vao − isto)"),
 i("Vao_livre_aberto", "comprimento", "Vao - Zona_pilha - Folga_lateral", b, "Vão livre com tudo aberto"),
 i("Sinal_lado", "inteiro", "se(Pilha_a_direita; 1; -1)", b, "+1 = pilha em +X"),
@@ -284,47 +290,47 @@ i("Area_vidro", "area", "N_folhas*Folha_larg*Folha_alt", e, "Área de vidro (m²
 i("Trilho_inf_m", "comprimento", "Vao", e, "Trilho inferior (m)"),
 i("Trilho_sup_m", "comprimento", "Vao", e, "Trilho superior (m)")
 ];
-if (J) K.push(h("Espessura_parede", "comprimento", "instancia", 0.15, "Hospedeiro", "Vem da parede onde a pele de vidro é colocada"));
-var L = [];
-var M = "se(Embutido; 0 - Trilho_inf_alt; 0)";
-L.push(j("tri", "Trilho inferior", "0", M, "0", "Vao", "Trilho_inf_alt", "Trilho_larg", "Cor_perfil"));
-L.push(j("trs", "Trilho superior", "0", "Altura - Trilho_sup_alt", "0", "Vao", "Trilho_sup_alt", "Trilho_larg", "Cor_perfil"));
-var N;
-for (N = 1; N <= t; N++) {
-var O = { visivel: "N_folhas >= " + N };
-var P = "((1 - Fracao)*Sinal_lado*(Vao/2 - (" + N + " - 1)*(Folha_larg + Junta)) + Fracao*Sinal_lado*(Vao/2 - Folga_lateral - (" + N + " - 1)*Passo_pilha))";
-var Q = P + " - Sinal_lado*(Folha_larg/2)*cos(Giro)";
-var R = "Sinal_fora*(Folha_larg/2)*sen(Giro)";
-var S = "Giro*Sinal_fora*Sinal_lado";
-L.push(j("f" + N, "Folha " + N + " (vidro)", Q, "Folga_inf + Perfil_folha_alt", R, "Folha_larg", "Folha_alt - 2*Perfil_folha_alt", "Espessura_vidro", "Material_vidro", { rot: S, visivel: O.visivel }));
-L.push(j("fb" + N, "Folha " + N + " — perfil de base", Q, "Folga_inf", R, "Folha_larg", "Perfil_folha_alt", "Espessura_vidro + 0.012", "Cor_perfil", { rot: S, visivel: O.visivel }));
-L.push(j("ft" + N, "Folha " + N + " — perfil de topo", Q, "Folga_inf + Folha_alt - Perfil_folha_alt", R, "Folha_larg", "Perfil_folha_alt", "Espessura_vidro + 0.012", "Cor_perfil", { rot: S, visivel: O.visivel }));
+if (K) L.push(h("Espessura_parede", "comprimento", "instancia", 0.15, "Hospedeiro", "Vem da parede onde a pele de vidro é colocada"));
+var M = [];
+var N = "se(Embutido; 0 - Trilho_inf_alt; 0)";
+M.push(j("tri", "Trilho inferior", "0", N, "0", "Vao", "Trilho_inf_alt", "Trilho_larg", "Cor_perfil"));
+M.push(j("trs", "Trilho superior", "0", "Altura - Trilho_sup_alt", "0", "Vao", "Trilho_sup_alt", "Trilho_larg", "Cor_perfil"));
+var O;
+for (O = 1; O <= u; O++) {
+var P = { visivel: "N_folhas >= " + O };
+var Q = "((1 - Fracao)*Sinal_lado*(Vao/2 - (" + O + " - 1)*(Folha_larg + Junta)) + Fracao*Sinal_lado*(Vao/2 - Folga_lateral - (" + O + " - 1)*Passo_pilha))";
+var R = Q + " - Sinal_lado*(Folha_larg/2)*cos(Giro)";
+var S = "Sinal_fora*(Folha_larg/2)*sen(Giro)";
+var T = "Giro*Sinal_fora*Sinal_lado";
+M.push(j("f" + O, "Folha " + O + " (vidro)", R, "Folga_inf + Perfil_folha_alt", S, "Folha_larg", "Folha_alt - 2*Perfil_folha_alt", "Espessura_vidro", "Material_vidro", { rot: T, visivel: P.visivel }));
+M.push(j("fb" + O, "Folha " + O + " — perfil de base", R, "Folga_inf", S, "Folha_larg", "Perfil_folha_alt", "Espessura_vidro + 0.012", "Cor_perfil", { rot: T, visivel: P.visivel }));
+M.push(j("ft" + O, "Folha " + O + " — perfil de topo", R, "Folga_inf + Folha_alt - Perfil_folha_alt", S, "Folha_larg", "Perfil_folha_alt", "Espessura_vidro + 0.012", "Cor_perfil", { rot: T, visivel: P.visivel }));
 }
-var T = [];
-for (N = 1; N <= t; N++) {
-var U = "((" + N + " - 1)*(Folha_larg + Junta - Passo_pilha) - Folga_lateral)";
-T.push({ id: "folha" + N, nome: "Folha " + N + " (vidro)", tipo: "recolher", geoEstado: true, grupo: "pele", solidos: ["f" + N, "fb" + N, "ft" + N],
-eixo: { x: "Sinal_lado*(Vao/2 - (" + N + " - 1)*(Folha_larg + Junta))", y: "0", z: "0" },
+var U = [];
+for (O = 1; O <= u; O++) {
+var V = "((" + O + " - 1)*(Folha_larg + Junta - Passo_pilha) - Folga_lateral)";
+U.push({ id: "folha" + O, nome: "Folha " + O + " (vidro)", tipo: "recolher", geoEstado: true, grupo: "pele", solidos: ["f" + O, "fb" + O, "ft" + O],
+eixo: { x: "Sinal_lado*(Vao/2 - (" + O + " - 1)*(Folha_larg + Junta))", y: "0", z: "0" },
 angulo: "90", sentido: "Sinal_fora*Sinal_lado",
-vetor: { x: "Sinal_lado*se(" + U + " >= 0; 1; -1)", y: "0", z: "0" }, curso: "max(abs(" + U + "); 0.000001)",
-janela: { ini: "(min(" + N + "; N_folhas) - 1)/N_folhas*0.4", fim: "(min(" + N + "; N_folhas) - 1)/N_folhas*0.4 + 0.6" } });
+vetor: { x: "Sinal_lado*se(" + V + " >= 0; 1; -1)", y: "0", z: "0" }, curso: "max(abs(" + V + "); 0.000001)",
+janela: { ini: "(min(" + O + "; N_folhas) - 1)/N_folhas*0.4", fim: "(min(" + O + "; N_folhas) - 1)/N_folhas*0.4 + 0.6" } });
 }
-L.push(j("sp-fechada", "Posição fechada (símbolo de planta)", "0", "0.002", "0", "Vao", "0.002", "0.004", "Cinza claro", { visivel: "Simbolo_planta e Fracao > 0.01" }));
-L.push(j("sp-pilha", "Onde a pilha recolhida fica (símbolo de planta)", "Sinal_lado*(Vao/2 - Folga_lateral - Zona_pilha/2 + Passo_pilha/2)", "0.002", "Sinal_fora*(Folha_larg/2)", "Zona_pilha", "0.002", "Folha_larg", "Cinza claro", { visivel: "Simbolo_planta e Fracao < 0.99" }));
-L.push({ id: "sp-seta", nome: "Seta do empilhamento (símbolo de planta)", forma: "extrusao", plano: "planta", x: "0", y: "0.004", z: "Sinal_fora*(Folha_larg + 0.25)",
+M.push(j("sp-fechada", "Posição fechada (símbolo de planta)", "0", "0.002", "0", "Vao", "0.002", "0.004", "Cinza claro", { visivel: "Simbolo_planta e Fracao > 0.01" }));
+M.push(j("sp-pilha", "Onde a pilha recolhida fica (símbolo de planta)", "Sinal_lado*(Vao/2 - Folga_lateral - Zona_pilha/2 + Passo_pilha/2)", "0.002", "Sinal_fora*(Folha_larg/2)", "Zona_pilha", "0.002", "Folha_larg", "Cinza claro", { visivel: "Simbolo_planta e Fracao < 0.99" }));
+M.push({ id: "sp-seta", nome: "Seta do empilhamento (símbolo de planta)", forma: "extrusao", plano: "planta", x: "0", y: "0.004", z: "Sinal_fora*(Folha_larg + 0.25)",
 altura: "0.002", contorno: [["Sinal_lado*(Vao/2 - 0.55)", "0 - 0.05"], ["Sinal_lado*(Vao/2 - 0.55)", "0.05"], ["Sinal_lado*(Vao/2 - 0.20)", "0"]], material: "Cinza escuro", visivel: "Simbolo_planta" });
 return {
-id: H, nome: I, categoria: "janela", hospedagem: J ? "parede" : "livre", previa: "modelador",
+id: I, nome: J, categoria: "janela", hospedagem: K ? "parede" : "livre", previa: "modelador",
 descricao: "Pele de vidro recolhível (folhas de vidro temperado de " + "8 ou 10 mm) que correm num trilho inferior embutido no piso e num trilho superior fixo na viga, e se recolhem EMPILHADAS de um lado (perpendiculares ao trilho), " +
-"abrindo o vão inteiro. Nº de folhas = vão / largura máxima de folha do sistema (catálogo). " + (J ? "HOSPEDADA: abre o vão na parede." : "LIVRE: entre dois pilares/apoios (sem vão de parede).") +
+"abrindo o vão inteiro. Nº de folhas = vão / largura máxima de folha do sistema (catálogo). " + (K ? "HOSPEDADA: abre o vão na parede." : "LIVRE: entre dois pilares/apoios (sem vão de parede).") +
 " Origem no meio do vão, no piso, no eixo do trilho. Seções de trilho e passo de empilhamento: ver 'Conferir' do tipo. Orçamento: orçar à parte (não é vidro em perfil U).",
-parametros: K,
-tipos: u.map(function (V) {
-return { id: V.id, nome: V.nome, valores: { Sistema: V.nome, Conferir: V.conferir, Espessura_vidro: V.esp, Larg_max_folha: V.larg, Altura_max_8: V.hMax8, Altura_max_10: V.hMax10, N_folhas_max: V.nMax } };
+parametros: L,
+tipos: v.map(function (W) {
+return { id: W.id, nome: W.nome, valores: { Sistema: W.nome, Conferir: W.conferir, Espessura_vidro: W.esp, Larg_max_folha: W.larg, Altura_max_8: W.hMax8, Altura_max_10: W.hMax10, N_folhas_max: W.nMax } };
 }),
-abertura: J ? { largura: "Vao", altura: "Altura", peitoril: "0" } : undefined,
-solidos: L,
-partesMoveis: T,
+abertura: K ? { largura: "Vao", altura: "Altura", peitoril: "0" } : undefined,
+solidos: M,
+partesMoveis: U,
 servicos: [
 l("vidro", "Vidro temperado das folhas", "m2", "Area_vidro"),
 l("trilho_inf", "Trilho inferior embutido", "m", "Trilho_inf_m"),
@@ -334,16 +340,16 @@ l("folhas", "Folhas (perfis, roldanas e ferragens do sistema)", "un", "N_folhas"
 quantitativo: { unidade: "m2", quantidade: "Area_vidro", codigo: "", fonte: "", descricao: "Pele de vidro recolhível (orçar à parte)" }
 };
 }
-var w = [
+var x = [
 { id: "tradicional-400-140", nome: "Tradicional 4,00 x 2,00 x 1,40", C: 4.00, L: 2.00, Pf: 1.40, folha: true },
 { id: "tradicional-400-100", nome: "Tradicional 4,00 x 2,00 x 1,00", C: 4.00, L: 2.00, Pf: 1.00 },
 { id: "tradicional-350-140", nome: "Tradicional 3,50 x 1,80 x 1,40", C: 3.50, L: 1.80, Pf: 1.40 },
 { id: "tradicional-350-100", nome: "Tradicional 3,50 x 1,80 x 1,00", C: 3.50, L: 1.80, Pf: 1.00 }
 ];
-var x = "Tabela: https://www.splashpiscinas.com/piscinas/tradicional (03/11/2026)";
-var y = "Volume é cálculo da RA pela forma: o fabricante não publica. Posição de skimmer, ralo, retornos e aspiração é premissa RA. Folga da cava 20 cm é da Fibralagos: pedir o manual da Splash. Sem hidroterapia no desenho.";
-function z() {
-var H = [
+var y = "Tabela: https://www.splashpiscinas.com/piscinas/tradicional (03/11/2026)";
+var z = "Volume é cálculo da RA pela forma: o fabricante não publica. Posição de skimmer, ralo, retornos e aspiração é premissa RA. Folga da cava 20 cm é da Fibralagos: pedir o manual da Splash. Sem hidroterapia no desenho.";
+function A() {
+var I = [
 h("Fabricante", "texto", "tipo", "Splash Piscinas", c, "Fabricante"), h("Modelo_catalogo", "texto", "tipo", "", c, "Modelo no catálogo"),
 h("Fonte", "texto", "tipo", "", c, "De onde vêm as medidas"), h("Conferir", "texto", "tipo", "", g, "O que o fabricante não traz ou é premissa do desenho"),
 h("Comprimento", "comprimento", "tipo", 4.00, b, "Comprimento externo com a borda de fibra (catálogo)"), h("Largura", "comprimento", "tipo", 2.00, b, "Largura externa com a borda de fibra (catálogo)"),
@@ -355,7 +361,7 @@ h("Assento_abaixo", "comprimento", "tipo", 0.56, b, "Assento do banco abaixo da 
 h("Espelhar", "simnao", "instancia", false, b, "Troca de lado a escada e os dispositivos"),
 h("Com_agua", "simnao", "instancia", true, b, "Desenhar a água"), h("Com_dispositivos", "simnao", "instancia", true, b, "Desenhar skimmer, ralo, retornos e aspiração"),
 h("Com_tubulacao", "simnao", "instancia", true, b, "Desenhar os tubos até a casa de máquinas mais perto (acompanham a piscina e a casa)"),
-h("Borda_atermica", "comprimento", "instancia", 0.30, d, o + "largura da borda atérmica além da fibra; é ela que define o recorte do deck"),
+h("Borda_atermica", "comprimento", "instancia", 0.30, d, p + "largura da borda atérmica além da fibra; é ela que define o recorte do deck"),
 h("Folga_cava", "comprimento", "instancia", 0.20, d, "Folga da cava por lado — Fibralagos, Manual de Instalação"), h("Lastro", "comprimento", "instancia", 0.10, d, "Base sob o casco — Fibralagos: 5 a 10 cm"),
 h("DN_succao", "comprimento", "tipo", 0.04, d, "Sucção: ~40 mm lidos do desenho da Dry Pump. Conferir no kit do fabricante"), h("DN_retorno", "comprimento", "tipo", 0.025, d, "Retorno: ~26 mm lidos do desenho da Dry Pump. Conferir no kit do fabricante"),
 i("Cava_C", "comprimento", "Comprimento + 2*Folga_cava", e, "Comprimento da cava"), i("Cava_L", "comprimento", "Largura + 2*Folga_cava", e, "Largura da cava"),
@@ -365,66 +371,68 @@ i("Area_atermica", "area", "(Comprimento + 2*Borda_atermica)*(Largura + 2*Borda_
 ];
 return { id: "ra-piscina-splash-tradicional", nome: "Piscina Splash Tradicional (com escada, banco e borda atérmica)", categoria: "generico", hospedagem: "livre", previa: "modelador", geometria: "piscinageo", geo: "piscina",
 descricao: "Arraste e gire no modelo: o deck e o terreno marcados como recortáveis abrem sozinhos e os tubos até a casa de máquinas acompanham. Origem no centro, no nível da borda. Casco e hidráulica: orçar à parte.",
-parametros: H, solidos: [],
-tipos: w.map(function (I) {
-return { id: I.id, nome: I.nome, valores: { Modelo_catalogo: I.nome, Comprimento: I.C, Largura: I.L, Profundidade: I.Pf,
-Fonte: I.folha ? "Folha 01/01 da Splash (Tradicional-4x1-40m.pdf); " + x : x,
-Conferir: (I.folha ? "" : "Só a tabela do site: forma proporcional à folha do modelo 4,00 x 1,40. ") + y } };
+agua: { tipo: "piscina", interior: "gerado", borda: "-0.01", normal: "0 - Linha_agua" },
+parametros: I.concat(m()), solidos: [],
+tipos: x.map(function (J) {
+return { id: J.id, nome: J.nome, valores: { Modelo_catalogo: J.nome, Comprimento: J.C, Largura: J.L, Profundidade: J.Pf,
+Fonte: J.folha ? "Folha 01/01 da Splash (Tradicional-4x1-40m.pdf); " + y : y,
+Conferir: (J.folha ? "" : "Só a tabela do site: forma proporcional à folha do modelo 4,00 x 1,40. ") + z } };
 }),
 servicos: [l("escavacao", "Escavação da cava da piscina", "m3", "Vol_escavacao"), l("lastro", "Lastro sob o casco da piscina", "m3", "Vol_lastro"), l("atermica", "Borda atérmica", "m2", "Area_atermica")],
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Piscina de fibra com hidráulica do fabricante (orçar à parte)" } };
 }
-function A() {
-var H = [
+function B() {
+var I = [
 h("Fabricante", "texto", "tipo", "Splash Piscinas / iGUi", c, "Fabricante"), h("Modelo_catalogo", "texto", "tipo", "Dry Pump", c, "Modelo"),
 h("Fonte", "texto", "tipo", "Imagem CASA DE MÁQUINAS - DRY PUMP (cotas 776/524 x 443/184, alturas 314/329/383); https://www.splashpiscinas.com/piscinas/tradicional (03/11/2026)", c, "De onde vêm as medidas"),
 h("Motobomba", "texto", "tipo", "1/2 CV autoescorvante", c, "Site do fabricante"), h("Filtragem", "texto", "tipo", "11,688 m³/h; área 0,29 m²; 6 micra", c, "Site do fabricante"),
 h("Registros", "texto", "tipo", "retorno, drenagem, hidroterapia", c, "Site do fabricante"),
 h("Conferir", "texto", "tipo", "Cor da tampa, interior que o desenho não mostra e altura de instalação em relação à água são premissa RA. Manual da Dry Pump não encontrado: pedir ao fabricante. Tensão e consumo não publicados.", g, "Premissas"),
-h("Com_base", "simnao", "instancia", true, d, o + "base de concreto sob o equipamento"), h("Base_C", "comprimento", "instancia", 0.86, d, o + "comprimento da base"),
-h("Base_L", "comprimento", "instancia", 0.50, d, o + "largura da base"), h("Base_esp", "comprimento", "instancia", 0.07, d, o + "espessura da base"),
-h("Base_acima", "comprimento", "instancia", 0.01, d, o + "quanto a base fica acima do deck")
+h("Com_base", "simnao", "instancia", true, d, p + "base de concreto sob o equipamento"), h("Base_C", "comprimento", "instancia", 0.86, d, p + "comprimento da base"),
+h("Base_L", "comprimento", "instancia", 0.50, d, p + "largura da base"), h("Base_esp", "comprimento", "instancia", 0.07, d, p + "espessura da base"),
+h("Base_acima", "comprimento", "instancia", 0.01, d, p + "quanto a base fica acima do deck")
 ];
 return { id: "ra-casa-maquinas-dry-pump", nome: "Casa de máquinas Dry Pump (tampa, bomba, motor, pré-filtro e registros)", categoria: "generico", hospedagem: "livre", previa: "modelador", geometria: "piscinageo", geo: "drypump",
 descricao: "Peça única: arraste e gire no modelo que a base, a bomba, o motor e os tubos vão junto. A abertura dos registros fica no lado -Z local. Origem no centro da tampa, no deck.",
-parametros: H, solidos: [], tipos: [{ id: "dry-pump", nome: "Dry Pump", valores: {} }],
+parametros: I, solidos: [], tipos: [{ id: "dry-pump", nome: "Dry Pump", valores: {} }],
 servicos: [l("equipamento", "Casa de máquinas Dry Pump (fornecimento do fabricante)", "un", "1")],
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Casa de máquinas Dry Pump (orçar à parte)" } };
 }
-var B = { "Fibra Splash azul": ["#3f9fd0", 0], "Agua da piscina RA": ["#1f9fce", 0.72], "Dispositivo branco": ["#f2f3f1", 0], "Dispositivo preto": ["#1c1e20", 0], "Borda atermica": ["#e9e6df", 0],
+var C = { "Fibra Splash azul": ["#3f9fd0", 0], "Agua da piscina RA": ["#1f9fce", 0.72], "Dispositivo branco": ["#f2f3f1", 0], "Dispositivo preto": ["#1c1e20", 0], "Borda atermica": ["#e9e6df", 0],
 "Tampa Dry Pump": ["#c7ccd0", 0], "Etiqueta Dry Pump": ["#2a2d31", 0], "Equipamento cinza escuro": ["#3a3e43", 0], "Equipamento preto RA": ["#17191c", 0], "Equipamento cinza claro": ["#a9afb5", 0],
 "PVC branco": ["#eef0ef", 0], "Concreto base": ["#b9b7b0", 0] };
-var C = {};
-function D(H, I, J, K) {
-var L = a.PiscinaGeo || (typeof require === "function" ? (function () { try { return require("./piscinageo.js"); } catch (V) { return null; } })() : null);
-if (!L) { K.ok = false; K.erros.push("o gerador da piscina (js/piscinageo.js) não carregou"); return K; }
-var M = K.valores || {}, N = H.geo + "|" + JSON.stringify(M), O = C[N];
-if (!O) { O = H.geo === "drypump" ? L.dryPump(M) : L.piscina(M); C[N] = O; }
-var P = Infinity, Q = -Infinity, R = Infinity, S = -Infinity, T = Infinity, U = -Infinity;
-K.solidos = O.grupos.map(function (V, W) {
-for (var X = 0; X + 2 < V.v.length; X += 3) { P = Math.min(P, V.v[X]); Q = Math.max(Q, V.v[X]); R = Math.min(R, V.v[X + 1]); S = Math.max(S, V.v[X + 1]); T = Math.min(T, V.v[X + 2]); U = Math.max(U, V.v[X + 2]); }
-var Y = B[V.material] || ["#999999", 0];
-var Z = V.material === "Agua da piscina RA" ? "Água da piscina" : V.material;
-return { id: "g" + (W + 1), nome: Z, forma: "malha", origemForma: "piscina", suave: true, x: 0, y: 0, z: 0, rot: 0, v: V.v, f: V.f, material: Z, cor: Y[0], transparencia: Y[1], volume: null };
+var D = {};
+function E(I, J, K, L) {
+var M = a.PiscinaGeo || (typeof require === "function" ? (function () { try { return require("./piscinageo.js"); } catch (W) { return null; } })() : null);
+if (!M) { L.ok = false; L.erros.push("o gerador da piscina (js/piscinageo.js) não carregou"); return L; }
+var N = L.valores || {}, O = I.geo + "|" + JSON.stringify(N), P = D[O];
+if (!P) { P = I.geo === "drypump" ? M.dryPump(N) : M.piscina(N); D[O] = P; }
+var Q = Infinity, R = -Infinity, S = Infinity, T = -Infinity, U = Infinity, V = -Infinity;
+L.solidos = P.grupos.map(function (W, X) {
+for (var Y = 0; Y + 2 < W.v.length; Y += 3) { Q = Math.min(Q, W.v[Y]); R = Math.max(R, W.v[Y]); S = Math.min(S, W.v[Y + 1]); T = Math.max(T, W.v[Y + 1]); U = Math.min(U, W.v[Y + 2]); V = Math.max(V, W.v[Y + 2]); }
+var Z = C[W.material] || ["#999999", 0];
+var _ = W.material === "Agua da piscina RA" ? "Água da piscina" : W.material;
+return { id: "g" + (X + 1), nome: _, forma: "malha", origemForma: "piscina", suave: true, x: 0, y: 0, z: 0, rot: 0, v: W.v, f: W.f, material: _, cor: Z[0], transparencia: Z[1], volume: null };
 });
-K.caixa = { x0: P, y0: R, z0: T, x1: Q, y1: S, z1: U };
-if (O.avisos && O.avisos.length) K.avisos = (K.avisos || []).concat(O.avisos);
-if (H.geo !== "drypump" && O.volumeAguaL != null) { K.volumeAguaL = O.volumeAguaL; }
-return K;
+L.caixa = { x0: Q, y0: S, z0: U, x1: R, y1: T, z1: V };
+if (P.avisos && P.avisos.length) L.avisos = (L.avisos || []).concat(P.avisos);
+if (I.geo !== "drypump" && P.volumeAguaL != null) { L.volumeAguaL = P.volumeAguaL; }
+if (P.interior) L.$interior = P.interior;
+return L;
 }
-function E() {
-var H = [q(), s(), z(), A(), v("ra-vidro-retratil", "Pele de vidro recolhível (em abertura de parede)", true),
-v("ra-vidro-retratil-livre", "Pele de vidro recolhível (livre entre pilares)", false)];
-H.forEach(function (I) { if (I.abertura === undefined) delete I.abertura; });
-return H;
+function F() {
+var I = [r(), t(), A(), B(), w("ra-vidro-retratil", "Pele de vidro recolhível (em abertura de parede)", true),
+w("ra-vidro-retratil-livre", "Pele de vidro recolhível (livre entre pilares)", false)];
+I.forEach(function (J) { if (J.abertura === undefined) delete J.abertura; });
+return I;
 }
-var F = null;
-var G = {
-MODELOS: p, CONJUNTOS: r, SISTEMAS: u, MAX_FOLHAS: t,
-lista: function () { if (!F) F = E(); return JSON.parse(JSON.stringify(F)); },
-completar: D,
-obter: function (H) { var I = this.lista(); for (var J = 0; J < I.length; J++) if (I[J].id === H) return I[J]; return null; }
+var G = null;
+var H = {
+MODELOS: q, CONJUNTOS: s, SISTEMAS: v, MAX_FOLHAS: u,
+lista: function () { if (!G) G = F(); return JSON.parse(JSON.stringify(G)); },
+completar: E,
+obter: function (I) { var J = this.lista(); for (var K = 0; K < J.length; K++) if (J[K].id === I) return J[K]; return null; }
 };
-a.FamiliasPiscina = G;
-if (typeof module !== "undefined" && module.exports) module.exports = G;
+a.FamiliasPiscina = H;
+if (typeof module !== "undefined" && module.exports) module.exports = H;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

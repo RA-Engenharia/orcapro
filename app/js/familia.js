@@ -1,4 +1,4 @@
-/*RA:b5549326a073c09471277a9dcf8825ca:61a206ad131d870d7f41986bf3553341*/
+/*RA:5c7fb0dbc79b19567ad6327ba7f5891f:d8860430c73d023cbbac645e0df82bad*/
 (function (a) {
 "use strict";
 var b = {
@@ -442,6 +442,7 @@ for (Z = 0; Z < (U.NIVEIS || 1); Z++) {
 var _ = U.gerar(O.gerador, V, { nivel: Z });
 if (!_.ok) { R.push(T + ": " + _.erros.join("; ")); return []; }
 Y.push(_.partes);
+if (Z === 0 && _.interior && S) S.$interior = _.interior;
 if (Z === 0 && _.caixaTracado && S && !P(O.rot, 0)) { var $ = _.caixaTracado; S[O.id] = { x0: W.x + $.x0, y0: W.y + $.y0, z0: W.z + $.z0, x1: W.x + $.x1, y1: W.y + $.y1, z1: W.z + $.z1 }; }
 }
 var aa = P(O.rot, 0) * Math.PI / 180, ba = Math.cos(aa), ca = Math.sin(aa);
@@ -502,60 +503,60 @@ O = s(O);
 var S = q(O, { semNumerico: true });
 if (!S.ok) return { ok: false, erros: S.erros };
 var T = G(O, P), U = Q || {}, V = {}, W = {}, X = [];
-var Y = {}; g(O.parametros).forEach(function (Ba) { Y[j(Ba.nome)] = Ba; });
-Object.keys(Y).forEach(function (Ba) {
-var Ca = Y[Ba], Da = Ca.valor;
-var Ea = J(T.valores, Ca.nome); if (Ea !== undefined) Da = Ea;
-if (Ca.escopo !== "instancia" && !Ca.formula && U.$tipo) { var Fa = J(U.$tipo, Ca.nome); if (Fa !== undefined) Da = Fa; }
-if (Ca.escopo === "instancia") { var Ga = J(U, Ca.nome); if (Ga !== undefined) Da = Ga; }
-V[Ba] = H(Ca, Da);
+var Y = {}; g(O.parametros).forEach(function (Ca) { Y[j(Ca.nome)] = Ca; });
+Object.keys(Y).forEach(function (Ca) {
+var Da = Y[Ca], Ea = Da.valor;
+var Fa = J(T.valores, Da.nome); if (Fa !== undefined) Ea = Fa;
+if (Da.escopo !== "instancia" && !Da.formula && U.$tipo) { var Ga = J(U.$tipo, Da.nome); if (Ga !== undefined) Ea = Ga; }
+if (Da.escopo === "instancia") { var Ha = J(U, Da.nome); if (Ha !== undefined) Ea = Ha; }
+V[Ca] = H(Da, Ea);
 });
-y(O).ordem.forEach(function (Ba) {
-var Ca = Y[Ba]; if (!Ca.formula) return;
-try { var Da = o(m(Ca.formula), V); if (!isFinite(Da)) throw new Error("resultado não finito"); V[Ba] = Ca.tipoDado === "simnao" ? !!Da : (Ca.tipoDado === "inteiro" ? Math.round(Da) : Da); }
-catch (Ea) { X.push("\"" + Ca.nome + "\": " + Ea.message); }
+y(O).ordem.forEach(function (Ca) {
+var Da = Y[Ca]; if (!Da.formula) return;
+try { var Ea = o(m(Da.formula), V); if (!isFinite(Ea)) throw new Error("resultado não finito"); V[Ca] = Da.tipoDado === "simnao" ? !!Ea : (Da.tipoDado === "inteiro" ? Math.round(Ea) : Ea); }
+catch (Fa) { X.push("\"" + Da.nome + "\": " + Fa.message); }
 });
-Object.keys(Y).forEach(function (Ba) { W[Y[Ba].nome] = V[Ba]; });
-function Z(Ba, Ca) {
-if (Ba == null || Ba === "") return Ca;
-if (typeof Ba === "number") return Ba;
-try { var Da = o(m(String(Ba)), V); return isFinite(Da) ? Da : Ca; } catch (Ea) { X.push(Ea.message + " (\"" + Ba + "\")"); return Ca; }
+Object.keys(Y).forEach(function (Ca) { W[Y[Ca].nome] = V[Ca]; });
+function Z(Ca, Da) {
+if (Ca == null || Ca === "") return Da;
+if (typeof Ca === "number") return Ca;
+try { var Ea = o(m(String(Ca)), V); return isFinite(Ea) ? Ea : Da; } catch (Fa) { X.push(Fa.message + " (\"" + Ca + "\")"); return Da; }
 }
-function _(Ba) {
-if (Ba == null || Ba === "") return "";
-var Ca = Y[j(Ba)]; return Ca ? String(V[j(Ba)]) : String(Ba);
+function _(Ca) {
+if (Ca == null || Ca === "") return "";
+var Da = Y[j(Ca)]; return Da ? String(V[j(Ca)]) : String(Ca);
 }
 var $ = [], aa = {};
-g(O.solidos).forEach(function (Ba) {
-if (!Z(Ba.visivel, 1)) return;
-var Ca = { id: Ba.id, nome: Ba.nome || "", forma: Ba.forma, x: Z(Ba.x, 0), y: Z(Ba.y, 0), z: Z(Ba.z, 0), rot: Z(Ba.rot, 0), material: _(Ba.material), cor: Ba.cor || "" };
-if (Ba.forma === "caixa") { Ca.dx = Z(Ba.dx, 0.1); Ca.dy = Z(Ba.dy, 0.1); Ca.dz = Z(Ba.dz, 0.1); }
-else if (Ba.forma === "cilindro") { Ca.raio = Z(Ba.raio, 0.05); Ca.altura = Z(Ba.altura, 1); Ca.eixo = Ba.eixo === "x" || Ba.eixo === "z" ? Ba.eixo : "y"; }
-else if (Ba.forma === "revolucao") { var Da = C(Ba, Z, X); if (!Da) return; Da.id = Ba.id; Da.nome = Ba.nome || ""; Da.material = _(Ba.material); Da.cor = Ba.cor || ""; $.push(Da); return; }
-else if (Ba.forma === "gerada") { E(Ba, Z, _, X, aa).forEach(function (Ea) { $.push(Ea); }); return; }
-else { Ca.altura = Z(Ba.altura, 0.1); Ca.contorno = g(Ba.contorno).map(function (Ea) { return [Z(Ea[0], 0), Z(Ea[1], 0)]; }); Ca.plano = Ba.plano === "frente" ? "frente" : "planta"; }
-if (Ba.naParede) Ca.naParede = true;
-["dx", "dy", "dz", "raio", "altura"].forEach(function (Ea) { if (Ca[Ea] != null && Ca[Ea] <= 0) X.push("sólido \"" + (Ba.nome || Ba.id) + "\": " + Ea + " ficou ≤ 0 (" + Ca[Ea] + ")"); });
-$.push(Ca);
+g(O.solidos).forEach(function (Ca) {
+if (!Z(Ca.visivel, 1)) return;
+var Da = { id: Ca.id, nome: Ca.nome || "", forma: Ca.forma, x: Z(Ca.x, 0), y: Z(Ca.y, 0), z: Z(Ca.z, 0), rot: Z(Ca.rot, 0), material: _(Ca.material), cor: Ca.cor || "" };
+if (Ca.forma === "caixa") { Da.dx = Z(Ca.dx, 0.1); Da.dy = Z(Ca.dy, 0.1); Da.dz = Z(Ca.dz, 0.1); }
+else if (Ca.forma === "cilindro") { Da.raio = Z(Ca.raio, 0.05); Da.altura = Z(Ca.altura, 1); Da.eixo = Ca.eixo === "x" || Ca.eixo === "z" ? Ca.eixo : "y"; }
+else if (Ca.forma === "revolucao") { var Ea = C(Ca, Z, X); if (!Ea) return; Ea.id = Ca.id; Ea.nome = Ca.nome || ""; Ea.material = _(Ca.material); Ea.cor = Ca.cor || ""; $.push(Ea); return; }
+else if (Ca.forma === "gerada") { E(Ca, Z, _, X, aa).forEach(function (Fa) { $.push(Fa); }); return; }
+else { Da.altura = Z(Ca.altura, 0.1); Da.contorno = g(Ca.contorno).map(function (Fa) { return [Z(Fa[0], 0), Z(Fa[1], 0)]; }); Da.plano = Ca.plano === "frente" ? "frente" : "planta"; }
+if (Ca.naParede) Da.naParede = true;
+["dx", "dy", "dz", "raio", "altura"].forEach(function (Fa) { if (Da[Fa] != null && Da[Fa] <= 0) X.push("sólido \"" + (Ca.nome || Ca.id) + "\": " + Fa + " ficou ≤ 0 (" + Da[Fa] + ")"); });
+$.push(Da);
 });
-var ba = g(O.conectores).filter(function (Ba) { return Ba && Ba.sistema && (Ba.visivel == null || Z(Ba.visivel, 1)); }).map(function (Ba, Ca) {
-var Da = { id: f(Ba.id) || ("c" + (Ca + 1)), nome: f(Ba.nome), sistema: f(Ba.sistema), dn: Z(Ba.dn, 0), x: Z(Ba.x, 0), y: Z(Ba.y, 0), z: Z(Ba.z, 0) };
-if (Ba.papel) Da.papel = f(Ba.papel);
-if (Ba.dir && typeof Ba.dir === "object") Da.dir = { x: Number(Ba.dir.x) || 0, y: Number(Ba.dir.y) || 0, z: Number(Ba.dir.z) || 0 };
-if (Ba.dirf && typeof Ba.dirf === "object") Da.dir = { x: Z(Ba.dirf.x, 0), y: Z(Ba.dirf.y, 0), z: Z(Ba.dirf.z, 0) };
-if (Ba.porta) Da.porta = f(Ba.porta);
-if (Ba.opcional === true) Da.opcional = true;
-if (Ba.bidirecional === true || Ba.bidirecional === false) Da.bidirecional = Ba.bidirecional;
-if (Ba.aConferir) Da.aConferir = f(Ba.aConferir);
-if (Ba.rosca) { var Ea = String(Ba.rosca).charAt(0) === "@" ? _(String(Ba.rosca).slice(1)) : f(Ba.rosca); if (Ea) { Da.rosca = Ea; if (Ba.roscaFemea === true) Da.roscaFemea = true; } }
-if (Ba.solda) { var Fa = String(Ba.solda).charAt(0) === "@" ? _(String(Ba.solda).slice(1)) : f(Ba.solda); if (Fa) Da.solda = Fa; }
-if (Ba.cabe != null) Da.cabe = Z(Ba.cabe, 1) > 0.5 ? 1 : 0;
-if (Ba.origemPos) Da.origemPos = f(Ba.origemPos);
-if (Ba.foraDoCorpo) Da.foraDoCorpo = f(Ba.foraDoCorpo);
-return Da;
+var ba = g(O.conectores).filter(function (Ca) { return Ca && Ca.sistema && (Ca.visivel == null || Z(Ca.visivel, 1)); }).map(function (Ca, Da) {
+var Ea = { id: f(Ca.id) || ("c" + (Da + 1)), nome: f(Ca.nome), sistema: f(Ca.sistema), dn: Z(Ca.dn, 0), x: Z(Ca.x, 0), y: Z(Ca.y, 0), z: Z(Ca.z, 0) };
+if (Ca.papel) Ea.papel = f(Ca.papel);
+if (Ca.dir && typeof Ca.dir === "object") Ea.dir = { x: Number(Ca.dir.x) || 0, y: Number(Ca.dir.y) || 0, z: Number(Ca.dir.z) || 0 };
+if (Ca.dirf && typeof Ca.dirf === "object") Ea.dir = { x: Z(Ca.dirf.x, 0), y: Z(Ca.dirf.y, 0), z: Z(Ca.dirf.z, 0) };
+if (Ca.porta) Ea.porta = f(Ca.porta);
+if (Ca.opcional === true) Ea.opcional = true;
+if (Ca.bidirecional === true || Ca.bidirecional === false) Ea.bidirecional = Ca.bidirecional;
+if (Ca.aConferir) Ea.aConferir = f(Ca.aConferir);
+if (Ca.rosca) { var Fa = String(Ca.rosca).charAt(0) === "@" ? _(String(Ca.rosca).slice(1)) : f(Ca.rosca); if (Fa) { Ea.rosca = Fa; if (Ca.roscaFemea === true) Ea.roscaFemea = true; } }
+if (Ca.solda) { var Ga = String(Ca.solda).charAt(0) === "@" ? _(String(Ca.solda).slice(1)) : f(Ca.solda); if (Ga) Ea.solda = Ga; }
+if (Ca.cabe != null) Ea.cabe = Z(Ca.cabe, 1) > 0.5 ? 1 : 0;
+if (Ca.origemPos) Ea.origemPos = f(Ca.origemPos);
+if (Ca.foraDoCorpo) Ea.foraDoCorpo = f(Ca.foraDoCorpo);
+return Ea;
 });
-var ca = ba.every(function (Ba) { return Ba.cabe !== 0; });
-ba.forEach(function (Ba) { if (Ba.cabe != null) Ba.pecaCabe = ca ? 1 : 0; });
+var ca = ba.every(function (Ca) { return Ca.cabe !== 0; });
+ba.forEach(function (Ca) { if (Ca.cabe != null) Ca.pecaCabe = ca ? 1 : 0; });
 var da = null;
 if (O.hospedagem === "parede" && O.abertura) {
 da = { largura: Z(O.abertura.largura, 0.8), altura: Z(O.abertura.altura, 2.1), peitoril: Z(O.abertura.peitoril, 0) };
@@ -569,27 +570,28 @@ fonte: f(T.fonte).trim() || f(fa.fonte), descricao: f(fa.descricao) || O.nome };
 if (fa.porServicos === true) ia.porServicos = true;
 if (g(fa.equivale).length) ia.equivale = fa.equivale.slice();
 if (fa.ambientacao === true) ia.ambientacao = true;
-var ja = g(O.servicos).filter(function (Ba) { return !Ba.falta || Z(Ba.quantidade, 0) > 0; }).map(function (Ba) {
-var Ca = T.codigos ? f(J(T.codigos, Ba.id)).trim() : "", Da = f(Ba.codigo).trim();
-var Ea = { id: Ba.id, descricao: f(Ba.descricao) || Ba.id, unidade: Ba.unidade, quantidade: Z(Ba.quantidade, 0), codigo: Ca || Da, codigoOrigem: Ca ? "tipo" : (Da ? "familia" : "") };
-if (g(Ba.equivale).length) Ea.equivale = Ba.equivale.slice();
-if (Ba.falta) Ea.falta = f(Ba.falta);
-if (Ba.alternativa === true) Ea.alternativa = true;
-return Ea;
+var ja = g(O.servicos).filter(function (Ca) { return !Ca.falta || Z(Ca.quantidade, 0) > 0; }).map(function (Ca) {
+var Da = T.codigos ? f(J(T.codigos, Ca.id)).trim() : "", Ea = f(Ca.codigo).trim();
+var Fa = { id: Ca.id, descricao: f(Ca.descricao) || Ca.id, unidade: Ca.unidade, quantidade: Z(Ca.quantidade, 0), codigo: Da || Ea, codigoOrigem: Da ? "tipo" : (Ea ? "familia" : "") };
+if (g(Ca.equivale).length) Fa.equivale = Ca.equivale.slice();
+if (Ca.falta) Fa.falta = f(Ca.falta);
+if (Ca.alternativa === true) Fa.alternativa = true;
+return Fa;
 });
 var ka = [], la = [], ma = h();
 if (g(O.partesMoveis).length && !O.geometria) {
 var na = X.length;
 ka = w(O, Z, $, K($), X);
 la = X.slice(na);
-ka.forEach(function (Ba) { $.forEach(function (Ca) { if (Ba.solidos.indexOf(String(Ca.id)) >= 0) Ca.parte = Ba.id; }); });
+ka.forEach(function (Ca) { $.forEach(function (Da) { if (Ca.solidos.indexOf(String(Da.id)) >= 0) Da.parte = Ca.id; }); });
 }
 var oa = { ok: !X.length, erros: X, tipo: { id: T.id, nome: T.nome }, valores: W, solidos: $, abertura: da, quantitativo: ia, semQuantitativo: !!O.semQuantitativo, servicos: ja, caixa: K($), conectores: ba,
 partesMoveis: ka, errosPartes: la };
-if ($.some(function (Ba) { return Ba.naParede; })) { var pa = $.filter(function (Ba) { return !Ba.naParede; }); if (pa.length) oa.caixaObstaculo = K(pa); }
+if ($.some(function (Ca) { return Ca.naParede; })) { var pa = $.filter(function (Ca) { return !Ca.naParede; }); if (pa.length) oa.caixaObstaculo = K(pa); }
+if (aa.$interior) { oa.$interior = aa.$interior; delete aa.$interior; }
 if (Object.keys(aa).length) {
-var qa = $.filter(function (Ba) { return !Ba.naParede && !aa[String(Ba.id).split(":")[0]]; }), ra = qa.length ? K(qa) : null;
-Object.keys(aa).forEach(function (Ba) { var Ca = aa[Ba]; ra = ra ? { x0: Math.min(ra.x0, Ca.x0), y0: Math.min(ra.y0, Ca.y0), z0: Math.min(ra.z0, Ca.z0), x1: Math.max(ra.x1, Ca.x1), y1: Math.max(ra.y1, Ca.y1), z1: Math.max(ra.z1, Ca.z1) } : Ca; });
+var qa = $.filter(function (Ca) { return !Ca.naParede && !aa[String(Ca.id).split(":")[0]]; }), ra = qa.length ? K(qa) : null;
+Object.keys(aa).forEach(function (Ca) { var Da = aa[Ca]; ra = ra ? { x0: Math.min(ra.x0, Da.x0), y0: Math.min(ra.y0, Da.y0), z0: Math.min(ra.z0, Da.z0), x1: Math.max(ra.x1, Da.x1), y1: Math.max(ra.y1, Da.y1), z1: Math.max(ra.z1, Da.z1) } : Da; });
 oa.caixaObstaculo = ra;
 }
 if (ma && (ka.length || g(O.partesMoveis).length)) oa.estadoPartes = { fracao: ma.fracaoDe(W, U) };
@@ -598,33 +600,38 @@ if (O.mep && typeof O.mep === "object" && O.mep.peca) oa.mep = { peca: f(O.mep.p
 if (O.cortaPiso === true) oa.cortaPiso = true;
 if (typeof O.mob === "string" && O.mob && O.mob !== O.id) oa.famBase = O.mob;
 if (O.geometria === "malha") {
-var ua = a.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (Ba) { return null; } })() : null);
+var ua = a.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (Ca) { return null; } })() : null);
 if (ua) ua.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o leitor de família importada (js/familiamalha.js) não carregou"); }
 }
 if (O.geometria === "marcenaria") {
-var va = a.Marcenaria || (typeof require === "function" ? (function () { try { return require("./marcenaria.js"); } catch (Ba) { return null; } })() : null);
+var va = a.Marcenaria || (typeof require === "function" ? (function () { try { return require("./marcenaria.js"); } catch (Ca) { return null; } })() : null);
 if (va) va.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o motor de marcenaria (js/marcenaria.js) não carregou"); }
 }
 if (O.geometria === "mob") {
-var wa = a.FamiliasMob || (typeof require === "function" ? (function () { try { return require("./familiasmob.js"); } catch (Ba) { return null; } })() : null);
+var wa = a.FamiliasMob || (typeof require === "function" ? (function () { try { return require("./familiasmob.js"); } catch (Ca) { return null; } })() : null);
 if (wa) wa.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador de mobiliário (js/familiasmob.js) não carregou"); }
 }
 if (O.geometria === "andaime") {
-var xa = a.FamiliasAndaime || (typeof require === "function" ? (function () { try { return require("./familiasandaime.js"); } catch (Ba) { return null; } })() : null);
+var xa = a.FamiliasAndaime || (typeof require === "function" ? (function () { try { return require("./familiasandaime.js"); } catch (Ca) { return null; } })() : null);
 if (xa) xa.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador do andaime (js/familiasandaime.js) não carregou"); }
 }
 if (O.geometria === "piscinageo") {
-var ya = a.FamiliasPiscina || (typeof require === "function" ? (function () { try { return require("./familiaspiscina.js"); } catch (Ba) { return null; } })() : null);
+var ya = a.FamiliasPiscina || (typeof require === "function" ? (function () { try { return require("./familiaspiscina.js"); } catch (Ca) { return null; } })() : null);
 if (ya && ya.completar) ya.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador da piscina (js/familiaspiscina.js) não carregou"); }
 }
 if (O.geometria === "marmoraria") {
-var za = a.Marmoraria || (typeof require === "function" ? (function () { try { return require("./marmoraria.js"); } catch (Ba) { return null; } })() : null);
+var za = a.Marmoraria || (typeof require === "function" ? (function () { try { return require("./marmoraria.js"); } catch (Ca) { return null; } })() : null);
 if (za) za.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o motor de marmoraria (js/marmoraria.js) não carregou"); }
 }
+if (O.agua || O.padrao) {
+var Aa = a.BimAgua || (typeof require === "function" ? (function () { try { return require("./bimagua.js"); } catch (Ca) { return null; } })() : null);
+if (Aa) Aa.completar(O, oa, Z, U);
+}
+delete oa.$interior;
 if (O.faceParede != null && O.faceParede !== "") {
 oa.faceParede = Z(O.faceParede, 0);
-var Aa = oa.caixaObstaculo || oa.caixa;
-if (Aa && isFinite(Aa.z0) && Aa.z0 < oa.faceParede) { oa.caixaObstaculo = { x0: Aa.x0, y0: Aa.y0, z0: oa.faceParede, x1: Aa.x1, y1: Aa.y1, z1: Aa.z1 }; }
+var Ba = oa.caixaObstaculo || oa.caixa;
+if (Ba && isFinite(Ba.z0) && Ba.z0 < oa.faceParede) { oa.caixaObstaculo = { x0: Ba.x0, y0: Ba.y0, z0: oa.faceParede, x1: Ba.x1, y1: Ba.y1, z1: Ba.z1 }; }
 }
 return oa;
 }

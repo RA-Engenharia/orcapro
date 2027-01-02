@@ -1,4 +1,4 @@
-/*RA:b65bde51043795d84b4fdbe3fdc5dfbd:89d4636763adae63c6f8de586f93eb6d*/
+/*RA:d9eb64f03079de892c87f37639b9a150:fd4f271975d065b62adf6be541ea97d3*/
 (function (a) {
 "use strict";
 var b = "RA-Familia-Fonte", c = 1;
@@ -63,7 +63,7 @@ e0: 0, e1: m(P.dy * 1000) };
 var V = 0, W = Infinity, X = -Infinity;
 for (var Y = 0; Y + 2 < P.v.length; Y += 3) { V = Math.max(V, Math.sqrt(P.v[Y] * P.v[Y] + P.v[Y + 2] * P.v[Y + 2])); W = Math.min(W, P.v[Y + 1]); X = Math.max(X, P.v[Y + 1]); }
 U = { tipo: "cilindro", base: v(P.x, P.y + W, P.z), eixo: [0, 0, 1], raio: m(V * 1000), comp: m((X - W) * 1000) };
-} else if (P.forma === "malha" && (P.origemForma === "gerada" || P.origemForma === "piscina")) {
+} else if (P.forma === "malha" && (P.origemForma === "gerada" || P.origemForma === "piscina" || P.origemForma === "agua")) {
 var Z = [Infinity, Infinity, Infinity], _ = [-Infinity, -Infinity, -Infinity];
 for (var $ = 0; $ + 2 < P.v.length; $ += 3) for (var aa = 0; aa < 3; aa++) { Z[aa] = Math.min(Z[aa], P.v[$ + aa]); _[aa] = Math.max(_[aa], P.v[$ + aa]); }
 if (_[1] - Z[1] < 0.001) Z[1] = _[1] - 0.001;

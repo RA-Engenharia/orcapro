@@ -1,9 +1,10 @@
-/*RA:7959f985e8662afbe0223d5fda4a0595:dfec64f0f1c9645faf87788fe5c6f506*/
+/*RA:feb6af4992fbcbb8dc4dd5b5759aac04:33483a87a13137f26c67cf3657ab55b3*/
 import * as CORE from '../bim/vendor/jsm/pathtracer/three/three.core.js';
 import * as GPU from '../bim/vendor/jsm/pathtracer/three/three.webgpu.js';
 import {
 Fn, Loop, uv, uniform, float, vec2, vec3, vec4, attribute, positionLocal, normalLocal, normalWorld, sin, cos, mix, smoothstep, clamp,
-step, max, min, normalize, length, exp, pow, interleavedGradientNoise, screenCoordinate, transformNormalToView, instanceIndex, hash, select, pass
+step, max, min, normalize, length, exp, pow, interleavedGradientNoise, screenCoordinate, transformNormalToView, instanceIndex, hash, select, pass,
+viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, positionWorld, positionView, screenUV, screenSize, sqrt, refract
 } from '../bim/vendor/jsm/pathtracer/three/three.tsl.js';
 const a = Object.assign({}, CORE, GPU);
 export const PADRAO = {
@@ -112,7 +113,7 @@ constructor(d) {
 this.vivo = d; this.cfg = normalizar({}, PADRAO);
 this.uT = uniform(0); this.uQuadro = uniform(0);
 this.uVentoPano = uniform(new a.Vector2(0, 0));
-this.uAguaAmp = uniform(0); this.uAguaDir = uniform(new a.Vector2(0.8, 0.6));
+this.uAguaAmp = uniform(0); this.uAguaAnda = uniform(0); this.uCaustica = uniform(0.7); this.uAguaDir = uniform(new a.Vector2(0.8, 0.6));
 this.uRaiosForca = uniform(0); this.uSolUV = uniform(new a.Vector2(0.5, 0.5)); this.uSolFade = uniform(0); this.uSolCor = uniform(new a.Vector3(1, 0.95, 0.85));
 this.uBrilhoFogo = uniform(0); this.uFumaca = uniform(0); this._fogos = []; this._nFogo = 0;
 this.cenaFogo = new a.Scene(); this._passFogo = null; this._rc = null; this._nq = 0;
@@ -135,7 +136,7 @@ return e;
 _sync() {
 const d = this.cfg, e = vetorVento(d.vento);
 this.uVentoPano.value.set(e[0], e[1]);
-this.uAguaAmp.value = d.agua.on ? d.agua.forca * ESCALA_AGUA : 0;
+this.uAguaAmp.value = d.agua.on ? d.agua.forca * ESCALA_AGUA : 0; this.uAguaAnda.value = d.agua.on ? 1 : 0;
 const f = (d.vento.dir * Math.PI) / 180; this.uAguaDir.value.set(Math.sin(f), Math.cos(f));
 this.uRaiosForca.value = d.raios.on ? d.raios.forca : 0;
 this.cenaFogo.visible = d.fogo.on && d.fogo.forca > 0;
@@ -143,6 +144,7 @@ this.cenaFogo.visible = d.fogo.on && d.fogo.forca > 0;
 quadro(d) {
 this.uT.value += d; this.uQuadro.value = (this.uQuadro.value + 1) % 4096;
 const e = this.vivo, f = e.entorno;
+this.uCaustica.value = e.sol && e.sol.userData && e.sol.userData.base > 2000 ? 0.7 : 0;
 if (this._fogos.length) this._visibilidade(d);
 if (this._fogos.length) {
 const g = e.k || 0, h = (e._ultMedida && e._ultMedida.Lmedia) || 3000, i = this.cfg.fogo.on ? this.cfg.fogo.forca : 0;
@@ -189,16 +191,46 @@ prepararAgua(d) {
 const e = this.uT, f = this.uAguaAmp, g = this.uAguaDir;
 const h = positionLocal;
 let i = float(0), j = float(0);
-ONDAS.forEach((m) => {
-const n = (2 * Math.PI) / m.lambda, o = Math.sqrt(9.81 * n) * 0.55, p = (m.dev * Math.PI) / 180, q = Math.cos(p), r = Math.sin(p);
-const s = g.x.mul(q).add(g.y.mul(r)), t = g.y.mul(q).sub(g.x.mul(r));
-const u = float(m.a * n).mul(cos(h.x.mul(s).add(h.z.mul(t)).mul(n).sub(e.mul(o))));
-i = i.add(u.mul(s)); j = j.add(u.mul(t));
+ONDAS.forEach((q) => {
+const r = (2 * Math.PI) / q.lambda, s = Math.sqrt(9.81 * r) * 0.55, t = (q.dev * Math.PI) / 180, u = Math.cos(t), v = Math.sin(t);
+const w = g.x.mul(u).add(g.y.mul(v)), x = g.y.mul(u).sub(g.x.mul(v));
+const y = float(q.a * r).mul(cos(h.x.mul(w).add(h.z.mul(x)).mul(r).sub(e.mul(s))));
+i = i.add(y.mul(w)); j = j.add(y.mul(x));
 });
-const k = step(0.7, normalWorld.y);
-const l = normalize(normalWorld.add(vec3(i.mul(f).negate().mul(k), 0, j.mul(f).negate().mul(k))));
-d.normalNode = transformNormalToView(l);
+i = i.mul(f); j = j.mul(f);
+const k = globalThis.BimAgua && globalThis.BimAgua.ondas ? globalThis.BimAgua : null, l = k ? k.ondas() : [], m = e.mul(this.uAguaAnda);
+const n = (q, r) => { let s = float(0), t = float(0); l.forEach((u) => { const v = cos(q.mul(u.dx).add(r.mul(u.dz)).mul(u.k).sub(m.mul(u.w)).add(u.fase)).mul(u.s); s = s.add(v.mul(u.dx)); t = t.add(v.mul(u.dz)); }); return vec2(s, t); };
+if (k) { const q = n(h.x, h.z); i = i.add(q.x); j = j.add(q.y); }
+const o = step(0.7, normalWorld.y);
+const p = normalize(normalWorld.add(vec3(i.negate().mul(o), 0, j.negate().mul(o))));
+d.normalNode = transformNormalToView(p);
+if (k && d.transmission > 0 && d.attenuationDistance < Infinity) this._fundoDaAgua(d, k, l, m, n, o, p);
 d.userData.ondaAgua = true; this.aguas.push(d);
+}
+_fundoDaAgua(d, e, f, g, h, i, j) {
+const k = viewportDepthTexture(), l = (C) => perspectiveDepthToViewZ(k.sample(C).r, cameraNear, cameraFar), m = l(screenUV);
+const n = positionWorld.sub(cameraPosition), o = m.div(min(positionView.z, -0.001)).max(1);
+const p = clamp(positionWorld.y.sub(cameraPosition.y.add(n.y.mul(o))), 0, 12).toVar();
+const q = normalize(n), r = float(1).sub(q.y.mul(q.y)).mul(1 / (1.333 * 1.333)), s = sqrt(max(float(1).sub(r), 0.05));
+const t = p.div(s), u = refract(q, j, 1 / 1.333);
+const v = (C) => { const D = positionWorld.add(u.mul(t.mul(C))), E = cameraViewMatrix.mul(vec4(D, 1)), F = cameraProjectionMatrix.mul(E);
+const G = vec2(F.x.div(F.w).mul(0.5).add(0.5), float(0.5).sub(F.y.div(F.w).mul(0.5)));
+const H = (I, J) => cameraPosition.y.add(D.y.sub(cameraPosition.y).mul(l(G.add(vec2(I, J).div(screenSize))).div(min(E.z, -0.001)))).lessThan(positionWorld.y.sub(0.004));
+return H(4, 0).and(H(-4, 0)).and(H(0, 4)).and(H(0, -4)); };
+let w = float(0.001); [0.06, 0.12, 0.2, 0.3, 0.45, 0.65, 0.85, 1].forEach((C) => { w = select(v(C), float(C), w); });
+d.thicknessNode = mix(float(0.001), t.mul(w).add(0.001), i);
+const x = positionWorld.xz.add(q.xz.mul(1 / 1.333).mul(t)), y = clamp(p, 0, 1.6).mul(e.CAUSTICA.desvio * e.CAUSTICA.ganho);
+const z = Fn(() => {
+const C = vec2(x).toVar();
+for (let H = 0; H < 3; H++) C.assign(x.add(h(C.x, C.y).mul(y)));
+let D = float(0), E = float(0), F = float(0);
+f.forEach((H) => { const I = sin(C.x.mul(H.dx).add(C.y.mul(H.dz)).mul(H.k).sub(g.mul(H.w)).add(H.fase)).mul(-H.s * H.k); D = D.add(I.mul(H.dx * H.dx)); E = E.add(I.mul(H.dz * H.dz)); F = F.add(I.mul(H.dx * H.dz)); });
+const G = float(1).sub(y.mul(D)).mul(float(1).sub(y.mul(E))).sub(y.mul(y).mul(F).mul(F));
+return float(1).div(sqrt(G.mul(G).add(e.CAUSTICA.nitidez * e.CAUSTICA.nitidez)));
+})();
+const A = d.attenuationColor, B = vec3(-Math.log(Math.max(A.r, 1e-4)), -Math.log(Math.max(A.g, 1e-4)), -Math.log(Math.max(A.b, 1e-4))).div(d.attenuationDistance);
+d.colorNode = vec3(d.color.r, d.color.g, d.color.b).mul(exp(B.mul(mix(min(p, 0.4), p.add(t), i)).negate())).mul(mix(float(1), z, this.uCaustica.mul(i)));
+d.attenuationDistance = Infinity;
 }
 prepararCortina(d, e) {
 const f = d.geometry, g = f.getAttribute('position'); if (!g) return false;

@@ -12905,7 +12905,9 @@ if (Sz.id != null) Uz.userData.famSolido = Sz.id;
 if (Sz.marca) { Uz.userData.semIfc = true; Uz.userData.decal = true; Uz.castShadow = false; }
 if (BimCorViva.ehFolhagem(Sz.material)) Uz.userData.folhagem = true;
 if (Sz.parte) Uz.userData.parte = Sz.parte;
-if (/^água da piscina$/i.test(String(Sz.material || ''))) Uz.userData.sem2d = true;
+if (/^água d[ao] (piscina|reservatório)$/i.test(String(Sz.material || ''))) Uz.userData.sem2d = true;
+if (yz.agua && yz.agua.tipo === 'piscina') Uz.userData.piscina = true;
+if (Sz.agua) { Uz.userData.agua = true; Uz.castShadow = false; if (!Az) Uz.material = Bv(false); }
 if (Sz.interno) Uz.userData.sem2d = true;
 Cz.push(Uz);
 });
@@ -14656,21 +14658,30 @@ return Av[zz];
 e._aguaMat = Bv;
 function Cv(yz, zz, Az) {
 (yz.volumes || []).forEach(function (Bz) {
-if (!Bz.malha) return;
+if (!Bz.malha || !Bz.malha.f.length) return;
 var Cz = Bz.malha, Dz = new Float32Array(Cz.f.length * 3);
 for (var Ez = 0; Ez < Cz.f.length; Ez++) { var Fz = Cz.f[Ez]; Dz[3 * Ez] = Cz.v[3 * Fz]; Dz[3 * Ez + 1] = Cz.v[3 * Fz + 1]; Dz[3 * Ez + 2] = Cz.v[3 * Fz + 2]; }
 var Gz = new THREE.BufferGeometry(); Gz.setAttribute('position', new THREE.BufferAttribute(Dz, 3)); Gz.computeVertexNormals();
 var Hz = new (Cz.f.length > 65535 ? Uint32Array : Uint16Array)(Cz.f.length); for (var Iz = 0; Iz < Hz.length; Iz++) Hz[Iz] = Iz;
 Gz.setIndex(new THREE.BufferAttribute(Hz, 1));
-var Jz = /^[áa]gua$/i.test(String(Bz.material || '').trim()), Kz = /piscin|pool|\bspa\b|ofur/i.test(String(Bz.nome || ''));
+var Jz = /^[áa]gua(\s+d[aoe]\s|$)/i.test(String(Bz.material || '').trim()), Kz = /piscin|pool|\bspa\b|ofur/i.test(String(Bz.nome || ''));
 var Lz = Jz ? Bv(false) : Mt(Bz.material), Mz = new THREE.Mesh(Gz, Lz);
 if (Jz) Mz.userData.agua = true; else if (Kz) Mz.userData.piscFundo = true;
+if (Kz || Bz.agua) Mz.userData.piscina = true;
 Az(Mz, Bz.id, Bz.ifc, Lz);
+var Nz = Bz.aguaCheia && Bz.aguaCheia.ok && Bz.aguaCheia.malha;
+if (Nz && Nz.f.length) {
+var Oz = new Float32Array(Nz.f.length * 3); for (var Pz = 0; Pz < Nz.f.length; Pz++) { var Qz = Nz.f[Pz]; Oz[3 * Pz] = Nz.v[3 * Qz]; Oz[3 * Pz + 1] = Nz.v[3 * Qz + 1]; Oz[3 * Pz + 2] = Nz.v[3 * Qz + 2]; }
+var Rz = new THREE.BufferGeometry(); Rz.setAttribute('position', new THREE.BufferAttribute(Oz, 3)); Rz.computeVertexNormals();
+var Sz = new (Nz.f.length > 65535 ? Uint32Array : Uint16Array)(Nz.f.length); for (var Tz = 0; Tz < Sz.length; Tz++) Sz[Tz] = Tz; Rz.setIndex(new THREE.BufferAttribute(Sz, 1));
+var Uz = new THREE.Mesh(Rz, Bv(false)); Uz.userData.agua = true; Uz.userData.sem2d = true; Uz.userData.semIfc = true;
+Az(Uz, Bz.id, Bz.ifc, Uz.material); Uz.castShadow = false;
+}
 zz.tipos[Bz.ifc] = (zz.tipos[Bz.ifc] || 0) + 1;
-var Nz = Bz.medidas || {};
-zz.qto[Bz.id] = { volume: Nz.volume, area: Nz.area, comprimento: Nz.comprimento, contagem: 1 };
-var Oz = { generico: 'Volume', parede: 'Parede (volume)', laje: 'Laje (volume)', pilar: 'Pilar (volume)', viga: 'Viga (volume)', cobertura: 'Cobertura (volume)' };
-zz.elementos.push({ id: Bz.id, uid: 'edit:' + Bz.id, mid: 'edit', arquivo: zz.nome, tipo: Bz.ifc, nome: (Bz.nome || Oz[Bz.categoria] || 'Volume') + ' — ' + Bz.material + ' (sintético ' + Bz.id + ')',
+var Vz = Bz.medidas || {};
+zz.qto[Bz.id] = { volume: Vz.volume, area: Vz.area, comprimento: Vz.comprimento, contagem: 1 };
+var Wz = { generico: 'Volume', parede: 'Parede (volume)', laje: 'Laje (volume)', pilar: 'Pilar (volume)', viga: 'Viga (volume)', cobertura: 'Cobertura (volume)' };
+zz.elementos.push({ id: Bz.id, uid: 'edit:' + Bz.id, mid: 'edit', arquivo: zz.nome, tipo: Bz.ifc, nome: (Bz.nome || Wz[Bz.categoria] || 'Volume') + ' — ' + Bz.material + ' (sintético ' + Bz.id + ')',
 etapa: null, codOrc: null, qto: zz.qto[Bz.id], disciplina: Bz.categoria === 'pilar' || Bz.categoria === 'viga' ? 'estrutura' : 'arquitetura', volume: { categoria: Bz.categoria, material: Bz.material } });
 zz.nEl++;
 });
@@ -19454,7 +19465,7 @@ volumeParametros: function (ka) { return (e && e._volParametros) ? e._volParamet
 volumeConcluir: function () { return !!(e && e._volConcluir && e._volConcluir()); },
 volumeProps: function (ka, la) {
 if (!e || !e._editOpExterna || !la) return false;
-var ma = { op: 'volProps', id: ka }; if (la.categoria) ma.categoria = la.categoria; if (la.material != null) ma.material = la.material; if (la.nome != null) ma.nome = la.nome;
+var ma = { op: 'volProps', id: ka }; if (la.categoria) ma.categoria = la.categoria; if (la.material != null) ma.material = la.material; if (la.nome != null) ma.nome = la.nome; if (la.agua !== undefined) ma.agua = la.agua;
 e._editOpExterna(ma); return true;
 },
 _paredePrev3d: function () { var ka = e && e.edit, la = ka && ka._parG; if (!la || !la.parent) return null; var ma = {}; Object.keys(la.userData.previaParede).forEach(function (na) { ma[na] = la.userData.previaParede[na]; }); ma.malhas = la.children.filter(function (na) { return na.isMesh; }).length; ma.erro = ka._parErr || null; return ma; },

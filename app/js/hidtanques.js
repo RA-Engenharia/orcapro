@@ -1,40 +1,40 @@
-/*RA:7e2043dbcc7338e852ed8d3e48a674a0:e8f299f9c6470be89b4cd49fb29b54d1*/
+/*RA:76777a42d30c78f4eb018a456b5380ab:01833c4e5cacc63482c1f502d2b8321e*/
 (function (a) {
 "use strict";
-function b(L, M) {
-if (a[L]) return a[L];
-if (typeof require === "function") { try { return require(M); } catch (N) {} }
+function b(O, P) {
+if (a[O]) return a[O];
+if (typeof require === "function") { try { return require(P); } catch (Q) {} }
 return null;
 }
 function c() { return b("Familia", "./familia.js"); }
-function d(L) { return Array.isArray(L) ? L : []; }
-function e(L, M) { var N = Number(L); return L !== null && L !== undefined && L !== "" && isFinite(N) ? N : M; }
-function f(L) { return Math.round(L * 10000) / 10000; }
-function g(L) { return JSON.parse(JSON.stringify(L)); }
+function d(O) { return Array.isArray(O) ? O : []; }
+function e(O, P) { var Q = Number(O); return O !== null && O !== undefined && O !== "" && isFinite(Q) ? Q : P; }
+function f(O) { return Math.round(O * 10000) / 10000; }
+function g(O) { return JSON.parse(JSON.stringify(O)); }
 var h = "RA_Hidro";
-function i(L) { return "teto((" + L + ") * 100 - 0,0000001) / 100"; }
+function i(O) { return "teto((" + O + ") * 100 - 0,0000001) / 100"; }
 var j = { esq: [-1, 0, 0], dir: [1, 0, 0], cima: [0, 1, 0], frente: [0, 0, 1], parede: [0, 0, -1] };
-function k(L) { var M = j[L]; return { x: M[0], y: M[1], z: M[2] }; }
-function l(L, M, N) {
+function k(O) { var P = j[O]; return { x: P[0], y: P[1], z: P[2] }; }
+function l(O, P, Q) {
 return [
-{ id: "distribuicao", nome: "Distribuição (perto do fundo, acima dele)", sistema: "agua_fria", dn: "DN_distribuicao", x: L, y: "Espessura_fundo + Profundidade_util * 0.1", z: "0",
+{ id: "distribuicao", nome: "Distribuição (perto do fundo, acima dele)", sistema: "agua_fria", dn: "DN_distribuicao", x: O, y: "Espessura_fundo + Profundidade_util * 0.1", z: "0",
 porta: "distribuicao", papel: "saida", dir: k("dir"), origemPos: "desenho", aConferir: "tanque paramétrico: altura = 10% da lâmina útil acima do fundo (para não puxar sedimento); o RT define" },
-{ id: "extravasor", nome: "Extravasor (acima do nível máximo)", sistema: "agua_fria", dn: "DN_extravasor", x: "0", y: "Cota_entrada + Altura_livre / 2", z: N,
+{ id: "extravasor", nome: "Extravasor (acima do nível máximo)", sistema: "agua_fria", dn: "DN_extravasor", x: "0", y: "Cota_entrada + Altura_livre / 2", z: Q,
 porta: "extravasor", papel: "saida", dir: k("frente"), origemPos: "desenho", aConferir: "tanque paramétrico: entre a entrada e a laje (metade da folga livre); o RT define" },
-{ id: "limpeza", nome: "Limpeza (no fundo)", sistema: "agua_fria", dn: "DN_limpeza", x: "0", y: "Espessura_fundo", z: "-" + N,
+{ id: "limpeza", nome: "Limpeza (no fundo)", sistema: "agua_fria", dn: "DN_limpeza", x: "0", y: "Espessura_fundo", z: "-" + Q,
 porta: "limpeza", papel: "saida", dir: k("parede"), origemPos: "desenho", aConferir: "tanque paramétrico: rente ao fundo interno; o RT define" },
 { id: "ventilacao", nome: "Ventilação (no topo, opcional)", sistema: "ventilacao", dn: "DN_ventilacao", x: "0", y: "Altura_total", z: "0",
 porta: "ventilacao", papel: "respiro", dir: k("cima"), opcional: true, origemPos: "desenho", aConferir: "opcional (a tampa já respira); no topo do tanque" }
 ];
 }
 var m = "se(DN_entrada > 0; DN_entrada / 2000; 0.05)", n = "se(DN_saida > 0; DN_saida / 2000; 0.05)";
-function o(L, M, N, O, P) {
-return { id: L, nome: M, forma: "cilindro", eixo: "x", x: N, y: O + " + " + P, z: "0", raio: P, altura: "0.2", material: "PVC" };
+function o(O, P, Q, R, S) {
+return { id: O, nome: P, forma: "cilindro", eixo: "x", x: Q, y: R + " + " + S, z: "0", raio: S, altura: "0.2", material: "PVC" };
 }
-function p(L, M, N, O, P, Q, R) {
-var S = { nome: L, tipoDado: M, escopo: N, valor: O, grupo: P, descricao: Q };
-if (R) S.formula = R;
-return S;
+function p(O, P, Q, R, S, T, U) {
+var V = { nome: O, tipoDado: P, escopo: Q, valor: R, grupo: S, descricao: T };
+if (U) V.formula = U;
+return V;
 }
 var q = "Dimensões", r = h, s = "Estrutura (reserva)";
 function t() {
@@ -65,8 +65,13 @@ p("Conferir", "texto", "tipo", "Espessuras de parede/fundo/tampa e borda livre s
 p("A_conferir", "simnao", "tipo", true, r, "Há cota de reserva a conferir")
 ];
 }
-function u(L) {
-var M = t().concat([
+function u(O) {
+var P = O === "esgoto" ? null : a.BimAgua || (typeof require === "function" ? (function () { try { return require("./bimagua.js"); } catch (Q) { return null; } })() : null);
+return P ? P.parametros("reservatorio") : [];
+}
+var v = "se(Diametro_produto > 0; Diametro_externo / 2 - 0.01; Diametro / 2)", w = "se(Diametro_produto > 0; 0.01; Espessura_fundo)";
+function x(O) {
+var P = t().concat([
 p("Relacao_CL", "numero", "instancia", 1, q, "Relação comprimento/largura adotada — vem do motor (faixa da norma ou geometria)"),
 p("Largura_min", "comprimento", "instancia", 0, q, "Largura interna mínima — vem do motor (norma)"),
 p("Largura", "comprimento", "tipo", 0, q, "Largura interna (fórmula do volume)", i("max(Largura_min; raiz(Volume_util / (Profundidade_util * Relacao_CL)))")),
@@ -81,8 +86,8 @@ p("Altura_total", "comprimento", "tipo", 0, q, "Altura externa total", "Espessur
 p("Comprimento_externo", "comprimento", "tipo", 0, q, "Comprimento externo", "Comprimento + 2 * Espessura_parede"),
 p("Largura_externa", "comprimento", "tipo", 0, q, "Largura externa", "Largura + 2 * Espessura_parede"),
 p("Volume_concreto", "volume", "tipo", 0, s, "Volume de concreto do casco", "Comprimento_externo * Largura_externa * Altura_total - Comprimento * Largura * Altura_interna")
-]);
-var N = [
+]).concat(u(O));
+var Q = [
 { id: "fundo", nome: "Laje de fundo", forma: "caixa", x: "0", y: "0", z: "0", dx: "Comprimento_externo", dy: "Espessura_fundo", dz: "Largura_externa", material: "Material" },
 { id: "p-ent", nome: "Parede da entrada", forma: "caixa", x: "-(Comprimento + Espessura_parede) / 2", y: "Espessura_fundo", z: "0", dx: "Espessura_parede", dy: "Altura_interna", dz: "Largura_externa", material: "Material" },
 { id: "p-sai", nome: "Parede da saída", forma: "caixa", x: "(Comprimento + Espessura_parede) / 2", y: "Espessura_fundo", z: "0", dx: "Espessura_parede", dy: "Altura_interna", dz: "Largura_externa", material: "Material" },
@@ -93,22 +98,23 @@ var N = [
 { id: "insp", nome: "Tampa de inspeção", forma: "cilindro", eixo: "y", x: "0", y: "Altura_total", z: "0", raio: "Tampa_diametro / 2", altura: "Espessura_tampa", material: "Ferro fundido", visivel: "Tampa_diametro > 0" },
 { id: "guia", nome: "Tubo-guia de limpeza", forma: "cilindro", eixo: "y", x: "-Comprimento / 4", y: "Espessura_fundo + Fundo_falso", z: "0", raio: "DN_tubo_guia / 2000", altura: "Altura_interna - Fundo_falso + Espessura_tampa", material: "PVC", visivel: "DN_tubo_guia > 0" }
 ];
-N.push(o("tubo-ent", "Tubo de entrada", "-Comprimento_externo / 2 - 0.2", "Cota_entrada", m));
-N.push(o("tubo-sai", "Tubo de saída", "Comprimento_externo / 2", "Cota_saida", n));
-for (var O = 1; O <= 3; O++) {
-N.push({ id: "div" + O, nome: "Parede divisória " + O, forma: "caixa", x: "-Comprimento / 2 + " + O + " * Comprimento / Compartimentos", y: "Espessura_fundo", z: "0",
-dx: "Espessura_parede", dy: "Profundidade_util", dz: "Largura", material: "Material", visivel: "Compartimentos > " + O });
+Q.push(o("tubo-ent", "Tubo de entrada", "-Comprimento_externo / 2 - 0.2", "Cota_entrada", m));
+Q.push(o("tubo-sai", "Tubo de saída", "Comprimento_externo / 2", "Cota_saida", n));
+for (var R = 1; R <= 3; R++) {
+Q.push({ id: "div" + R, nome: "Parede divisória " + R, forma: "caixa", x: "-Comprimento / 2 + " + R + " * Comprimento / Compartimentos", y: "Espessura_fundo", z: "0",
+dx: "Espessura_parede", dy: "Profundidade_util", dz: "Largura", material: "Material", visivel: "Compartimentos > " + R });
 }
 return {
-id: "hid-tanque-ret-" + (L === "esgoto" ? "esgoto" : "agua"), nome: "Tanque retangular paramétrico (" + (L === "esgoto" ? "esgoto" : "água") + ")",
-categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: [L],
+id: "hid-tanque-ret-" + (O === "esgoto" ? "esgoto" : "agua"), nome: "Tanque retangular paramétrico (" + (O === "esgoto" ? "esgoto" : "água") + ")",
+categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: [O],
 descricao: "Tanque moldado no local que se dimensiona pela vazão e pelo tempo de detenção (fórmulas). Origem = centro do fundo externo. [Gerada por HidTanques — não editar à mão.]",
-parametros: M, tipos: [{ id: "t-padrao", nome: "Moldado no local", valores: {} }], solidos: N,
+agua: O === "esgoto" ? undefined : { tipo: "reservatorio", interior: { caixa: { dx: "Comprimento", dz: "Largura" } }, fundo: "Espessura_fundo", extravasor: "Espessura_fundo + Profundidade_util", descontos: ["div", "ff"], tampa: ["tampa", "insp", "guia"] },
+parametros: P, tipos: [{ id: "t-padrao", nome: "Moldado no local", valores: {} }], solidos: Q,
 conectores: [
-{ id: "entrada", nome: "Entrada", sistema: L, dn: "DN_entrada", x: "-Comprimento_externo / 2", y: "Cota_entrada", z: "0", porta: L === "esgoto" ? "" : "alimentacao", papel: "entrada", dir: k("esq"), origemPos: "desenho" },
-{ id: "saida", nome: "Saída", sistema: L, dn: "DN_saida", x: "Comprimento_externo / 2", y: "Cota_saida", z: "0", papel: "saida", dir: k("dir"), origemPos: "desenho",
-aConferir: L === "esgoto" ? "" : "saída na cota do nível útil (lâmina), não a distribuição de reservatório" }
-].concat(L === "esgoto" ? [] : l("Comprimento_externo / 2", "", "Largura_externa / 2")),
+{ id: "entrada", nome: "Entrada", sistema: O, dn: "DN_entrada", x: "-Comprimento_externo / 2", y: "Cota_entrada", z: "0", porta: O === "esgoto" ? "" : "alimentacao", papel: "entrada", dir: k("esq"), origemPos: "desenho" },
+{ id: "saida", nome: "Saída", sistema: O, dn: "DN_saida", x: "Comprimento_externo / 2", y: "Cota_saida", z: "0", papel: "saida", dir: k("dir"), origemPos: "desenho",
+aConferir: O === "esgoto" ? "" : "saída na cota do nível útil (lâmina), não a distribuição de reservatório" }
+].concat(O === "esgoto" ? [] : l("Comprimento_externo / 2", "", "Largura_externa / 2")),
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Tanque retangular moldado no local" },
 servicos: [
 { id: "escavacao", descricao: "Escavação", unidade: "m3", quantidade: "Comprimento_externo * Largura_externa * Altura_total" },
@@ -116,8 +122,8 @@ servicos: [
 ]
 };
 }
-function v(L) {
-var M = t().concat([
+function y(O) {
+var P = t().concat([
 p("Diametro_min", "comprimento", "instancia", 0, q, "Diâmetro interno mínimo — vem do motor (norma)"),
 p("Diametro_produto", "comprimento", "instancia", 0, r, "Diâmetro do corpo do PRODUTO do catálogo (0 = moldado no local, diâmetro pela fórmula)"),
 p("Altura_produto", "comprimento", "instancia", 0, r, "Altura total do produto (catálogo; 0 = moldado)"),
@@ -131,12 +137,13 @@ p("Volume_real", "volume", "tipo", 0, r, "Volume útil desenhado (moldado)", "pi
 p("Cota_saida", "comprimento", "tipo", 0, r, "Geratriz inferior da saída, a partir do fundo", "se(Cota_saida_produto > 0; Cota_saida_produto; Espessura_fundo + Profundidade_util)"),
 p("Cota_entrada", "comprimento", "tipo", 0, r, "Geratriz inferior da entrada, a partir do fundo", "se(Cota_entrada_produto > 0; Cota_entrada_produto; Cota_saida + Desnivel_ES)"),
 p("Altura_total", "comprimento", "tipo", 0, q, "Altura total", "se(Altura_produto > 0; Altura_produto; Espessura_fundo + Profundidade_util + Desnivel_ES + Altura_livre + Espessura_tampa)")
-]);
+]).concat(u(O));
 return {
-id: "hid-tanque-cil-" + (L === "esgoto" ? "esgoto" : "agua"), nome: "Tanque cilíndrico paramétrico (" + (L === "esgoto" ? "esgoto" : "água") + ")",
-categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: [L],
+id: "hid-tanque-cil-" + (O === "esgoto" ? "esgoto" : "agua"), nome: "Tanque cilíndrico paramétrico (" + (O === "esgoto" ? "esgoto" : "água") + ")",
+categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: [O],
 descricao: "Tanque cilíndrico: moldado (diâmetro pela fórmula do volume) ou produto do catálogo (cotas do fabricante). Origem = centro do fundo. [Gerada por HidTanques — não editar à mão.]",
-parametros: M, tipos: [{ id: "t-padrao", nome: "Cilíndrico", valores: {} }],
+agua: O === "esgoto" ? undefined : { tipo: "reservatorio", interior: { raio: v }, fundo: w, extravasor: "Cota_saida", tampa: ["insp", "corpo"] },
+parametros: P, tipos: [{ id: "t-padrao", nome: "Cilíndrico", valores: {} }],
 solidos: [
 { id: "corpo", nome: "Corpo", forma: "cilindro", eixo: "y", x: "0", y: "0", z: "0", raio: "Diametro_externo / 2", altura: "Altura_total", material: "Material" },
 { id: "insp", nome: "Tampa de inspeção", forma: "cilindro", eixo: "y", x: "0", y: "Altura_total", z: "0", raio: "Tampa_diametro / 2", altura: "Espessura_tampa", material: "Ferro fundido", visivel: "Tampa_diametro > 0" },
@@ -144,14 +151,14 @@ o("tubo-ent", "Tubo de entrada", "-Diametro_externo / 2 - 0.2", "Cota_entrada", 
 o("tubo-sai", "Tubo de saída", "Diametro_externo / 2", "Cota_saida", n)
 ],
 conectores: [
-{ id: "entrada", nome: "Entrada", sistema: L, dn: "DN_entrada", x: "-Diametro_externo / 2", y: "Cota_entrada", z: "0", porta: L === "esgoto" ? "" : "alimentacao", papel: "entrada", dir: k("esq"), origemPos: "desenho" },
-{ id: "saida", nome: "Saída", sistema: L, dn: "DN_saida", x: "Diametro_externo / 2", y: "Cota_saida", z: "0", papel: "saida", dir: k("dir"), origemPos: "desenho",
-aConferir: L === "esgoto" ? "" : "saída na cota do nível útil (lâmina), não a distribuição de reservatório" }
-].concat(L === "esgoto" ? [] : l("Diametro_externo / 2", "", "Diametro_externo / 2")),
+{ id: "entrada", nome: "Entrada", sistema: O, dn: "DN_entrada", x: "-Diametro_externo / 2", y: "Cota_entrada", z: "0", porta: O === "esgoto" ? "" : "alimentacao", papel: "entrada", dir: k("esq"), origemPos: "desenho" },
+{ id: "saida", nome: "Saída", sistema: O, dn: "DN_saida", x: "Diametro_externo / 2", y: "Cota_saida", z: "0", papel: "saida", dir: k("dir"), origemPos: "desenho",
+aConferir: O === "esgoto" ? "" : "saída na cota do nível útil (lâmina), não a distribuição de reservatório" }
+].concat(O === "esgoto" ? [] : l("Diametro_externo / 2", "", "Diametro_externo / 2")),
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Tanque cilíndrico" }
 };
 }
-function w() {
+function z() {
 return {
 id: "hid-sumidouro", nome: "Sumidouro paramétrico", categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: ["esgoto"],
 descricao: "Sumidouro cilíndrico: a profundidade útil sai da área de infiltração (vazão ÷ coeficiente do ensaio) e do diâmetro. Origem = centro do fundo (sob a brita). [Gerada por HidTanques.]",
@@ -184,7 +191,7 @@ quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao
 servicos: [{ id: "escavacao", descricao: "Escavação", unidade: "m3", quantidade: "pi() * (Diametro / 2 + Espessura_parede) ^ 2 * Altura_total" }]
 };
 }
-function x() {
+function A() {
 return {
 id: "hid-vala-infiltracao", nome: "Vala de infiltração paramétrica", categoria: "equipamento", hospedagem: "livre", pset: h, origem: "HidTanques", sistemas: ["esgoto"],
 descricao: "Vala: o comprimento sai da vazão ÷ (coeficiente do ensaio × largura × nº de valas). Origem = centro do fundo. [Gerada por HidTanques.]",
@@ -205,127 +212,127 @@ conectores: [{ id: "entrada", nome: "Entrada", sistema: "esgoto", dn: "DN_distri
 quantitativo: { unidade: "m", quantidade: "Comprimento", codigo: "", fonte: "", descricao: "Vala de infiltração" }
 };
 }
-var y = null;
-function z() {
-if (y) return y;
-y = [u("esgoto"), u("agua_fria"), v("esgoto"), v("agua_fria"), w(), x()];
-return y;
+var B = null;
+function C() {
+if (B) return B;
+B = [x("esgoto"), x("agua_fria"), y("esgoto"), y("agua_fria"), z(), A()];
+return B;
 }
-function A(L) { var M = z(); for (var N = 0; N < M.length; N++) if (M[N].id === L) return M[N]; return null; }
-function B() { return z().map(function (L) { return L.id; }); }
-function C(L) {
-var M = L.sistema === "agua_fria";
-if (L.forma === "sumidouro") return "hid-sumidouro";
-if (L.forma === "vala") return "hid-vala-infiltracao";
-if (L.forma === "cilindrica") return M ? "hid-tanque-cil-agua" : "hid-tanque-cil-esgoto";
-if (L.forma === "retangular" || L.forma === "prismatica") return M ? "hid-tanque-ret-agua" : "hid-tanque-ret-esgoto";
+function D(O) { var P = C(); for (var Q = 0; Q < P.length; Q++) if (P[Q].id === O) return P[Q]; return null; }
+function E() { return C().map(function (O) { return O.id; }); }
+function F(O) {
+var P = O.sistema === "agua_fria";
+if (O.forma === "sumidouro") return "hid-sumidouro";
+if (O.forma === "vala") return "hid-vala-infiltracao";
+if (O.forma === "cilindrica") return P ? "hid-tanque-cil-agua" : "hid-tanque-cil-esgoto";
+if (O.forma === "retangular" || O.forma === "prismatica") return P ? "hid-tanque-ret-agua" : "hid-tanque-ret-esgoto";
 return null;
 }
-function D(L) {
-var M = C(L);
-if (!M) return null;
-var N = g(L.param || {});
-if (L.nome) N.Funcao = L.nome;
-return { famId: M, tipoId: "t-padrao", inst: N };
+function G(O) {
+var P = F(O);
+if (!P) return null;
+var Q = g(O.param || {});
+if (O.nome) Q.Funcao = O.nome;
+return { famId: P, tipoId: "t-padrao", inst: Q };
 }
-function E(L) {
-var M = D(L), N = c();
-if (!M || !N) return { ok: false, erros: [!M ? "unidade sem família (forma \"" + L.forma + "\")" : "js/familia.js não carregou"] };
-var O = N.avaliar(A(M.famId), M.tipoId, M.inst);
-O.famId = M.famId;
-return O;
+function H(O) {
+var P = G(O), Q = c();
+if (!P || !Q) return { ok: false, erros: [!P ? "unidade sem família (forma \"" + O.forma + "\")" : "js/familia.js não carregou"] };
+var R = Q.avaliar(D(P.famId), P.tipoId, P.inst);
+R.famId = P.famId;
+return R;
 }
-function F(L) {
-var M = {}, N = [];
-d(L).forEach(function (O) { var P = C(O); if (P && !M[P]) { M[P] = 1; N.push(g(A(P))); } });
-return N;
+function I(O) {
+var P = {}, Q = [];
+d(O).forEach(function (R) { var S = F(R); if (S && !P[S]) { P[S] = 1; Q.push(g(D(S))); } });
+return Q;
 }
-function G(L, M) {
-var N = A(L), O = b("OpFormato", "./opformato.js");
-if (!N) throw new Error("hidtanques: família \"" + L + "\" não existe");
-if (!O) throw new Error("hidtanques: js/opformato.js não carregou");
-return O.familiaParaArquivo(N, M || { autor: "RA Engenharia", descricao: N.nome + " — tanque paramétrico do tratamento" });
+function J(O, P) {
+var Q = D(O), R = b("OpFormato", "./opformato.js");
+if (!Q) throw new Error("hidtanques: família \"" + O + "\" não existe");
+if (!R) throw new Error("hidtanques: js/opformato.js não carregou");
+return R.familiaParaArquivo(Q, P || { autor: "RA Engenharia", descricao: Q.nome + " — tanque paramétrico do tratamento" });
 }
-function H(L, M) { var N = d(L.conectores); for (var O = 0; O < N.length; O++) if (N[O].id === M) return N[O]; return null; }
-function I(L, M, N) {
-if (e(L.declividade, null) != null) return e(L.declividade, null);
-var O = b("HidNormas", "./hidnormas.js"), P = e(L.dn, null);
-if (O && P != null) {
-var Q = O.linhas("es.declividade_minima", {}) || [], R = null;
-Q.forEach(function (S) { if (R == null && (S.dn_max === "*" || e(S.dn_max, 0) >= P)) R = e(S.declividade_pct, null); });
-if (R != null) { M.push({ gravidade: "info", texto: "ligações entre unidades com a declividade mínima do esgoto para DN " + P + ": " + R + " % (es.declividade_minima)", corrigir: null }); return R / 100; }
+function K(O, P) { var Q = d(O.conectores); for (var R = 0; R < Q.length; R++) if (Q[R].id === P) return Q[R]; return null; }
+function L(O, P, Q) {
+if (e(O.declividade, null) != null) return e(O.declividade, null);
+var R = b("HidNormas", "./hidnormas.js"), S = e(O.dn, null);
+if (R && S != null) {
+var T = R.linhas("es.declividade_minima", {}) || [], U = null;
+T.forEach(function (V) { if (U == null && (V.dn_max === "*" || e(V.dn_max, 0) >= S)) U = e(V.declividade_pct, null); });
+if (U != null) { P.push({ gravidade: "info", texto: "ligações entre unidades com a declividade mínima do esgoto para DN " + S + ": " + U + " % (es.declividade_minima)", corrigir: null }); return U / 100; }
 }
-N.push({ chave: "opc.declividade", motivo: "sem a declividade da chegada (nem DN para a mínima da norma) as cotas de fundo ficam no nível da chegada" });
-M.push({ gravidade: "aviso", texto: "declividade das ligações não informada: unidades no mesmo nível da chegada (cotas de fundo NÃO definitivas)", corrigir: { texto: "informar opc.declividade (m/m) ou opc.dn (o DN do coletor) para usar a mínima da norma" } });
+Q.push({ chave: "opc.declividade", motivo: "sem a declividade da chegada (nem DN para a mínima da norma) as cotas de fundo ficam no nível da chegada" });
+P.push({ gravidade: "aviso", texto: "declividade das ligações não informada: unidades no mesmo nível da chegada (cotas de fundo NÃO definitivas)", corrigir: { texto: "informar opc.declividade (m/m) ou opc.dn (o DN do coletor) para usar a mínima da norma" } });
 return 0;
 }
-function J(L, M) {
-M = M || {};
-var N = M.origem || { x: 0, y: 0, z: 0 }, O = M.prefixo || "trat", P = e(M.espacamento_m, 0), Q = [], R = [];
-var S = I(M, Q, R), T = [], U = [], V = [], W = {}, X = [];
-d(L).forEach(function (fa) {
-if (fa.forma === "sumidouro" || fa.forma === "vala") X.push(fa);
-else { var ga = fa.linha || 0; (W[ga] = W[ga] || []).push(fa); }
+function M(O, P) {
+P = P || {};
+var Q = P.origem || { x: 0, y: 0, z: 0 }, R = P.prefixo || "trat", S = e(P.espacamento_m, 0), T = [], U = [];
+var V = L(P, T, U), W = [], X = [], Y = [], Z = {}, _ = [];
+d(O).forEach(function (ia) {
+if (ia.forma === "sumidouro" || ia.forma === "vala") _.push(ia);
+else { var ja = ia.linha || 0; (Z[ja] = Z[ja] || []).push(ia); }
 });
-if (P === 0) Q.push({ gravidade: "aviso", texto: "espaçamento entre unidades não informado: encostadas", corrigir: { texto: "informar opc.espacamento_m (afastamento mínimo da norma entre tanque, filtro e disposição)" } });
-function Y(fa, ga, ha, ia) {
-if (!(e(ia, 0) > 0)) { Q.push({ gravidade: "aviso", texto: "ligação " + fa + " sem DN: não criada", corrigir: { texto: "informar opc.dn (DN do coletor que chega) ou o DN de saída da unidade" } }); return; }
-T.push({ op: "trecho", id: fa, sistema: "esgoto", material: "pvc_esgoto", dn: ia, p1: { x: f(ga.x), y: f(ga.y), z: f(ga.z) }, p2: { x: f(ha.x), y: f(ha.y), z: f(ha.z) } });
-U.push({ op: "apagar", id: fa });
+if (S === 0) T.push({ gravidade: "aviso", texto: "espaçamento entre unidades não informado: encostadas", corrigir: { texto: "informar opc.espacamento_m (afastamento mínimo da norma entre tanque, filtro e disposição)" } });
+function $(ia, ja, ka, la) {
+if (!(e(la, 0) > 0)) { T.push({ gravidade: "aviso", texto: "ligação " + ia + " sem DN: não criada", corrigir: { texto: "informar opc.dn (DN do coletor que chega) ou o DN de saída da unidade" } }); return; }
+W.push({ op: "trecho", id: ia, sistema: "esgoto", material: "pvc_esgoto", dn: la, p1: { x: f(ja.x), y: f(ja.y), z: f(ja.z) }, p2: { x: f(ka.x), y: f(ka.y), z: f(ka.z) } });
+X.push({ op: "apagar", id: ia });
 }
-function Z(fa, ga, ha, ia, ja) {
-var ka = E(fa);
-if (!ka.ok) { Q.push({ gravidade: "erro", texto: "família de " + fa.id + " não avaliou: " + d(ka.erros).join("; "), corrigir: null }); return null; }
-var la = H(ka, "entrada"), ma = H(ka, "saida"), na = ka.caixa || { x0: 0, x1: 0, z0: 0, z1: 0 };
-var oa = ja != null && la ? ja - la.x : ga - na.x0, pa = ia - (la ? la.y : 0), qa = O + "-" + fa.id, ra = D(fa);
-T.push({ op: "familia", id: qa, famId: ra.famId, tipoId: ra.tipoId, x: f(oa), y: f(pa), z: f(ha), rotY: 0, inst: ra.inst });
-U.push({ op: "apagar", id: qa });
-var sa = { id: qa, unidade: fa.id, famId: ra.famId, x: f(oa), y: f(pa), z: f(ha), cotaFundo: f(pa), cotaEntrada: la ? f(pa + la.y) : null, cotaSaida: ma ? f(pa + ma.y) : null,
-entrada: la ? { x: oa + la.x, y: pa + la.y, z: ha + la.z } : null, saida: ma ? { x: oa + ma.x, y: pa + ma.y, z: ha + ma.z } : null, xMax: oa + na.x1, larguraZ: na.z1 - na.z0 };
-V.push(sa);
-return sa;
+function aa(ia, ja, ka, la, ma) {
+var na = H(ia);
+if (!na.ok) { T.push({ gravidade: "erro", texto: "família de " + ia.id + " não avaliou: " + d(na.erros).join("; "), corrigir: null }); return null; }
+var oa = K(na, "entrada"), pa = K(na, "saida"), qa = na.caixa || { x0: 0, x1: 0, z0: 0, z1: 0 };
+var ra = ma != null && oa ? ma - oa.x : ja - qa.x0, sa = la - (oa ? oa.y : 0), ta = R + "-" + ia.id, ua = G(ia);
+W.push({ op: "familia", id: ta, famId: ua.famId, tipoId: ua.tipoId, x: f(ra), y: f(sa), z: f(ka), rotY: 0, inst: ua.inst });
+X.push({ op: "apagar", id: ta });
+var va = { id: ta, unidade: ia.id, famId: ua.famId, x: f(ra), y: f(sa), z: f(ka), cotaFundo: f(sa), cotaEntrada: oa ? f(sa + oa.y) : null, cotaSaida: pa ? f(sa + pa.y) : null,
+entrada: oa ? { x: ra + oa.x, y: sa + oa.y, z: ka + oa.z } : null, saida: pa ? { x: ra + pa.x, y: sa + pa.y, z: ka + pa.z } : null, xMax: ra + qa.x1, larguraZ: qa.z1 - qa.z0 };
+Y.push(va);
+return va;
 }
-var _ = Object.keys(W).sort(), $ = e(N.z, 0), aa = e(N.x, 0), ba = [];
-_.forEach(function (fa, ga) {
-var ha = W[fa], ia = e(N.y, 0), ja = null, ka = 0;
-ha.forEach(function (la, ma) {
-var na;
-if (ma === 0) {
-var oa = $ - e(N.z, 0);
-ia = e(N.y, 0) - S * Math.abs(oa);
-na = Z(la, null, $, ia, e(N.x, 0));
-if (na && ga > 0) Y(O + "-lig-chegada-" + fa, { x: e(N.x, 0), y: e(N.y, 0), z: e(N.z, 0) }, na.entrada, e(M.dn, la.param && la.param.DN_entrada));
+var ba = Object.keys(Z).sort(), ca = e(Q.z, 0), da = e(Q.x, 0), ea = [];
+ba.forEach(function (ia, ja) {
+var ka = Z[ia], la = e(Q.y, 0), ma = null, na = 0;
+ka.forEach(function (oa, pa) {
+var qa;
+if (pa === 0) {
+var ra = ca - e(Q.z, 0);
+la = e(Q.y, 0) - V * Math.abs(ra);
+qa = aa(oa, null, ca, la, e(Q.x, 0));
+if (qa && ja > 0) $(R + "-lig-chegada-" + ia, { x: e(Q.x, 0), y: e(Q.y, 0), z: e(Q.z, 0) }, qa.entrada, e(P.dn, oa.param && oa.param.DN_entrada));
 } else {
-var pa = ja.xMax + P, qa = Z(la, pa, $, 0, null);
+var sa = ma.xMax + S, ta = aa(oa, sa, ca, 0, null);
+if (!ta) return;
+var ua = Math.abs(ta.entrada.x - ma.saida.x), va = ma.saida.y - V * ua;
+W.pop(); X.pop(); Y.pop();
+qa = aa(oa, sa, ca, va, null);
+if (qa) $(R + "-lig-" + ma.unidade + "-" + oa.id, ma.saida, qa.entrada, e(P.dn, oa.param && oa.param.DN_entrada));
+}
 if (!qa) return;
-var ra = Math.abs(qa.entrada.x - ja.saida.x), sa = ja.saida.y - S * ra;
-T.pop(); U.pop(); V.pop();
-na = Z(la, pa, $, sa, null);
-if (na) Y(O + "-lig-" + ja.unidade + "-" + la.id, ja.saida, na.entrada, e(M.dn, la.param && la.param.DN_entrada));
+na = Math.max(na, qa.larguraZ);
+if (qa.xMax > da) da = qa.xMax;
+ma = qa;
+});
+if (ma && ma.saida) ea.push(ma);
+ca += na + S;
+});
+var fa = e(Q.z, 0), ga = da + S, ha = ea[0];
+_.forEach(function (ia) {
+var ja = aa(ia, ga, fa, 0, null);
+if (!ja) return;
+var ka = ha && ha.saida ? ha.saida.y - V * (Math.abs(ja.entrada.x - ha.saida.x) + Math.abs(ja.entrada.z - ha.saida.z)) : e(Q.y, 0);
+W.pop(); X.pop(); Y.pop();
+var la = aa(ia, ga, fa, ka, null);
+if (la && ha) $(R + "-lig-" + ha.unidade + "-" + ia.id, ha.saida, la.entrada, e(P.dn, ia.param && (ia.param.DN_entrada || ia.param.DN_distribuicao)));
+if (la) fa += la.larguraZ + Math.max(S, e(ia.espacamento_m, 0));
+});
+if (_.length && ea.length > 1) T.push({ gravidade: "info", texto: "as " + ea.length + " linhas em paralelo descarregam na disposição pela linha 1: modelar a caixa de reunião/distribuição", corrigir: { texto: "colocar caixa de passagem entre os filtros e a disposição" } });
+return { ops: W, opsDesfazer: X.reverse(), posicoes: Y, avisos: T, pendencias: U, declividade: V, familias: I(O) };
 }
-if (!na) return;
-ka = Math.max(ka, na.larguraZ);
-if (na.xMax > aa) aa = na.xMax;
-ja = na;
-});
-if (ja && ja.saida) ba.push(ja);
-$ += ka + P;
-});
-var ca = e(N.z, 0), da = aa + P, ea = ba[0];
-X.forEach(function (fa) {
-var ga = Z(fa, da, ca, 0, null);
-if (!ga) return;
-var ha = ea && ea.saida ? ea.saida.y - S * (Math.abs(ga.entrada.x - ea.saida.x) + Math.abs(ga.entrada.z - ea.saida.z)) : e(N.y, 0);
-T.pop(); U.pop(); V.pop();
-var ia = Z(fa, da, ca, ha, null);
-if (ia && ea) Y(O + "-lig-" + ea.unidade + "-" + fa.id, ea.saida, ia.entrada, e(M.dn, fa.param && (fa.param.DN_entrada || fa.param.DN_distribuicao)));
-if (ia) ca += ia.larguraZ + Math.max(P, e(fa.espacamento_m, 0));
-});
-if (X.length && ba.length > 1) Q.push({ gravidade: "info", texto: "as " + ba.length + " linhas em paralelo descarregam na disposição pela linha 1: modelar a caixa de reunião/distribuição", corrigir: { texto: "colocar caixa de passagem entre os filtros e a disposição" } });
-return { ops: T, opsDesfazer: U.reverse(), posicoes: V, avisos: Q, pendencias: R, declividade: S, familias: F(L) };
-}
-var K = { VERSAO: 1, familias: z, porId: A, ids: B, famIdDe: C, instancia: D, avaliar: E, familiasDoConjunto: F,
-paraOpfam: G, opsConjunto: J, PSET: h, TETO: i };
-a.HidTanques = K;
-if (typeof module !== "undefined" && module.exports) module.exports = K;
+var N = { VERSAO: 1, familias: C, porId: D, ids: E, famIdDe: F, instancia: G, avaliar: H, familiasDoConjunto: I,
+paraOpfam: J, opsConjunto: M, PSET: h, TETO: i };
+a.HidTanques = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,11 +1,11 @@
-/*RA:99b1add3d5366a566eba4a07ed6d0d5f:89fc7ec248f0664ab2499ce2803e79ab*/
+/*RA:8ba4586a14478cd8f6ffb04651aab068:ae26542a092059bc6b2c4fd760f5ad84*/
 (function (a) {
 "use strict";
 var b = typeof a.importScripts === "function" && typeof a.document === "undefined";
 var c = [
 "bimvolume.js", "bimedit.js", "escadaformas.js", "bimcurva.js", "bimestrut.js", "bimparam.js", "bimambiente.js", "bimforro.js", "bimcontorno.js", "bimarq.js", "bimtelhado.js", "bimfundacao.js",
 "biminstrede.js", "infops.js", "bimprecisao.js", "bimpintar.js", "bimgraute.js", "bimarmadura.js", "metalpeca.js", "metalacab.js", "metalcriar.js",
-"metalelemento.js", "acoligobra.js", "bimgrupomovel.js", "familia.js", "biminstbiblioteca.js", "bimima.js", "infviaops.js", "bimterreno.js", "infcerca.js", "infcont.js",
+"metalelemento.js", "acoligobra.js", "bimgrupomovel.js", "bimagua.js", "familia.js", "biminstbiblioteca.js", "bimima.js", "infviaops.js", "bimterreno.js", "infcerca.js", "infcont.js",
 "infponte.js", "infbueiro.js", "infilum.js", "infsinal.js", "bimcobertura.js", "bimforrodrywall.js", "bimrodape.js", "bimtabela.js", "bimanot.js", "bimcotas.js", "bimfases.js",
 "bimgrupos.js", "bimopcoes.js", "piscinaderiv.js", "biminstsinapi.js", "biminstpadraodados.js", "biminst.js", "biminstpiscina.js", "biminstgeodados.js", "biminstportas.js",
 "biminsttransp.js", "biminstprodutodados.js", "biminstgeoreal.js", "hidacabamento.js", "hidpecamotor.js", "biminstgeo.js", "biminstgeoreal-agua.js", "biminstgeoreal-quente.js",
@@ -31,7 +31,7 @@ var d = ["uso", "valores", "populacao", "alim", "rec", "opcAF", "aq", "ap", "inc
 var e = 40000, f = 180000;
 function g(z) { return Array.isArray(z) ? z : []; }
 function h(z) { return z === undefined ? undefined : JSON.parse(JSON.stringify(z)); }
-var i = { malha: 1, medidas: 1, pendente: 1, erro: 1 };
+var i = { malha: 1, medidas: 1, pendente: 1, erro: 1, aguaCheia: 1 };
 function j(z) { return z.map(function (A) { if (!A || typeof A !== "object") return A; var B = {}; Object.keys(A).forEach(function (C) { if (!i[C]) B[C] = A[C]; }); return B; }); }
 function k(z) {
 var A = {};
