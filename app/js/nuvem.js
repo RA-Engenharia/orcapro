@@ -1,4 +1,4 @@
-/*RA:df26d36e97e2fccfc6a304c7b0c90fcb:09b728aa4b5badb3b115b637d5593609*/
+/*RA:24079536c51c1a5c14b7e72c0172841b:6c0781f3fc4d224fbce004429238e668*/
 (function (a) {
 "use strict";
 var b = [
@@ -1277,6 +1277,42 @@ return { ok: true, semProva: true };
 .catch(function () { return { ok: true }; });
 },
 bloqueioDeDono: null,
+_acessosEmCurso: null,
+atualizarAcessos: function (G, H) {
+var I = this;
+if (this._acessosEmCurso) return this._acessosEmCurso;
+if (!G || !H || E(H) || !this.disponivel()) return Promise.resolve({ ok: false, motivo: "indisponivel" });
+var J = this.ligado && this.sessaoConfereComChave(G), K = false, L = false;
+var M = function (O) {
+return I._doc(O).get().then(function (P) { return I._valorDoSnap(O, P); }).then(function (P) {
+if (!P || !P.existe) return;
+var Q = h(H, O), R = B(O, P.v);
+if (O === "conta") K = !!(R && R.email);
+if (O === "equipe") L = !!(R && R.length);
+if (D(H, O) || C(H, O)) throw new Error("dado-local-indisponivel");
+var S = I._merge(Q, R, O, H);
+I._aplicandoDaNuvem = true;
+try { Store.adapter.gravar(H, O, S); }
+finally { I._aplicandoDaNuvem = false; }
+I._marcarSync(H, O, S, R);
+});
+};
+var N = (J ? Promise.resolve() : this.entrarPorLicenca(G))
+.then(function () { return I._conferirDono(H); })
+.then(function (O) {
+if (O && O.ok === false) return { ok: false, motivo: "outra-empresa" };
+return M("_lapides").then(function () { return M("conta"); }).then(function () { return M("equipe"); })
+.then(function () { return { ok: true, temAdmin: K, temEquipe: L }; });
+})
+.then(null, function (O) { return { ok: false, motivo: "sem-resposta", erro: String((O && (O.code || O.message)) || "") }; })
+.then(function (O) {
+I._acessosEmCurso = null;
+if (!J) { try { I.sair(false); } catch (P) {} }
+return O;
+});
+this._acessosEmCurso = N;
+return N;
+},
 sincronizar: function (G) {
 if (E(G)) return Promise.resolve(false);
 this._empresaUlt = G;

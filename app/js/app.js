@@ -1,4 +1,4 @@
-/*RA:7c4865803a382a24d48dea58ebd60599:0e517095410ba5e3278edd87869a004d*/
+/*RA:181458a4df97be7b73160c55e8002a43:aabc58b23d86f49ae32a937bde17f3c2*/
 (function (a) {
 "use strict";
 var b = {
@@ -97,6 +97,7 @@ Telemetria.iniciar();
 }
 } catch (u) {}
 if (!this._janela) { try { this._conectarNuvemLicenca(); } catch (u) {} }
+if (!this._janela && !Auth.usuario()) { try { this._conferirAcessosNaNuvem(); } catch (u) {} }
 if (!this._janela) {
 try { if (typeof Fotos !== "undefined" && Fotos.iniciar) Fotos.iniciar(); } catch (u) {}
 try { if (typeof Gestao !== "undefined" && Gestao._ligarRetornoDeFoto) Gestao._ligarRetornoDeFoto(); } catch (u) {}
@@ -2454,12 +2455,14 @@ Licenca.ativarOnline(e, function (k) {
 c._ativandoPorLink = false;
 if (k && k.ok) {
 if (typeof UI !== "undefined") UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("check", 15) : "") + " Licença da empresa ativada neste aparelho! Entre com o seu usuário e senha.", "ok");
-try { if (typeof Telemetria !== "undefined") Telemetria.iniciar(); } catch (l) {}
-try { c._conectarNuvemLicenca(); } catch (l) {}
+try { if (typeof Telemetria !== "undefined") Telemetria.iniciar(); } catch (m) {}
+var l = Auth.usuario();
+if (f && l && l.papel === "admin" && !l.email && !l.usuarioId) { Auth.logout(); c.tela = "login"; c.render(); c._conferirAcessosNaNuvem(); return; }
+try { c._conectarNuvemLicenca(); } catch (m) {}
 c.renderFundo();
 } else if (typeof UI !== "undefined") {
 UI.toast("Não deu pra ativar por este link: " + ((k && k.erro) || "erro de conexão") + ". Tente com internet ou fale com o administrador.", "erro");
-try { if (typeof Telemetria !== "undefined" && Telemetria.gate(function () { Telemetria.iniciar(); c.render(); })) return; } catch (l) {}
+try { if (typeof Telemetria !== "undefined" && Telemetria.gate(function () { Telemetria.iniciar(); c.render(); })) return; } catch (m) {}
 c.renderFundo();
 }
 });
@@ -2482,6 +2485,7 @@ _conectarNuvemLicenca: function () {
 var c = this;
 try {
 clearTimeout(this._nuvemTimer);
+if (typeof Nuvem !== "undefined" && Nuvem._acessosEmCurso) { Nuvem._acessosEmCurso.then(function () { c._conectarNuvemLicenca(); }); return; }
 var d = (typeof Licenca !== "undefined" && Licenca.status) ? Licenca.status() : null;
 if (!d || !d.ativo || d.trial) return;
 if (typeof Nuvem === "undefined" || !Nuvem.disponivel()) return;
@@ -2510,6 +2514,7 @@ Nuvem.entrarPorLicenca(e)
 c._nuvemTentativa = 0;
 try { Nuvem.escutar(f, function (g) { c._aoMudarNaNuvem(f, g); }); } catch (g) {}
 if (Auth.precisaLoginNuvem && Auth.precisaLoginNuvem()) { Auth.logout(); c.tela = "login"; c.render(); return; }
+if (Auth.promoverDonoRegistrado) Auth.promoverDonoRegistrado();
 if (c.tela === "lista") c.renderFundo();
 })
 .catch(function () {
@@ -2565,43 +2570,87 @@ if (h && h.type === "text" && g.tela === "login") g._verSenha(document.querySele
 }
 try { d.focus(); } catch (h) {}
 },
+_chaveParaAcessos: function () {
+try {
+var c = Licenca.status();
+if (!c || !c.ativo || c.trial || typeof Nuvem === "undefined" || !Nuvem.atualizarAcessos || !Nuvem.disponivel()) return "";
+if (Nuvem.desligadaPeloUsuario && Nuvem.desligadaPeloUsuario()) return "";
+return Auth.empresaDoAparelho() ? String(Licenca.chave() || "") : "";
+} catch (d) { return ""; }
+},
+ACESSOS_TETO_MS: 15000,
+_conferirAcessosNaNuvem: function () {
+var c = this._chaveParaAcessos(), d = this.ACESSOS_TETO_MS;
+if (!c) return null;
+return Promise.race([Nuvem.atualizarAcessos(c, Auth.empresaDoAparelho()),
+new Promise(function (e) { setTimeout(function () { e({ ok: false, motivo: "sem-resposta" }); }, d); })]);
+},
 entrar: function () {
 var c = (UI.el("lg-empresa") || {}).value || "Minha Empresa";
 var d = (UI.el("lg-email") || {}).value;
 var e = (UI.el("lg-senha") || {}).value;
 if (!Util.naoVazio(d) || !Util.naoVazio(e)) { UI.toast("Informe e-mail e senha.", "erro"); return; }
-var f = Auth.existeEmail(d) || (Auth.existeLoginEquipe && Auth.existeLoginEquipe(d));
-var g = Auth.login(d, e);
-if (!g.ok) {
-if (g.vencido) { UI.toast(g.erro, "erro", 8000); return; }
-if (f) {
+if (this._entrando) return;
+var f = this, g = Auth.login(d, e);
+var h = g.ok ? null : this._conferirAcessosNaNuvem();
+if (!h) { this._entrarCom(c, d, e, g, null); return; }
+var i = document.querySelector('[data-acao="entrar"]'), j = i ? i.textContent : "";
+this._entrando = true;
+if (i) { i.disabled = true; i.textContent = "Conferindo o seu acesso…"; }
+var k = function (l) {
+f._entrando = false;
+if (i) { i.disabled = false; i.textContent = j; }
+if (Auth.usuario()) return;
+f._entrarCom(c, d, e, Auth.login(d, e), l || { ok: false });
+};
+h.then(k, function () { k(null); });
+},
+_entrarCom: function (c, d, e, f, g) {
+var h = Auth.existeEmail(d) || (Auth.existeLoginEquipe && Auth.existeLoginEquipe(d));
+if (!f.ok) {
+if (f.vencido) { UI.toast(f.erro, "erro", 8000); return; }
+if (h) {
 UI.toast("Senha incorreta para " + d + ". Tente de novo ou use “Esqueci a senha” (se for o dono da conta).", "erro");
 return;
 }
-var h = false, i = false;
+var i = false, j = false;
 try {
-i = !!(Auth.ehAdminNoAparelho && Auth.ehAdminNoAparelho(d));
-h = !!((Auth._temEquipeLocal && Auth._temEquipeLocal()) ||
+j = !!(Auth.ehAdminNoAparelho && Auth.ehAdminNoAparelho(d));
+i = !!((Auth._temEquipeLocal && Auth._temEquipeLocal()) ||
 (Auth.contaMestre && Auth.contaMestre()) ||
-(Auth.contasAdminNoAparelho && Auth.contasAdminNoAparelho().some(function (o) { return o.onde === "mestre"; })));
-} catch (o) {}
-if (h) {
+(Auth.contasAdminNoAparelho && Auth.contasAdminNoAparelho().some(function (p) { return p.onde === "mestre"; })));
+} catch (p) {}
 if (i) {
+if (g && !g.ok && g.motivo !== "outra-empresa" && !j) {
+UI.toast("Este aparelho ainda não conhece esse usuário e senha, e a nuvem da empresa não respondeu agora. Se o acesso foi criado ou trocado há pouco, confira a internet e toque em Entrar de novo.", "erro", 9000);
+return;
+}
+if (g && g.ok && g.temEquipe && !g.temAdmin && String(d).indexOf("@") > 0) {
+UI.toast("Esta empresa ainda não tem administrador configurado para usar em vários computadores. Se você é o dono: no computador principal, abra Usuários e toque em Configurar admin. Ou, aqui mesmo, digite o e-mail da compra da licença e toque em “Esqueci a senha”.", "erro", 12000);
+return;
+}
+if (j) {
 UI.toast("Senha incorreta para " + d + ". Se esqueceu, use “Esqueci a senha” logo abaixo — o código vai para o e-mail do administrador.", "erro");
 return;
 }
-var j = ""; try { j = (Auth.ehDeForaDoAparelho && Auth.ehDeForaDoAparelho(d) && Auth.textoLicencaOutraEmpresa) ? Auth.textoLicencaOutraEmpresa() : ""; } catch (o) {}
-if (j) {
-Auth._recadoLicenca = j;
-UI.toast("Usuário ou senha inválidos. Se você é da equipe, confira com o administrador da conta. " + j, "erro", 8000);
-try { if (UI.mostrarRecadoLicenca) UI.mostrarRecadoLicenca(); } catch (o) {}
+var k = ""; try { k = (Auth.ehDeForaDoAparelho && Auth.ehDeForaDoAparelho(d) && Auth.textoLicencaOutraEmpresa) ? Auth.textoLicencaOutraEmpresa() : ""; } catch (p) {}
+if (k) {
+Auth._recadoLicenca = k;
+UI.toast("Usuário ou senha inválidos. Se você é da equipe, confira com o administrador da conta. " + k, "erro", 8000);
+try { if (UI.mostrarRecadoLicenca) UI.mostrarRecadoLicenca(); } catch (p) {}
 return;
 }
 UI.toast("Usuário ou senha inválidos. Se você é da equipe, confira com o administrador da conta.", "erro");
 return;
 }
-g = Auth.registrar(c, d, e);
-if (!g.ok) { UI.toast(g.erro, "erro"); return; }
+if (g && !g.ok) {
+UI.toast(g.motivo === "outra-empresa"
+? "A licença deste aparelho pertence a outra empresa na nuvem, então não consegui conferir o seu usuário. Fale com o administrador."
+: "Não consegui conferir o seu usuário: a nuvem da empresa não respondeu. Sua senha pode estar certa. Confira a internet e toque em Entrar de novo.", "erro", 9000);
+return;
+}
+f = Auth.registrar(c, d, e);
+if (!f.ok) { UI.toast(f.erro, "erro"); return; }
 UI.toast("Conta criada. Bem-vindo!", "ok");
 } else {
 UI.toast("Bem-vindo de volta!", "ok");
@@ -2609,33 +2658,33 @@ UI.toast("Bem-vindo de volta!", "ok");
 this.tela = "lista";
 this.render();
 if (typeof Auth.precisaTrocarSenha === "function" && Auth.precisaTrocarSenha()) { this._trocaSenhaPrimeiroAcesso(); }
-var k = this;
-this.carregarBaseSinapi().then(function () { if (k.tela === "lista") k.renderFundo(); });
-var l = null;
-try { l = (typeof Licenca !== "undefined" && Licenca.status) ? Licenca.status() : null; } catch (o) {}
-var m = !!(l && l.ativo && !l.trial && Licenca.chave && Licenca.chave());
+var l = this;
+this.carregarBaseSinapi().then(function () { if (l.tela === "lista") l.renderFundo(); });
+var m = null;
+try { m = (typeof Licenca !== "undefined" && Licenca.status) ? Licenca.status() : null; } catch (p) {}
+var n = !!(m && m.ativo && !m.trial && Licenca.chave && Licenca.chave());
 if (typeof Nuvem !== "undefined" && Nuvem.disponivel() &&
 !(Nuvem.desligadaPeloUsuario && Nuvem.desligadaPeloUsuario())) {
-if (m) {
+if (n) {
 this._nuvemTentativa = 0;
-try { this._conectarNuvemLicenca(); } catch (o) {}
+try { this._conectarNuvemLicenca(); } catch (p) {}
 } else if (!Nuvem.ligado) {
-var n = Auth.empresaId();
+var o = Auth.empresaId();
 Nuvem.entrar(d, e)
-.then(function () { return Nuvem.sincronizar(n); })
-.then(function () { if (window.Blocos) Blocos.usarOverrides(n); try { k._propriaDaNuvem(); } catch (o) {} })
+.then(function () { return Nuvem.sincronizar(o); })
+.then(function () { if (window.Blocos) Blocos.usarOverrides(o); try { l._propriaDaNuvem(); } catch (p) {} })
 .then(function () {
-Nuvem.escutar(n, function (o) { k._aoMudarNaNuvem(n, o); });
-if (k.tela === "lista") k.renderFundo();
+Nuvem.escutar(o, function (p) { l._aoMudarNaNuvem(o, p); });
+if (l.tela === "lista") l.renderFundo();
 UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Dados sincronizados na nuvem.", "ok");
 })
-.catch(function (o) {
-console.warn("[nuvem] " + (o && (o.code || o.message)));
-var p = o && o.code;
-if (p === "auth/network-request-failed") {
+.catch(function (p) {
+console.warn("[nuvem] " + (p && (p.code || p.message)));
+var q = p && p.code;
+if (q === "auth/network-request-failed") {
 UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Sem internet agora — seus dados ficam neste aparelho e sobem quando a conexão voltar.", "erro");
-} else if (p !== "auth/wrong-password") {
-UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Nuvem não conectada (" + (p || (o && o.message) || "erro") + ").", "erro");
+} else if (q !== "auth/wrong-password") {
+UI.toast("" + (typeof Icones !== "undefined" ? Icones.get("nuvem", 15) : "") + " Nuvem não conectada (" + (q || (p && p.message) || "erro") + ").", "erro");
 }
 });
 }
@@ -2668,8 +2717,8 @@ if (e === null) return;
 if (!Util.naoVazio(e)) { UI.toast("Senha vazia.", "erro"); return; }
 var f = Auth.redefinirSenha(c, e);
 if (!f.ok) { UI.toast(f.erro, "erro"); return; }
-UI.toast("Senha redefinida. Entre com a senha nova.", "ok");
 this.tela = "login"; this.render();
+UI.toast("Senha redefinida. Entre com a senha nova.", "ok");
 },
 _recupErro: function (c) {
 var d = document.getElementById("rs-erro");

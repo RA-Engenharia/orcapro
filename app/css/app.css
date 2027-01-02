@@ -1,4 +1,4 @@
-/*RA:605a502ad3aca31358d2acdd0b0abc83:164be98140e4f7e3088febcfe602ba98*/
+/*RA:71dd7265fac5e7aa37dd34b7526b1472:5ebb861793e3525c82e66bec4db308cb*/
 :root {
   color-scheme: light;
   --navy: #0a1d39;
@@ -812,6 +812,9 @@ html #bim-componentes .hg-chip.on { color: var(--sobre-aco); }
 .toast { background: var(--navy); color: #fff; padding: 11px 16px; border-radius: var(--raio); box-shadow: var(--sombra); font-size: var(--t-base); animation: slidein .2s; }
 .toast.ok { background: #00753a; }
 .toast.erro { background: #b3261e; }
+.lg-aviso { color: #fff; padding: 11px 14px; border-radius: var(--raio); font-size: var(--t-base); margin: 0 0 12px; overflow-wrap: anywhere; }
+.lg-aviso.ok { background: #00753a; }
+.lg-aviso.erro { background: #b3261e; }
 .toasts.silencioso { opacity: 0; pointer-events: none; }
 .toasts.silencioso .toast { pointer-events: none; animation: none; }
 .toasts.silencioso.tem-forte { opacity: 1; }

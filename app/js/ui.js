@@ -1,4 +1,4 @@
-/*RA:db9df87d1879b325b2d719b13df46cdf:e45a69dcc8a62cac777adea0d0d93cdf*/
+/*RA:6e80986ae2c93907ad45d74d81c93ddc:d608e3fbb03b980471f57e9bacf9a9f6*/
 (function (a) {
 "use strict";
 function b() {
@@ -43,6 +43,7 @@ j.className = "toast " + (f || "");
 this._rotulo(j, e);
 i.appendChild(j);
 try { this._silenciar(i); this._registrarMensagem(j, f); } catch (l) {}
+try { this._avisoNoLogin(j.textContent, f); } catch (l) {}
 var k = (typeof g === "number" && g > 0) ? g : 2600;
 try {
 if (this._bimNaTela() && !this.mensagensNaTela()) {
@@ -58,6 +59,21 @@ a.BimShell.aviso(String(j.textContent || ""), f, g);
 }
 } catch (l) {}
 setTimeout(function () { j.style.opacity = "0"; setTimeout(function () { j.remove(); }, 250); }, k);
+},
+_avisoNoLogin: function (e, f) {
+var g = document.getElementById("lg-form"), h = g && g.querySelector('[data-acao="entrar"]');
+if (!h) return false;
+var i = /(^|\s)(erro|aviso)(\s|$)/.test(String(f || ""));
+if (!i && !/(senha|licen[cç]a)/i.test(String(e || ""))) return false;
+var j = document.getElementById("lg-aviso");
+if (!j) {
+j = document.createElement("div"); j.id = "lg-aviso"; j.setAttribute("role", "alert");
+h.parentNode.insertBefore(j, h);
+g.addEventListener("input", function () { var k = document.getElementById("lg-aviso"); if (k && k.parentNode) k.parentNode.removeChild(k); });
+}
+j.className = i ? "lg-aviso erro" : "lg-aviso ok";
+j.textContent = String(e || "");
+return true;
 },
 _recadoForte: function (e, f, g) {
 try { if (g && g.getElementById("modal-bg")) return true; } catch (h) {}

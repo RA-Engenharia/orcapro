@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.692",
+versao: "1.2.693",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -6952,6 +6952,7 @@ var e = JSON.parse(localStorage.getItem(b) || "null");
 if (e && e.email) this._usuario = e;
 } catch (k) {}
 var f = this._usuario;
+if (f && this.donoFalso(f)) { this.logout(); return null; }
 if (f && f.papel === "usuario" && f.usuarioId) {
 var g = this._equipe(f.empresaId), h = null;
 for (var i = 0; i < g.length; i++) { if (g[i].id === f.usuarioId) { h = g[i]; break; } }
@@ -6974,6 +6975,7 @@ return h;
 },
 login: function (e, f) {
 var g = this.backend.login(e, f);
+if (g.ok && this.donoFalso({ papel: "admin", email: g.usuario.email, empresaId: g.usuario.empresaId })) g = { ok: false, erro: "Usuário ou senha inválidos." };
 if (g.ok) { g.usuario._papel = "admin"; this._iniciarSessao(g.usuario); return g; }
 var h = this._loginEquipe(e, f);
 if (h.ok) { this._iniciarSessao(h.usuario); return h; }
@@ -6988,6 +6990,32 @@ if (h.vencido) return h;
 if (i.vencido) return i;
 if (j && j.vencido) return j;
 return g;
+},
+donoFalso: function (e) {
+if (!e || e.papel === "usuario" || e.usuarioId) return false;
+var f = String(e.email || "").trim().toLowerCase();
+if (!f || f.indexOf("@") >= 0) return false;
+var g = this.contaMestre(e.empresaId);
+if (!g || String(g.email || "").trim().toLowerCase() === f) return false;
+return this._equipe(e.empresaId).some(function (h) { return String((h && h.login) || "").trim().toLowerCase() === f; });
+},
+empresaDoAparelho: function () {
+var e = []; try { e = this.backend._lerUsuarios() || []; } catch (f) {}
+if (this.contaMestre("local") || this._temEquipeLocal()) return "local";
+if (!e.length) return "local";
+return e.length === 1 ? String(e[0].empresaId || "") : "";
+},
+promoverDonoRegistrado: function () {
+try {
+var e = this._usuario, f = this;
+if (!e || e.papel !== "admin" || !e.email || this.contaMestre(e.empresaId)) return false;
+if (typeof Nuvem === "undefined" || !Nuvem.nuvemLidaParaAdmin || !Nuvem.nuvemLidaParaAdmin()) return false;
+if (!this._equipe(e.empresaId).length || !this.ehDonoDaLicenca(e.email)) return false;
+var g = this.backend._lerUsuarios().filter(function (i) { return i.email === e.email && i.empresaId === e.empresaId; })[0];
+if (!g || String(g.senhaHash || "").indexOf("v2$") !== 0) return false;
+var h = Util.agoraISO();
+return f._adapter().gravar(e.empresaId, "conta", { id: "conta", empresa: g.empresa || e.empresa || "Minha Empresa", email: e.email, senhaHash: g.senhaHash, criadoEm: h, atualizadoEm: h }) !== false;
+} catch (i) { return false; }
 },
 _temEquipeLocal: function () {
 var e = this._equipe("local");
@@ -7329,6 +7357,7 @@ return l || { ok: false, erro: "Usuário ou senha inválidos." };
 },
 precisaLoginNuvem: function () {
 var e = this._usuario;
+if (this.donoFalso(e)) return true;
 if (!e || e.papel !== "admin" || e.email || e.usuarioId) return false;
 return !!(this.contaMestre() || this._temEquipeLocal());
 },
@@ -19759,6 +19788,7 @@ j.className = "toast " + (f || "");
 this._rotulo(j, e);
 i.appendChild(j);
 try { this._silenciar(i); this._registrarMensagem(j, f); } catch (l) {}
+try { this._avisoNoLogin(j.textContent, f); } catch (l) {}
 var k = (typeof g === "number" && g > 0) ? g : 2600;
 try {
 if (this._bimNaTela() && !this.mensagensNaTela()) {
@@ -19774,6 +19804,21 @@ a.BimShell.aviso(String(j.textContent || ""), f, g);
 }
 } catch (l) {}
 setTimeout(function () { j.style.opacity = "0"; setTimeout(function () { j.remove(); }, 250); }, k);
+},
+_avisoNoLogin: function (e, f) {
+var g = document.getElementById("lg-form"), h = g && g.querySelector('[data-acao="entrar"]');
+if (!h) return false;
+var i = /(^|\s)(erro|aviso)(\s|$)/.test(String(f || ""));
+if (!i && !/(senha|licen[cç]a)/i.test(String(e || ""))) return false;
+var j = document.getElementById("lg-aviso");
+if (!j) {
+j = document.createElement("div"); j.id = "lg-aviso"; j.setAttribute("role", "alert");
+h.parentNode.insertBefore(j, h);
+g.addEventListener("input", function () { var k = document.getElementById("lg-aviso"); if (k && k.parentNode) k.parentNode.removeChild(k); });
+}
+j.className = i ? "lg-aviso erro" : "lg-aviso ok";
+j.textContent = String(e || "");
+return true;
 },
 _recadoForte: function (e, f, g) {
 try { if (g && g.getElementById("modal-bg")) return true; } catch (h) {}
