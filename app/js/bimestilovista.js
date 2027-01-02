@@ -1,23 +1,23 @@
-/*RA:95c5539636268903174bd64874c7f3ec:86e482d634cdb4df5bff3af0f8d9f08d*/
+/*RA:bcccdb385f4e927885b77d4702a7df70:cb7b8596f4d372265dba42ed43c9326b*/
 (function (a) {
 "use strict";
-function b(F) { return Array.isArray(F) ? F : []; }
-function c(F) { return F == null ? "" : String(F); }
-function d(F) { return F && typeof F === "object" && !Array.isArray(F) ? F : {}; }
-function e(F) { return F == null ? F : JSON.parse(JSON.stringify(F)); }
-function f(F, G) {
-if (a[F]) return a[F];
-if (typeof require === "function") { try { return require(G); } catch (H) {} }
+function b(H) { return Array.isArray(H) ? H : []; }
+function c(H) { return H == null ? "" : String(H); }
+function d(H) { return H && typeof H === "object" && !Array.isArray(H) ? H : {}; }
+function e(H) { return H == null ? H : JSON.parse(JSON.stringify(H)); }
+function f(H, I) {
+if (a[H]) return a[H];
+if (typeof require === "function") { try { return require(I); } catch (J) {} }
 return null;
 }
 function g() { return f("BimVistasDisc", "./bimvistasdisc.js"); }
 function h() { return f("Desenho2D", "./desenho2d.js"); }
 var i = "OST_PisoPaginacao";
 var j = { visivel: false }, k = { meioTom: true };
-function l(F) {
-var G = {};
-F.forEach(function (H) { b(H[0]).forEach(function (I) { G[I] = e(H[1]); }); });
-return G;
+function l(H) {
+var I = {};
+H.forEach(function (J) { b(J[0]).forEach(function (K) { I[K] = e(J[1]); }); });
+return I;
 }
 var m = ["OST_PipeCurves", "OST_PipeFitting", "OST_PipeAccessory"];
 var n = ["OST_Conduit", "OST_CableTray", "OST_CableTrayFitting", "OST_ConduitFitting", "OST_ElectricalFixtures", "OST_ElectricalEquipment"];
@@ -47,73 +47,88 @@ var u = [
 ];
 var v = { arq: 1, piso: 1, caderno: 1, cd: 1, exec: 1 };
 var w = l([[m.concat(n, o, ["OST_LightingFixtures", "OST_LightingDevices"]), j]]);
-var x = t.concat(u), y = {};
-x.forEach(function (F) { y[F.id] = F; });
-var z = { planta: 1, forro: 1, estrutural: 1 }, A = { corte: 1, elevacao: 1 };
-function B(F, G) { return F === G || !!(A[F] && A[G]); }
-function C(F) {
-if (!F) return null;
-var G = { id: F.id, rotulo: F.rotulo, kit: F.kit || null, pag: !!F.pag, tipo: F.tipo, modelo: F.modelo, nome: F.nome, disc: F.disc, vg: e(F.vg || {}) };
-if (F.kit) {
-var H = g(), I = H && H.kit ? H.kit(F.kit) : null;
-if (!I) return null;
-G.tipo = I.tipo; G.modelo = I.modelo; G.nome = I.nome; G.disc = I.discVista; G.vg = e(I.vg || {});
+var x = "OST_StructuralColumns", y = { exec: 1, caderno: 1, cd: 1 };
+var z = t.concat(u), A = {};
+z.forEach(function (H) { A[H.id] = H; });
+var B = { planta: 1, forro: 1, estrutural: 1 }, C = { corte: 1, elevacao: 1 };
+function D(H, I) { return H === I || !!(C[H] && C[I]); }
+function E(H) {
+if (!H) return null;
+var I = { id: H.id, rotulo: H.rotulo, kit: H.kit || null, pag: !!H.pag, tipo: H.tipo, modelo: H.modelo, nome: H.nome, disc: H.disc, vg: e(H.vg || {}) };
+if (H.kit) {
+var J = g(), K = J && J.kit ? J.kit(H.kit) : null;
+if (!K) return null;
+I.tipo = K.tipo; I.modelo = K.modelo; I.nome = K.nome; I.disc = K.discVista; I.vg = e(K.vg || {});
 }
-return G;
+return I;
 }
-function D() {
-var F = {};
-x.forEach(function (G) {
-if (G.kit || !G.modelo || G.modelo === "ra-corte") return;
-F[G.modelo] = { id: G.modelo, nome: G.nome, tipoVista: G.tipo, ra: true, campos: { disciplina: true, estiloVisual: true },
-valores: { disciplina: G.disc, estiloVisual: "linhasOcultas" } };
+function F() {
+var H = {};
+z.forEach(function (I) {
+if (I.kit || !I.modelo || I.modelo === "ra-corte") return;
+H[I.modelo] = { id: I.modelo, nome: I.nome, tipoVista: I.tipo, ra: true, campos: { disciplina: true, estiloVisual: true },
+valores: { disciplina: I.disc, estiloVisual: "linhasOcultas" } };
 });
-return F;
+return H;
 }
-var E = {
-PLANTA: t, CORTE: u, CHAVE_PAG: i, modelos: D,
-estilo: function (F) { return C(y[F]); },
-opcoes: function (F) {
-var G = d(F).tipo, H = z[G] ? t : A[G] ? u : [];
-return H.map(function (I) { return { id: I.id, rotulo: I.rotulo }; });
+var G = {
+PLANTA: t, CORTE: u, CHAVE_PAG: i, modelos: F,
+estilo: function (H) { return E(A[H]); },
+opcoes: function (H) {
+var I = d(H).tipo, J = B[I] ? t : C[I] ? u : [];
+return J.map(function (K) { return { id: K.id, rotulo: K.rotulo }; });
 },
-estiloDe: function (F) {
-F = d(F); var G = F.tipo, H = z[G] ? t : A[G] ? u : null; if (!H) return null;
-var I = y[F.estilo], J = I ? C(I) : null;
-if (J && (!F.modeloId || F.modeloId === J.modelo) && B(J.tipo, G)) return J.id;
-if (F.modeloId) for (var K = 0; K < H.length; K++) { var L = C(H[K]); if (L && L.modelo === F.modeloId && B(L.tipo, G)) return L.id; }
-if (G === "planta") return F.modeloId ? null : "arq";
-if (G === "forro") return "forro";
-if (G === "estrutural") return F.modeloId && F.modeloId !== "ra-planta-estrutural" ? null : "estrutural";
-return F.modeloId ? null : "corte-arq";
+estiloDe: function (H) {
+H = d(H); var I = H.tipo, J = B[I] ? t : C[I] ? u : null; if (!J) return null;
+var K = A[H.estilo], L = K ? E(K) : null;
+if (L && (!H.modeloId || H.modeloId === L.modelo) && D(L.tipo, I)) return L.id;
+if (H.modeloId) for (var M = 0; M < J.length; M++) { var N = E(J[M]); if (N && N.modelo === H.modeloId && D(N.tipo, I)) return N.id; }
+if (I === "planta") return H.modeloId ? null : "arq";
+if (I === "forro") return "forro";
+if (I === "estrutural") return H.modeloId && H.modeloId !== "ra-planta-estrutural" ? null : "estrutural";
+return H.modeloId ? null : "corte-arq";
 },
-paginacaoVisivel: function (F) {
-F = d(F); var G = d(d(F.vg)[i]);
-if (G.visivel === true || G.visivel === false) return G.visivel;
-var H = this.estiloDe(F), I = H ? y[H] : null;
-return !!(I && I.pag);
+paginacaoVisivel: function (H) {
+H = d(H); var I = d(d(H.vg)[i]);
+if (I.visivel === true || I.visivel === false) return I.visivel;
+var J = this.estiloDe(H), K = J ? A[J] : null;
+return !!(K && K.pag);
 },
-aplicar: function (F, G, H) {
-var I = C(y[G]); if (!F || !I) return false;
-var J = F.tipo, K = (z[J] && z[I.tipo]) || B(I.tipo, J);
-if (!K) return false;
-var L = JSON.stringify([F.estilo, F.modeloId, F.disciplina, F.vg, F.tipo, F.convencao, F.faixa]);
-if (z[J] && I.tipo !== J) {
-F.tipo = I.tipo;
-var M = H && H.faixaPadrao && H.faixaPadrao[I.tipo]; if (M) F.faixa = e(M);
+aplicar: function (H, I, J) {
+var K = E(A[I]); if (!H || !K) return false;
+var L = H.tipo, M = (B[L] && B[K.tipo]) || D(K.tipo, L);
+if (!M) return false;
+var N = JSON.stringify([H.estilo, H.modeloId, H.disciplina, H.vg, H.tipo, H.convencao, H.faixa]);
+if (B[L] && K.tipo !== L) {
+H.tipo = K.tipo;
+var O = J && J.faixaPadrao && J.faixaPadrao[K.tipo]; if (O) H.faixa = e(O);
 }
-F.estilo = I.id; F.modeloId = I.modelo; F.disciplina = I.disc; F.discExp = true;
-F.vg = e(I.vg || {});
-delete F.convencao;
-return JSON.stringify([F.estilo, F.modeloId, F.disciplina, F.vg, F.tipo, F.convencao, F.faixa]) !== L;
+H.estilo = K.id; H.modeloId = K.modelo; H.disciplina = K.disc; H.discExp = true;
+H.vg = e(K.vg || {});
+delete H.convencao;
+return JSON.stringify([H.estilo, H.modeloId, H.disciplina, H.vg, H.tipo, H.convencao, H.faixa]) !== N;
 },
-soArquitetura: function (F) { F = d(F); if (!c(F.estilo)) return false; var G = this.estiloDe(F); return !!(G && v[G]); },
-vgSoArquitetura: function (F) { return this.soArquitetura(F) ? e(w) : null; },
-paraDesenho: function (F) {
-var G = this.estiloDe(F), H = h();
-return G && H && H.ESTILOS_VISTA && H.ESTILOS_VISTA[G] ? G : "";
+soArquitetura: function (H) { H = d(H); if (!c(H.estilo)) return false; var I = this.estiloDe(H); return !!(I && v[I]); },
+vgSoArquitetura: function (H) { return this.soArquitetura(H) ? e(w) : null; },
+PILAR: x,
+semPilar: function (H) {
+H = d(H); if (H.detalhe || (H.tipo !== "planta" && H.tipo !== "forro")) return false;
+var I = c(H.estilo) ? this.estiloDe(H) : null; if (I && y[I]) return false;
+return !!(I && v[I]) || H.disciplina === "arquitetura";
+},
+semVigaDoPiso: function (H) {
+H = d(H); if (H.detalhe || H.tipo !== "planta") return false;
+var I = c(H.estilo) ? this.estiloDe(H) : null; return !!(I && v[I]) || H.disciplina === "arquitetura";
+},
+visivelLido: function (H, I) {
+H = d(H); if (I === false) return H.regra ? undefined : false;
+return I === true && (H.regra || H.visivel === true) ? true : undefined;
+},
+paraDesenho: function (H) {
+var I = this.estiloDe(H), J = h();
+return I && J && J.ESTILOS_VISTA && J.ESTILOS_VISTA[I] ? I : "";
 }
 };
-a.BimEstiloVista = E;
-if (typeof module !== "undefined" && module.exports) module.exports = E;
+a.BimEstiloVista = G;
+if (typeof module !== "undefined" && module.exports) module.exports = G;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

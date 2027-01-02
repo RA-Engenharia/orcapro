@@ -1,9 +1,9 @@
-/*RA:b4600be92848e3b2983dcc6fb1fd1e67:6c2084a1c4d435a7a696dd374657604e*/
+/*RA:a9695ed132d4d8f65d2d9b2a8d6bf250:d515ae6fc5765d7f1e10b40ffd433b07*/
 (function (a) {
 "use strict";
-function b(Fa, Ga) {
-if (a[Fa]) return a[Fa];
-if (typeof require === "function") { try { return require(Ga); } catch (Ha) { } }
+function b(Ga, Ha) {
+if (a[Ga]) return a[Ga];
+if (typeof require === "function") { try { return require(Ha); } catch (Ia) { } }
 return null;
 }
 function c() { return b("ArqDesenho", "./arqdesenho.js"); }
@@ -13,15 +13,15 @@ function f() { return b("ArqGeo", "./arqgeo.js"); }
 function g() { return b("ArqEstilo", "./arqestilo.js"); }
 function h() { return b("BimCodAcab", "./bimcodacab.js"); }
 function i() { return b("BimPaginacao", "./bimpaginacao.js"); }
-function j(Fa) { return Array.isArray(Fa) ? Fa : []; }
-function k(Fa) { return Fa == null ? "" : String(Fa); }
-function l(Fa, Ga) { var Ha = Number(Fa); return Fa != null && Fa !== "" && isFinite(Ha) ? Ha : Ga; }
-function m(Fa) { return (typeof Fa === "number" && isFinite(Fa)) ? String(Math.round(Fa * 1000) / 1000) : "NaN"; }
-function n(Fa) { return k(Fa).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function o(Fa) { var Ga = String(Fa); return Ga.length < 2 ? "0" + Ga : Ga; }
-function p(Fa, Ga) { if (Fa == null || !isFinite(Fa)) return "-"; return (Math.round(Fa * Math.pow(10, Ga)) / Math.pow(10, Ga)).toFixed(Ga).replace(".", ","); }
-function q(Fa, Ga) { return Math.sqrt(Fa * Fa + Ga * Ga); }
-function r(Fa) { return k(Fa).toUpperCase(); }
+function j(Ga) { return Array.isArray(Ga) ? Ga : []; }
+function k(Ga) { return Ga == null ? "" : String(Ga); }
+function l(Ga, Ha) { var Ia = Number(Ga); return Ga != null && Ga !== "" && isFinite(Ia) ? Ia : Ha; }
+function m(Ga) { return (typeof Ga === "number" && isFinite(Ga)) ? String(Math.round(Ga * 1000) / 1000) : "NaN"; }
+function n(Ga) { return k(Ga).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function o(Ga) { var Ha = String(Ga); return Ha.length < 2 ? "0" + Ha : Ha; }
+function p(Ga, Ha) { if (Ga == null || !isFinite(Ga)) return "-"; return (Math.round(Ga * Math.pow(10, Ha)) / Math.pow(10, Ha)).toFixed(Ha).replace(".", ","); }
+function q(Ga, Ha) { return Math.sqrt(Ga * Ga + Ha * Ha); }
+function r(Ga) { return k(Ga).toUpperCase(); }
 var s = "#c00000";
 var t = { cota: "#C50606", cinzasPiso: ["#D7D7D7", "#9A9A9A", "#555555"], rodape: "#FF8000", soleira: "#D0CA59", luz: "#D61B0A", fitaLed: "#E8B800", chave: "#2E8B2E", af: "#1F6FD0", aq: "#D61B0A", esgoto: "#8A8A8A", ar: "#1F6FD0" };
 var u = 96;
@@ -30,487 +30,484 @@ var w = { "cp-inicio": 1, "cp-cd": 1, "cp-construtiva": 1, "cp-piso": 1, "cp-lum
 var x = { "cp-inicio": "ÍNDICE", "cp-cd": "PLANTA BAIXA - CONSTRUIR E DEMOLIR", "cp-construtiva": "PLANTA BAIXA - CONSTRUTIVA", "cp-piso": "PLANTA BAIXA - PAGINAÇÃO DE PISO",
 "cp-lumino": "PLANTA BAIXA - LUMINOTÉCNICO", "cp-eletrico": "MAPA DE INSTALAÇÕES ELÉTRICAS", "cp-forro": "PLANTA DE FORRO", "cp-hidro": "MAPA DE INSTALAÇÕES HIDRÁULICAS", "cp-clima": "MAPA DE AR-CONDICIONADO" };
 var y = { "cp-cd": "construtiva", "cp-construtiva": "construtiva", "cp-piso": "piso", "cp-lumino": "lumino", "cp-eletrico": "eletrico", "cp-forro": "forro", "cp-hidro": "hidro", "cp-clima": "clima" };
-function z(Fa) { return !!w[Fa]; }
-function A(Fa) { return y[Fa] || "construtiva"; }
+function z(Ga) { return !!w[Ga]; }
+function A(Ga) { return y[Ga] || "construtiva"; }
 var B = /ar.?condicionado|split|evaporadora|condensadora|cassete|fancoil/i;
 var C = /bacia|lavatorio|lavat[oó]rio|chuveiro|tanque|pia\b|torneira|ducha|vaso[ _-]?sanit|mictorio|bide|cuba/i;
-function D(Fa, Ga) { return j(Fa).filter(function (Ha) { return Ha && Ha.status !== "demolido" && (Ga == null || Ha.pav == null || Ha.pav === Ga); }); }
-function E(Fa, Ga) { return j(Fa.paredes).some(function (Ha) { return !Ha.muro && Ha.status === Ga; }); }
-function F(Fa) { return B.test(k(Fa.famId) + " " + k(Fa.nome) + " " + k(Fa.categoria)); }
-function G(Fa) { return C.test(k(Fa.famId) + " " + k(Fa.nome)); }
-function H(Fa, Ga, Ha) {
-var Ia = Fa.estadoDepois || {}, Ja = [];
-j(Ia.instalacoes && Ia.instalacoes.pecas).forEach(function (Ka) { if (Ka && Ka.fase !== "demolido" && (Ga === "eletrica") === (Ka.sistema === "eletrica")) Ja.push(Ka); });
-return Ja;
+function D(Ga, Ha) { return j(Ga).filter(function (Ia) { return Ia && Ia.status !== "demolido" && (Ha == null || Ia.pav == null || Ia.pav === Ha); }); }
+function E(Ga, Ha) { return j(Ga.paredes).some(function (Ia) { return !Ia.muro && Ia.status === Ha; }); }
+function F(Ga) { return B.test(k(Ga.famId) + " " + k(Ga.nome) + " " + k(Ga.categoria)); }
+function G(Ga) { return C.test(k(Ga.famId) + " " + k(Ga.nome)); }
+function H(Ga, Ha, Ia) {
+var Ja = Ga.estadoDepois || {}, Ka = [];
+j(Ja.instalacoes && Ja.instalacoes.pecas).forEach(function (La) { if (La && La.fase !== "demolido" && (Ha === "eletrica") === (La.sistema === "eletrica")) Ka.push(La); });
+return Ka;
 }
-function I(Fa) { Fa({ id: "cp-inicio", tipo: "cp-inicio", titulo: x["cp-inicio"] }); }
-function J(Fa, Ga, Ha) {
-var Ia = b("ArqCadPlantasInst", "./arqcadplantasinst.js"); if (!Ia || !Ia.pavDaPeca) return [];
-return j(Fa && Fa.instalacoes && Fa.instalacoes.pecas).filter(function (Ja) { if (!Ja || Ja.fase === "demolido" || Ja.sistema === "eletrica") return false; var Ka = Ia.pavDaPeca(Ga, Ja); return !!Ka && Ka.pav === Ha; });
+function I(Ga) { Ga({ id: "cp-inicio", tipo: "cp-inicio", titulo: x["cp-inicio"] }); }
+function J(Ga, Ha, Ia) {
+var Ja = b("ArqCadPlantasInst", "./arqcadplantasinst.js"); if (!Ja || !Ja.pavDaPeca) return [];
+return j(Ga && Ga.instalacoes && Ga.instalacoes.pecas).filter(function (Ka) { if (!Ka || Ka.fase === "demolido" || Ka.sistema === "eletrica") return false; var La = Ja.pavDaPeca(Ha, Ka); return !!La && La.pav === Ia; });
 }
-function K(Fa, Ga, Ha, Ia) {
-var Ja = j(Ga.paredes).some(function (Qa) { return Qa.status === "demolido"; }), Ka = E(Ga, "existente"), La = E(Ga, "novo");
-function Ma(Qa) { return j(Ha).length > 1 ? " - " + r((Qa && Qa.nome) || "") : ""; }
-function Na(Qa, Ra) {
-j(Ha).forEach(function (Sa, Ta) { if (Ra(Ta)) Fa({ id: Qa + "-" + Ta, tipo: Qa, pav: Ta, titulo: x[Qa] + Ma(Sa) }); });
+function K(Ga, Ha, Ia, Ja) {
+var Ka = j(Ha.paredes).some(function (Ra) { return Ra.status === "demolido"; }), La = E(Ha, "existente"), Ma = E(Ha, "novo");
+function Na(Ra) { return j(Ia).length > 1 ? " - " + r((Ra && Ra.nome) || "") : ""; }
+function Oa(Ra, Sa) {
+j(Ia).forEach(function (Ta, Ua) { if (Sa(Ua)) Ga({ id: Ra + "-" + Ua, tipo: Ra, pav: Ua, titulo: x[Ra] + Na(Ta) }); });
 }
-function Oa(Qa) { return j(Ga.ambientes).filter(function (Ra) { return Ra.pav === Qa && Ra.status !== "demolido"; }); }
-if (Ja || (Ka && La)) Na("cp-cd", function (Qa) { return j(Ga.paredes).some(function (Ra) { return Ra.pav === Qa && !Ra.muro; }); });
-Na("cp-construtiva", function (Qa) { return j(Ga.paredes).some(function (Ra) { return Ra.pav === Qa && !Ra.muro && Ra.status !== "demolido"; }); });
-Na("cp-piso", function (Qa) { return Oa(Qa).some(function (Ra) { return k(Ra.piso).replace(/\s/g, ""); }); });
-Na("cp-lumino", function (Qa) { return D(Ga.luminarias, Qa).length > 0; });
-Na("cp-eletrico", function (Qa) { return D(Ga.eletricos, Qa).length > 0; });
-var Pa = b("ArqCadPlantasInst", "./arqcadplantasinst.js");
-Na("cp-forro", function (Qa) { return j(Ga.forros).some(function (Ra) { return Ra.status !== "demolido" && (Pa && Pa.pavDoForro ? Pa.pavDoForro(Ra, Ga.ambientes) : (Ra.pav == null ? 0 : Ra.pav)) === Qa; }) || Oa(Qa).some(function (Ra) { return k(Ra.forro).replace(/\s/g, ""); }); });
-Na("cp-hidro", function (Qa) { return D(Ga.moveis, Qa).some(G) || J(Ia, Ga.pavimentos || Ha, Qa).length > 0; });
-Na("cp-clima", function (Qa) { return D(Ga.moveis, Qa).some(F); });
+function Pa(Ra) { return j(Ha.ambientes).filter(function (Sa) { return Sa.pav === Ra && Sa.status !== "demolido"; }); }
+if (Ka || (La && Ma)) Oa("cp-cd", function (Ra) { return j(Ha.paredes).some(function (Sa) { return Sa.pav === Ra && !Sa.muro; }); });
+Oa("cp-construtiva", function (Ra) { return j(Ha.paredes).some(function (Sa) { return Sa.pav === Ra && !Sa.muro && Sa.status !== "demolido"; }); });
+Oa("cp-piso", function (Ra) { return Pa(Ra).some(function (Sa) { return k(Sa.piso).replace(/\s/g, ""); }); });
+Oa("cp-lumino", function (Ra) { return D(Ha.luminarias, Ra).length > 0; });
+Oa("cp-eletrico", function (Ra) { return D(Ha.eletricos, Ra).length > 0; });
+var Qa = b("ArqCadPlantasInst", "./arqcadplantasinst.js");
+Oa("cp-forro", function (Ra) { return j(Ha.forros).some(function (Sa) { return Sa.status !== "demolido" && (Qa && Qa.pavDoForro ? Qa.pavDoForro(Sa, Ha.ambientes) : (Sa.pav == null ? 0 : Sa.pav)) === Ra; }) || Pa(Ra).some(function (Sa) { return k(Sa.forro).replace(/\s/g, ""); }); });
+Oa("cp-hidro", function (Ra) { return D(Ha.moveis, Ra).some(G) || J(Ja, Ha.pavimentos || Ia, Ra).length > 0; });
+Oa("cp-clima", function (Ra) { return D(Ha.moveis, Ra).some(F); });
 }
-function L(Fa, Ga, Ha, Ia, Ja) {
-var Ka = q(Ha[0] - Ga[0], Ha[1] - Ga[1]), La = Ka * Ia, Ma = Ka > 0 ? (Ha[0] - Ga[0]) / Ka : 0, Na = Ka > 0 ? (Ha[1] - Ga[1]) / Ka : 0, Oa = 0;
-j(Ja).forEach(function (Pa) {
-var Qa = Pa.x - Ga[0], Ra = Pa.z - Ga[1], Sa = Qa * Ma + Ra * Na, Ta = Math.abs(Qa * Na - Ra * Ma);
-if (Sa < -0.05 || Sa > Ka + 0.05 || Ta > 0.3) return;
-La -= Math.min(l(Pa.largura, 0), Ka) * Math.min(l(Pa.altura, Ia), Ia);
-if (Pa.tipo === "porta") Oa += l(Pa.largura, 0);
+function L(Ga, Ha, Ia, Ja, Ka) {
+var La = q(Ia[0] - Ha[0], Ia[1] - Ha[1]), Ma = La * Ja, Na = La > 0 ? (Ia[0] - Ha[0]) / La : 0, Oa = La > 0 ? (Ia[1] - Ha[1]) / La : 0, Pa = 0;
+j(Ka).forEach(function (Qa) {
+var Ra = Qa.x - Ha[0], Sa = Qa.z - Ha[1], Ta = Ra * Na + Sa * Oa, Ua = Math.abs(Ra * Oa - Sa * Na);
+if (Ta < -0.05 || Ta > La + 0.05 || Ua > 0.3) return;
+Ma -= Math.min(l(Qa.largura, 0), La) * Math.min(l(Qa.altura, Ja), Ja);
+if (Qa.tipo === "porta") Pa += l(Qa.largura, 0);
 });
-return { tipo: "parede", x0: Ga[0], z0: Ga[1], x1: Ha[0], z1: Ha[1], comprimento: Ka, area: Math.max(0, La), _porta: Oa };
+return { tipo: "parede", x0: Ha[0], z0: Ha[1], x1: Ia[0], z1: Ia[1], comprimento: La, area: Math.max(0, Ma), _porta: Pa };
 }
-function M(Fa, Ga, Ha) {
-var Ia = j(Fa.pts), Ja = l(Fa.pe, 0), Ka = j(Ga.vaos).filter(function (Ra) { return Ra.status !== "demolido" && (Ra.pav == null || Ra.pav === Fa.pav); }), La = [], Ma = 0, Na = 0, Oa;
-for (Oa = 0; Oa < Ia.length; Oa++) { var Pa = L(Fa, Ia[Oa], Ia[(Oa + 1) % Ia.length], Ja, Ka); La.push(Pa); Ma += Pa.comprimento; Na += Pa._porta; }
-var Qa = l((j(Ha)[Fa.pav] || {}).cota, 0);
-return { id: Fa.id, acabPiso: Fa.piso, acabParede: Fa.parede, acabForro: Fa.forro, acabBase: Fa.rodape, areaPiso: l(Fa.area, 0), areaTeto: l(Fa.area, 0), rodape: Math.max(0, Ma - Na),
-altura: Ja, deslocBase: l(Fa.base, 0) - Qa, contorno: Ia, lados: La };
+function M(Ga, Ha, Ia) {
+var Ja = j(Ga.pts), Ka = l(Ga.pe, 0), La = j(Ha.vaos).filter(function (Sa) { return Sa.status !== "demolido" && (Sa.pav == null || Sa.pav === Ga.pav); }), Ma = [], Na = 0, Oa = 0, Pa;
+for (Pa = 0; Pa < Ja.length; Pa++) { var Qa = L(Ga, Ja[Pa], Ja[(Pa + 1) % Ja.length], Ka, La); Ma.push(Qa); Na += Qa.comprimento; Oa += Qa._porta; }
+var Ra = l((j(Ia)[Ga.pav] || {}).cota, 0);
+return { id: Ga.id, acabPiso: Ga.piso, acabParede: Ga.parede, acabForro: Ga.forro, acabBase: Ga.rodape, areaPiso: l(Ga.area, 0), areaTeto: l(Ga.area, 0), rodape: Math.max(0, Na - Oa),
+altura: Ka, deslocBase: l(Ga.base, 0) - Ra, nivel: l(Ga.base, 0), contorno: Ja, lados: Ma };
 }
-function N(Fa) {
-if (Fa._cpCod) return Fa._cpCod;
-var Ga = h(), Ha = Fa.dados, Ia = j(Fa.depois && Fa.depois.ambientes).filter(function (Ma) { return Ma.status !== "demolido"; });
-if (!Ga) return (Fa._cpCod = { r: { porAmb: {}, quadro: [], de: function () { return ""; } }, fixos: {}, ad: [], sem: true });
-var Ja = Ia.map(function (Ma) { return M(Ma, Ha, Ha.pavimentos); }), Ka = Ga.montar(Ja, {}), La = {};
-Ka.quadro.forEach(function (Ma) { La[Ma.chave] = Ma.codigo; });
-return (Fa._cpCod = { r: Ka, fixos: La, ad: Ja, ambs: Ia, sem: false });
+function N(Ga) {
+if (Ga._cpCod) return Ga._cpCod;
+var Ha = h(), Ia = Ga.dados, Ja = j(Ga.depois && Ga.depois.ambientes).filter(function (Na) { return Na.status !== "demolido"; });
+if (!Ha) return (Ga._cpCod = { r: { porAmb: {}, quadro: [], de: function () { return ""; } }, fixos: {}, ad: [], sem: true });
+var Ka = Ja.map(function (Na) { return M(Na, Ia, Ia.pavimentos); }), La = Ha.montar(Ka, {}), Ma = {};
+La.quadro.forEach(function (Na) { Ma[Na.chave] = Na.codigo; });
+return (Ga._cpCod = { r: La, fixos: Ma, ad: Ka, ambs: Ja, sem: false });
 }
-function O(Fa, Ga) {
-var Ha = h(), Ia = N(Fa); if (!Ha || Ia.sem) return [];
-var Ja = Ia.ad.filter(function (Ka, La) { return Ia.ambs[La].pav === Ga; });
-return Ha.montar(Ja, { fixos: Ia.fixos }).quadro;
+function O(Ga, Ha) {
+var Ia = h(), Ja = N(Ga); if (!Ia || Ja.sem) return [];
+var Ka = Ja.ad.filter(function (La, Ma) { return Ja.ambs[Ma].pav === Ha; });
+return Ia.montar(Ka, { fixos: Ja.fixos }).quadro;
 }
 var P = 18, Q = 40;
-function R(Fa, Ga) {
-var Ha = g(), Ia = Ha && Ha.corCota, Ja = Ha && Ha.escalaComEspaco;
-if (Ha) { Ha.corCota = t.cota; Ha.escalaComEspaco = true; }
-var Ka = c() && c().K, La = Ka && Ka.margemCotas, Ma = Ka && Ka.norteAposEscala; if (Ka) { Ka.margemCotas = Ga || P; Ka.norteAposEscala = true; }
-try { return Fa(); } finally { if (Ha) { Ha.corCota = Ia; Ha.escalaComEspaco = Ja; } if (Ka) { Ka.margemCotas = La; Ka.norteAposEscala = Ma; } }
+function R(Ga, Ha) {
+var Ia = g(), Ja = Ia && Ia.corCota, Ka = Ia && Ia.escalaComEspaco;
+if (Ia) { Ia.corCota = t.cota; Ia.escalaComEspaco = true; }
+var La = c() && c().K, Ma = La && La.margemCotas, Na = La && La.norteAposEscala; if (La) { La.margemCotas = Ha || P; La.norteAposEscala = true; }
+try { return Ga(); } finally { if (Ia) { Ia.corCota = Ja; Ia.escalaComEspaco = Ka; } if (La) { La.margemCotas = Ma; La.norteAposEscala = Na; } }
 }
-function S(Fa, Ga, Ha) {
-var Ia = c().K.margemCotas, Ja, Ka;
-for (Ka = 0; Ka < v.length; Ka++) {
-Ja = v[Ka]; var La = 1000 / Ja;
-if ((Fa[2] - Fa[0]) * La + 2 * Ia + 8 <= Ga.w && (Fa[3] - Fa[1]) * La + 2 * Ia + c().K.topoPlanta + 24 + (Ha || 0) <= Ga.h) return Ja;
+function S(Ga, Ha, Ia) {
+var Ja = c().K.margemCotas, Ka, La;
+for (La = 0; La < v.length; La++) {
+Ka = v[La]; var Ma = 1000 / Ka;
+if ((Ga[2] - Ga[0]) * Ma + 2 * Ja + 8 <= Ha.w && (Ga[3] - Ga[1]) * Ma + 2 * Ja + c().K.topoPlanta + 24 + (Ia || 0) <= Ha.h) return Ka;
 }
 return v[v.length - 1];
 }
-function T(Fa, Ga) {
-Ga = Ga || {};
-var Ha = Fa.A, Ia = Fa.plano, Ja = Ga.semQuadro ? 0 : (Ga.wQ || u), Ka = { x: Ha.x, y: Ha.y, w: Ha.w - (Ja ? Ja + 4 : 0), h: Ha.h };
-var La = b("ArqPranchas", "./arqpranchas.js"), Ma = Ia.caixa;
-try { if (La && La._int && Fa.dados) Ma = La._int.caixaPlano(Fa.dados, true) || Ia.caixa; } catch (Qa) { Ma = Ia.caixa; }
-var Na = S(Ma, Ka, Ga.extra), Oa = c().K.margemCotas;
-Fa.plano = { k: 1000 / Na, escala: Na, caixa: Ma, semMuros: true }; Fa.A = Ka;
-var Pa = Math.min(Ha.x + Ha.w - Ja, Ha.x + 4 + (Ma[2] - Ma[0]) * (1000 / Na) + 2 * Oa + 14);
-return { area: Ka, esc: Na, xQ: Ja ? Pa : Ha.x + Ha.w, yQ: Ha.y + 2, wQ: Ja, restaurar: function () { Fa.A = Ha; Fa.plano = Ia; } };
+function T(Ga, Ha) {
+Ha = Ha || {};
+var Ia = Ga.A, Ja = Ga.plano, Ka = Ha.semQuadro ? 0 : (Ha.wQ || u), La = { x: Ia.x, y: Ia.y, w: Ia.w - (Ka ? Ka + 4 : 0), h: Ia.h };
+var Ma = b("ArqPranchas", "./arqpranchas.js"), Na = Ja.caixa;
+try { if (Ma && Ma._int && Ga.dados) Na = Ma._int.caixaPlano(Ga.dados, true) || Ja.caixa; } catch (Ra) { Na = Ja.caixa; }
+var Oa = S(Na, La, Ha.extra), Pa = c().K.margemCotas;
+Ga.plano = { k: 1000 / Oa, escala: Oa, caixa: Na, semMuros: true }; Ga.A = La;
+var Qa = Math.min(Ia.x + Ia.w - Ka, Ia.x + 4 + (Na[2] - Na[0]) * (1000 / Oa) + 2 * Pa + 14);
+return { area: La, esc: Oa, xQ: Ka ? Qa : Ia.x + Ia.w, yQ: Ia.y + 2, wQ: Ka, restaurar: function () { Ga.A = Ia; Ga.plano = Ja; } };
 }
-function U(Fa, Ga, Ha, Ia) {
-var Ja = c(), Ka = b("AcoPranchas", "./acopranchas.js"), La = "H = " + (Ia && Ia.h ? Ia.h : "-") + "cm", Ma = "A = " + (Ia && Ia.a ? Ia.a : p(Ha.area, 2)) + " m\u00b2", Na = r(Ha.nome);
-var Oa = Ha.bbox, Pa = Ga.P(Oa[0], Oa[1]), Qa = Ga.P(Oa[2], Oa[3]), Ra = [Pa[0] + 0.6, Pa[1] + 0.6, Qa[0] - 0.6, Qa[1] - 0.6], Sa = Ga.P(Ha.cx, Ha.cz), Ta = Ra[2] - Ra[0], Ua = Ra[3] - Ra[1];
-var Va = [1, 0.85, 0.72, 0.62], Wa, Xa = null, Ya = null;
-for (Wa = 0; Wa < Va.length && !Xa; Wa++) {
-var Za = Va[Wa], _a = 2.4 * Za, $a = 1.9 * Za, ab = 3.3 * Za;
-var bb = Math.max(17 * Za, Ja.largTexto(La, $a) + 3 * Za, Ja.largTexto(Ma, $a) + 3 * Za), cb = Ka.quebrar(Na, _a, Math.max(bb, Math.min(Ta - 1, 60))), db = 0;
-cb.forEach(function (ub) { db = Math.max(db, Ja.largTexto(ub, _a)); });
-var eb = 1.2 * Za + cb.length * (_a + 0.8 * Za), fb = Math.max(bb, db + 1) + 1, gb = eb + 1.2 * Za + 3 * ab + 3.4 * Za + 1.4 * Za;
-Xa = (Ta >= fb && Ua >= gb) ? Fa.procura(Sa, fb, gb, Ra, { passo: 1.0, folga: 0.5 * Za }) : null;
-if (Xa) Ya = { f: Za, h1: _a, h2: $a, rh: ab, wb: bb, ls: cb, hNome: eb, hBloco: gb };
-}
-if (!Xa) {
-for (var hb = 2.4; hb >= 1.6; hb -= 0.4) {
-var ib = Ka.quebrar(Na, hb, Math.max(10, Ta - 1)), jb = 0; ib.forEach(function (ub) { jb = Math.max(jb, Ja.largTexto(ub, hb)); });
-var kb = ib.length * (hb + 0.6) + 0.6, lb = (Ta >= jb + 0.6 && Ua >= kb) ? Fa.procura(Sa, jb + 0.6, kb, Ra, { passo: 0.8, folga: 0.3 }) : null;
-if (lb) { ib.forEach(function (ub, vb) { Fa.texto(lb[0], lb[1] - kb / 2 + 0.6 + hb + vb * (hb + 0.6) - hb * 0.2, ub, hb, { al: "C" }); }); return false; }
+function U(Ga, Ha, Ia, Ja) {
+var Ka = c(), La = b("EtiquetaAmb", "./etiquetaamb.js"), Ma = Ia.bbox, Na = Ha.P(Ma[0], Ma[1]), Oa = Ha.P(Ma[2], Ma[3]), Pa = [Na[0] + 0.6, Na[1] + 0.6, Oa[0] - 0.6, Oa[1] - 0.6], Qa = Ha.P(Ia.cx, Ia.cz);
+var Ra = Pa[2] - Pa[0], Sa = Pa[3] - Pa[1], Ta = { nome: Ia.nome, area: Ja && Ja.a ? Ja.a : p(Ia.area, 2), h: Ja && Ja.h, piso: Ja && Ja.piso, teto: Ja && Ja.teto, nivel: Ja && Ja.nivel ? Ja.nivel : "0,00", falta: "informe" };
+function Ua($a, ab) { return Ka.largTexto($a, ab); }
+var Va = null;
+[/^(larga|media|pe)/, /^(baixa|curta)/, /^minima/].some(function ($a) {
+return [1, 0.85, 0.72, 0.62].some(function (ab) {
+return La.variantes(Ta, { hN: 2.4 * ab, hT: 1.9 * ab, larg: Ua, sala: Ra }).some(function (bb) {
+if (!$a.test(bb.id) || Ra < bb.w + 1 || Sa < bb.h + 1) return false;
+var cb = Ga.procura(Qa, bb.w + 1, bb.h + 1, Pa, { passo: 1.0, folga: 0.5 * ab }); if (!cb) return false;
+Va = { v: bb, c: cb, tudo: $a.test("larga") }; return true;
+});
+});
+});
+if (!Va) {
+for (var Wa = 2.4; Wa >= 1.6; Wa -= 0.4) {
+var Xa = b("AcoPranchas", "./acopranchas.js").quebrar(r(Ia.nome), Wa, Math.max(10, Ra - 1)), Ya = 0; Xa.forEach(function ($a) { Ya = Math.max(Ya, Ka.largTexto($a, Wa)); });
+var Za = Xa.length * (Wa + 0.6) + 0.6, _a = (Ra >= Ya + 0.6 && Sa >= Za) ? Ga.procura(Qa, Ya + 0.6, Za, Pa, { passo: 0.8, folga: 0.3 }) : null;
+if (_a) { Xa.forEach(function ($a, ab) { Ga.texto(_a[0], _a[1] - Za / 2 + 0.6 + Wa + ab * (Wa + 0.6) - Wa * 0.2, $a, Wa, { al: "C" }); }); return false; }
 }
 return null;
 }
-var mb = Xa[0], nb = Xa[1] - Ya.hBloco / 2, ob = mb - Ya.wb / 2, pb, qb = Ya.rh, rb = Ya.wb;
-Ya.ls.forEach(function (ub, vb) { Fa.texto(mb, nb + 1.2 * Ya.f + Ya.h1 + vb * (Ya.h1 + 0.8 * Ya.f), ub, Ya.h1, { al: "C" }); });
-var sb = nb + 1.2 * Ya.f + Ya.h1; Fa.linha(mb - Ja.largTexto(Ya.ls[0], Ya.h1) / 2, sb - Ya.h1 * 0.98, mb + Ja.largTexto(Ya.ls[0], Ya.h1) / 2, sb - Ya.h1 * 0.98, "ARQ-FINA");
-pb = nb + Ya.hNome + 1.2 * Ya.f;
-Fa.ret(ob, pb, rb, 3 * qb, "ARQ-FINA"); Fa.linha(ob, pb + qb, ob + rb, pb + qb, "ARQ-FINA"); Fa.linha(ob, pb + 2 * qb, ob + rb, pb + 2 * qb, "ARQ-FINA"); Fa.linha(mb, pb, mb, pb + qb, "ARQ-FINA");
-function tb(ub, vb) {
-var wb = !vb, xb = wb ? "informe" : vb, yb = wb ? Math.min(Ya.h2, 1.4 * Ya.f + 0.2) : Ya.h2;
-while (yb > 1.0 && Ja.largTexto(xb, yb) > rb / 2 - 0.8) yb -= 0.1;
-Fa.texto(ub, pb + qb / 2, xb, yb, { al: "C", meio: true, cor: wb ? s : null });
+V(Ga, Va.v, Va.c[0], Va.c[1] - Va.v.h / 2);
+return Va.tudo;
 }
-tb(mb - rb / 4, Ia && Ia.piso ? Ia.piso : ""); tb(mb + rb / 4, Ia && Ia.teto ? Ia.teto : "");
-Fa.texto(mb, pb + 1.5 * qb, La, Ya.h2, { al: "C", meio: true }); Fa.texto(mb, pb + 2.5 * qb, Ma, Ya.h2, { al: "C", meio: true });
-V(Fa, mb - 5 * Ya.f, pb + 3 * qb + 3.2 * Ya.f, 1.4 * Ya.f, Ia && Ia.nivel ? Ia.nivel : "0.00", Ya.f);
-return true;
+function V(Ga, Ha, Ia, Ja) {
+Ha.pecas.forEach(function (Ka) {
+if (Ka.t === "linha") Ga.linha(Ia + Ka.x1, Ja + Ka.y1, Ia + Ka.x2, Ja + Ka.y2, "ARQ-FINA");
+else if (Ka.t === "circulo") Ga.circ(Ia + Ka.x, Ja + Ka.y, Ka.r, "ARQ-FINA");
+else if (Ka.t === "cheio") Ga.cheio(Ka.pts.map(function (La) { return [Ia + La[0], Ja + La[1]]; }), "#111");
+else Ga.texto(Ia + Ka.x, Ja + Ka.y, Ka.tx, Ka.h, { al: Ka.nome ? "C" : "E", cor: Ka.falta ? s : null, negrito: !!Ka.nome });
+});
 }
-function V(Fa, Ga, Ha, Ia, Ja, Ka) {
-Ka = Ka || 1;
-Fa.circ(Ga, Ha, Ia, "ARQ-FINA");
-Fa.add('<path d="M' + m(Ga) + " " + m(Ha) + "L" + m(Ga + Ia) + " " + m(Ha) + "A" + m(Ia) + " " + m(Ia) + " 0 0 0 " + m(Ga) + " " + m(Ha - Ia) + "ZM" + m(Ga) + " " + m(Ha) + "L" + m(Ga - Ia) + " " + m(Ha) + "A" + m(Ia) + " " + m(Ia) + " 0 0 0 " + m(Ga) + " " + m(Ha + Ia) + 'Z" fill="#111" stroke="none"/>');
-Fa.linha(Ga + Ia * 1.3, Ha, Ga + Ia * 1.3 + 9 * Ka, Ha, "ARQ-FINA");
-Fa.texto(Ga + Ia * 1.3 + 0.8, Ha - 0.5, Ja, 1.6 * Ka, {});
+function W(Ga, Ha, Ia, Ja, Ka, La) {
+La = La || 1;
+Ga.circ(Ha, Ia, Ja, "ARQ-FINA");
+Ga.add('<path d="M' + m(Ha) + " " + m(Ia) + "L" + m(Ha + Ja) + " " + m(Ia) + "A" + m(Ja) + " " + m(Ja) + " 0 0 0 " + m(Ha) + " " + m(Ia - Ja) + "ZM" + m(Ha) + " " + m(Ia) + "L" + m(Ha - Ja) + " " + m(Ia) + "A" + m(Ja) + " " + m(Ja) + " 0 0 0 " + m(Ha) + " " + m(Ia + Ja) + 'Z" fill="#111" stroke="none"/>');
+Ga.linha(Ha + Ja * 1.3, Ia, Ha + Ja * 1.3 + 9 * La, Ia, "ARQ-FINA");
+Ga.texto(Ha + Ja * 1.3 + 0.8, Ia - 0.5, Ka, 1.6 * La, {});
 }
-function W(Fa, Ga, Ha, Ia, Ja) {
-var Ka = Math.max(1.5, Ia * 0.62), La = Ia + Ka * 0.62 + 0.5;
-Fa.cheio([[Ga, Ha - Ia], [Ga + Ia, Ha], [Ga, Ha + Ia], [Ga - Ia, Ha]], "#000");
-Fa.add('<circle cx="' + m(Ga) + '" cy="' + m(Ha) + '" r="' + m(Ia * 0.58) + '" fill="#fff" stroke="none"/>');
-if (Ja) Fa.texto(Ga, Ha, Ja, Math.min(Ia * 0.7, 1.9), { al: "C", meio: true, semCaixa: true });
-Fa.texto(Ga, Ha - La, "1", Ka, { al: "C", meio: true }); Fa.texto(Ga + La, Ha, "2", Ka, { al: "C", meio: true });
-Fa.texto(Ga, Ha + La, "3", Ka, { al: "C", meio: true }); Fa.texto(Ga - La, Ha, "4", Ka, { al: "C", meio: true });
-return [Ga - La - Ka, Ha - La - Ka, Ga + La + Ka, Ha + La + Ka];
+function X(Ga, Ha, Ia, Ja, Ka) {
+var La = Math.max(1.5, Ja * 0.62), Ma = Ja + La * 0.62 + 0.5;
+Ga.cheio([[Ha, Ia - Ja], [Ha + Ja, Ia], [Ha, Ia + Ja], [Ha - Ja, Ia]], "#000");
+Ga.add('<circle cx="' + m(Ha) + '" cy="' + m(Ia) + '" r="' + m(Ja * 0.58) + '" fill="#fff" stroke="none"/>');
+if (Ka) Ga.texto(Ha, Ia, Ka, Math.min(Ja * 0.7, 1.9), { al: "C", meio: true, semCaixa: true });
+Ga.texto(Ha, Ia - Ma, "1", La, { al: "C", meio: true }); Ga.texto(Ha + Ma, Ia, "2", La, { al: "C", meio: true });
+Ga.texto(Ha, Ia + Ma, "3", La, { al: "C", meio: true }); Ga.texto(Ha - Ma, Ia, "4", La, { al: "C", meio: true });
+return [Ha - Ma - La, Ia - Ma - La, Ha + Ma + La, Ia + Ma + La];
 }
-function X(Fa, Ga, Ha, Ia, Ja) {
-Fa.circ(Ga, Ha, Ia, "ARQ-FINA");
-Fa.add('<path d="M' + m(Ga) + " " + m(Ha) + "L" + m(Ga + Ia) + " " + m(Ha) + "A" + m(Ia) + " " + m(Ia) + " 0 0 0 " + m(Ga) + " " + m(Ha - Ia) + "ZM" + m(Ga) + " " + m(Ha) + "L" + m(Ga - Ia) + " " + m(Ha) + "A" + m(Ia) + " " + m(Ia) + " 0 0 0 " + m(Ga) + " " + m(Ha + Ia) + 'Z" fill="#111" stroke="none"/>');
-Fa.linha(Ga + Ia * 1.3, Ha, Ga + Ia * 1.3 + 14, Ha, "ARQ-FINA"); Fa.texto(Ga + Ia * 1.3 + 1, Ha - 0.7, Ja, 1.8, {});
-Fa.linha(Ga, Ha + Ia, Ga, Ha + Ia + 6, "ARQ-FINA"); Fa.cheio([[Ga - 1.3, Ha + Ia + 4.4], [Ga + 1.3, Ha + Ia + 4.4], [Ga, Ha + Ia + 6.4]], "#000"); Fa.linha(Ga - 2.2, Ha + Ia + 6.6, Ga + 2.2, Ha + Ia + 6.6, "ARQ-FINA");
+function Y(Ga, Ha, Ia, Ja, Ka) {
+Ga.circ(Ha, Ia, Ja, "ARQ-FINA");
+Ga.add('<path d="M' + m(Ha) + " " + m(Ia) + "L" + m(Ha + Ja) + " " + m(Ia) + "A" + m(Ja) + " " + m(Ja) + " 0 0 0 " + m(Ha) + " " + m(Ia - Ja) + "ZM" + m(Ha) + " " + m(Ia) + "L" + m(Ha - Ja) + " " + m(Ia) + "A" + m(Ja) + " " + m(Ja) + " 0 0 0 " + m(Ha) + " " + m(Ia + Ja) + 'Z" fill="#111" stroke="none"/>');
+Ga.linha(Ha + Ja * 1.3, Ia, Ha + Ja * 1.3 + 14, Ia, "ARQ-FINA"); Ga.texto(Ha + Ja * 1.3 + 1, Ia - 0.7, Ka, 1.8, {});
+Ga.linha(Ha, Ia + Ja, Ha, Ia + Ja + 6, "ARQ-FINA"); Ga.cheio([[Ha - 1.3, Ia + Ja + 4.4], [Ha + 1.3, Ia + Ja + 4.4], [Ha, Ia + Ja + 6.4]], "#000"); Ga.linha(Ha - 2.2, Ia + Ja + 6.6, Ha + 2.2, Ia + Ja + 6.6, "ARQ-FINA");
 }
-function Y(Fa, Ga, Ha) {
-var Ia = Ga.P(Ha.x, Ha.y), Ja = Ha.nx, Ka = Ha.ny, La = -Ka, Ma = Ja, Na = 6.2, Oa = 5.4, Pa = 0.5, Qa = 1.2, Ra = Math.max(0, (l(Ha.len, 0) * Ga.k) / 2 - Na / 2), Sa, Ta, Ua = false, Va = 0;
-function Wa($a) { var ab = Ia[0] + La * $a, bb = Ia[1] + Ma * $a; return [[ab - La * Na / 2 + Ja * Pa, bb - Ma * Na / 2 + Ka * Pa], [ab + La * Na / 2 + Ja * Pa, bb + Ma * Na / 2 + Ka * Pa], [ab + Ja * (Pa + Oa), bb + Ka * (Pa + Oa)]]; }
-function Xa($a) { var ab = Wa($a), bb = ab.map(function (db) { return db[0]; }), cb = ab.map(function (db) { return db[1]; }); return [Math.min.apply(null, bb), Math.min.apply(null, cb), Math.max.apply(null, bb), Math.max.apply(null, cb)]; }
-if (Fa.livre(Xa(0), 0.3)) Ua = true;
-for (Sa = 1; Sa * Qa <= Ra && !Ua; Sa++) for (Ta = -1; Ta <= 1 && !Ua; Ta += 2) if (Fa.livre(Xa(Ta * Sa * Qa), 0.3)) { Va = Ta * Sa * Qa; Ua = true; }
-if (!Ua) return false;
-var Ya = Wa(Va), Za = (Ya[0][0] + Ya[1][0]) / 2 + Ja * Oa * 0.36, _a = (Ya[0][1] + Ya[1][1]) / 2 + Ka * Oa * 0.36;
-Fa.cheio(Ya, "#fff"); Fa.poli(Ya, "ARQ-FINA", true);
-Fa.texto(Za, _a, Ha.cod, 1.5, { al: "C", meio: true, semCaixa: true });
-return true;
+function Z(Ga, Ha, Ia) {
+var Ja = b("EtiquetaAmb", "./etiquetaamb.js"), Ka = 1.7, La = 1.2, Ma = function (Na, Oa) { return c().largTexto(Na, Oa); };
+return (j(Ia.faces).length ? Ia.faces : [Ia]).some(function (Na) {
+var Oa = Ha.P(Na.x, Na.y), Pa = Math.max(0, (l(Na.len, 0) * Ha.k) / 2 - Ka * 0.5), Qa = [Ja.parede(Na, Ia.cod, Ka, Ma), Ja.parede(Na, Ia.cod, Ka, Ma, -1)], Ra, Sa, Ta;
+function Ua(Va, Wa) {
+var Xa = Oa[0] - Na.ny * Va, Ya = Oa[1] + Na.nx * Va, Za = Wa.caixa;
+if (!Ga.livre([Xa + Za[0], Ya + Za[1], Xa + Za[2], Ya + Za[3]], 0.2)) return false;
+Ga.cheio(Wa.tri.map(function (_a) { return [Xa + _a[0], Ya + _a[1]]; }), "#111"); Ga.texto(Xa + Wa.tx.x, Ya + Wa.tx.y, Ia.cod, Ka, { al: Wa.tx.anc === "end" ? "D" : "E" }); return true;
 }
-function Z(Fa, Ga, Ha, Ia, Ja) {
-Ja = Ja || {};
-var Ka = N(Fa), La = [];
-if (Ka.sem) { Fa.avisos.push("Folha " + (Fa.def && Fa.def.numero) + ": o motor de códigos de acabamento (js/bimcodacab.js) não carregou: sem etiquetas nem triângulos."); return; }
-var Ma = Ka.ambs.filter(function (Na) { return Na.pav === Ia; });
-Ma.forEach(function (Na) { var Oa = U(Ga, Ha, Na, Ka.r.porAmb[Na.id]); if (Oa === null) La.push(Na.nome + " (nome)"); else if (Oa === false) La.push(Na.nome + " (só o nome)"); });
-if (!Ja.semTriangulos) Ma.forEach(function (Na) { j((Ka.r.porAmb[Na.id] || {}).triangulos).forEach(function (Oa) { if (!Y(Ga, Ha, Oa)) La.push(Na.nome + " " + Oa.cod); }); });
-if (La.length) Fa.avisos.push("Folha " + (Fa.def && Fa.def.numero) + ": sem lugar livre para a etiqueta completa ou o triângulo de: " + La.join(", ") + ".");
+for (Ra = 0; Ra * La <= Pa; Ra++) for (Sa = 1; Sa >= (Ra ? -1 : 1); Sa -= 2) for (Ta = 0; Ta < 2; Ta++) if (Ua(Sa * Ra * La, Qa[Ta])) return true;
+return false;
+});
 }
-function _(Fa) { return p(Fa.area, 2) + (Fa.un === "m" ? " m" : " m²"); }
-function $(Fa, Ga, Ha, Ia, Ja, Ka) {
-var La = j(Ja).map(function (Ma) { return [Ma.codigo, r(Ma.especificacao), _(Ma)]; });
-if (!La.length) La = [[{ t: "informe", cor: s }, { t: "o modelo não traz acabamento nos ambientes", cor: s }, ""]];
-return e().tabela(Fa, Ga, Ha, Ia, Ka || "QUADRO DE REVESTIMENTOS", [{ t: "CÓDIGO", f: 1.15 }, { t: "ESPECIFICAÇÃO", f: 3.4, al: "E" }, { t: "ÁREA", f: 1.5, al: "D" }], La);
+function _(Ga, Ha, Ia, Ja, Ka) {
+Ka = Ka || {};
+var La = N(Ga), Ma = [];
+if (La.sem) { Ga.avisos.push("Folha " + (Ga.def && Ga.def.numero) + ": o motor de códigos de acabamento (js/bimcodacab.js) não carregou: sem etiquetas nem triângulos."); return; }
+var Na = La.ambs.filter(function (Oa) { return Oa.pav === Ja; });
+Na.forEach(function (Oa) { var Pa = U(Ha, Ia, Oa, La.r.porAmb[Oa.id]); if (Pa === null) Ma.push(Oa.nome + " (nome)"); else if (Pa === false) Ma.push(Oa.nome + " (só o nome)"); });
+if (!Ka.semTriangulos) Na.forEach(function (Oa) { j((La.r.porAmb[Oa.id] || {}).triangulos).forEach(function (Pa) { if (!Z(Ha, Ia, Pa)) Ma.push(Oa.nome + " " + Pa.cod); }); });
+if (Ma.length) Ga.avisos.push("Folha " + (Ga.def && Ga.def.numero) + ": sem lugar livre para a etiqueta completa ou o triângulo de: " + Ma.join(", ") + ".");
 }
-function aa(Fa, Ga, Ha, Ia, Ja, Ka, La) {
-var Ma = Ga.E.T, Na = b("AcoPranchas", "./acopranchas.js"), Oa = Fa.A0 || Fa.A, Pa = Ia;
-Ka.forEach(function (Qa) { Na.quebrar(Qa, Ma.nota, Ja).forEach(function (Ra) { if (Pa < Oa.y + Oa.h - 1) { Ga.texto(Ha, Pa + Ma.nota * 0.8, Ra, Ma.nota, { cor: La || null }); Pa += Ma.nota * 1.45; } }); });
-return Pa;
+function $(Ga) { return p(Ga.area, 2) + (Ga.un === "m" ? " m" : " m²"); }
+function aa(Ga, Ha, Ia, Ja, Ka, La) {
+var Ma = j(Ka).map(function (Na) { return [Na.codigo, r(Na.especificacao), $(Na)]; });
+if (!Ma.length) Ma = [[{ t: "informe", cor: s }, { t: "o modelo não traz acabamento nos ambientes", cor: s }, ""]];
+return e().tabela(Ga, Ha, Ia, Ja, La || "QUADRO DE REVESTIMENTOS", [{ t: "CÓDIGO", f: 1.15 }, { t: "ESPECIFICAÇÃO", f: 3.4, al: "E" }, { t: "ÁREA", f: 1.5, al: "D" }], Ma);
 }
-function ba(Fa, Ga, Ha, Ia) {
-var Ja = T(Fa, Ia), Ka, La = Fa.depois;
-Fa.def = Fa.def || {}; Fa.D = Ga;
-if (Ia.rotulosDepois) { var Ma = {}; Object.keys(La).forEach(function (Na) { Ma[Na] = La[Na]; }); Ma.ambientes = []; Fa.depois = Ma; }
-try { Ka = d().planta(Fa, { modo: Ia.modo || "layout", pav: Ha.pav, titulo: Ha.titulo, cotas: Ia.cotas !== false, cotasInt: false, completo: false, esquadrias: !!Ia.esquadrias, loucas: !!Ia.loucas, semEtiquetasVaos: !!Ia.semEtiquetasVaos }); }
-catch (Na) { Fa.depois = La; Ja.restaurar(); throw Na; }
-Fa.depois = La;
-return { res: Ka, prep: Ja };
+function ba(Ga, Ha, Ia, Ja, Ka, La, Ma) {
+var Na = Ha.E.T, Oa = b("AcoPranchas", "./acopranchas.js"), Pa = Ga.A0 || Ga.A, Qa = Ja;
+La.forEach(function (Ra) { Oa.quebrar(Ra, Na.nota, Ka).forEach(function (Sa) { if (Qa < Pa.y + Pa.h - 1) { Ha.texto(Ia, Qa + Na.nota * 0.8, Sa, Na.nota, { cor: Ma || null }); Qa += Na.nota * 1.45; } }); });
+return Qa;
 }
-function ca(Fa, Ga, Ha, Ia) {
-var Ja = c().rotulosAmbientes(Ga, Ha, j(Fa.depois.ambientes).filter(function (Ka) { return Ka.pav === Ia; }), { completo: false });
-if (Ja.length) Fa.avisos.push("Folha " + (Fa.def && Fa.def.numero) + ": sem lugar livre para o nome de: " + Ja.join(", ") + ".");
+function ca(Ga, Ha, Ia, Ja) {
+var Ka = T(Ga, Ja), La, Ma = Ga.depois;
+Ga.def = Ga.def || {}; Ga.D = Ha;
+if (Ja.rotulosDepois) { var Na = {}; Object.keys(Ma).forEach(function (Oa) { Na[Oa] = Ma[Oa]; }); Na.ambientes = []; Ga.depois = Na; }
+try { La = d().planta(Ga, { modo: Ja.modo || "layout", pav: Ia.pav, titulo: Ia.titulo, cotas: Ja.cotas !== false, cotasInt: false, completo: false, esquadrias: !!Ja.esquadrias, loucas: !!Ja.loucas, semEtiquetasVaos: !!Ja.semEtiquetasVaos }); }
+catch (Oa) { Ga.depois = Ma; Ka.restaurar(); throw Oa; }
+Ga.depois = Ma;
+return { res: La, prep: Ka };
 }
-function da(Fa, Ga, Ha) {
-var Ia = ba(Fa, Ga, Ha, { modo: "layout", esquadrias: true, loucas: true }), Ja = Ia.res, Ka = Ia.prep;
+function da(Ga, Ha, Ia, Ja) {
+var Ka = c().rotulosAmbientes(Ha, Ia, j(Ga.depois.ambientes).filter(function (La) { return La.pav === Ja; }), { completo: false });
+if (Ka.length) Ga.avisos.push("Folha " + (Ga.def && Ga.def.numero) + ": sem lugar livre para o nome de: " + Ka.join(", ") + ".");
+}
+function ea(Ga, Ha, Ia) {
+var Ja = ca(Ga, Ha, Ia, { modo: "layout", esquadrias: true, loucas: true }), Ka = Ja.res, La = Ja.prep;
 try {
-Z(Fa, Ga, Ja.M, Ha.pav);
-var La = O(Fa, Ha.pav), Ma = $(Ga, Ka.xQ, Ka.yQ, Ka.wQ, La), Na = Ka.yQ + Ma.h + 4;
-aa(Fa, Ga, Ka.xQ, Na, Ka.wQ - 2, ["Área das faces de parede = comprimento x pé-direito, menos os vãos de porta e janela (conferir no local). Rodapé em metros."]);
-} finally { Ka.restaurar(); }
-return { escala: Ja.escala };
+_(Ga, Ha, Ka.M, Ia.pav);
+var Ma = O(Ga, Ia.pav), Na = aa(Ha, La.xQ, La.yQ, La.wQ, Ma), Oa = La.yQ + Na.h + 4;
+ba(Ga, Ha, La.xQ, Oa, La.wQ - 2, ["Área das faces de parede = comprimento x pé-direito, menos os vãos de porta e janela (conferir no local). Rodapé em metros."]);
+} finally { La.restaurar(); }
+return { escala: Ka.escala };
 }
-var ea = /drywall|dry wall|gesso acartonado|acartonad/i, fa = /maci[cç]o/i;
-function ga(Fa) {
-var Ga = k(Fa.tipoRotulo) + " " + k(Fa.nucleo) + " " + k(Fa.marca);
-if (Fa.status === "demolido") return "demolir";
-if (Fa.status === "existente") return "manter";
-if (Fa.seco || ea.test(Ga)) return "drywall";
-if (fa.test(Ga)) return "macico";
+var fa = /drywall|dry wall|gesso acartonado|acartonad/i, ga = /maci[cç]o/i;
+function ha(Ga) {
+var Ha = k(Ga.tipoRotulo) + " " + k(Ga.nucleo) + " " + k(Ga.marca);
+if (Ga.status === "demolido") return "demolir";
+if (Ga.status === "existente") return "manter";
+if (Ga.seco || fa.test(Ha)) return "drywall";
+if (ga.test(Ha)) return "macico";
 return "construir";
 }
-var ha = { manter: "A SEREM MANTIDAS", construir: "A SEREM CONSTRUÍDAS", macico: "TIJOLO MAÇIÇO A CONSTRUIR", drywall: "DRYWALL A CONSTRUIR", demolir: "A SEREM DEMOLIDAS" };
-var ia = ["manter", "construir", "macico", "drywall", "demolir"];
-function ja(Fa, Ga, Ha, Ia, Ja) {
-var Ka = f(), La = Ia - Ga, Ma = Ja - Ha, Na = [0, 1], Oa = [], Pa, Qa = j(Fa).length;
-for (Pa = 0; Pa < Qa; Pa++) {
-var Ra = Fa[Pa], Sa = Fa[(Pa + 1) % Qa], Ta = Sa[0] - Ra[0], Ua = Sa[1] - Ra[1], Va = La * Ua - Ma * Ta; if (Math.abs(Va) < 1e-12) continue;
-var Wa = ((Ra[0] - Ga) * Ua - (Ra[1] - Ha) * Ta) / Va, Xa = ((Ra[0] - Ga) * Ma - (Ra[1] - Ha) * La) / Va;
-if (Wa > 0 && Wa < 1 && Xa >= 0 && Xa <= 1) Na.push(Wa);
+var ia = { manter: "A SEREM MANTIDAS", construir: "A SEREM CONSTRUÍDAS", macico: "TIJOLO MAÇIÇO A CONSTRUIR", drywall: "DRYWALL A CONSTRUIR", demolir: "A SEREM DEMOLIDAS" };
+var ja = ["manter", "construir", "macico", "drywall", "demolir"];
+function ka(Ga, Ha, Ia, Ja, Ka) {
+var La = f(), Ma = Ja - Ha, Na = Ka - Ia, Oa = [0, 1], Pa = [], Qa, Ra = j(Ga).length;
+for (Qa = 0; Qa < Ra; Qa++) {
+var Sa = Ga[Qa], Ta = Ga[(Qa + 1) % Ra], Ua = Ta[0] - Sa[0], Va = Ta[1] - Sa[1], Wa = Ma * Va - Na * Ua; if (Math.abs(Wa) < 1e-12) continue;
+var Xa = ((Sa[0] - Ha) * Va - (Sa[1] - Ia) * Ua) / Wa, Ya = ((Sa[0] - Ha) * Na - (Sa[1] - Ia) * Ma) / Wa;
+if (Xa > 0 && Xa < 1 && Ya >= 0 && Ya <= 1) Oa.push(Xa);
 }
-Na.sort(function (Za, _a) { return Za - _a; });
-for (Pa = 0; Pa + 1 < Na.length; Pa++) {
-if (Na[Pa + 1] - Na[Pa] < 1e-9) continue;
-var Ya = (Na[Pa] + Na[Pa + 1]) / 2; if (Ka.pontoEmPol([Ga + La * Ya, Ha + Ma * Ya], Fa)) Oa.push([Ga + La * Na[Pa], Ha + Ma * Na[Pa], Ga + La * Na[Pa + 1], Ha + Ma * Na[Pa + 1]]);
+Oa.sort(function (_a, $a) { return _a - $a; });
+for (Qa = 0; Qa + 1 < Oa.length; Qa++) {
+if (Oa[Qa + 1] - Oa[Qa] < 1e-9) continue;
+var Za = (Oa[Qa] + Oa[Qa + 1]) / 2; if (La.pontoEmPol([Ha + Ma * Za, Ia + Na * Za], Ga)) Pa.push([Ha + Ma * Oa[Qa], Ia + Na * Oa[Qa], Ha + Ma * Oa[Qa + 1], Ia + Na * Oa[Qa + 1]]);
 }
-return Oa;
+return Pa;
 }
-function ka(Fa, Ga, Ha, Ia, Ja) {
-if (Ia === "construir" || Ia === "demolir") return;
-var Ka = f(), La = Ka.bbox(Ha), Ma = Ia === "manter" ? "#5a5a5a" : "#4a0000", Na = "", Oa = Ia === "manter" ? 0.9 : (Ia === "macico" ? 2.2 : 1.4), Pa, Qa;
-function Ra(Ua, Va, Wa) {
-if (!Ka.pontoEmPol([Ua, Va], Ha)) return false;
-var Xa; for (Xa = 0; Xa < Ha.length; Xa++) if (Ka.distPontoSeg([Ua, Va], Ha[Xa], Ha[(Xa + 1) % Ha.length]) < Wa - 1e-9) return false;
+function la(Ga, Ha, Ia, Ja, Ka) {
+if (Ja === "construir" || Ja === "demolir") return;
+var La = f(), Ma = La.bbox(Ia), Na = Ja === "manter" ? "#5a5a5a" : "#4a0000", Oa = "", Pa = Ja === "manter" ? 0.9 : (Ja === "macico" ? 2.2 : 1.4), Qa, Ra;
+function Sa(Va, Wa, Xa) {
+if (!La.pontoEmPol([Va, Wa], Ia)) return false;
+var Ya; for (Ya = 0; Ya < Ia.length; Ya++) if (La.distPontoSeg([Va, Wa], Ia[Ya], Ia[(Ya + 1) % Ia.length]) < Xa - 1e-9) return false;
 return true;
 }
-if (Ia === "drywall") { for (Qa = La[1]; Qa <= La[3]; Qa += 1.1) for (Pa = La[0] + ((Math.round(Qa / 1.1) % 2) ? 0.55 : 0); Pa <= La[2]; Pa += 1.1) if (Ra(Pa, Qa, 0.14)) Na += '<circle cx="' + m(Pa) + '" cy="' + m(Qa) + '" r="0.14" fill="' + Ma + '"/>'; }
-else { var Sa = (La[2] - La[0]) + (La[3] - La[1]), Ta; for (Ta = La[0] - (La[3] - La[1]); Ta <= La[2]; Ta += Oa) ja(Ha, Ta, La[3], Ta + (La[3] - La[1]), La[1]).forEach(function (Ua) { Na += '<line x1="' + m(Ua[0]) + '" y1="' + m(Ua[1]) + '" x2="' + m(Ua[2]) + '" y2="' + m(Ua[3]) + '" stroke="' + Ma + '" stroke-width="0.09"/>'; }); void Sa; }
-if (Na) Fa.add('<g data-cam="ARQ-HACHURA">' + Na + "</g>");
+if (Ja === "drywall") { for (Ra = Ma[1]; Ra <= Ma[3]; Ra += 1.1) for (Qa = Ma[0] + ((Math.round(Ra / 1.1) % 2) ? 0.55 : 0); Qa <= Ma[2]; Qa += 1.1) if (Sa(Qa, Ra, 0.14)) Oa += '<circle cx="' + m(Qa) + '" cy="' + m(Ra) + '" r="0.14" fill="' + Na + '"/>'; }
+else { var Ta = (Ma[2] - Ma[0]) + (Ma[3] - Ma[1]), Ua; for (Ua = Ma[0] - (Ma[3] - Ma[1]); Ua <= Ma[2]; Ua += Pa) ka(Ia, Ua, Ma[3], Ua + (Ma[3] - Ma[1]), Ma[1]).forEach(function (Va) { Oa += '<line x1="' + m(Va[0]) + '" y1="' + m(Va[1]) + '" x2="' + m(Va[2]) + '" y2="' + m(Va[3]) + '" stroke="' + Na + '" stroke-width="0.09"/>'; }); void Ta; }
+if (Oa) Ga.add('<g data-cam="ARQ-HACHURA">' + Oa + "</g>");
 }
-function la(Fa, Ga, Ha, Ia) {
-var Ja = c().conv(), Ka = 14, La = 5, Ma = Ia === "manter" ? Ja.existente.fill : (Ia === "demolir" ? Ja.demolido.fill : Ja.novo.fill), Na = [[Ga, Ha], [Ga + Ka, Ha], [Ga + Ka, Ha + La], [Ga, Ha + La]];
-Fa.fundo(Ga, Ha, Ka, La, Ma); ka(Fa, { _cpClip: 1000 + ia.indexOf(Ia) }, Na, Ia);
-Fa.add('<rect x="' + m(Ga) + '" y="' + m(Ha) + '" width="' + m(Ka) + '" height="' + m(La) + '" fill="none"' + Fa.estilo(Ia === "demolir" ? "ARQ-PAREDE-DEMOLIDO" : "ARQ-PAREDE") + "/>");
+function ma(Ga, Ha, Ia, Ja) {
+var Ka = c().conv(), La = 14, Ma = 5, Na = Ja === "manter" ? Ka.existente.fill : (Ja === "demolir" ? Ka.demolido.fill : Ka.novo.fill), Oa = [[Ha, Ia], [Ha + La, Ia], [Ha + La, Ia + Ma], [Ha, Ia + Ma]];
+Ga.fundo(Ha, Ia, La, Ma, Na); la(Ga, { _cpClip: 1000 + ja.indexOf(Ja) }, Oa, Ja);
+Ga.add('<rect x="' + m(Ha) + '" y="' + m(Ia) + '" width="' + m(La) + '" height="' + m(Ma) + '" fill="none"' + Ga.estilo(Ja === "demolir" ? "ARQ-PAREDE-DEMOLIDO" : "ARQ-PAREDE") + "/>");
 }
-function ma(Fa, Ga, Ha) {
-var Ia = ba(Fa, Ga, Ha, { modo: "demolir", cotas: true }), Ja = Ia.res, Ka = Ia.prep, La = Ja.M, Ma = {};
+function na(Ga, Ha, Ia) {
+var Ja = ca(Ga, Ha, Ia, { modo: "demolir", cotas: true }), Ka = Ja.res, La = Ja.prep, Ma = Ka.M, Na = {};
 try {
-j(Fa.dados.paredes).forEach(function (Ta) {
-if (Ta.muro || Ta.pav !== Ha.pav) return;
-var Ua = ga(Ta); Ma[Ua] = (Ma[Ua] || 0) + 1;
-ka(Ga, Fa, j(Ta.pts).map(function (Va) { return La.Pp(Va); }), Ua);
+j(Ga.dados.paredes).forEach(function (Ua) {
+if (Ua.muro || Ua.pav !== Ia.pav) return;
+var Va = ha(Ua); Na[Va] = (Na[Va] || 0) + 1;
+la(Ha, Ga, j(Ua.pts).map(function (Wa) { return Ma.Pp(Wa); }), Va);
 });
-var Na = Ga.E.T, Oa = Ka.xQ, Pa = Ka.yQ, Qa = Ka.wQ, Ra = 7;
-Ga.texto(Oa, Pa + 3.2, "LEGENDA ALVENARIAS", 3.4, { negrito: true }); Ga.linha(Oa, Pa + 5, Oa + c().largTexto("LEGENDA ALVENARIAS", 3.4), Pa + 5, "MET-TITULO"); Pa += 9;
-ia.forEach(function (Ta) { if (!Ma[Ta]) return; la(Ga, Oa, Pa, Ta); Ga.texto(Oa + 18, Pa + 2.5, ha[Ta], Na.tabela, { meio: true }); Pa += Ra; });
-if (!Object.keys(Ma).length) Ga.texto(Oa, Pa + 2, "sem alvenaria no pavimento", Na.tabela, { cor: s });
-Pa += 4;
-var Sa = N(Fa); void Sa;
-aa(Fa, Ga, Oa, Pa, Qa - 2, ["Cores: construir em vermelho, demolir em amarelo tracejado, existente em cinza. Cotas também das paredes a demolir.", "Tipo da parede (tijolo maciço, drywall): o do tipo gravado na parede do modelo; sem ele, a parede nova sai como \"a ser construída\"."]);
-} finally { Ka.restaurar(); }
-return { escala: Ja.escala };
+var Oa = Ha.E.T, Pa = La.xQ, Qa = La.yQ, Ra = La.wQ, Sa = 7;
+Ha.texto(Pa, Qa + 3.2, "LEGENDA ALVENARIAS", 3.4, { negrito: true }); Ha.linha(Pa, Qa + 5, Pa + c().largTexto("LEGENDA ALVENARIAS", 3.4), Qa + 5, "MET-TITULO"); Qa += 9;
+ja.forEach(function (Ua) { if (!Na[Ua]) return; ma(Ha, Pa, Qa, Ua); Ha.texto(Pa + 18, Qa + 2.5, ia[Ua], Oa.tabela, { meio: true }); Qa += Sa; });
+if (!Object.keys(Na).length) Ha.texto(Pa, Qa + 2, "sem alvenaria no pavimento", Oa.tabela, { cor: s });
+Qa += 4;
+var Ta = N(Ga); void Ta;
+ba(Ga, Ha, Pa, Qa, Ra - 2, ["Cores: construir em vermelho, demolir em amarelo tracejado, existente em cinza. Cotas também das paredes a demolir.", "Tipo da parede (tijolo maciço, drywall): o do tipo gravado na parede do modelo; sem ele, a parede nova sai como \"a ser construída\"."]);
+} finally { La.restaurar(); }
+return { escala: Ka.escala };
 }
-var na = /(^|[^a-zà-ÿ])(jardim|gramado|grama|permeavel|permeável|drenante|vegetacao|vegetação|terra)($|[^a-zà-ÿ])/i;
-function oa(Fa) { return na.test(k(Fa && Fa.piso)); }
-var pa = "paginação não aplicada no modelo", qa = "paginação desatualizada: repagine no modelo", ra = "paginação sem contorno válido no modelo";
-function sa(Fa, Ga) {
-var Ha = i(), Ia = Fa.estadoDepois; if (!Ha || !Ia) return { pend: pa };
-var Ja = j(Ia.ambientes).filter(function (La) { return String(La.id) === String(Ga.id); })[0]; if (!Ja) return { pend: pa };
-var Ka = null; try { Ka = Ha.pisoAplicado(Ia, Ja, {}); } catch (La) { Ka = null; }
-if (!Ka) return { pend: pa };
-if (Ka.estado === "ok" && Ka.res) return { res: Ka.res, numeros: Ka.numeros, rotulo: Ka.rotulo, partida: Ka.partida };
-return { pend: Ka.estado === "desatualizada" ? qa : ra };
+var oa = /(^|[^a-zà-ÿ])(jardim|gramado|grama|permeavel|permeável|drenante|vegetacao|vegetação|terra)($|[^a-zà-ÿ])/i;
+function pa(Ga) { return oa.test(k(Ga && Ga.piso)); }
+var qa = "paginação não aplicada no modelo", ra = "paginação desatualizada: repagine no modelo", sa = "paginação sem contorno válido no modelo";
+function ta(Ga, Ha) {
+var Ia = i(), Ja = Ga.estadoDepois; if (!Ia || !Ja) return { pend: qa };
+var Ka = j(Ja.ambientes).filter(function (Ma) { return String(Ma.id) === String(Ha.id); })[0]; if (!Ka) return { pend: qa };
+var La = null; try { La = Ia.pisoAplicado(Ja, Ka, {}); } catch (Ma) { La = null; }
+if (!La) return { pend: qa };
+if (La.estado === "ok" && La.res) return { res: La.res, numeros: La.numeros, rotulo: La.rotulo, partida: La.partida };
+return { pend: La.estado === "desatualizada" ? ra : sa };
 }
-function ta(Fa, Ga) {
-var Ha = [], Ia, Ja = 0;
-for (Ia = 0; Ia < Fa.length; Ia++) { var Ka = Fa[Ia], La = Fa[(Ia + 1) % Fa.length]; Ja += Ka[0] * La[1] - La[0] * Ka[1]; }
-var Ma = Ja >= 0 ? 1 : -1;
-for (Ia = 0; Ia < Fa.length; Ia++) {
-var Na = Fa[Ia], Oa = Fa[(Ia + 1) % Fa.length], Pa = Oa[0] - Na[0], Qa = Oa[1] - Na[1], Ra = q(Pa, Qa); if (!(Ra > 1e-6)) continue;
-var Sa = Pa / Ra, Ta = Qa / Ra, Ua = -Ta * Ma * 1.6, Va = Sa * Ma * 1.6, Wa = [];
-j(Ga).forEach(function (Ya) {
-var Za = (Ya[0] - Na[0]) * Sa + (Ya[1] - Na[1]) * Ta, _a = (Ya[2] - Na[0]) * Sa + (Ya[3] - Na[1]) * Ta, $a = Math.abs((Ya[0] - Na[0]) * Ta - (Ya[1] - Na[1]) * Sa), ab = Math.abs((Ya[2] - Na[0]) * Ta - (Ya[3] - Na[1]) * Sa);
-if ($a > 3 || ab > 3) return;
-var bb = Math.max(0, Math.min(Za, _a)), cb = Math.min(Ra, Math.max(Za, _a)); if (cb - bb > 0.2) Wa.push([bb, cb]);
+function ua(Ga, Ha) {
+var Ia = [], Ja, Ka = 0;
+for (Ja = 0; Ja < Ga.length; Ja++) { var La = Ga[Ja], Ma = Ga[(Ja + 1) % Ga.length]; Ka += La[0] * Ma[1] - Ma[0] * La[1]; }
+var Na = Ka >= 0 ? 1 : -1;
+for (Ja = 0; Ja < Ga.length; Ja++) {
+var Oa = Ga[Ja], Pa = Ga[(Ja + 1) % Ga.length], Qa = Pa[0] - Oa[0], Ra = Pa[1] - Oa[1], Sa = q(Qa, Ra); if (!(Sa > 1e-6)) continue;
+var Ta = Qa / Sa, Ua = Ra / Sa, Va = -Ua * Na * 1.6, Wa = Ta * Na * 1.6, Xa = [];
+j(Ha).forEach(function (Za) {
+var _a = (Za[0] - Oa[0]) * Ta + (Za[1] - Oa[1]) * Ua, $a = (Za[2] - Oa[0]) * Ta + (Za[3] - Oa[1]) * Ua, ab = Math.abs((Za[0] - Oa[0]) * Ua - (Za[1] - Oa[1]) * Ta), bb = Math.abs((Za[2] - Oa[0]) * Ua - (Za[3] - Oa[1]) * Ta);
+if (ab > 3 || bb > 3) return;
+var cb = Math.max(0, Math.min(_a, $a)), db = Math.min(Sa, Math.max(_a, $a)); if (db - cb > 0.2) Xa.push([cb, db]);
 });
-Wa.sort(function (Ya, Za) { return Ya[0] - Za[0]; });
-var Xa = 0;
-Wa.concat([[Ra, Ra]]).forEach(function (Ya) { if (Ya[0] - Xa > 0.2) Ha.push([Na[0] + Ua + Sa * Xa, Na[1] + Va + Ta * Xa, Na[0] + Ua + Sa * Ya[0], Na[1] + Va + Ta * Ya[0]]); Xa = Math.max(Xa, Ya[1]); });
+Xa.sort(function (Za, _a) { return Za[0] - _a[0]; });
+var Ya = 0;
+Xa.concat([[Sa, Sa]]).forEach(function (Za) { if (Za[0] - Ya > 0.2) Ia.push([Oa[0] + Va + Ta * Ya, Oa[1] + Wa + Ua * Ya, Oa[0] + Va + Ta * Za[0], Oa[1] + Wa + Ua * Za[0]]); Ya = Math.max(Ya, Za[1]); });
 }
-return Ha;
+return Ia;
 }
-function ua(Fa, Ga, Ha) {
-var Ia = T(Fa, { extra: 0 }), Ja = c(), Ka = Fa.A, La = Ja.mapa(Fa.plano.caixa, Ka.x + 4 + Ja.K.margemCotas, Ka.y + Ja.K.topoPlanta + Ja.K.margemCotas, Fa.plano.k), Ma = d(), Na = N(Fa), Oa = Ga.E.T, Pa = Fa.plano.escala, Qa = Fa.avisos;
-var Ra = { escala: "1:" + Pa }, Sa = [], Ta = 0, Ua = [], Va = [];
+function va(Ga, Ha, Ia) {
+var Ja = T(Ga, { extra: 0 }), Ka = c(), La = Ga.A, Ma = Ka.mapa(Ga.plano.caixa, La.x + 4 + Ka.K.margemCotas, La.y + Ka.K.topoPlanta + Ka.K.margemCotas, Ga.plano.k), Na = d(), Oa = N(Ga), Pa = Ha.E.T, Qa = Ga.plano.escala, Ra = Ga.avisos;
+var Sa = { escala: "1:" + Qa }, Ta = [], Ua = 0, Va = [], Wa = [];
 try {
-Ja.titulo(Ga, Ka.x + 4, Ka.y + 2, Ha.titulo, "ESC 1:" + Pa, 1);
-var Wa = { paredes: j(Fa.dados.paredes).filter(function (gb) { return gb.pav === Ha.pav && !gb.muro && gb.status !== "demolido"; }), vaos: j(Fa.dados.vaos).filter(function (gb) { return gb.pav === Ha.pav && gb.status !== "demolido"; }) };
-var Xa = {}, Ya = {}; Wa.paredes.forEach(function (gb) { Ya[gb.id] = gb; });
-var Za = Na.ambs ? Na.ambs.filter(function (gb) { return gb.pav === Ha.pav; }) : j(Fa.depois.ambientes).filter(function (gb) { return gb.pav === Ha.pav; });
-var _a = Wa.vaos.filter(function (gb) { return gb.tipo === "porta"; }).map(function (gb) { var hb = Ya[gb.parede], ib = l(hb ? hb.rotY : gb.rotY, 0), jb = l(gb.largura, 0.8) / 2, kb = Math.cos(ib), lb = -Math.sin(ib); var mb = La.P(gb.x - kb * jb, gb.z - lb * jb), nb = La.P(gb.x + kb * jb, gb.z + lb * jb); return [mb[0], mb[1], nb[0], nb[1], gb]; });
-Za.forEach(function (gb) {
-if (!k(gb.piso).replace(/\s/g, "")) return;
-var hb = sa(Fa, gb), ib = !!hb.pend;
-if (ib && oa(gb)) return;
-if (ib) Va.push({ nome: gb.nome, msg: hb.pend });
-j(ib ? [] : hb.res.pecas).forEach(function (ob) {
-if (!ob.poli || ob.poli.length < 3) return;
-var pb = ob.poli.map(function (qb) { return La.Pp(qb); });
-if (ob.inteira) { Ga.add('<polygon points="' + Ja.pts(pb) + '" fill="' + t.cinzasPiso[(Ta * 7 + (Ta >> 2) * 5) % 3] + '"' + Ja.atr(Ga, "ARQ-PISO", 1) + "/>"); Ta++; }
-else Ga.add('<polygon points="' + Ja.pts(pb) + '" fill="none"' + Ja.atr(Ga, "ARQ-PISO", 1) + "/>");
+Ka.titulo(Ha, La.x + 4, La.y + 2, Ia.titulo, "ESC 1:" + Qa, 1);
+var Xa = { paredes: j(Ga.dados.paredes).filter(function (hb) { return hb.pav === Ia.pav && !hb.muro && hb.status !== "demolido"; }), vaos: j(Ga.dados.vaos).filter(function (hb) { return hb.pav === Ia.pav && hb.status !== "demolido"; }) };
+var Ya = {}, Za = {}; Xa.paredes.forEach(function (hb) { Za[hb.id] = hb; });
+var _a = Oa.ambs ? Oa.ambs.filter(function (hb) { return hb.pav === Ia.pav; }) : j(Ga.depois.ambientes).filter(function (hb) { return hb.pav === Ia.pav; });
+var $a = Xa.vaos.filter(function (hb) { return hb.tipo === "porta"; }).map(function (hb) { var ib = Za[hb.parede], jb = l(ib ? ib.rotY : hb.rotY, 0), kb = l(hb.largura, 0.8) / 2, lb = Math.cos(jb), mb = -Math.sin(jb); var nb = Ma.P(hb.x - lb * kb, hb.z - mb * kb), ob = Ma.P(hb.x + lb * kb, hb.z + mb * kb); return [nb[0], nb[1], ob[0], ob[1], hb]; });
+_a.forEach(function (hb) {
+if (!k(hb.piso).replace(/\s/g, "")) return;
+var ib = ta(Ga, hb), jb = !!ib.pend;
+if (jb && pa(hb)) return;
+if (jb) Wa.push({ nome: hb.nome, msg: ib.pend });
+j(jb ? [] : ib.res.pecas).forEach(function (pb) {
+if (!pb.poli || pb.poli.length < 3) return;
+var qb = pb.poli.map(function (rb) { return Ma.Pp(rb); });
+if (pb.inteira) { Ha.add('<polygon points="' + Ka.pts(qb) + '" fill="' + t.cinzasPiso[(Ua * 7 + (Ua >> 2) * 5) % 3] + '"' + Ka.atr(Ha, "ARQ-PISO", 1) + "/>"); Ua++; }
+else Ha.add('<polygon points="' + Ka.pts(qb) + '" fill="none"' + Ka.atr(Ha, "ARQ-PISO", 1) + "/>");
 });
-var jb = Na.r.porAmb[gb.id] || {}, kb = k(gb.rodape).replace(/\s/g, "");
-if (kb) ta(j(gb.pts).map(function (ob) { return La.Pp(ob); }), _a).forEach(function (ob) { Ga.add('<line x1="' + m(ob[0]) + '" y1="' + m(ob[1]) + '" x2="' + m(ob[2]) + '" y2="' + m(ob[3]) + '" stroke="' + t.rodape + '" stroke-width="0.7" data-cam="ARQ-RODAPE"/>'); });
-if (!ib && hb.partida && isFinite(hb.partida[0])) {
-var lb = La.P(hb.partida[0], hb.partida[1]), mb = 7, nb = 1.4;
-Ga.add('<path d="M' + m(lb[0]) + " " + m(lb[1]) + "L" + m(lb[0] + mb) + " " + m(lb[1]) + "M" + m(lb[0] + mb - nb) + " " + m(lb[1] - nb * 0.6) + "L" + m(lb[0] + mb) + " " + m(lb[1]) + "L" + m(lb[0] + mb - nb) + " " + m(lb[1] + nb * 0.6) +
-"M" + m(lb[0]) + " " + m(lb[1]) + "L" + m(lb[0]) + " " + m(lb[1] + mb) + "M" + m(lb[0] - nb * 0.6) + " " + m(lb[1] + mb - nb) + "L" + m(lb[0]) + " " + m(lb[1] + mb) + "L" + m(lb[0] + nb * 0.6) + " " + m(lb[1] + mb - nb) + '" fill="none" stroke="#111" stroke-width="0.25"/><circle cx="' + m(lb[0]) + '" cy="' + m(lb[1]) + '" r="0.7" fill="#111"/>');
+var kb = Oa.r.porAmb[hb.id] || {}, lb = k(hb.rodape).replace(/\s/g, "");
+if (lb) ua(j(hb.pts).map(function (pb) { return Ma.Pp(pb); }), $a).forEach(function (pb) { Ha.add('<line x1="' + m(pb[0]) + '" y1="' + m(pb[1]) + '" x2="' + m(pb[2]) + '" y2="' + m(pb[3]) + '" stroke="' + t.rodape + '" stroke-width="0.7" data-cam="ARQ-RODAPE"/>'); });
+if (!jb && ib.partida && isFinite(ib.partida[0])) {
+var mb = Ma.P(ib.partida[0], ib.partida[1]), nb = 7, ob = 1.4;
+Ha.add('<path d="M' + m(mb[0]) + " " + m(mb[1]) + "L" + m(mb[0] + nb) + " " + m(mb[1]) + "M" + m(mb[0] + nb - ob) + " " + m(mb[1] - ob * 0.6) + "L" + m(mb[0] + nb) + " " + m(mb[1]) + "L" + m(mb[0] + nb - ob) + " " + m(mb[1] + ob * 0.6) +
+"M" + m(mb[0]) + " " + m(mb[1]) + "L" + m(mb[0]) + " " + m(mb[1] + nb) + "M" + m(mb[0] - ob * 0.6) + " " + m(mb[1] + nb - ob) + "L" + m(mb[0]) + " " + m(mb[1] + nb) + "L" + m(mb[0] + ob * 0.6) + " " + m(mb[1] + nb - ob) + '" fill="none" stroke="#111" stroke-width="0.25"/><circle cx="' + m(mb[0]) + '" cy="' + m(mb[1]) + '" r="0.7" fill="#111"/>');
 }
-Sa.push({ a: gb, cod: jb, pg: hb });
+Ta.push({ a: hb, cod: kb, pg: ib });
 });
-Ja.paredesPlanta(Ga, La, Wa.paredes, "fantasma", Wa.vaos); Ja.vaosPlanta(Ga, La, Wa.vaos, Ya, "fantasma");
-wa(Fa, Ga, La, Ha.pav, Wa, Za, _a);
-Sa.forEach(function (gb) {
-var hb = gb.a, ib = hb.bbox, jb = La.P(ib[0], ib[1]), kb = La.P(ib[2], ib[3]), lb = [[{ t: r(hb.nome), h: 2.6 }, { t: gb.cod.piso || "" }], [{ t: r(hb.nome), h: 2.4 }]];
-if (gb.pg.pend) lb = [[{ t: r(hb.nome), h: 2.6 }, { t: gb.cod.piso || "" }, { t: gb.pg.pend, cor: s, h: 1.8 }], [{ t: r(hb.nome), h: 2.4 }, { t: "paginação pendente", cor: s, h: 1.8 }], [{ t: r(hb.nome), h: 2.4 }]];
-var mb = Ja.rotuloBloco(Ga, La.P(hb.cx, hb.cz), null, [jb[0] + 0.5, jb[1] + 0.5, kb[0] - 0.5, kb[1] - 0.5], { jogos: lb, fundo: true });
-if (!mb) Ua.push(hb.nome);
+Ka.paredesPlanta(Ha, Ma, Xa.paredes, "fantasma", Xa.vaos); Ka.vaosPlanta(Ha, Ma, Xa.vaos, Za, "fantasma"); d().escadas(Ga, Ha, Ma, Ia.pav, { cam: "ARQ-CONTEXTO" }); d().vazios(Ga, Ha, Ma, Ia.pav, "ARQ-CONTEXTO");
+xa(Ga, Ha, Ma, Ia.pav, Xa, _a, $a);
+Ta.forEach(function (hb) {
+var ib = hb.a, jb = ib.bbox, kb = Ma.P(jb[0], jb[1]), lb = Ma.P(jb[2], jb[3]), mb = [[{ t: r(ib.nome), h: 2.6 }, { t: hb.cod.piso || "" }], [{ t: r(ib.nome), h: 2.4 }]];
+if (hb.pg.pend) mb = [[{ t: r(ib.nome), h: 2.6 }, { t: hb.cod.piso || "" }, { t: hb.pg.pend, cor: s, h: 1.8 }], [{ t: r(ib.nome), h: 2.4 }, { t: "paginação pendente", cor: s, h: 1.8 }], [{ t: r(ib.nome), h: 2.4 }]];
+var nb = Ka.rotuloBloco(Ha, Ma.P(ib.cx, ib.cz), null, [kb[0] + 0.5, kb[1] + 0.5, lb[0] - 0.5, lb[1] - 0.5], { jogos: mb, fundo: true });
+if (!nb) Va.push(ib.nome);
 });
-var $a = La.oy + La.alt + Ja.K.margemCotas + 4;
-Ja.escalaGrafica(Ga, Ka.x + 6, $a + 4, Fa.plano.k, Fa.plano.k * 5 >= 12 ? 5 : 10); Ja.norte(Ga, Ka.x + Math.max(82, 18 + Fa.plano.k * (Fa.plano.k * 5 >= 12 ? 5 : 10)), $a + 2, Fa.dados.terreno.norte, 7);
-if (!Sa.length) Ga.texto(Ka.x + 10, Ka.y + 30, "SEM AMBIENTE PAGINÁVEL NO MODELO.", 3.2, { cor: s });
-var ab = Ia.xQ, bb = Ia.yQ, cb = Ia.wQ, db = O(Fa, Ha.pav), eb = db.filter(function (gb) { return gb.classe === "PS"; }), fb = db.filter(function (gb) { return gb.classe === "RP"; });
-Ga.texto(ab, bb + 3.2, "LEGENDA PISO", 3.4, { negrito: true }); Ga.linha(ab, bb + 5, ab + c().largTexto("LEGENDA PISO", 3.4), bb + 5, "MET-TITULO"); bb += 8;
-eb.forEach(function (gb, hb) {
-Ga.fundo(ab, bb, 8, 4.4, t.cinzasPiso[hb % 3]); Ga.ret(ab, bb, 8, 4.4, "ARQ-FINA");
-bb += va(Ga, ab + 10, bb + 2.2, cb - 12, gb.codigo + " - " + r(gb.especificacao) + "  -  " + p(gb.area, 2) + " m²", Oa.tabela);
+var ab = Ma.oy + Ma.alt + Ka.K.margemCotas + 4;
+Ka.escalaGrafica(Ha, La.x + 6, ab + 4, Ga.plano.k, Ga.plano.k * 5 >= 12 ? 5 : 10); Ka.norte(Ha, La.x + Math.max(82, 18 + Ga.plano.k * (Ga.plano.k * 5 >= 12 ? 5 : 10)), ab + 2, Ga.dados.terreno.norte, 7);
+if (!Ta.length) Ha.texto(La.x + 10, La.y + 30, "SEM AMBIENTE PAGINÁVEL NO MODELO.", 3.2, { cor: s });
+var bb = Ja.xQ, cb = Ja.yQ, db = Ja.wQ, eb = O(Ga, Ia.pav), fb = eb.filter(function (hb) { return hb.classe === "PS"; }), gb = eb.filter(function (hb) { return hb.classe === "RP"; });
+Ha.texto(bb, cb + 3.2, "LEGENDA PISO", 3.4, { negrito: true }); Ha.linha(bb, cb + 5, bb + c().largTexto("LEGENDA PISO", 3.4), cb + 5, "MET-TITULO"); cb += 8;
+fb.forEach(function (hb, ib) {
+Ha.fundo(bb, cb, 8, 4.4, t.cinzasPiso[ib % 3]); Ha.ret(bb, cb, 8, 4.4, "ARQ-FINA");
+cb += wa(Ha, bb + 10, cb + 2.2, db - 12, hb.codigo + " - " + r(hb.especificacao) + "  -  " + p(hb.area, 2) + " m²", Pa.tabela);
 });
-if (!eb.length) { Ga.texto(ab, bb + 2, "informe o piso nos ambientes", Oa.tabela, { cor: s }); bb += 6; }
-bb += 2; Ga.texto(ab, bb + 3.2, "LEGENDA RODAPÉ", 3.4, { negrito: true }); Ga.linha(ab, bb + 5, ab + c().largTexto("LEGENDA RODAPÉ", 3.4), bb + 5, "MET-TITULO"); bb += 8;
-fb.forEach(function (gb) { Ga.add('<line x1="' + m(ab) + '" y1="' + m(bb + 2.2) + '" x2="' + m(ab + 8) + '" y2="' + m(bb + 2.2) + '" stroke="' + t.rodape + '" stroke-width="0.7"/>'); bb += va(Ga, ab + 10, bb + 2.2, cb - 12, gb.codigo + " - " + r(gb.especificacao).replace(/^RODAP[ÉE] /, "RODAPÉ ").replace(/^(?!RODAPÉ)/, "RODAPÉ ") + "  -  " + p(gb.area, 2) + " m", Oa.tabela); });
-if (!fb.length) { Ga.texto(ab, bb + 2, "informe o rodapé nos ambientes", Oa.tabela, { cor: s }); bb += 6; }
-Ga.add('<line x1="' + m(ab) + '" y1="' + m(bb + 2.2) + '" x2="' + m(ab + 8) + '" y2="' + m(bb + 2.2) + '" stroke="' + t.soleira + '" stroke-width="0.9"/>'); bb += va(Ga, ab + 10, bb + 2.2, cb - 12, "PERFIL / SOLEIRA (troca de piso na porta)", Oa.tabela) + 1.6;
-bb = aa(Fa, Ga, ab, bb, cb - 2, ["OBS.: ADICIONAR PERCENTUAL DE PERDA NA SOMA DA COMPRA DE MATERIAL.", "Peça inteira em cinza; recorte sem cor, só o contorno. As duas setas e o ponto marcam o início da paginação."]);
-if (Va.length) {
-Qa.push("Folha " + (Fa.def && Fa.def.numero) + ": paginação do piso pendente em: " + Va.map(function (gb) { return gb.nome + " (" + gb.msg + ")"; }).join("; ") + ". Aplique a paginação do piso no modelo; nada foi desenhado por padrão.");
+if (!fb.length) { Ha.texto(bb, cb + 2, "informe o piso nos ambientes", Pa.tabela, { cor: s }); cb += 6; }
+cb += 2; Ha.texto(bb, cb + 3.2, "LEGENDA RODAPÉ", 3.4, { negrito: true }); Ha.linha(bb, cb + 5, bb + c().largTexto("LEGENDA RODAPÉ", 3.4), cb + 5, "MET-TITULO"); cb += 8;
+gb.forEach(function (hb) { Ha.add('<line x1="' + m(bb) + '" y1="' + m(cb + 2.2) + '" x2="' + m(bb + 8) + '" y2="' + m(cb + 2.2) + '" stroke="' + t.rodape + '" stroke-width="0.7"/>'); cb += wa(Ha, bb + 10, cb + 2.2, db - 12, hb.codigo + " - " + r(hb.especificacao).replace(/^RODAP[ÉE] /, "RODAPÉ ").replace(/^(?!RODAPÉ)/, "RODAPÉ ") + "  -  " + p(hb.area, 2) + " m", Pa.tabela); });
+if (!gb.length) { Ha.texto(bb, cb + 2, "informe o rodapé nos ambientes", Pa.tabela, { cor: s }); cb += 6; }
+Ha.add('<line x1="' + m(bb) + '" y1="' + m(cb + 2.2) + '" x2="' + m(bb + 8) + '" y2="' + m(cb + 2.2) + '" stroke="' + t.soleira + '" stroke-width="0.9"/>'); cb += wa(Ha, bb + 10, cb + 2.2, db - 12, "PERFIL / SOLEIRA (troca de piso na porta)", Pa.tabela) + 1.6;
+cb = ba(Ga, Ha, bb, cb, db - 2, ["OBS.: ADICIONAR PERCENTUAL DE PERDA NA SOMA DA COMPRA DE MATERIAL.", "Peça inteira em cinza; recorte sem cor, só o contorno. As duas setas e o ponto marcam o início da paginação."]);
+if (Wa.length) {
+Ra.push("Folha " + (Ga.def && Ga.def.numero) + ": paginação do piso pendente em: " + Wa.map(function (hb) { return hb.nome + " (" + hb.msg + ")"; }).join("; ") + ". Aplique a paginação do piso no modelo; nada foi desenhado por padrão.");
 }
-if (Ua.length) Qa.push("Folha " + (Fa.def && Fa.def.numero) + ": sem paginação ou sem lugar para o rótulo de: " + Ua.join(", ") + ".");
-} finally { Ia.restaurar(); }
-void Ma; return Ra;
+if (Va.length) Ra.push("Folha " + (Ga.def && Ga.def.numero) + ": sem paginação ou sem lugar para o rótulo de: " + Va.join(", ") + ".");
+} finally { Ja.restaurar(); }
+void Na; return Sa;
 }
-function va(Fa, Ga, Ha, Ia, Ja, Ka) {
-var La = b("AcoPranchas", "./acopranchas.js"), Ma = La.quebrar(Ja, Ka, Ia), Na;
-for (Na = 0; Na < Ma.length; Na++) Fa.texto(Ga, Ha + Na * Ka * 1.35, Ma[Na], Ka, { meio: true });
-return Math.max(6.4, Ma.length * Ka * 1.35 + 2.4);
+function wa(Ga, Ha, Ia, Ja, Ka, La) {
+var Ma = b("AcoPranchas", "./acopranchas.js"), Na = Ma.quebrar(Ka, La, Ja), Oa;
+for (Oa = 0; Oa < Na.length; Oa++) Ga.texto(Ha, Ia + Oa * La * 1.35, Na[Oa], La, { meio: true });
+return Math.max(6.4, Na.length * La * 1.35 + 2.4);
 }
-function wa(Fa, Ga, Ha, Ia, Ja, Ka, La) {
-var Ma = f();
-La.forEach(function (Na) {
-var Oa = Na[4], Pa = Ja.paredes.filter(function (Ua) { return Ua.id === Oa.parede; })[0]; if (!Pa) return;
-var Qa = l(Pa.rotY, Oa.rotY), Ra = Math.sin(Qa), Sa = Math.cos(Qa), Ta = {};
-[[Ra, Sa], [-Ra, -Sa]].forEach(function (Ua, Va) { var Wa = [Oa.x + Ua[0] * (l(Pa.espessura, 0.15) / 2 + 0.25), Oa.z + Ua[1] * (l(Pa.espessura, 0.15) / 2 + 0.25)]; Ka.forEach(function (Xa) { if (Ma.pontoEmPol(Wa, Xa.pts)) Ta[Va] = h() ? h().chaveDe(Xa.piso) : k(Xa.piso); }); });
-if (Ta[0] != null && Ta[1] != null && Ta[0] !== Ta[1]) Ga.add('<line x1="' + m(Na[0]) + '" y1="' + m(Na[1]) + '" x2="' + m(Na[2]) + '" y2="' + m(Na[3]) + '" stroke="' + t.soleira + '" stroke-width="1.0" data-cam="ARQ-SOLEIRA"/>');
+function xa(Ga, Ha, Ia, Ja, Ka, La, Ma) {
+var Na = f();
+Ma.forEach(function (Oa) {
+var Pa = Oa[4], Qa = Ka.paredes.filter(function (Va) { return Va.id === Pa.parede; })[0]; if (!Qa) return;
+var Ra = l(Qa.rotY, Pa.rotY), Sa = Math.sin(Ra), Ta = Math.cos(Ra), Ua = {};
+[[Sa, Ta], [-Sa, -Ta]].forEach(function (Va, Wa) { var Xa = [Pa.x + Va[0] * (l(Qa.espessura, 0.15) / 2 + 0.25), Pa.z + Va[1] * (l(Qa.espessura, 0.15) / 2 + 0.25)]; La.forEach(function (Ya) { if (Na.pontoEmPol(Xa, Ya.pts)) Ua[Wa] = h() ? h().chaveDe(Ya.piso) : k(Ya.piso); }); });
+if (Ua[0] != null && Ua[1] != null && Ua[0] !== Ua[1]) Ha.add('<line x1="' + m(Oa[0]) + '" y1="' + m(Oa[1]) + '" x2="' + m(Oa[2]) + '" y2="' + m(Oa[3]) + '" stroke="' + t.soleira + '" stroke-width="1.0" data-cam="ARQ-SOLEIRA"/>');
 });
 }
-function xa(Fa, Ga) {
-var Ha = (Fa && Fa.numMap) || {}, Ia = k(Ga.id);
-return Ha["id:vistas-int-" + Ia] || Ha["id:vistas-int-" + Ia + "-1"] || "";
+function ya(Ga, Ha) {
+var Ia = (Ga && Ga.numMap) || {}, Ja = k(Ha.id);
+return Ia["id:vistas-int-" + Ja] || Ia["id:vistas-int-" + Ja + "-1"] || "";
 }
-function ya(Fa, Ga, Ha, Ia, Ja) {
-var Ka = j(Fa.depois.ambientes).filter(function (Za) { return Za.pav === Ia && Za.status !== "demolido" && xa(Ja, Za); }), La = [], Ma, Na, Oa = [3.2, 2.6, 2.0, 1.6];
-for (Ma = 0; Ma < Ka.length; Ma++) {
-var Pa = Ka[Ma], Qa = Pa.bbox, Ra = Ha.P(Qa[0], Qa[1]), Sa = Ha.P(Qa[2], Qa[3]), Ta = [Ra[0] + 0.6, Ra[1] + 0.6, Sa[0] - 0.6, Sa[1] - 0.6], Ua = null, Va = 0;
-for (Na = 0; Na < Oa.length && !Ua; Na++) {
-var Wa = Oa[Na], Xa = Math.max(1.5, Wa * 0.62), Ya = 2 * (Wa + Xa * 0.62 + 0.5 + Xa) + 0.4;
-Ua = (Ta[2] - Ta[0] >= Ya && Ta[3] - Ta[1] >= Ya) ? Ga.procura(Ha.P(Pa.cx, Pa.cz), Ya, Ya, Ta, { passo: 1.0, folga: 0.3 }) : null; Va = Wa;
+function za(Ga, Ha, Ia, Ja, Ka) {
+var La = j(Ga.depois.ambientes).filter(function (_a) { return _a.pav === Ja && _a.status !== "demolido" && ya(Ka, _a); }), Ma = [], Na, Oa, Pa = [3.2, 2.6, 2.0, 1.6];
+for (Na = 0; Na < La.length; Na++) {
+var Qa = La[Na], Ra = Qa.bbox, Sa = Ia.P(Ra[0], Ra[1]), Ta = Ia.P(Ra[2], Ra[3]), Ua = [Sa[0] + 0.6, Sa[1] + 0.6, Ta[0] - 0.6, Ta[1] - 0.6], Va = null, Wa = 0;
+for (Oa = 0; Oa < Pa.length && !Va; Oa++) {
+var Xa = Pa[Oa], Ya = Math.max(1.5, Xa * 0.62), Za = 2 * (Xa + Ya * 0.62 + 0.5 + Ya) + 0.4;
+Va = (Ua[2] - Ua[0] >= Za && Ua[3] - Ua[1] >= Za) ? Ha.procura(Ia.P(Qa.cx, Qa.cz), Za, Za, Ua, { passo: 1.0, folga: 0.3 }) : null; Wa = Xa;
 }
-if (!Ua) { La.push(Pa.nome); continue; }
-W(Ga, Ua[0], Ua[1], Va);
+if (!Va) { Ma.push(Qa.nome); continue; }
+X(Ha, Va[0], Va[1], Wa);
 }
-if (La.length) Fa.avisos.push("Folha " + (Fa.def && Fa.def.numero) + ": sem lugar livre para o indicador de vista de: " + La.join(", ") + ".");
+if (Ma.length) Ga.avisos.push("Folha " + (Ga.def && Ga.def.numero) + ": sem lugar livre para o indicador de vista de: " + Ma.join(", ") + ".");
 }
-function za(Fa, Ga, Ha, Ia, Ja) {
+function Aa(Ga, Ha, Ia, Ja, Ka) {
 return R(function () {
-var Ka = Fa.A, La = Fa.plano, Ma, Na = La.caixa, Oa = b("ArqPranchas", "./arqpranchas.js");
-try { if (Oa && Oa._int && Fa.dados) Na = Oa._int.caixaPlano(Fa.dados, true) || La.caixa; } catch (Qa) { Na = La.caixa; }
-var Pa = S(Na, { x: Ka.x, y: Ka.y, w: Ka.w, h: Ka.h }, 0);
-Fa.plano = { k: 1000 / Pa, escala: Pa, caixa: Na, semMuros: true, semRotulosAmbiente: true };
-Ma = Ia.desenharDef({ id: Ha.id, tipo: "layout", pav: Ha.pav, titulo: Ha.titulo, numero: Ha.numero }) || {};
-try { if (Ma.M) { Z(Fa, Ga, Ma.M, Ha.pav, { semTriangulos: true }); ya(Fa, Ga, Ma.M, Ha.pav, Ia); } if (typeof Ja === "function") Ja(Ma); }
-finally { Fa.plano = La; }
-return Ma;
+var La = Ga.A, Ma = Ga.plano, Na, Oa = Ma.caixa, Pa = b("ArqPranchas", "./arqpranchas.js");
+try { if (Pa && Pa._int && Ga.dados) Oa = Pa._int.caixaPlano(Ga.dados, true) || Ma.caixa; } catch (Ra) { Oa = Ma.caixa; }
+var Qa = S(Oa, { x: La.x, y: La.y, w: La.w, h: La.h }, 0);
+Ga.plano = { k: 1000 / Qa, escala: Qa, caixa: Oa, semMuros: true, semRotulosAmbiente: true };
+Na = Ja.desenharDef({ id: Ia.id, tipo: "layout", pav: Ia.pav, titulo: Ia.titulo, numero: Ia.numero }) || {};
+try { if (Na.M) { _(Ga, Ha, Na.M, Ia.pav, { semTriangulos: true }); za(Ga, Ha, Na.M, Ia.pav, Ja); } if (typeof Ka === "function") Ka(Na); }
+finally { Ga.plano = Ma; }
+return Na;
 }, Q);
 }
-function Aa(Fa, Ga, Ha, Ia) {
+function Ba(Ga, Ha, Ia, Ja) {
 return R(function () {
-if (Ha.tipo === "cp-construtiva") return da(Fa, Ga, Ha);
-if (Ha.tipo === "cp-cd") return ma(Fa, Ga, Ha);
-if (Ha.tipo === "cp-piso") return ua(Fa, Ga, Ha);
-var Ja = a.ArqCadPlantasInst || (typeof require === "function" ? (function () { try { return require("./arqcadplantasinst.js"); } catch (Ka) { return null; } })() : null);
-if (Ja && Ja.desenhar) return Ja.desenhar(Fa, Ga, Ha, { F: Ia, preparar: T, plantaBase: ba, notaAbaixo: aa, COR: t, quadroPav: O, codigos: N, marcarAmbientes: Z, quadroRevestimentos: $, rotulosDepois: ca });
-Fa.avisos.push("Folha " + Ha.numero + " (" + Ha.titulo + "): o motor das instalações (js/arqcadplantasinst.js) não carregou.");
+if (Ia.tipo === "cp-construtiva") return ea(Ga, Ha, Ia);
+if (Ia.tipo === "cp-cd") return na(Ga, Ha, Ia);
+if (Ia.tipo === "cp-piso") return va(Ga, Ha, Ia);
+var Ka = a.ArqCadPlantasInst || (typeof require === "function" ? (function () { try { return require("./arqcadplantasinst.js"); } catch (La) { return null; } })() : null);
+if (Ka && Ka.desenhar) return Ka.desenhar(Ga, Ha, Ia, { F: Ja, preparar: T, plantaBase: ca, notaAbaixo: ba, COR: t, quadroPav: O, codigos: N, marcarAmbientes: _, quadroRevestimentos: aa, rotulosDepois: da });
+Ga.avisos.push("Folha " + Ia.numero + " (" + Ia.titulo + "): o motor das instalações (js/arqcadplantasinst.js) não carregou.");
 return { escala: "SEM ESCALA" };
 });
 }
-var Ba = [
+var Ca = [
 "Todas as medidas devem ser conferidas no local da obra antes da execução; a conferência é de quem fornece e de quem executa.",
 "Havendo divergência entre cotas e desenho, prevalecem as cotas; entre desenhos de escalas diferentes, vale o desenho de MAIOR escala (maior detalhe, ex.: 1:20 sobre 1:100). Não se mede o desenho no papel.",
 "Cotas em centímetros; níveis em metros; áreas em metros quadrados, salvo indicação em contrário.",
 "As quantidades dos quadros são líquidas: somar o percentual de perda na compra dos materiais.",
 "Em caso de dúvida, consultar o autor do projeto antes de executar."
 ];
-function Ca(Fa, Ga, Ha, Ia) {
-var Ja = c(), Ka = 2.4, La = 46, Ma = 18, Na = 17, Oa = Ga + Ia / 2, Pa, Qa = La + 5 * Ma + 22;
-Fa.ret(Ga, Ha, Ia, Qa, "ARQ-QUADRO"); Fa.linha(Ga, Ha + La, Ga + Ia, Ha + La, "ARQ-QUADRO-DIV"); Fa.linha(Oa, Ha + La, Oa, Ha + Qa, "ARQ-QUADRO-DIV");
-var Ra = 34, Sa = Oa - Ra / 2, Ta = Ha + 9, Ua = 4.4;
-Fa.texto(Oa, Ta - 1.4, "NOME DO AMBIENTE", 2.3, { al: "C" }); Fa.linha(Oa - Ja.largTexto("NOME DO AMBIENTE", 2.3) / 2, Ta - 3.4, Oa + Ja.largTexto("NOME DO AMBIENTE", 2.3) / 2, Ta - 3.4, "ARQ-FINA");
-Fa.ret(Sa, Ta, Ra, 3 * Ua, "ARQ-FINA"); Fa.linha(Sa, Ta + Ua, Sa + Ra, Ta + Ua, "ARQ-FINA"); Fa.linha(Sa, Ta + 2 * Ua, Sa + Ra, Ta + 2 * Ua, "ARQ-FINA"); Fa.linha(Oa, Ta, Oa, Ta + Ua, "ARQ-FINA");
-Fa.texto(Oa - Ra / 4, Ta + Ua / 2, "X", 2.1, { al: "C", meio: true }); Fa.texto(Oa + Ra / 4, Ta + Ua / 2, "Y", 2.1, { al: "C", meio: true });
-Fa.texto(Oa, Ta + 1.5 * Ua, "H = 000", 2.1, { al: "C", meio: true }); Fa.texto(Oa, Ta + 2.5 * Ua, "A = 0.00 m\u00b2", 2.1, { al: "C", meio: true });
-function Va(ab, bb, cb) {
-var db = ab < 0 ? Sa : Sa + Ra, eb = ab < 0 ? Sa - 12 : Sa + Ra + 12;
-Fa.linha(db, bb, eb, bb, "ARQ-FINA");
-if (ab < 0) Fa.texto(eb - 1.2, bb, cb, Ka, { al: "D", meio: true }); else Fa.texto(eb + 1.2, bb, cb, Ka, { al: "E", meio: true });
+function Da(Ga, Ha, Ia, Ja) {
+var Ka = c(), La = 2.4, Ma = 46, Na = 18, Oa = 17, Pa = Ha + Ja / 2, Qa, Ra = Ma + 5 * Na + 22;
+Ga.ret(Ha, Ia, Ja, Ra, "ARQ-QUADRO"); Ga.linha(Ha, Ia + Ma, Ha + Ja, Ia + Ma, "ARQ-QUADRO-DIV"); Ga.linha(Pa, Ia + Ma, Pa, Ia + Ra, "ARQ-QUADRO-DIV");
+var Sa = b("EtiquetaAmb", "./etiquetaamb.js").variantes({ nome: "NOME DO AMBIENTE", area: "12.00", h: "280", piso: "PS1", teto: "FG1", nivel: "0,00" }, { hN: 3.2, hT: 2.6, larg: function (ab, bb) { return Ka.largTexto(ab, bb); } })[0], Ta = Ia + 12, Ua = {};
+V(Ga, Sa, Pa, Ta);
+Sa.pecas.forEach(function (ab) { if (ab.t === "texto") Ua[ab.tx] = ab; });
+function Va(ab, bb, cb, db) {
+var eb = Ta + bb.y - bb.h * 0.36, fb = Pa + (ab < 0 ? -Sa.w / 2 - 1 : Sa.w / 2 + 1), gb = fb + ab * 12;
+Ga.linha(fb, eb, gb, db, "ARQ-FINA"); Ga.texto(gb + ab * 1.2, db, cb, La, { al: ab < 0 ? "D" : "E", meio: true });
 }
-Va(-1, Ta + Ua / 2, "MATERIAL DO PISO"); Va(-1, Ta + 1.5 * Ua, "PÉ-DIREITO"); Va(-1, Ta + 2.5 * Ua, "ÁREA");
-Va(1, Ta + Ua / 2, "MATERIAL DO TETO");
-var Wa = Ga + 14, Xa = Ha + La + 13, Ya = Ga + 17, Za = function (ab, bb, cb, db, eb) { var fb = [cb, db, eb].filter(function (hb) { return hb; }), gb; for (gb = 0; gb < fb.length; gb++) Fa.texto(ab, bb + (gb - (fb.length - 1) / 2) * 3.6, fb[gb], Ka, { meio: true }); };
-Fa.linha(Wa - 12, Xa, Wa + 12, Xa, "ARQ-FINA"); Fa.circ(Wa, Xa, 4.4, "ARQ-FINA"); Fa.poli([[Wa - 3.9, Xa - 2.2], [Wa, Xa - 8.6], [Wa + 3.9, Xa - 2.2]], "ARQ-FINA", false);
-Fa.texto(Wa, Xa - 1.1, "A", 1.9, { al: "C", meio: true, semCaixa: true }); Fa.texto(Wa, Xa + 2.4, "000", 1.6, { al: "C", meio: true, semCaixa: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "CORTE");
-Xa += Ma;
-Fa.poli([[Wa - 6.5, Xa + 3.5], [Wa, Xa - 4.5], [Wa + 6.5, Xa + 3.5]], "ARQ-FINA", true); Fa.poli([[Wa - 4.4, Xa + 2.3], [Wa, Xa - 2.6], [Wa + 4.4, Xa + 2.3]], "ARQ-FINA", true);
-Fa.texto(Wa, Xa - 6.4, "X", 1.9, { al: "C", meio: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "ELEVAÇÃO EM", "DETALHES");
-Xa += Ma;
-Fa.circ(Wa, Xa + 1.5, 4.4, "ARQ-FINA"); Fa.cheio([[Wa - 2.4, Xa - 2.1], [Wa, Xa - 5.4], [Wa + 2.4, Xa - 2.1]], "#000"); Fa.texto(Wa, Xa - 7.2, "B", 1.9, { al: "C", meio: true });
-Fa.texto(Wa, Xa + 1.7, "000", 1.6, { al: "C", meio: true, semCaixa: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "ELEVAÇÃO");
-Xa += Ma;
-V(Fa, Wa - 9, Xa, 1.8, "0.00"); Za(Ya + 17, Xa, "NÍVEL ACABADO", "EM PLANTA");
-Xa += Ma;
-X(Fa, Wa - 9, Xa - 1.5, 1.8, "0.00"); Za(Ya + 17, Xa, "NÍVEL ACABADO EM", "CORTE / VISTA");
-var _a = Oa + 14, $a = Oa + 28; Xa = Ha + La + 11;
-Fa.cheio([[_a, Xa - 4.4], [_a + 4.4, Xa], [_a, Xa + 4.4], [_a - 4.4, Xa]], "#fff"); Fa.poli([[_a, Xa - 4.4], [_a + 4.4, Xa], [_a, Xa + 4.4], [_a - 4.4, Xa]], "ARQ-FINA", true);
-Fa.texto(_a, Xa, "Z", 2.0, { al: "C", meio: true, semCaixa: true }); Fa.linha(_a, Xa + 4.4, _a, Xa + 8.6, "ARQ-FINA"); Za($a, Xa + 1.5, "MATERIAL DE PAREDE");
-Xa += Na + 1;
-Fa.poli([[_a - 4.6, Xa - 3.4], [_a + 4.6, Xa - 3.4], [_a, Xa + 4.2]], "ARQ-FINA", true); Fa.texto(_a, Xa - 1.2, "X", 2.0, { al: "C", meio: true, semCaixa: true }); Za($a, Xa, "REVESTIMENTO DE PAREDE");
-Xa += Na - 1;
-Fa.linha(_a, Xa + 3, _a, Xa - 4, "ARQ-FINA"); Fa.cheio([[_a - 1.1, Xa - 2.4], [_a + 1.1, Xa - 2.4], [_a, Xa - 4.6]], "#000"); Fa.linha(_a, Xa + 3, _a + 8, Xa + 3, "ARQ-FINA"); Fa.cheio([[_a + 6.4, Xa + 1.9], [_a + 6.4, Xa + 4.1], [_a + 8.6, Xa + 3]], "#000"); Fa.add('<circle cx="' + m(_a) + '" cy="' + m(Xa + 3) + '" r="0.8" fill="#111"/>'); Za($a, Xa, "INÍCIO DE");
-Xa += Na - 3;
-Fa.texto(_a - 2, Xa, "CD", 3, { negrito: true, meio: true }); Za($a, Xa, "CÓDIGO DE ESPECIFICAÇÃO", "EQUIPAMENTO / MOBILIÁRIO"); Xa += Na - 3;
-Fa.texto(_a - 2, Xa, "PX", 3, { negrito: true, meio: true }); Za($a, Xa, "TIPOLOGIA DA PORTA"); Xa += Na - 5;
-Fa.texto(_a - 2, Xa, "JX", 3, { negrito: true, meio: true }); Za($a, Xa, "TIPOLOGIA DA JANELA"); Xa += Na - 2;
-W(Fa, _a + 1, Xa + 1.5, 2.6); Za($a, Xa + 1.5, "INDICAÇÃO DE VISTAS", "(1, 2, 3, 4)");
-void Pa; return Qa;
+Va(-1, Ua["12,00 m\u00b2"], "ÁREA", Ta + 5); Va(1, Ua["PD 2,80"], "PÉ-DIREITO", Ta + 5);
+Va(-1, Ua.PS1, "MATERIAL DO PISO", Ta + 13); Va(1, Ua["0,00"], "NÍVEL ACABADO", Ta + 13);
+Ga.linha(Pa + Ua.FG1.x + 2, Ta + Ua.FG1.y + 1, Pa + Ua.FG1.x + 2, Ta + Sa.h + 4, "ARQ-FINA"); Ga.texto(Pa + Ua.FG1.x + 2, Ta + Sa.h + 6, "MATERIAL DO TETO", La, { al: "C", meio: true });
+var Wa = Ha + 14, Xa = Ia + Ma + 13, Ya = Ha + 17, Za = function (ab, bb, cb, db, eb) { var fb = [cb, db, eb].filter(function (hb) { return hb; }), gb; for (gb = 0; gb < fb.length; gb++) Ga.texto(ab, bb + (gb - (fb.length - 1) / 2) * 3.6, fb[gb], La, { meio: true }); };
+Ga.linha(Wa - 12, Xa, Wa + 12, Xa, "ARQ-FINA"); Ga.circ(Wa, Xa, 4.4, "ARQ-FINA"); Ga.poli([[Wa - 3.9, Xa - 2.2], [Wa, Xa - 8.6], [Wa + 3.9, Xa - 2.2]], "ARQ-FINA", false);
+Ga.texto(Wa, Xa - 1.1, "A", 1.9, { al: "C", meio: true, semCaixa: true }); Ga.texto(Wa, Xa + 2.4, "000", 1.6, { al: "C", meio: true, semCaixa: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "CORTE");
+Xa += Na;
+Ga.poli([[Wa - 6.5, Xa + 3.5], [Wa, Xa - 4.5], [Wa + 6.5, Xa + 3.5]], "ARQ-FINA", true); Ga.poli([[Wa - 4.4, Xa + 2.3], [Wa, Xa - 2.6], [Wa + 4.4, Xa + 2.3]], "ARQ-FINA", true);
+Ga.texto(Wa, Xa - 6.4, "X", 1.9, { al: "C", meio: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "ELEVAÇÃO EM", "DETALHES");
+Xa += Na;
+Ga.circ(Wa, Xa + 1.5, 4.4, "ARQ-FINA"); Ga.cheio([[Wa - 2.4, Xa - 2.1], [Wa, Xa - 5.4], [Wa + 2.4, Xa - 2.1]], "#000"); Ga.texto(Wa, Xa - 7.2, "B", 1.9, { al: "C", meio: true });
+Ga.texto(Wa, Xa + 1.7, "000", 1.6, { al: "C", meio: true, semCaixa: true }); Za(Ya + 17, Xa, "INDICAÇÃO DE", "ELEVAÇÃO");
+Xa += Na;
+W(Ga, Wa - 9, Xa, 1.8, "0,00"); Za(Ya + 17, Xa, "NÍVEL ACABADO", "EM PLANTA");
+Xa += Na;
+Y(Ga, Wa - 9, Xa - 1.5, 1.8, "0,00"); Za(Ya + 17, Xa, "NÍVEL ACABADO EM", "CORTE / VISTA");
+var _a = Pa + 14, $a = Pa + 28; Xa = Ia + Ma + 11;
+Ga.cheio([[_a, Xa - 4.4], [_a + 4.4, Xa], [_a, Xa + 4.4], [_a - 4.4, Xa]], "#fff"); Ga.poli([[_a, Xa - 4.4], [_a + 4.4, Xa], [_a, Xa + 4.4], [_a - 4.4, Xa]], "ARQ-FINA", true);
+Ga.texto(_a, Xa, "Z", 2.0, { al: "C", meio: true, semCaixa: true }); Ga.linha(_a, Xa + 4.4, _a, Xa + 8.6, "ARQ-FINA"); Za($a, Xa + 1.5, "MATERIAL DE PAREDE");
+Xa += Oa + 1;
+Ga.cheio([[_a - 4.2, Xa - 1.6], [_a - 2.0, Xa - 1.6], [_a - 3.1, Xa + 0.3]], "#111"); Ga.texto(_a - 1.6, Xa + 0.8, "PT1", 2.2, {}); Ga.linha(_a - 6, Xa - 1.9, _a + 4, Xa - 1.9, "ARQ-FINA"); Za($a, Xa, "REVESTIMENTO DE PAREDE");
+Xa += Oa - 1;
+Ga.linha(_a, Xa + 3, _a, Xa - 4, "ARQ-FINA"); Ga.cheio([[_a - 1.1, Xa - 2.4], [_a + 1.1, Xa - 2.4], [_a, Xa - 4.6]], "#000"); Ga.linha(_a, Xa + 3, _a + 8, Xa + 3, "ARQ-FINA"); Ga.cheio([[_a + 6.4, Xa + 1.9], [_a + 6.4, Xa + 4.1], [_a + 8.6, Xa + 3]], "#000"); Ga.add('<circle cx="' + m(_a) + '" cy="' + m(Xa + 3) + '" r="0.8" fill="#111"/>'); Za($a, Xa, "INÍCIO DA", "PAGINAÇÃO");
+Xa += Oa - 3;
+Ga.texto(_a - 2, Xa, "CD", 3, { negrito: true, meio: true }); Za($a, Xa, "CÓDIGO DE ESPECIFICAÇÃO", "EQUIPAMENTO / MOBILIÁRIO"); Xa += Oa - 3;
+Ga.texto(_a - 2, Xa, "PX", 3, { negrito: true, meio: true }); Za($a, Xa, "TIPOLOGIA DA PORTA"); Xa += Oa - 5;
+Ga.texto(_a - 2, Xa, "JX", 3, { negrito: true, meio: true }); Za($a, Xa, "TIPOLOGIA DA JANELA"); Xa += Oa - 2;
+X(Ga, _a + 1, Xa + 1.5, 2.6); Za($a, Xa + 1.5, "INDICAÇÃO DE VISTAS", "(1, 2, 3, 4)");
+void Qa; return Ra;
 }
-function Da(Fa, Ga, Ha, Ia) {
-var Ja = c(), Ka = Ga.E.T, La = Fa.A, Ma = La.x + 8, Na = La.y + 12, Oa = La.x + La.w - 6, Pa = La.y + La.h - 2, Qa = b("AcoPranchas", "./acopranchas.js");
-function Ra(ab, bb, cb) { Ga.texto(ab, bb, cb, 5, { negrito: true }); Ga.linha(ab, bb + 1.8, ab + Ja.largTexto(cb, 5) + 1, bb + 1.8, "MET-TITULO"); }
-var Sa = j(Ha).filter(function (ab) { return ab.tipo !== "checklist"; });
-Ra(Ma, Na, "ÍNDICE"); Na += 8;
-var Ta = 5.2, Ua = Math.max(8, Math.floor((Pa - Na) / Ta) - 1), Va = Math.max(1, Math.ceil(Sa.length / Ua)), Wa = Va > 1 ? 74 : 100, Xa = [], Ya;
-for (Ya = 0; Ya < Va; Ya++) Xa.push(Sa.slice(Ya * Ua, (Ya + 1) * Ua));
-Xa.forEach(function (ab, bb) {
-var cb = Ma + bb * (Wa + 3), db = Na, eb = 17;
-Ga.ret(cb, db, eb, Ta, "MET-TABELA"); Ga.ret(cb + eb, db, Wa - eb, Ta, "MET-TABELA");
-Ga.texto(cb + eb / 2, db + Ta / 2, "PRANCHA", Ka.tabelaCab * 0.8, { al: "C", meio: true }); Ga.texto(cb + eb + (Wa - eb) / 2, db + Ta / 2, "TÍTULO", Ka.tabelaCab * 0.8, { al: "C", meio: true }); db += Ta;
-ab.forEach(function (fb) {
-Ga.ret(cb, db, eb, Ta, "MET-TABELA"); Ga.ret(cb + eb, db, Wa - eb, Ta, "MET-TABELA");
-Ga.texto(cb + eb / 2, db + Ta / 2, k(fb.numero), Ka.tabela, { al: "C", meio: true });
-var gb = r(fb.titulo), hb = Ka.tabela, ib = Wa - eb - 2; while (Ja.largTexto(gb, hb) > ib && hb > 1.5) hb -= 0.1;
-Ga.texto(cb + eb + 1, db + Ta / 2, gb, hb, { meio: true }); db += Ta;
+function Ea(Ga, Ha, Ia, Ja) {
+var Ka = c(), La = Ha.E.T, Ma = Ga.A, Na = Ma.x + 8, Oa = Ma.y + 12, Pa = Ma.x + Ma.w - 6, Qa = Ma.y + Ma.h - 2, Ra = b("AcoPranchas", "./acopranchas.js");
+function Sa(bb, cb, db) { Ha.texto(bb, cb, db, 5, { negrito: true }); Ha.linha(bb, cb + 1.8, bb + Ka.largTexto(db, 5) + 1, cb + 1.8, "MET-TITULO"); }
+var Ta = j(Ia).filter(function (bb) { return bb.tipo !== "checklist"; });
+Sa(Na, Oa, "ÍNDICE"); Oa += 8;
+var Ua = 5.2, Va = Math.max(8, Math.floor((Qa - Oa) / Ua) - 1), Wa = Math.max(1, Math.ceil(Ta.length / Va)), Xa = Wa > 1 ? 74 : 100, Ya = [], Za;
+for (Za = 0; Za < Wa; Za++) Ya.push(Ta.slice(Za * Va, (Za + 1) * Va));
+Ya.forEach(function (bb, cb) {
+var db = Na + cb * (Xa + 3), eb = Oa, fb = 17;
+Ha.ret(db, eb, fb, Ua, "MET-TABELA"); Ha.ret(db + fb, eb, Xa - fb, Ua, "MET-TABELA");
+Ha.texto(db + fb / 2, eb + Ua / 2, "PRANCHA", La.tabelaCab * 0.8, { al: "C", meio: true }); Ha.texto(db + fb + (Xa - fb) / 2, eb + Ua / 2, "TÍTULO", La.tabelaCab * 0.8, { al: "C", meio: true }); eb += Ua;
+bb.forEach(function (gb) {
+Ha.ret(db, eb, fb, Ua, "MET-TABELA"); Ha.ret(db + fb, eb, Xa - fb, Ua, "MET-TABELA");
+Ha.texto(db + fb / 2, eb + Ua / 2, k(gb.numero), La.tabela, { al: "C", meio: true });
+var hb = r(gb.titulo), ib = La.tabela, jb = Xa - fb - 2; while (Ka.largTexto(hb, ib) > jb && ib > 1.5) ib -= 0.1;
+Ha.texto(db + fb + 1, eb + Ua / 2, hb, ib, { meio: true }); eb += Ua;
 });
 });
-var Za = Ma + Va * (Wa + 3) + 12, _a = Oa - Za, $a = La.y + 12;
-Ra(Za, $a, "OBSERVAÇÕES"); $a += 9;
-Ba.forEach(function (ab, bb) {
-Qa.quebrar((bb + 1) + ". " + r(ab), Ka.nota, _a).forEach(function (cb) { Ga.texto(Za, $a + Ka.nota * 0.8, cb, Ka.nota); $a += Ka.nota * 1.5; }); $a += 2;
+var _a = Na + Wa * (Xa + 3) + 12, $a = Pa - _a, ab = Ma.y + 12;
+Sa(_a, ab, "OBSERVAÇÕES"); ab += 9;
+Ca.forEach(function (bb, cb) {
+Ra.quebrar((cb + 1) + ". " + r(bb), La.nota, $a).forEach(function (db) { Ha.texto(_a, ab + La.nota * 0.8, db, La.nota); ab += La.nota * 1.5; }); ab += 2;
 });
-$a += 8; Ra(Za, $a, "LEGENDA E SÍMBOLOS"); $a += 8;
-Ca(Ga, Za, $a, Math.min(_a, 150));
-void Ia; return { escala: "SEM ESCALA" };
+ab += 8; Sa(_a, ab, "LEGENDA E SÍMBOLOS"); ab += 8;
+Da(Ha, _a, ab, Math.min($a, 150));
+void Ja; return { escala: "SEM ESCALA" };
 }
-var Ea = { plantaBase: ba, TIPOS: w, TITULO: x, COR: t, OBSERVACOES: Ba, ehMeu: z, tipoNotas: A, planejarInicio: I, planejar: K, layout: za, indicadoresVista: ya, numVistas: xa, desenhar: Aa, desenharInicio: Da,
-codigos: N, quadroPav: O, adaptar: M, escalaQueCabe: S, catParede: ga, hachuraCat: ka, recortarSeg: ja, rodapeSegmentos: ta, etiquetaAmbiente: U, trianguloAcab: Y, simboloVista: W, simboloNivel: V, simboloNivelCorte: X, marcarAmbientes: Z };
-a.ArqCadPlantas = Ea;
-if (typeof module !== "undefined" && module.exports) module.exports = Ea;
+var Fa = { plantaBase: ca, TIPOS: w, TITULO: x, COR: t, OBSERVACOES: Ca, ehMeu: z, tipoNotas: A, planejarInicio: I, planejar: K, layout: Aa, indicadoresVista: za, numVistas: ya, desenhar: Ba, desenharInicio: Ea,
+codigos: N, quadroPav: O, adaptar: M, escalaQueCabe: S, catParede: ha, hachuraCat: la, recortarSeg: ka, rodapeSegmentos: ua, etiquetaAmbiente: U, trianguloAcab: Z, simboloVista: X, simboloNivel: W, simboloNivelCorte: Y, marcarAmbientes: _ };
+a.ArqCadPlantas = Fa;
+if (typeof module !== "undefined" && module.exports) module.exports = Fa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

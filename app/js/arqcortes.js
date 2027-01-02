@@ -1,4 +1,4 @@
-/*RA:70baf9e65eea0ff8eb0f57acb9305803:4b15d814facce232c4d0c5309b9e1e83*/
+/*RA:9df561fba2e33518a030ceb7ca3d8089:024a79a4029336d920f45507a3f6ec0b*/
 (function (a) {
 "use strict";
 function b(R, S) {
@@ -479,7 +479,7 @@ T.ambientes.forEach(function (_) {
 var $ = _.base + 0.15, aa = _.base + Math.max(_.pe, 2.2), ba = [U.U(_.u0) + 1.2, U.Y(aa)], ca = [U.U(_.u1) - 1.2, U.Y($)];
 if (ca[0] - ba[0] < 6) return;
 var da = [(ba[0] + ca[0]) / 2, (ba[1] + ca[1]) / 2];
-var ea = [[{ t: h(_.nome).toUpperCase(), h: X.K.hLetra.rotulo }, { t: Z && Z.ambiente.noCorte ? "PISO " + X.nivelTxt(_.base) : "PD = " + X.br(_.pe, 2) + " m" }], [{ t: h(_.nome).toUpperCase(), h: 2.4 }]];
+var ea = [[{ t: h(_.nome).toUpperCase(), h: X.K.hLetra.rotulo }, { t: Z && Z.ambiente.noCorte ? "PISO " + X.nivelTxt(_.base) : (X.pdTxt(_.pe) || null) }], [{ t: h(_.nome).toUpperCase(), h: 2.4 }]];
 var fa = [ba[0], ba[1], ca[0], ca[1]], ga = X.rotuloBloco(W, da, null, fa, { jogos: ea });
 if (!ga && R.vista) ga = X.soTextos(W, function () { return X.rotuloBloco(W, da, null, fa, { jogos: ea, fundo: true, fatores: [1, 0.9, 0.8, 0.7, 0.62] }); });
 if (!ga) Y.push(_.nome);

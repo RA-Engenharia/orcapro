@@ -1,4 +1,4 @@
-/*RA:79d812488c2cc62d48facf64ca8bb241:808d0d8f96e4235c9139154a7e6dd8df*/
+/*RA:ae901b2d597afd9af527e1d52f062cfa:3e0e109cc1332803e4b75e2a5df79131*/
 (function (a) {
 "use strict";
 function b(A) { return A == null ? "" : String(A); }
@@ -151,26 +151,27 @@ if (B.folha.imagemInteira) return [{ id: "nota", rotulo: "Folha gerada do modelo
 if (!F) return [
 { id: "atual", rotulo: "Padrão desta obra", valor: "Anterior (margens e carimbo de antes)", leitura: true },
 { id: "atualizar", rotulo: "NBR 16752 e 16861", tipo: "botao", rotuloBotao: "Atualizar para a norma nova", fn: function () { G.atualizarNorma(A, C); } }];
-var I = D.conferir(B.geo), J = I.itens.filter(function (P) { return !P.ok; }), K = E.tipos[F.tipo].assinatura, L = A.empresaDados();
-H.push({ tipo: "desenho", html: D.miniatura(B.geo) + '<div data-fn-conferencia="' + (I.ok ? "ok" : "ruim") + '" style="font-size:11.5px;padding:3px 2px' + (I.ok ? "" : ";color:#b3261e;font-weight:600") + '">' + f(I.ok ? "Conferido: painéis fecham com o papel e a dobra não corta o carimbo." : J.map(function (P) { return P.texto; }).join(". ")) + "</div>" });
+var I = D.conferir(B.geo), J = I.itens.filter(function (Q) { return !Q.ok; }), K = E.tipos[F.tipo].assinatura, L = A.empresaDados();
+H.push({ tipo: "desenho", html: D.miniatura(B.geo) + '<div data-fn-conferencia="' + (I.ok ? "ok" : "ruim") + '" style="font-size:11.5px;padding:3px 2px' + (I.ok ? "" : ";color:#b3261e;font-weight:600") + '">' + f(I.ok ? "Conferido: painéis fecham com o papel e a dobra não corta o carimbo." : J.map(function (Q) { return Q.texto; }).join(". ")) + "</div>" });
 var M = this._cortadosDoCarimbo(A, B); if (M) H.push({ id: "cortados", rotulo: "Não coube no carimbo", valor: M, leitura: true, dica: "O texto saiu cortado com reticências. Encurte para ele aparecer inteiro." });
 var N = this._letrasEmCima(A, B); if (N) H.push({ id: "letras", rotulo: "Texto em cima de texto", valor: N, leitura: true, dica: "Nesta escala não achei lugar livre para todos os nomes. Arraste um deles na vista, ou use uma escala maior." });
 H.push({ id: "dobrada", rotulo: "Folha dobrada", tipo: "botao", rotuloBotao: "Ver dobrada", fn: function () { G.verDobrada(A, C); } });
-H.push({ id: "n:tipo", rotulo: "Tipo de folha", tipo: "lista", valor: F.tipo, opcoes: E.ordemTipos.map(function (P) { return { id: P, rotulo: E.tipos[P].nome }; }) });
-var O = a.Desenho2D && a.Desenho2D.PAREDES_FOLHA; if (O) H.push({ id: "n:parede", rotulo: "Parede cortada", tipo: "lista", valor: F.parede || "cinza", opcoes: Object.keys(O).map(function (P) { return { id: P, rotulo: O[P].rotulo }; }) });
+H.push({ id: "n:tipo", rotulo: "Tipo de folha", tipo: "lista", valor: F.tipo, opcoes: E.ordemTipos.map(function (Q) { return { id: Q, rotulo: E.tipos[Q].nome }; }) });
+var O = a.Desenho2D && a.Desenho2D.PAREDES_FOLHA, P = !!(A.comoNaTela && A.comoNaTela());
+if (O) H.push({ id: "n:parede", rotulo: "Parede cortada", tipo: "lista", valor: F.parede || "cinza", opcoes: Object.keys(O).filter(function (Q) { return Q.indexOf(":") < 0; }).map(function (Q) { return { id: Q, rotulo: Q === "cinza" && P ? "Como na tela (branca, traço preto)" : O[Q].rotulo }; }) });
 H.push({ id: "n:dobra", rotulo: "Marcas de dobra", tipo: "sim-nao", valor: F.dobra });
 if (F.dobra) {
-H.push({ id: "n:perfil", rotulo: "Perfil de dobra", tipo: "lista", valor: F.perfil, opcoes: ["B", "A"].map(function (P) { return { id: P, rotulo: E.dobra.perfis[P].nome }; }) });
+H.push({ id: "n:perfil", rotulo: "Perfil de dobra", tipo: "lista", valor: F.perfil, opcoes: ["B", "A"].map(function (Q) { return { id: Q, rotulo: E.dobra.perfis[Q].nome }; }) });
 H.push({ id: "n:guia", rotulo: "Guia completa (só na tela)", tipo: "sim-nao", valor: F.guia === true });
 }
-[["centro", "Marcas de centro"], ["malha", "Malha (letras e números)"], ["corte", "Marcas de corte"], ["escala", "Escala de 100 mm"]].forEach(function (P) { H.push({ id: "n:" + P[0], rotulo: P[1], tipo: "sim-nao", valor: F[P[0]] }); });
+[["centro", "Marcas de centro"], ["malha", "Malha (letras e números)"], ["corte", "Marcas de corte"], ["escala", "Escala de 100 mm"]].forEach(function (Q) { H.push({ id: "n:" + Q[0], rotulo: Q[1], tipo: "sim-nao", valor: F[Q[0]] }); });
 if (K === "bloqueada") H.push({ id: "assinatura", rotulo: "Assinatura NativBIM", valor: "Bloqueada neste tipo de folha", leitura: true, dica: E.tipos[F.tipo].motivo });
 else H.push({ id: "n:assinatura", rotulo: "Assinatura NativBIM", tipo: "sim-nao", valor: D.assinaturaLigada(F, D.marcaPropria()) });
 if (E.tipos[F.tipo].qr) {
-H.push({ id: "n:qr", rotulo: "QR code", tipo: "lista", valor: F.qr.destino, opcoes: [{ id: "", rotulo: "Sem QR code" }].concat(Object.keys(E.qr.destinos).map(function (P) { return { id: P, rotulo: E.qr.destinos[P] }; })) });
+H.push({ id: "n:qr", rotulo: "QR code", tipo: "lista", valor: F.qr.destino, opcoes: [{ id: "", rotulo: "Sem QR code" }].concat(Object.keys(E.qr.destinos).map(function (Q) { return { id: Q, rotulo: E.qr.destinos[Q] }; })) });
 if (F.qr.destino && !D.endereco(F, L)) H.push({ id: "qrvazio", rotulo: "", valor: F.qr.destino === "modelo3d" ? "Sem o endereço do modelo 3D: não imprime" : "Campo vazio em Empresa: não imprime", leitura: true });
 } else H.push({ id: "qrnao", rotulo: "QR code", valor: "Não vai neste tipo de folha", leitura: true });
-H.push({ id: "voltar", rotulo: "Padrão anterior", tipo: "botao", rotuloBotao: "Voltar ao padrão anterior", fn: function () { G._gravarNorma(A, C, function (P) { P.ativa = false; }, "Folhas no padrão anterior. As escolhas da norma nova ficam guardadas."); } });
+H.push({ id: "voltar", rotulo: "Padrão anterior", tipo: "botao", rotuloBotao: "Voltar ao padrão anterior", fn: function () { G._gravarNorma(A, C, function (Q) { Q.ativa = false; }, "Folhas no padrão anterior. As escolhas da norma nova ficam guardadas."); } });
 return H;
 },
 _cortadosDoCarimbo: function (A, B) {

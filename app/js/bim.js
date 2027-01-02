@@ -1,4 +1,4 @@
-/*RA:f7467eedfdf32aa0241102c95684345c:8d3855f691b84fca9f2b17f94490fd19*/
+/*RA:054c518d06a0bc495927131a87fb9291:ec22382a1583a69cb7da3b74db888167*/
 import * as THREE from 'three';
 import { OrbitControls } from '../bim/vendor/OrbitControls.js';
 import { Sky } from '../bim/vendor/Sky.js';
@@ -10129,7 +10129,7 @@ var Bz = function (Nz) { return Nz.x + ',' + Nz.y + ',' + Nz.z; };
 var Cz = window, Dz = [Cz.BimUniao, Cz.BimUniao && Cz.BimUniao.planta, Cz.BimUniao && Cz.BimUniao.assinatura, Cz.BimCurva, Cz.BimCurva && Cz.BimCurva.ehCurva,
 Cz.BimCurva && Cz.BimCurva.cortePlanta, Cz.SimboloPorta, Cz.SimboloPorta && Cz.SimboloPorta.gerar, Cz.SimboloPorta && Cz.SimboloPorta.entradaIfc,
 Cz.Desenho2D && Cz.Desenho2D.Acima, Cz.Desenho2D && Cz.Desenho2D.Acima && Cz.Desenho2D.Acima.tipoPode, Cz.BimEdit && Cz.BimEdit.vaosDasParedes,
-Cz.BimModeloVista && Cz.BimModeloVista.materialDe, Cz.AlvAssentamento3D && Cz.AlvAssentamento3D.paraDesenho, Cz.BimMateriaisUI && Cz.BimMateriaisUI.emLote].map(kq).join(',');
+Cz.BimModeloVista && Cz.BimModeloVista.materialDe, Cz.AlvAssentamento3D && Cz.AlvAssentamento3D.paraDesenho, Cz.BimMateriaisUI && Cz.BimMateriaisUI.emLote, Cz.EscadaPlanta && Cz.EscadaPlanta.naVista].map(kq).join(',');
 var Ez = [nq(yz), Dz, zz.W, zz.H, zz.ppm, zz.l, zz.rr, zz.tp, zz.bt, zz.near, zz.far, Bz(zz.cam), Bz(zz.dir), Bz(zz.upv), Bz(zz.O), zz.pc,
 Bz(zz.box.min), Bz(zz.box.max), zz.instVet ? 'iv' : '-', zz.p6Tag ? 'tg' : '-', e.modelID,
 zz.soloNivel == null ? '-' : zz.soloNivel, (zz.malhasSolo || []).map(function (Nz) { return dq(Nz.geometry) + mq(Nz); }).join(',')].join('|');
@@ -10224,7 +10224,7 @@ var Bz = new THREE.Box3().setFromObject(Sb);
 if (Bz.isEmpty()) return { ok: false, vazio: true, erro: 'Abra um modelo primeiro.' };
 var Cz = null;
 if (!yz.semEntorno) {
-var Dz = null; try { Dz = e._edificacaoAtiva(); } catch (RC) { Dz = null; }
+var Dz = null; try { Dz = e._edificacaoAtiva(); } catch (_C) { Dz = null; }
 if (Dz && Dz.caixa) { Cz = Dz.exclusoes; Bz = new THREE.Box3(new THREE.Vector3(Dz.caixa.min[0], Dz.caixa.min[1], Dz.caixa.min[2]), new THREE.Vector3(Dz.caixa.max[0], Dz.caixa.max[1], Dz.caixa.max[2])); }
 }
 var Ez = yz.tipo !== 'corte';
@@ -10263,7 +10263,7 @@ Sz = Qz.clone().addScaledVector(Oz, -0.5); Sz.y = (Bz.min.y + Bz.max.y) / 2;
 Uz = 0.5 + eA;
 }
 var fA = new THREE.Vector3().crossVectors(Oz, Pz).normalize();
-Vz = function (RC, SC, TC) { return Rz.normal.x * RC + Rz.normal.y * SC + Rz.normal.z * TC + Rz.constant; };
+Vz = function (_C, $C, aD) { return Rz.normal.x * _C + Rz.normal.y * $C + Rz.normal.z * aD + Rz.constant; };
 var gA = Infinity, hA = -Infinity, iA = Infinity, jA = -Infinity, kA = new THREE.Vector3();
 for (var lA = 0; lA < 8; lA++) {
 kA.set(lA & 1 ? Bz.max.x : Bz.min.x, lA & 2 ? Bz.max.y : Bz.min.y, lA & 4 ? Bz.max.z : Bz.min.z).sub(Sz);
@@ -10279,589 +10279,631 @@ uA.position.copy(Sz); uA.up.copy(Pz); uA.lookAt(Sz.clone().add(Oz));
 uA.layers.enable(0); uA.layers.enable(1);
 uA.updateProjectionMatrix(); uA.updateMatrixWorld(true);
 var vA = Sz.clone().sub(Qz), wA = vA.dot(fA), xA = vA.dot(Pz);
-function yA(RC, SC, TC) { return (RC - Qz.x) * fA.x + (SC - Qz.y) * fA.y + (TC - Qz.z) * fA.z; }
-function zA(RC, SC, TC) { return -((RC - Qz.x) * Pz.x + (SC - Qz.y) * Pz.y + (TC - Qz.z) * Pz.z); }
-function AA(RC, SC, TC) { return (RC - Sz.x) * Oz.x + (SC - Sz.y) * Oz.y + (TC - Sz.z) * Oz.z; }
+function yA(_C, $C, aD) { return (_C - Qz.x) * fA.x + ($C - Qz.y) * fA.y + (aD - Qz.z) * fA.z; }
+function zA(_C, $C, aD) { return -((_C - Qz.x) * Pz.x + ($C - Qz.y) * Pz.y + (aD - Qz.z) * Pz.z); }
+function AA(_C, $C, aD) { return (_C - Sz.x) * Oz.x + ($C - Sz.y) * Oz.y + (aD - Sz.z) * Oz.z; }
 var BA = (Ez && !Fz && window.Desenho2D && Desenho2D.Acima && yz.acimaTopo != null && isFinite(+yz.acimaTopo) && +yz.acimaTopo > +yz.yCorte + 0.01) ? +yz.acimaTopo : null;
 var CA = (BA != null && Desenho2D.Acima.projCat && yz.acimaTopoCob != null && isFinite(+yz.acimaTopoCob)) ? +yz.acimaTopoCob : BA;
 var DA = !!(yz.elevacao && !yz.elevInterior && !Ez && !Fz && !yz._soInst && !yz.instDetalhe && yz.p6Aramado !== true && !/^(hidraulica|eletrica|mecanica|incendio)$/.test(String(yz.disciplina || '')));
 var EA = null, FA = null, GA = [];
 if (DA) {
-Sb.traverse(function (RC) {
-var SC = RC.userData || {}; if (!RC.isMesh || !RC.geometry || !(SC.tipo === 'IFCSITE' || (SC.tipo === 'IFCGEOGRAPHICELEMENT' && SC.mid === 'edit'))) return;
-if (qd(RC) && !(Gz && Gz(SC))) GA.push(RC);
+Sb.traverse(function (_C) {
+var $C = _C.userData || {}; if (!_C.isMesh || !_C.geometry || !($C.tipo === 'IFCSITE' || ($C.tipo === 'IFCGEOGRAPHICELEMENT' && $C.mid === 'edit'))) return;
+if (qd(_C) && !(Gz && Gz($C))) GA.push(_C);
 });
 if (!GA.length) try {
-var HA = window.BIM.pavimentos2d(), IA = (HA.pav && HA.pav.length ? HA.pav : HA.cotas || []).filter(function (RC) { return RC && isFinite(+RC.y) && !/funda|baldrame|sapata|estaca/i.test(String(RC.nome || '')); });
-if (IA.length && !JA()) FA = Math.min.apply(null, IA.map(function (RC) { return +RC.y; }));
-} catch (RC) { FA = null; }
+var HA = window.BIM.pavimentos2d(), IA = (HA.pav && HA.pav.length ? HA.pav : HA.cotas || []).filter(function (_C) { return _C && isFinite(+_C.y) && !/funda|baldrame|sapata|estaca/i.test(String(_C.nome || '')); });
+if (IA.length && !JA()) FA = Math.min.apply(null, IA.map(function (_C) { return +_C.y; }));
+} catch (_C) { FA = null; }
 }
-function JA() { var RC = false; Sb.traverse(function (SC) { var TC = SC.userData || {}; if (SC.isMesh && (TC.tipo === 'IFCSITE' || (TC.tipo === 'IFCGEOGRAPHICELEMENT' && TC.mid === 'edit'))) RC = true; }); return RC; }
+function JA() { var _C = false; Sb.traverse(function ($C) { var aD = $C.userData || {}; if ($C.isMesh && (aD.tipo === 'IFCSITE' || (aD.tipo === 'IFCGEOGRAPHICELEMENT' && aD.mid === 'edit'))) _C = true; }); return _C; }
 function KA() {
-var RC = Math.min(1024, Math.ceil(sA / 2)), SC = Math.max(8, Math.min(400, Math.ceil((Uz - 0.5) / 0.05))), TC = oA / RC, UC = (Uz - 0.5) / SC, VC = new Float32Array(RC * SC).fill(-Infinity);
-GA.forEach(function (YC) {
-var ZC = YC.geometry.attributes && YC.geometry.attributes.position; if (!ZC) return;
-var _C = YC.geometry.index, $C = YC.matrixWorld.elements, aD = _C ? _C.count : ZC.count, bD = new Float32Array(ZC.count * 3);
-for (var cD = 0; cD < ZC.count; cD++) {
-var dD = ZC.getX(cD), eD = ZC.getY(cD), fD = ZC.getZ(cD), gD = $C[0] * dD + $C[4] * eD + $C[8] * fD + $C[12], hD = $C[1] * dD + $C[5] * eD + $C[9] * fD + $C[13], iD = $C[2] * dD + $C[6] * eD + $C[10] * fD + $C[14];
-bD[cD * 3] = (yA(gD, hD, iD) - wA - gA) / TC - 0.5; bD[cD * 3 + 1] = (AA(gD, hD, iD) - 0.5) / UC - 0.5; bD[cD * 3 + 2] = -zA(gD, hD, iD);
+var _C = Math.min(1024, Math.ceil(sA / 2)), $C = Math.max(8, Math.min(400, Math.ceil((Uz - 0.5) / 0.05))), aD = oA / _C, bD = (Uz - 0.5) / $C, cD = new Float32Array(_C * $C).fill(-Infinity);
+GA.forEach(function (fD) {
+var gD = fD.geometry.attributes && fD.geometry.attributes.position; if (!gD) return;
+var hD = fD.geometry.index, iD = fD.matrixWorld.elements, jD = hD ? hD.count : gD.count, kD = new Float32Array(gD.count * 3);
+for (var lD = 0; lD < gD.count; lD++) {
+var mD = gD.getX(lD), nD = gD.getY(lD), oD = gD.getZ(lD), pD = iD[0] * mD + iD[4] * nD + iD[8] * oD + iD[12], qD = iD[1] * mD + iD[5] * nD + iD[9] * oD + iD[13], rD = iD[2] * mD + iD[6] * nD + iD[10] * oD + iD[14];
+kD[lD * 3] = (yA(pD, qD, rD) - wA - gA) / aD - 0.5; kD[lD * 3 + 1] = (AA(pD, qD, rD) - 0.5) / bD - 0.5; kD[lD * 3 + 2] = -zA(pD, qD, rD);
 }
-for (var jD = 0; jD + 2 < aD; jD += 3) {
-var kD = (_C ? _C.getX(jD) : jD) * 3, lD = (_C ? _C.getX(jD + 1) : jD + 1) * 3, mD = (_C ? _C.getX(jD + 2) : jD + 2) * 3;
-var nD = (bD[lD + 1] - bD[mD + 1]) * (bD[kD] - bD[mD]) + (bD[mD] - bD[lD]) * (bD[kD + 1] - bD[mD + 1]); if (Math.abs(nD) < 1e-9) continue;
-var oD = Math.max(0, Math.ceil(Math.min(bD[kD], bD[lD], bD[mD]))), pD = Math.min(RC - 1, Math.floor(Math.max(bD[kD], bD[lD], bD[mD]))), qD = Math.max(0, Math.ceil(Math.min(bD[kD + 1], bD[lD + 1], bD[mD + 1]))), rD = Math.min(SC - 1, Math.floor(Math.max(bD[kD + 1], bD[lD + 1], bD[mD + 1])));
-for (var sD = oD; sD <= pD; sD++) for (var tD = qD; tD <= rD; tD++) {
-var uD = ((bD[lD + 1] - bD[mD + 1]) * (sD - bD[mD]) + (bD[mD] - bD[lD]) * (tD - bD[mD + 1])) / nD, vD = ((bD[mD + 1] - bD[kD + 1]) * (sD - bD[mD]) + (bD[kD] - bD[mD]) * (tD - bD[mD + 1])) / nD, wD = 1 - uD - vD;
-if (uD < -1e-6 || vD < -1e-6 || wD < -1e-6) continue;
-var xD = uD * bD[kD + 2] + vD * bD[lD + 2] + wD * bD[mD + 2]; if (xD > VC[sD * SC + tD]) VC[sD * SC + tD] = xD;
+for (var sD = 0; sD + 2 < jD; sD += 3) {
+var tD = (hD ? hD.getX(sD) : sD) * 3, uD = (hD ? hD.getX(sD + 1) : sD + 1) * 3, vD = (hD ? hD.getX(sD + 2) : sD + 2) * 3;
+var wD = (kD[uD + 1] - kD[vD + 1]) * (kD[tD] - kD[vD]) + (kD[vD] - kD[uD]) * (kD[tD + 1] - kD[vD + 1]); if (Math.abs(wD) < 1e-9) continue;
+var xD = Math.max(0, Math.ceil(Math.min(kD[tD], kD[uD], kD[vD]))), yD = Math.min(_C - 1, Math.floor(Math.max(kD[tD], kD[uD], kD[vD]))), zD = Math.max(0, Math.ceil(Math.min(kD[tD + 1], kD[uD + 1], kD[vD + 1]))), AD = Math.min($C - 1, Math.floor(Math.max(kD[tD + 1], kD[uD + 1], kD[vD + 1])));
+for (var BD = xD; BD <= yD; BD++) for (var CD = zD; CD <= AD; CD++) {
+var DD = ((kD[uD + 1] - kD[vD + 1]) * (BD - kD[vD]) + (kD[vD] - kD[uD]) * (CD - kD[vD + 1])) / wD, ED = ((kD[vD + 1] - kD[tD + 1]) * (BD - kD[vD]) + (kD[tD] - kD[vD]) * (CD - kD[vD + 1])) / wD, FD = 1 - DD - ED;
+if (DD < -1e-6 || ED < -1e-6 || FD < -1e-6) continue;
+var GD = DD * kD[tD + 2] + ED * kD[uD + 2] + FD * kD[vD + 2]; if (GD > cD[BD * $C + CD]) cD[BD * $C + CD] = GD;
 }
 }
 });
-for (var WC = 0; WC < RC; WC++) for (var XC = 1; XC < SC; XC++) if (VC[WC * SC + XC - 1] > VC[WC * SC + XC]) VC[WC * SC + XC] = VC[WC * SC + XC - 1];
-return { G: VC, nC: RC, nS: SC, dC: TC, dS: UC };
+for (var dD = 0; dD < _C; dD++) for (var eD = 1; eD < $C; eD++) if (cD[dD * $C + eD - 1] > cD[dD * $C + eD]) cD[dD * $C + eD] = cD[dD * $C + eD - 1];
+return { G: cD, nC: _C, nS: $C, dC: aD, dS: bD };
 }
-function LA(RC, SC) {
+function LA(_C, $C) {
 if (FA != null) return FA;
 if (!EA) return -Infinity;
-var TC = Math.max(0, Math.min(EA.nC - 1, Math.floor((RC - wA - gA) / EA.dC))), UC = Math.min(EA.nS - 1, Math.floor((SC - 0.5) / EA.dS));
-return UC < 0 ? -Infinity : EA.G[TC * EA.nS + UC];
+var aD = Math.max(0, Math.min(EA.nC - 1, Math.floor((_C - wA - gA) / EA.dC))), bD = Math.min(EA.nS - 1, Math.floor(($C - 0.5) / EA.dS));
+return bD < 0 ? -Infinity : EA.G[aD * EA.nS + bD];
 }
-function MA(RC, SC, TC) { return -SC < LA(RC, TC) - 0.03; }
+function MA(_C, $C, aD) { return -$C < LA(_C, aD) - 0.03; }
 var NA = yz.semCache ? null : oq(yz, { W: sA, H: tA, ppm: rA, l: gA, rr: hA, tp: jA, bt: iA, near: Tz, far: Uz, cam: Sz, dir: Oz, upv: Pz, O: Qz, pc: Rz.constant, box: Bz, edEx: Cz, p6Oc: Gz, instVet: !!Kz, p6Tag: Hz, malhasSolo: GA, soloNivel: FA });
 var OA = NA ? qq(NA) : null;
 var PA = !!(Kz && yz.elevacao && !Ez && !Fz && !yz.instDetalhe && yz.p6Aramado !== true && !/^(hidraulica|eletrica|mecanica|incendio)$/.test(String(yz.disciplina || '')));
 if (GA.length) EA = (OA && OA.solo) || KA();
 var QA = OA ? OA.profArq || null : null, RA = Math.ceil(sA / 2), SA = Math.ceil(tA / 2);
-var TA, UA, VA, WA, XA, YA, ZA, _A = 0, $A = 0, aB = 0, bB = 0;
+var TA, UA, VA, WA, XA, YA, ZA, _A, $A = 0, aB = 0, bB = 0, cB = 0;
 if (OA) {
 TA = OA.cortes; UA = OA.linhas; VA = OA.linhasIfc; Iz = OA.linhasUd || []; WA = OA.linhasFase || {};
-XA = OA.portas || []; YA = OA.acima || []; ZA = OA.uniaoInfo || null;
-_A = OA.n[0]; $A = OA.n[1]; aB = OA.n[2]; bB = OA.n[3];
+XA = OA.portas || []; YA = OA.escadas || []; ZA = OA.acima || []; _A = OA.uniaoInfo || null;
+$A = OA.n[0]; aB = OA.n[1]; bB = OA.n[2]; cB = OA.n[3];
 } else {
-var cB = sb.clippingPlanes, dB = sb.localClippingEnabled, eB = sb.toneMapping;
-var fB = sb.getClearColor(new THREE.Color()).clone(), gB = sb.getClearAlpha(), hB = sb.autoClear;
-var iB = [], jB = null, kB = null, lB = null;
+var dB = sb.clippingPlanes, eB = sb.localClippingEnabled, fB = sb.toneMapping;
+var gB = sb.getClearColor(new THREE.Color()).clone(), hB = sb.getClearAlpha(), iB = sb.autoClear;
+var jB = [], kB = null, lB = null, mB = null;
 try {
-jB = new THREE.WebGLRenderTarget(sA, tA, { depthBuffer: true });
-kB = tq();
+kB = new THREE.WebGLRenderTarget(sA, tA, { depthBuffer: true });
+lB = tq();
 sb.clippingPlanes = [Rz]; sb.localClippingEnabled = false; sb.toneMapping = THREE.NoToneMapping;
-ob.children.forEach(function (RC) { if (RC !== Sb && RC.visible !== false) { iB.push(RC); RC.visible = false; } });
-if (Gz) Sb.traverse(function (RC) { if (RC.isMesh && RC.visible !== false && Gz(RC.userData || {})) { iB.push(RC); RC.visible = false; } });
-if (Cz) Sb.traverse(function (RC) { if (RC.isMesh && RC.visible !== false && RC.userData && RC.userData.expressID != null && Cz[RC.userData.mid + ':' + RC.userData.expressID]) { iB.push(RC); RC.visible = false; } });
-Sb.traverse(function (RC) { if (RC.isMesh && RC.visible !== false && RC.userData && RC.userData.sem2d) { iB.push(RC); RC.visible = false; } });
-if (Kz) Sb.traverse(function (RC) { if (RC.visible !== false && eq(RC.userData)) { iB.push(RC); RC.visible = false; } });
-ob.overrideMaterial = kB;
+ob.children.forEach(function (_C) { if (_C !== Sb && _C.visible !== false) { jB.push(_C); _C.visible = false; } });
+if (Gz) Sb.traverse(function (_C) { if (_C.isMesh && _C.visible !== false && Gz(_C.userData || {})) { jB.push(_C); _C.visible = false; } });
+if (Cz) Sb.traverse(function (_C) { if (_C.isMesh && _C.visible !== false && _C.userData && _C.userData.expressID != null && Cz[_C.userData.mid + ':' + _C.userData.expressID]) { jB.push(_C); _C.visible = false; } });
+Sb.traverse(function (_C) { if (_C.isMesh && _C.visible !== false && _C.userData && _C.userData.sem2d) { jB.push(_C); _C.visible = false; } });
+if (Kz) Sb.traverse(function (_C) { if (_C.visible !== false && eq(_C.userData)) { jB.push(_C); _C.visible = false; } });
+ob.overrideMaterial = lB;
 sb.autoClear = true;
-sb.setRenderTarget(jB); sb.setClearColor(0xffffff, 1); sb.clear();
+sb.setRenderTarget(kB); sb.setClearColor(0xffffff, 1); sb.clear();
 sb.render(ob, uA);
-lB = new Uint8Array(sA * tA * 4);
-sb.readRenderTargetPixels(jB, 0, 0, sA, tA, lB);
+mB = new Uint8Array(sA * tA * 4);
+sb.readRenderTargetPixels(kB, 0, 0, sA, tA, mB);
 } finally {
 ob.overrideMaterial = null;
-iB.forEach(function (RC) { RC.visible = true; });
+jB.forEach(function (_C) { _C.visible = true; });
 sb.setRenderTarget(null);
-if (jB) try { jB.dispose(); } catch (RC) {}
-sb.clippingPlanes = cB; sb.localClippingEnabled = dB; sb.toneMapping = eB;
-sb.setClearColor(fB, gB); sb.autoClear = hB;
+if (kB) try { kB.dispose(); } catch (_C) {}
+sb.clippingPlanes = dB; sb.localClippingEnabled = eB; sb.toneMapping = fB;
+sb.setClearColor(gB, hB); sb.autoClear = iB;
 }
-var mB = (255 / 256) / (256 * 256 * 256), nB = (255 / 256) / (256 * 256), oB = (255 / 256) / 256, pB = 255 / 256;
-var qB = new Float32Array(sA * tA);
-for (var rB = 0; rB < sA * tA; rB++) {
-var sB = rB * 4, tB = (lB[sB] / 255) * mB + (lB[sB + 1] / 255) * nB + (lB[sB + 2] / 255) * oB + (lB[sB + 3] / 255) * pB;
-qB[rB] = tB >= 0.9999 ? Infinity : Tz + tB * (Uz - Tz);
+var nB = (255 / 256) / (256 * 256 * 256), oB = (255 / 256) / (256 * 256), pB = (255 / 256) / 256, qB = 255 / 256;
+var rB = new Float32Array(sA * tA);
+for (var sB = 0; sB < sA * tA; sB++) {
+var tB = sB * 4, uB = (mB[tB] / 255) * nB + (mB[tB + 1] / 255) * oB + (mB[tB + 2] / 255) * pB + (mB[tB + 3] / 255) * qB;
+rB[sB] = uB >= 0.9999 ? Infinity : Tz + uB * (Uz - Tz);
 }
 if (PA) {
 QA = new Float32Array(RA * SA).fill(-Infinity);
-for (var uB = 0; uB < tA; uB++) for (var vB = 0; vB < sA; vB++) { var wB = ((tA - 1 - uB) >> 1) * RA + (vB >> 1), xB = qB[uB * sA + vB]; if (xB > QA[wB]) QA[wB] = xB; }
+for (var vB = 0; vB < tA; vB++) for (var wB = 0; wB < sA; wB++) { var xB = ((tA - 1 - vB) >> 1) * RA + (wB >> 1), yB = rB[vB * sA + wB]; if (yB > QA[xB]) QA[xB] = yB; }
 }
-function bufDist(RC, SC) {
-var TC = (RC - wA - gA) / oA * sA, UC = (jA - (-SC - xA)) / pA * tA;
-var VC = Math.floor(TC), WC = Math.floor(UC), XC = -Infinity;
-for (var YC = -1; YC <= 1; YC++) for (var ZC = -1; ZC <= 1; ZC++) {
-var _C = VC + ZC, $C = WC + YC; if (_C < 0 || $C < 0 || _C >= sA || $C >= tA) continue;
-var aD = qB[(tA - 1 - $C) * sA + _C]; if (aD > XC) XC = aD;
+function bufDist(_C, $C) {
+var aD = (_C - wA - gA) / oA * sA, bD = (jA - (-$C - xA)) / pA * tA;
+var cD = Math.floor(aD), dD = Math.floor(bD), eD = -Infinity;
+for (var fD = -1; fD <= 1; fD++) for (var gD = -1; gD <= 1; gD++) {
+var hD = cD + gD, iD = dD + fD; if (hD < 0 || iD < 0 || hD >= sA || iD >= tA) continue;
+var jD = rB[(tA - 1 - iD) * sA + hD]; if (jD > eD) eD = jD;
 }
-return XC;
+return eD;
 }
-var TA = [], UA = [], _A = 0, $A = 0, aB = 0, bB = 0, WA = {};
+var TA = [], UA = [], $A = 0, aB = 0, bB = 0, cB = 0, WA = {};
 var VA = [];
-var yB = [], zB = {};
-var AB = {}, BB = [], CB = {};
-var DB = Math.max(0.004, 2.0 / rA), EB = 0.9;
-var FB = new THREE.Box3(), GB = new THREE.Vector3();
-var HB = {}, IB = null;
-function curvaPlanta(RC) {
-var SC = null; (rt.estado.caixas || []).forEach(function (VC) { if (VC && VC.id === RC) SC = VC; });
-if (!SC || !BimCurva.ehCurva(SC)) return false;
-if (HB[RC]) return true;
-HB[RC] = 1;
-if (!IB) { try { IB = BimEdit.vaosDasParedes(rt.estado, Dt) || {}; } catch (VC) { IB = {}; } }
-var TC = +yz.yCorte, UC = IB[RC];
-BimCurva.cortePlanta(SC, function (VC) { return [yA(VC[0], TC, VC[1]), zA(VC[0], TC, VC[1])]; }, UC ? UC.aceitos : [], TC).forEach(function (VC) {
-if (Hz) { VC.t = 'IFCWALL'; VC.u = 'edit:' + RC; }
-VC.ifc = 'IFCWALL'; VC._pid = RC; TA.push(VC);
+var zB = [], AB = {};
+var BB = {}, CB = [], DB = {};
+var EB = Math.max(0.004, 2.0 / rA), FB = 0.9;
+var GB = Ez && +yz.telhadoAbaixo > 0 ? Uz - yz.telhadoAbaixo : null;
+var HB = new THREE.Box3(), IB = new THREE.Vector3();
+var JB = {}, KB = null;
+function curvaPlanta(_C) {
+var $C = null; (rt.estado.caixas || []).forEach(function (cD) { if (cD && cD.id === _C) $C = cD; });
+if (!$C || !BimCurva.ehCurva($C)) return false;
+if (JB[_C]) return true;
+JB[_C] = 1;
+if (!KB) { try { KB = BimEdit.vaosDasParedes(rt.estado, Dt) || {}; } catch (cD) { KB = {}; } }
+var aD = +yz.yCorte, bD = KB[_C];
+BimCurva.cortePlanta($C, function (cD) { return [yA(cD[0], aD, cD[1]), zA(cD[0], aD, cD[1])]; }, bD ? bD.aceitos : [], aD).forEach(function (cD) {
+if (Hz) { cD.t = 'IFCWALL'; cD.u = 'edit:' + _C; }
+cD.ifc = 'IFCWALL'; cD._pid = _C; TA.push(cD);
 });
 return true;
 }
-Sb.children.forEach(function (RC) {
-(RC.children || []).forEach(function (SC) {
-if (!SC.isMesh || !SC.geometry || !qd(SC)) return;
-if (Gz && Gz(SC.userData || {})) return;
-if (Cz && SC.userData && SC.userData.expressID != null && Cz[SC.userData.mid + ':' + SC.userData.expressID]) return;
-if (SC.userData && SC.userData.sem2d) return;
+Sb.children.forEach(function (_C) {
+(_C.children || []).forEach(function ($C) {
+if (!$C.isMesh || !$C.geometry || !qd($C)) return;
+if (Gz && Gz($C.userData || {})) return;
+if (Cz && $C.userData && $C.userData.expressID != null && Cz[$C.userData.mid + ':' + $C.userData.expressID]) return;
+if ($C.userData && $C.userData.sem2d) return;
 if (Kz) {
-var TC = SC.userData || {};
-if (TC.instUnif || TC.instPapel || TC.instFam) return;
+var aD = $C.userData || {};
+if (aD.instUnif || aD.instPapel || aD.instFam) return;
 }
 if (Ez && !Fz) {
-if (SC.userData.portaPlanta) yB.push(SC);
-if (SC.userData.portaFolha) return;
-if (!SC.userData.portaPlanta && SC.userData.mid !== 'edit' && !SC.userData.fimpSem2d && /^IFCDOOR(STANDARDCASE)?$/.test(String(SC.userData.tipo || '').toUpperCase())) {
-var UC = SC.userData.mid + ':' + SC.userData.expressID; (zB[UC] = zB[UC] || []).push(SC);
+if ($C.userData.portaPlanta) zB.push($C);
+if ($C.userData.portaFolha) return;
+if (!$C.userData.portaPlanta && $C.userData.mid !== 'edit' && !$C.userData.fimpSem2d && /^IFCDOOR(STANDARDCASE)?$/.test(String($C.userData.tipo || '').toUpperCase())) {
+var bD = $C.userData.mid + ':' + $C.userData.expressID; (AB[bD] = AB[bD] || []).push($C);
 }
 }
-if (Ez && !Fz && SC.userData.mobSem2d) {
-var VC = SC.userData.mobPlanta, WC = SC.userData.mobFaixaY || [-Infinity, Infinity];
-var XC = SC.userData.simbPiso, YC = yz._fundoVista, ZC;
-if (SC.userData.simbEle && YC != null && isFinite(+YC) && isFinite(XC)) ZC = XC >= +YC - 0.5 - 1e-6 && XC <= Yz + 1e-6;
-else ZC = WC[1] >= Zz - 1e-6 && WC[0] <= Yz + 1e-6;
-if (VC && ZC) {
-var _C = Hz ? { t: SC.userData.tipo || '', u: SC.userData.expressID != null ? ((SC.userData.mid != null ? SC.userData.mid : e.modelID) + ':' + SC.userData.expressID) : '' } : null;
-for (var $C = 0; $C + 3 < VC.length; $C += 4) {
-UA.push([yA(VC[$C], Yz, VC[$C + 1]), zA(VC[$C], Yz, VC[$C + 1]), yA(VC[$C + 2], Yz, VC[$C + 3]), zA(VC[$C + 2], Yz, VC[$C + 3])]);
-VA.push(SC.userData.tipo || ''); if (_C) Iz.push(_C);
-}
-}
-return;
-}
-if (Ez && !Fz && SC.userData.fimpSem2d) {
-var aD = SC.userData.fimpPlanta, bD = SC.userData.fimpFaixaY || [-Infinity, Infinity];
-if (aD && bD[1] >= Zz - 1e-6 && bD[0] <= Yz + 1e-6) {
-var cD = Hz ? { t: SC.userData.tipo || '', u: (SC.userData.mid != null ? SC.userData.mid : e.modelID) + ':' + SC.userData.expressID } : null;
-for (var dD = 0; dD + 3 < aD.length; dD += 4) {
-UA.push([yA(aD[dD], Yz, aD[dD + 1]), zA(aD[dD], Yz, aD[dD + 1]), yA(aD[dD + 2], Yz, aD[dD + 3]), zA(aD[dD + 2], Yz, aD[dD + 3])]);
-VA.push(SC.userData.tipo || ''); if (cD) Iz.push(cD);
+if (Ez && !Fz && $C.userData.mobSem2d) {
+var cD = $C.userData.mobPlanta, dD = $C.userData.mobFaixaY || [-Infinity, Infinity];
+var eD = $C.userData.simbPiso, fD = yz._fundoVista, gD;
+if ($C.userData.simbEle && fD != null && isFinite(+fD) && isFinite(eD)) gD = eD >= +fD - 0.5 - 1e-6 && eD <= Yz + 1e-6;
+else gD = dD[1] >= Zz - 1e-6 && dD[0] <= Yz + 1e-6;
+if (cD && gD) {
+var hD = Hz ? { t: $C.userData.tipo || '', u: $C.userData.expressID != null ? (($C.userData.mid != null ? $C.userData.mid : e.modelID) + ':' + $C.userData.expressID) : '' } : null;
+for (var iD = 0; iD + 3 < cD.length; iD += 4) {
+UA.push([yA(cD[iD], Yz, cD[iD + 1]), zA(cD[iD], Yz, cD[iD + 1]), yA(cD[iD + 2], Yz, cD[iD + 3]), zA(cD[iD + 2], Yz, cD[iD + 3])]);
+VA.push($C.userData.tipo || ''); if (hD) Iz.push(hD);
 }
 }
 return;
 }
-var eD = Hz ? { t: SC.userData.tipo || '', u: SC.userData.expressID != null ? ((SC.userData.mid != null ? SC.userData.mid : e.modelID) + ':' + SC.userData.expressID) : '' } : null;
-var fD = SC.geometry, gD = fD.attributes && fD.attributes.position; if (!gD) return;
-if (!fD.boundingBox) fD.computeBoundingBox();
-FB.copy(fD.boundingBox).applyMatrix4(SC.matrixWorld);
-var hD = false, iD = false;
-for (var jD = 0; jD < 8; jD++) {
-var kD = Vz(jD & 1 ? FB.max.x : FB.min.x, jD & 2 ? FB.max.y : FB.min.y, jD & 4 ? FB.max.z : FB.min.z);
-if (kD >= 0) hD = true; else iD = true;
+if (Ez && !Fz && $C.userData.fimpSem2d) {
+var jD = $C.userData.fimpPlanta, kD = $C.userData.fimpFaixaY || [-Infinity, Infinity];
+if (jD && kD[1] >= Zz - 1e-6 && kD[0] <= Yz + 1e-6) {
+var lD = Hz ? { t: $C.userData.tipo || '', u: ($C.userData.mid != null ? $C.userData.mid : e.modelID) + ':' + $C.userData.expressID } : null;
+for (var mD = 0; mD + 3 < jD.length; mD += 4) {
+UA.push([yA(jD[mD], Yz, jD[mD + 1]), zA(jD[mD], Yz, jD[mD + 1]), yA(jD[mD + 2], Yz, jD[mD + 3]), zA(jD[mD + 2], Yz, jD[mD + 3])]);
+VA.push($C.userData.tipo || ''); if (lD) Iz.push(lD);
 }
-if (!hD) {
-var lD = BA != null && SC.userData && Desenho2D.Acima.projCat ? Desenho2D.Acima.projCat(SC.userData.tipo) : null;
-var mD = lD === 'cobertura' ? CA : lD === 'laje' ? BA + 0.05 : BA;
-if (BA != null && SC.userData && (FB.min.y < mD - 0.005 || SC.userData.acimaSempre) && SC.userData.expressID != null && (lD || Desenho2D.Acima.tipoPode(SC.userData.tipo) || SC.userData.acimaSempre)) {
-var nD = (SC.userData.mid != null ? SC.userData.mid : e.modelID) + ':' + SC.userData.expressID;
-if (!AB[nD]) { AB[nD] = { ms: [], t: SC.userData.tipo || '', mid: SC.userData.mid, eid: SC.userData.expressID, forcar: !!SC.userData.acimaSempre, cat: lD }; BB.push(nD); }
-AB[nD].ms.push(SC);
 }
 return;
 }
-if (BA != null && SC.userData && SC.userData.expressID != null && Desenho2D.Acima.projCat && Desenho2D.Acima.projCat(SC.userData.tipo) === 'janela') CB[(SC.userData.mid != null ? SC.userData.mid : e.modelID) + ':' + SC.userData.expressID] = 1;
-_A++;
-if (SC.userData.revest) { revest2d(SC, eD, iD); return; }
-var oD = Ez && !Fz && iD && window.BimCurva && rt && rt.estado && SC.userData && SC.userData.mid === 'edit' ? curvaPlanta(SC.userData.expressID) : false;
-var pD = SC.matrixWorld.elements, qD = gD.array, rD = fD.index ? fD.index.array : null;
-var sD = gD.count;
-var tD = new Float32Array(sD), uD = new Float32Array(sD), vD = new Float32Array(sD), wD = new Float32Array(sD);
-for (var xD = 0; xD < sD; xD++) {
-var yD = qD[xD * 3], zD = qD[xD * 3 + 1], AD = qD[xD * 3 + 2];
-var BD = pD[0] * yD + pD[4] * zD + pD[8] * AD + pD[12], CD = pD[1] * yD + pD[5] * zD + pD[9] * AD + pD[13], DD = pD[2] * yD + pD[6] * zD + pD[10] * AD + pD[14];
-tD[xD] = BD; uD[xD] = CD; vD[xD] = DD; wD[xD] = Vz(BD, CD, DD);
+var nD = Hz ? { t: $C.userData.tipo || '', u: $C.userData.expressID != null ? (($C.userData.mid != null ? $C.userData.mid : e.modelID) + ':' + $C.userData.expressID) : '' } : null;
+var oD = $C.geometry, pD = oD.attributes && oD.attributes.position; if (!pD) return;
+if (!oD.boundingBox) oD.computeBoundingBox();
+HB.copy(oD.boundingBox).applyMatrix4($C.matrixWorld);
+var qD = false, rD = false;
+for (var sD = 0; sD < 8; sD++) {
+var tD = Vz(sD & 1 ? HB.max.x : HB.min.x, sD & 2 ? HB.max.y : HB.min.y, sD & 4 ? HB.max.z : HB.min.z);
+if (tD >= 0) qD = true; else rD = true;
 }
-if (iD && !oD) {
-var ED = [], FD = rD ? rD.length / 3 : sD / 3;
-for (var GD = 0; GD < FD; GD++) {
-var HD = rD ? rD[GD * 3] : GD * 3, ID = rD ? rD[GD * 3 + 1] : GD * 3 + 1, JD = rD ? rD[GD * 3 + 2] : GD * 3 + 2;
-var KD = wD[HD], LD = wD[ID], MD = wD[JD];
-var ND = KD >= 0, OD = LD >= 0, PD = MD >= 0;
-if (ND === OD && OD === PD) continue;
+if (!qD) {
+var uD = BA != null && $C.userData && Desenho2D.Acima.projCat ? Desenho2D.Acima.projCat($C.userData.tipo) : null;
+var vD = uD === 'cobertura' ? CA : uD === 'laje' ? BA + 0.05 : BA;
+if (BA != null && $C.userData && (HB.min.y < vD - 0.005 || $C.userData.acimaSempre) && $C.userData.expressID != null && (uD || Desenho2D.Acima.tipoPode($C.userData.tipo) || $C.userData.acimaSempre)) {
+var wD = ($C.userData.mid != null ? $C.userData.mid : e.modelID) + ':' + $C.userData.expressID;
+if (!BB[wD]) { BB[wD] = { ms: [], t: $C.userData.tipo || '', mid: $C.userData.mid, eid: $C.userData.expressID, forcar: !!$C.userData.acimaSempre, cat: uD }; CB.push(wD); }
+BB[wD].ms.push($C);
+}
+return;
+}
+if (BA != null && $C.userData && $C.userData.expressID != null && Desenho2D.Acima.projCat && Desenho2D.Acima.projCat($C.userData.tipo) === 'janela') DB[($C.userData.mid != null ? $C.userData.mid : e.modelID) + ':' + $C.userData.expressID] = 1;
 $A++;
-var QD = [], RD = [[HD, ID, KD, LD], [ID, JD, LD, MD], [JD, HD, MD, KD]];
-for (var SD = 0; SD < 3; SD++) {
-var TD = RD[SD]; if ((TD[2] >= 0) === (TD[3] >= 0)) continue;
-var UD = TD[2] / (TD[2] - TD[3]), VD = TD[0], WD = TD[1];
-var XD = tD[VD] + (tD[WD] - tD[VD]) * UD, YD = uD[VD] + (uD[WD] - uD[VD]) * UD, ZD = vD[VD] + (vD[WD] - vD[VD]) * UD;
-QD.push([yA(XD, YD, ZD), zA(XD, YD, ZD)]);
+if ($C.userData.revest) { revest2d($C, nD, rD); return; }
+var xD = Ez && !Fz && rD && window.BimCurva && rt && rt.estado && $C.userData && $C.userData.mid === 'edit' ? curvaPlanta($C.userData.expressID) : false;
+var yD = $C.matrixWorld.elements, zD = pD.array, AD = oD.index ? oD.index.array : null;
+var BD = pD.count;
+var CD = new Float32Array(BD), DD = new Float32Array(BD), ED = new Float32Array(BD), FD = new Float32Array(BD);
+for (var GD = 0; GD < BD; GD++) {
+var HD = zD[GD * 3], ID = zD[GD * 3 + 1], JD = zD[GD * 3 + 2];
+var KD = yD[0] * HD + yD[4] * ID + yD[8] * JD + yD[12], LD = yD[1] * HD + yD[5] * ID + yD[9] * JD + yD[13], MD = yD[2] * HD + yD[6] * ID + yD[10] * JD + yD[14];
+CD[GD] = KD; DD[GD] = LD; ED[GD] = MD; FD[GD] = Vz(KD, LD, MD);
 }
-if (QD.length === 2) ED.push(QD);
-}
-var _D = SC.userData.matOrig || SC.material, $D; if (Array.isArray(_D)) _D = _D[0]; $D = (_D && _D.userData) || {}; var aE = ED.length > 0 && /^[aá]gua|[aá]gua da piscina|espelho d.[aá]gua/i.test($D.nomeMaterial || ($D.tex && ($D.tex.material || $D.tex.termo)) || (_D && _D.name) || '');
-yq(ED).forEach(function (bE) { if (eD) { bE.t = eD.t; bE.u = eD.u; } if (aE) bE.agua = 1; bE.ifc = SC.userData.tipo || ''; if (SC.userData._fase) bE.fase = SC.userData._fase; if (SC.userData.mid === 'edit') bE._pid = SC.userData.expressID; TA.push(bE); });
-}
-arestas2d(SC, e._revest ? e._revest.descobertas(SC, Bo(fD)) : Bo(fD), eD);
-});
-});
-function arestas2d(RC, SC, TC, UC) {
-var VC = RC.matrixWorld.elements, WC = UA.length;
-var XC = DA && yz.disciplina !== 'estrutural' && (EA || (FA != null && /^IFC(FOOTING|PILE)/.test(String(RC.userData.tipo || ''))));
-for (var YC = 0; YC < SC.length; YC += 6) {
+if (rD && !xD) {
+var ND = [], OD = AD ? AD.length / 3 : BD / 3;
+for (var PD = 0; PD < OD; PD++) {
+var QD = AD ? AD[PD * 3] : PD * 3, RD = AD ? AD[PD * 3 + 1] : PD * 3 + 1, SD = AD ? AD[PD * 3 + 2] : PD * 3 + 2;
+var TD = FD[QD], UD = FD[RD], VD = FD[SD];
+var WD = TD >= 0, XD = UD >= 0, YD = VD >= 0;
+if (WD === XD && XD === YD) continue;
 aB++;
-var ZC = SC[YC], _C = SC[YC + 1], $C = SC[YC + 2], aD = SC[YC + 3], bD = SC[YC + 4], cD = SC[YC + 5];
-var dD = VC[0] * ZC + VC[4] * _C + VC[8] * $C + VC[12], eD = VC[1] * ZC + VC[5] * _C + VC[9] * $C + VC[13], fD = VC[2] * ZC + VC[6] * _C + VC[10] * $C + VC[14];
-var gD = VC[0] * aD + VC[4] * bD + VC[8] * cD + VC[12], hD = VC[1] * aD + VC[5] * bD + VC[9] * cD + VC[13], iD = VC[2] * aD + VC[6] * bD + VC[10] * cD + VC[14];
-var jD = Vz(dD, eD, fD), kD = Vz(gD, hD, iD);
-if (jD < 0 && kD < 0) continue;
-if (Math.abs(jD) < 1e-3 && Math.abs(kD) < 1e-3) continue;
-if (jD < 0 || kD < 0) {
-var lD = jD / (jD - kD);
-var mD = dD + (gD - dD) * lD, nD = eD + (hD - eD) * lD, oD = fD + (iD - fD) * lD;
-if (jD < 0) { dD = mD; eD = nD; fD = oD; } else { gD = mD; hD = nD; iD = oD; }
+var ZD = [], _D = [[QD, RD, TD, UD], [RD, SD, UD, VD], [SD, QD, VD, TD]];
+for (var $D = 0; $D < 3; $D++) {
+var aE = _D[$D]; if ((aE[2] >= 0) === (aE[3] >= 0)) continue;
+var bE = aE[2] / (aE[2] - aE[3]), cE = aE[0], dE = aE[1];
+var eE = CD[cE] + (CD[dE] - CD[cE]) * bE, fE = DD[cE] + (DD[dE] - DD[cE]) * bE, gE = ED[cE] + (ED[dE] - ED[cE]) * bE;
+ZD.push([yA(eE, fE, gE), zA(eE, fE, gE)]);
 }
-var pD = AA(dD, eD, fD), qD = AA(gD, hD, iD);
-if (pD > Uz && qD > Uz) continue;
-var rD = yA(dD, eD, fD), sD = zA(dD, eD, fD), tD = yA(gD, hD, iD), uD = zA(gD, hD, iD);
-var vD = Math.sqrt((tD - rD) * (tD - rD) + (uD - sD) * (uD - sD)) * rA;
-var wD = Math.max(2, Math.min(4000, Math.ceil(vD / EB) + 1));
-bB += wD;
-var xD = -1, yD = -1;
-for (var zD = 0; zD < wD; zD++) {
-var AD = zD / (wD - 1), BD = rD + (tD - rD) * AD, CD = sD + (uD - sD) * AD, DD = pD + (qD - pD) * AD;
-var ED = DD <= Uz && (yz.p6Aramado === true || DD <= bufDist(BD, CD) + DB) && !(XC && MA(BD, CD, DD));
-if (ED) { if (xD < 0) xD = zD; yD = zD; }
-if ((!ED || zD === wD - 1) && xD >= 0) {
-var FD = xD / (wD - 1), GD = yD / (wD - 1);
-if (yD > xD && (!UC || wD < 9 || yD - xD >= UC)) { UA.push([rD + (tD - rD) * FD, sD + (uD - sD) * FD, rD + (tD - rD) * GD, sD + (uD - sD) * GD]); if (TC) Iz.push(TC); VA.push(RC.userData.revest ? 'IFCCOVERING.REVEST' : (RC.userData.tipo || '')); }
-xD = -1;
+if (ZD.length === 2) ND.push(ZD);
+}
+var hE = $C.userData.matOrig || $C.material, iE; if (Array.isArray(hE)) hE = hE[0]; iE = (hE && hE.userData) || {}; var jE = ND.length > 0 && /^[aá]gua|[aá]gua da piscina|espelho d.[aá]gua/i.test(iE.nomeMaterial || (iE.tex && (iE.tex.material || iE.tex.termo)) || (hE && hE.name) || '');
+yq(ND).forEach(function (kE) { if (nD) { kE.t = nD.t; kE.u = nD.u; } if (jE) kE.agua = 1; kE.ifc = $C.userData.tipo || ''; if ($C.userData._fase) kE.fase = $C.userData._fase; if ($C.userData.mid === 'edit') kE._pid = $C.userData.expressID; TA.push(kE); });
+}
+arestas2d($C, e._revest ? e._revest.descobertas($C, Bo(oD)) : Bo(oD), nD);
+});
+});
+function noPlano(_C, $C, aD, bD, cD, dD) { for (var eD = 1, fD; eD <= 6; eD++) { fD = bufDist(_C + aD * eD, $C + bD * eD) - cD; if (fD < 0.006 && (dD || fD > -EB - 0.006)) return true; } return false; }
+function naFresta(_C, $C) {
+function aD(bD, cD) { for (var dD = 1; dD <= 6; dD++) if (bufDist(_C + bD * dD * 0.042, $C + cD * dD * 0.042) <= GB) return true; return false; }
+return (aD(1, 0) && aD(-1, 0)) || (aD(0, 1) && aD(0, -1));
+}
+function arestas2d(_C, $C, aD, bD) {
+var cD = _C.matrixWorld.elements, dD = UA.length;
+var eD = String(_C.userData.tipo || ''), fD = Ez && yz.semJuntaPiso && !Fz && !_C.userData.revest, gD = fD && !/^IFC(SLAB|BEAM)$/.test(eD), hD = Math.max(0.03, 2.5 / rA);
+var iD = DA && yz.disciplina !== 'estrutural' && (EA || (FA != null && /^IFC(FOOTING|PILE)/.test(String(_C.userData.tipo || ''))));
+for (var jD = 0; jD < $C.length; jD += 6) {
+bB++;
+var kD = $C[jD], lD = $C[jD + 1], mD = $C[jD + 2], nD = $C[jD + 3], oD = $C[jD + 4], pD = $C[jD + 5];
+var qD = cD[0] * kD + cD[4] * lD + cD[8] * mD + cD[12], rD = cD[1] * kD + cD[5] * lD + cD[9] * mD + cD[13], sD = cD[2] * kD + cD[6] * lD + cD[10] * mD + cD[14];
+var tD = cD[0] * nD + cD[4] * oD + cD[8] * pD + cD[12], uD = cD[1] * nD + cD[5] * oD + cD[9] * pD + cD[13], vD = cD[2] * nD + cD[6] * oD + cD[10] * pD + cD[14];
+var wD = Vz(qD, rD, sD), xD = Vz(tD, uD, vD);
+if (wD < 0 && xD < 0) continue;
+if (Math.abs(wD) < 1e-3 && Math.abs(xD) < 1e-3) continue;
+if (wD < 0 || xD < 0) {
+var yD = wD / (wD - xD);
+var zD = qD + (tD - qD) * yD, AD = rD + (uD - rD) * yD, BD = sD + (vD - sD) * yD;
+if (wD < 0) { qD = zD; rD = AD; sD = BD; } else { tD = zD; uD = AD; vD = BD; }
+}
+var CD = AA(qD, rD, sD), DD = AA(tD, uD, vD);
+if (CD > Uz && DD > Uz) continue;
+var ED = yA(qD, rD, sD), FD = zA(qD, rD, sD), GD = yA(tD, uD, vD), HD = zA(tD, uD, vD);
+var ID = Math.sqrt((GD - ED) * (GD - ED) + (HD - FD) * (HD - FD)) * rA;
+var JD = Math.max(2, Math.min(4000, Math.ceil(ID / FB) + 1));
+cB += JD;
+var KD = -1, LD = -1, MD = 0, ND = 0;
+if (fD && ID > 2 && Math.abs(rD - uD) < 1e-3 && (!gD || (yz.yPiso != null && Math.abs(rD - yz.yPiso) < 0.006))) { MD = -(HD - FD) * rA / ID * hD; ND = (GD - ED) * rA / ID * hD; }
+for (var OD = 0; OD < JD; OD++) {
+var PD = OD / (JD - 1), QD = ED + (GD - ED) * PD, RD = FD + (HD - FD) * PD, SD = CD + (DD - CD) * PD;
+var TD = SD <= Uz && (yz.p6Aramado === true || SD <= bufDist(QD, RD) + EB) && !(iD && MA(QD, RD, SD));
+if (TD && GB != null && SD > GB + 0.002 && naFresta(QD, RD)) TD = false;
+if (TD && (MD || ND) && noPlano(QD, RD, MD, ND, SD) && (noPlano(QD, RD, -MD, -ND, SD) || (ID < 0.6 * rA && noPlano(QD, RD, -MD, -ND, SD, true)))) TD = false;
+else if (TD && (MD || ND) && ID < 0.6 * rA && noPlano(QD, RD, -MD, -ND, SD) && noPlano(QD, RD, MD, ND, SD, true)) TD = false;
+if (TD) { if (KD < 0) KD = OD; LD = OD; }
+if ((!TD || OD === JD - 1) && KD >= 0) {
+var UD = KD / (JD - 1), VD = LD / (JD - 1);
+if (LD > KD && (!(MD || ND || (GB != null && Math.min(CD, DD) > GB)) || (VD - UD) * ID / rA > 0.1) && (!bD || JD < 9 || LD - KD >= bD)) { UA.push([ED + (GD - ED) * UD, FD + (HD - FD) * UD, ED + (GD - ED) * VD, FD + (HD - FD) * VD]); if (aD) Iz.push(aD); VA.push(_C.userData.revest ? 'IFCCOVERING.REVEST' : (_C.userData.tipo || '')); }
+KD = -1;
 }
 }
 }
-if (RC.userData._fase && !(yz._soInst && RC.userData._fase === 'existente') && UA.length > WC) { var HD = WA[RC.userData._fase] || (WA[RC.userData._fase] = []); UA.splice(WC).forEach(function (ID) { HD.push(ID); }); VA.splice(WC); if (TC) Iz.splice(WC); }
+if (_C.userData._fase && !(yz._soInst && _C.userData._fase === 'existente') && UA.length > dD) { var WD = WA[_C.userData._fase] || (WA[_C.userData._fase] = []); UA.splice(dD).forEach(function (XD) { WD.push(XD); }); VA.splice(dD); if (aD) Iz.splice(dD); }
 }
-function revest2d(RC, SC, TC) {
-var UC = RC.geometry, VC = UC.rev || {}, WC = UC.rev2d, XC = Math.abs(RC.rotation.x) > 0.5;
-if (TC && VC.papel !== 'folha' && !(VC.papel === 'fundo' && VC.tipo !== 'folhas' && VC.tipo !== 'ripado')) corteRevest(RC, UC.attributes.position.array, UC.index.array, VC.w, SC);
-if (TC && WC && WC.corpo) corteRevest(RC, WC.corpo.pos, WC.corpo.idx, WC.corpo.w, SC);
-if (WC) arestas2d(RC, Oz.y !== 0 || XC ? WC.planta : WC.vista, SC, 4);
+function revest2d(_C, $C, aD) {
+var bD = _C.geometry, cD = bD.rev || {}, dD = bD.rev2d, eD = Math.abs(_C.rotation.x) > 0.5;
+if (aD && cD.papel !== 'folha' && !(cD.papel === 'fundo' && cD.tipo !== 'folhas' && cD.tipo !== 'ripado')) corteRevest(_C, bD.attributes.position.array, bD.index.array, cD.w, $C);
+if (aD && dD && dD.corpo) corteRevest(_C, dD.corpo.pos, dD.corpo.idx, dD.corpo.w, $C);
+if (dD) arestas2d(_C, Oz.y !== 0 || eD ? dD.planta : dD.vista, $C, 4);
 }
-function corteRevest(RC, SC, TC, UC, VC) {
-var WC = RC.matrixWorld.elements, XC = SC.length / 3, YC = new Float32Array(XC * 3), ZC = new Float32Array(XC), _C, $C = [];
-for (_C = 0; _C < XC; _C++) { var aD = SC[_C * 3], bD = SC[_C * 3 + 1], cD = SC[_C * 3 + 2]; YC[_C * 3] = WC[0] * aD + WC[4] * bD + WC[8] * cD + WC[12]; YC[_C * 3 + 1] = WC[1] * aD + WC[5] * bD + WC[9] * cD + WC[13]; YC[_C * 3 + 2] = WC[2] * aD + WC[6] * bD + WC[10] * cD + WC[14]; ZC[_C] = Vz(YC[_C * 3], YC[_C * 3 + 1], YC[_C * 3 + 2]); }
-for (_C = 0; _C < TC.length; _C += 3) {
-var dD = [TC[_C], TC[_C + 1], TC[_C + 2]], eD = [], fD; if ((ZC[dD[0]] >= 0) === (ZC[dD[1]] >= 0) && (ZC[dD[1]] >= 0) === (ZC[dD[2]] >= 0)) continue;
-$A++;
-for (fD = 0; fD < 3; fD++) { var gD = dD[fD], hD = dD[(fD + 1) % 3]; if ((ZC[gD] >= 0) === (ZC[hD] >= 0)) continue; var iD = ZC[gD] / (ZC[gD] - ZC[hD]), jD = YC[gD * 3] + (YC[hD * 3] - YC[gD * 3]) * iD, kD = YC[gD * 3 + 1] + (YC[hD * 3 + 1] - YC[gD * 3 + 1]) * iD, lD = YC[gD * 3 + 2] + (YC[hD * 3 + 2] - YC[gD * 3 + 2]) * iD; eD.push([yA(jD, kD, lD), zA(jD, kD, lD)]); }
-if (eD.length === 2) $C.push(eD);
+function corteRevest(_C, $C, aD, bD, cD) {
+var dD = _C.matrixWorld.elements, eD = $C.length / 3, fD = new Float32Array(eD * 3), gD = new Float32Array(eD), hD, iD = [];
+for (hD = 0; hD < eD; hD++) { var jD = $C[hD * 3], kD = $C[hD * 3 + 1], lD = $C[hD * 3 + 2]; fD[hD * 3] = dD[0] * jD + dD[4] * kD + dD[8] * lD + dD[12]; fD[hD * 3 + 1] = dD[1] * jD + dD[5] * kD + dD[9] * lD + dD[13]; fD[hD * 3 + 2] = dD[2] * jD + dD[6] * kD + dD[10] * lD + dD[14]; gD[hD] = Vz(fD[hD * 3], fD[hD * 3 + 1], fD[hD * 3 + 2]); }
+for (hD = 0; hD < aD.length; hD += 3) {
+var mD = [aD[hD], aD[hD + 1], aD[hD + 2]], nD = [], oD; if ((gD[mD[0]] >= 0) === (gD[mD[1]] >= 0) && (gD[mD[1]] >= 0) === (gD[mD[2]] >= 0)) continue;
+aB++;
+for (oD = 0; oD < 3; oD++) { var pD = mD[oD], qD = mD[(oD + 1) % 3]; if ((gD[pD] >= 0) === (gD[qD] >= 0)) continue; var rD = gD[pD] / (gD[pD] - gD[qD]), sD = fD[pD * 3] + (fD[qD * 3] - fD[pD * 3]) * rD, tD = fD[pD * 3 + 1] + (fD[qD * 3 + 1] - fD[pD * 3 + 1]) * rD, uD = fD[pD * 3 + 2] + (fD[qD * 3 + 2] - fD[pD * 3 + 2]) * rD; nD.push([yA(sD, tD, uD), zA(sD, tD, uD)]); }
+if (nD.length === 2) iD.push(nD);
 }
-yq($C).forEach(function (mD) {
-if (mD.pts.length < 2) return;
-if (!mD.fechado && mD.pts.length > 2) mD.fechado = true;
-if (VC) { mD.t = VC.t; mD.u = VC.u; } mD.ifc = RC.userData.tipo || ''; mD.rev = 1; if (RC.userData._fase) mD.fase = RC.userData._fase; TA.push(mD);
+yq(iD).forEach(function (vD) {
+if (vD.pts.length < 2) return;
+if (!vD.fechado && vD.pts.length > 2) vD.fechado = true;
+if (cD) { vD.t = cD.t; vD.u = cD.u; } vD.ifc = _C.userData.tipo || ''; vD.rev = 1; if (_C.userData._fase) vD.fase = _C.userData._fase; TA.push(vD);
 });
 }
 var XA = [];
 if (Ez && !Fz && window.SimboloPorta) {
-var JB = function (RC, SC) { return SC >= Zz - 1e-6 && RC <= Yz + 1e-6; };
-var KB = function (RC, SC) {
-function TC(UC) { return [yA(UC[0], Yz, UC[1]), zA(UC[0], Yz, UC[1])]; }
-return { t: 'IFCDOOR', u: SC, tipo: RC.tipo,
-folhas: (RC.folhas || []).map(function (UC) { return UC.map(TC); }),
-arcos: (RC.arcos || []).map(function (UC) { return { c: TC(UC.c), r: UC.r, de: TC(UC.de), ate: TC(UC.ate) }; }),
-linhas: (RC.linhas || []).map(function (UC) { var VC = TC([UC[0], UC[1]]), WC = TC([UC[2], UC[3]]); return [VC[0], VC[1], WC[0], WC[1]]; }),
-detalhes: (RC.detalhes || []).map(function (UC) { return UC.map(TC); }) };
+var LB = function (_C, $C) { return $C >= Zz - 1e-6 && _C <= Yz + 1e-6; };
+var MB = function (_C, $C) {
+function aD(bD) { return [yA(bD[0], Yz, bD[1]), zA(bD[0], Yz, bD[1])]; }
+return { t: 'IFCDOOR', u: $C, tipo: _C.tipo,
+folhas: (_C.folhas || []).map(function (bD) { return bD.map(aD); }),
+arcos: (_C.arcos || []).map(function (bD) { return { c: aD(bD.c), r: bD.r, de: aD(bD.de), ate: aD(bD.ate) }; }),
+linhas: (_C.linhas || []).map(function (bD) { var cD = aD([bD[0], bD[1]]), dD = aD([bD[2], bD[3]]); return [cD[0], cD[1], dD[0], dD[1]]; }),
+detalhes: (_C.detalhes || []).map(function (bD) { return bD.map(aD); }) };
 };
-yB.forEach(function (RC) {
-var SC = RC.userData.portaFaixaY || [-Infinity, Infinity];
-if (JB(SC[0], SC[1])) XA.push(KB(RC.userData.portaPlanta, 'edit:' + RC.userData.expressID));
+zB.forEach(function (_C) {
+var $C = _C.userData.portaFaixaY || [-Infinity, Infinity];
+if (LB($C[0], $C[1])) XA.push(MB(_C.userData.portaPlanta, 'edit:' + _C.userData.expressID));
 });
-Object.keys(zB).forEach(function (RC) {
-try { var SC = xq(zB[RC]); if (SC && JB(SC.y0, SC.y1)) XA.push(KB(SC.sp, RC)); } catch (TC) { }
+Object.keys(AB).forEach(function (_C) {
+try { var $C = xq(AB[_C]); if ($C && LB($C.y0, $C.y1)) XA.push(MB($C.sp, _C)); } catch (aD) { }
 });
 }
-if (BA != null) BB = BB.filter(function (RC) { return !CB[RC]; });
-var YA = BA != null ? bq(AB, BB, yA, zA) : [];
-var ZA = null;
+if (BA != null) CB = CB.filter(function (_C) { return !DB[_C]; });
+var ZA = BA != null ? bq(BB, CB, yA, zA) : [];
+var _A = null;
 if (window.BimUniao && rt && rt.estado) {
 try {
-var LB = { cortes: TA, linhas: UA, linhasIfc: VA, linhasUd: Iz };
-ZA = BimUniao.planta(LB, rt.estado, { vizinhas: Hz ? ['linhasIfc', 'linhasUd'] : ['linhasIfc'],
-chave: function (RC) {
-var SC = null; try { SC = window.BimModeloVista && typeof BimModeloVista.materialDe === 'function' ? BimModeloVista.materialDe('edit:' + RC.id) : null; } catch (TC) { SC = null; }
-return BimUniao.assinatura(RC) + (SC && SC.id ? '|mat:' + SC.id : '');
+var NB = { cortes: TA, linhas: UA, linhasIfc: VA, linhasUd: Iz };
+_A = BimUniao.planta(NB, rt.estado, { vizinhas: Hz ? ['linhasIfc', 'linhasUd'] : ['linhasIfc'], capas: Ez && yz.semJuntaPiso === true,
+chave: function (_C) {
+var $C = null; try { $C = window.BimModeloVista && typeof BimModeloVista.materialDe === 'function' ? BimModeloVista.materialDe('edit:' + _C.id) : null; } catch (aD) { $C = null; }
+return BimUniao.assinatura(_C) + ($C && $C.id ? '|mat:' + $C.id : '');
 } });
-TA = LB.cortes; UA = LB.linhas; VA = LB.linhasIfc; if (Hz) Iz = LB.linhasUd;
-} catch (RC) { ZA = { erro: String(RC && RC.message || RC) }; }
+TA = NB.cortes; UA = NB.linhas; VA = NB.linhasIfc; if (Hz) Iz = NB.linhasUd;
+} catch (_C) { _A = { erro: String(_C && _C.message || _C) }; }
 }
-TA.forEach(function (RC) { delete RC._pid; });
-if (NA) rq(NA, { cortes: TA, linhas: UA, linhasIfc: VA, linhasUd: Hz ? Iz : null, linhasFase: WA, portas: XA, acima: YA, uniaoInfo: ZA, profArq: PA ? QA : null, solo: EA, n: [_A, $A, aB, bB] });
+TA.forEach(function (_C) { delete _C._pid; });
+var YA = [];
+if (Ez && !Fz && !yz._soInst && Hz && window.EscadaPlanta && window.EscadaPlanta.naVista && rt && rt.estado) {
+try {
+var OB = { cortes: TA, linhas: UA, linhasIfc: VA, linhasUd: Iz }, PB = function (_C) { return e.meshPorUid && e.meshPorUid['edit:' + _C.id]; };
+YA = EscadaPlanta.naVista(OB, rt.estado, { corte: Yz, piso: yz.yPiso != null && isFinite(+yz.yPiso) ? +yz.yPiso : Zz + 0.05,
+visivel: function (_C) { var $C = PB(_C); return !!$C && qd($C) && !(Gz && Gz($C.userData || {})); },
+fase: function (_C) { var $C = PB(_C); return ($C && $C.userData && $C.userData._fase) || ''; },
+x: function (_C, $C) { return yA(_C, Yz, $C); }, y: function (_C, $C) { return zA(_C, Yz, $C); } });
+TA = OB.cortes; UA = OB.linhas; VA = OB.linhasIfc; Iz = OB.linhasUd;
+} catch (_C) { YA = []; }
+}
+if (NA) rq(NA, { cortes: TA, linhas: UA, linhasIfc: VA, linhasUd: Hz ? Iz : null, linhasFase: WA, portas: XA, escadas: YA, acima: ZA, uniaoInfo: _A, profArq: PA ? QA : null, solo: EA, n: [$A, aB, bB, cB] });
 }
 if (Kz) {
 try {
-var MB = BimInst.redeDesenho ? BimInst.redeDesenho(rt.estado, Dt, Ct()) : BimInst.rede(rt.estado, Dt), NB = [], OB = [];
-if (Kz.usado === 'baixo' || Kz.usado === 'medio') NB = Jz.unifilar(MB, 'baixo', { escala: +yz.escalaInst || Jz.ESCALA_PADRAO, corContorno: Kz.usado === 'medio' }).segs.slice();
+var QB = BimInst.redeDesenho ? BimInst.redeDesenho(rt.estado, Dt, Ct()) : BimInst.rede(rt.estado, Dt), RB = [], SB = [];
+if (Kz.usado === 'baixo' || Kz.usado === 'medio') RB = Jz.unifilar(QB, 'baixo', { escala: +yz.escalaInst || Jz.ESCALA_PADRAO, corContorno: Kz.usado === 'medio' }).segs.slice();
 if (Kz.usado === 'medio') {
-var PB = window.HidGeo || null, QB = Jz.formas(MB, 'alto', [Oz.x, Oz.y, Oz.z], {
-cotasCx: function (RC, SC, TC) { try { return PB ? PB.cotasConexao(RC, SC, TC) : null; } catch (UC) { return null; } },
-cotasTubo: function (RC, SC) { try { return PB ? PB.cotasTubo(RC, SC) : null; } catch (TC) { return null; } } });
-var RB = {}; QB.polys.forEach(function (RC) { if (RC.papel === 'caixa') { OB.push(RC); RB[RC.id] = 1; } });
-QB.segs.forEach(function (RC) { if (RC.papel === 'grade' && RB[RC.id]) NB.push(RC); });
-NB = NB.filter(function (RC) { return !(RC.papel === 'contorno' && RB[RC.id]); });
+var TB = window.HidGeo || null, UB = Jz.formas(QB, 'alto', [Oz.x, Oz.y, Oz.z], {
+cotasCx: function (_C, $C, aD) { try { return TB ? TB.cotasConexao(_C, $C, aD) : null; } catch (bD) { return null; } },
+cotasTubo: function (_C, $C) { try { return TB ? TB.cotasTubo(_C, $C) : null; } catch (aD) { return null; } } });
+var VB = {}; UB.polys.forEach(function (_C) { if (_C.papel === 'caixa') { SB.push(_C); VB[_C.id] = 1; } });
+UB.segs.forEach(function (_C) { if (_C.papel === 'grade' && VB[_C.id]) RB.push(_C); });
+RB = RB.filter(function (_C) { return !(_C.papel === 'contorno' && VB[_C.id]); });
 }
 else {
-var SB = window.HidGeo || null;
-var TB = Jz.formas(MB, Kz.usado, [Oz.x, Oz.y, Oz.z], {
-cotasCx: function (RC, SC, TC) { try { return SB ? SB.cotasConexao(RC, SC, TC) : null; } catch (UC) { return null; } },
-cotasTubo: function (RC, SC) { try { return SB ? SB.cotasTubo(RC, SC) : null; } catch (TC) { return null; } }
+var WB = window.HidGeo || null;
+var XB = Jz.formas(QB, Kz.usado, [Oz.x, Oz.y, Oz.z], {
+cotasCx: function (_C, $C, aD) { try { return WB ? WB.cotasConexao(_C, $C, aD) : null; } catch (bD) { return null; } },
+cotasTubo: function (_C, $C) { try { return WB ? WB.cotasTubo(_C, $C) : null; } catch (aD) { return null; } }
 });
 if (window.HidSombra && HidSombra.ligada !== false && yz.instSombra !== false) {
-var UB = window.BimInstUI, VB = yz.disciplina === 'hidraulica' && !(UB && UB._modoCorManual && UB.modoCor === 'material');
-Kz.sombra = { cor: (VB || (yz.instCor || (UB && UB.modoCor)) === 'sistema') ? 'sistema' : 'neutro' };
-TB.segs.forEach(function (RC) { if (RC.papel === 'prumada') NB.push(RC); });
-OB = TB.polys.map(function (RC) { if (RC.papel === 'prumada') return RC; var SC = {}; Object.keys(RC).forEach(function (TC) { SC[TC] = RC[TC]; }); SC.oculto = true; return SC; });
+var YB = window.BimInstUI, ZB = yz.disciplina === 'hidraulica' && !(YB && YB._modoCorManual && YB.modoCor === 'material');
+Kz.sombra = { cor: (ZB || (yz.instCor || (YB && YB.modoCor)) === 'sistema') ? 'sistema' : 'neutro' };
+XB.segs.forEach(function (_C) { if (_C.papel === 'prumada') RB.push(_C); });
+SB = XB.polys.map(function (_C) { if (_C.papel === 'prumada') return _C; var $C = {}; Object.keys(_C).forEach(function (aD) { $C[aD] = _C[aD]; }); $C.oculto = true; return $C; });
 } else {
-TB.segs.forEach(function (RC) { NB.push(RC); });
-OB = TB.polys;
+XB.segs.forEach(function (_C) { RB.push(_C); });
+SB = XB.polys;
 }
 }
-var WB = {};
-['trechos', 'conexoes', 'pecas', 'acessorios'].forEach(function (RC) { (MB[RC] || []).forEach(function (SC) { if (SC && SC.id != null && SC.sistema) WB['edit:' + SC.id] = SC.sistema; }); });
-var XB = {}; (MB.trechos || []).forEach(function (RC) { if (RC && RC.sistema && !XB[RC.sistema]) XB[RC.sistema] = RC.id; });
-var YB = {}, ZB = function (RC) {
-if (!Gz || !RC || !XB[RC]) return false;
-if (YB[RC] == null) YB[RC] = !!Gz({ tipo: 'IFCPIPESEGMENT', mid: 'edit', expressID: XB[RC] });
-return YB[RC];
+var _B = {};
+['trechos', 'conexoes', 'pecas', 'acessorios'].forEach(function (_C) { (QB[_C] || []).forEach(function ($C) { if ($C && $C.id != null && $C.sistema) _B['edit:' + $C.id] = $C.sistema; }); });
+var $B = {}; (QB.trechos || []).forEach(function (_C) { if (_C && _C.sistema && !$B[_C.sistema]) $B[_C.sistema] = _C.id; });
+var aC = {}, bC = function (_C) {
+if (!Gz || !_C || !$B[_C]) return false;
+if (aC[_C] == null) aC[_C] = !!Gz({ tipo: 'IFCPIPESEGMENT', mid: 'edit', expressID: $B[_C] });
+return aC[_C];
 };
-if (Kz.usado === 'baixo') (rt.estado.familias || []).forEach(function (RC) {
-var SC = vt.lista[RC.famId], TC = SC ? Jz.classeDaCategoria(SC.categoria) : null; if (!TC || TC === 'andaime') return;
-var UC = Dt(RC.famId, RC.tipoId, RC.inst); if (!UC || !UC.caixa) return;
-Jz.contornoFamilia(UC.caixa, RC, { id: RC.id, louca: TC === 'aparelho', ifc: SC.ifc || Ot[SC.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (VC) { NB.push(VC); });
+if (Kz.usado === 'baixo') (rt.estado.familias || []).forEach(function (_C) {
+var $C = vt.lista[_C.famId], aD = $C ? Jz.classeDaCategoria($C.categoria) : null; if (!aD || aD === 'andaime') return;
+var bD = Dt(_C.famId, _C.tipoId, _C.inst); if (!bD || !bD.caixa) return;
+Jz.contornoFamilia(bD.caixa, _C, { id: _C.id, louca: aD === 'aparelho', ifc: $C.ifc || Ot[$C.categoria] || 'IFCFLOWTERMINAL' }).forEach(function (cD) { RB.push(cD); });
 });
-var _B = (BA != null && BA >= +yz.yCorte + 1.5) ? BA : +yz.yCorte + 3.0;
-var $B = Ez ? (+yz.yCorte - _B) : (yz.instDetalhe ? -(Math.max(0, +yz.instFrente) || 0) : 0), aC = Uz - 0.5 + (Ez ? 0.8 : 0);
-Kz.faixa = Ez ? [Math.round((+yz.yCorte - aC) * 1000) / 1000, Math.round(_B * 1000) / 1000] : [Math.round(Math.min(0, $B) * 1000) / 1000, Math.round(aC * 1000) / 1000];
-var bC = function (RC) { return Vz(RC[0], RC[1], RC[2]); };
-var cC = null;
+var cC = BA != null ? BA : yz.instTopo;
+var dC = (cC != null && cC >= +yz.yCorte + 1.5) ? +cC : +yz.yCorte + 3.0;
+var eC = {};
+if (Ez) (rt.estado.familias || []).forEach(function (_C) { if (_C && isFinite(_C.y) && +_C.y > dC - 0.02) eC[_C.id] = 1; });
+if (Ez && yz.semJuntaPiso && yz.yFundo != null) (rt.estado.familias || []).forEach(function (_C) {
+var $C = _C && vt.lista[_C.famId]; if (!$C || Jz.classeDaCategoria($C.categoria) !== 'equipamento') return;
+var aD = Dt(_C.famId, _C.tipoId, _C.inst); if (aD && aD.caixa && (+_C.y || 0) + aD.caixa.y1 < +yz.yFundo + (+yz.telhadoAbaixo || 0) - 0.02) eC[_C.id] = 1;
+});
+if (Ez && yz.semJuntaPiso && window.VazioPav) (rt.estado.familias || []).forEach(function (_C) { if (_C && VazioPav.sobreLaje(rt.estado, +_C.x, +_C.z, +yz.yCorte + 0.5, +_C.y)) eC[_C.id] = 1; });
+RB = RB.filter(function (_C) { return !eC[_C.id]; });
+var fC = Ez ? (+yz.yCorte - dC) : (yz.instDetalhe ? -(Math.max(0, +yz.instFrente) || 0) : 0), gC = Uz - 0.5 + (Ez ? 0.8 - (+yz.telhadoAbaixo || 0) : 0);
+Kz.faixa = Ez ? [Math.round((+yz.yCorte - gC) * 1000) / 1000, Math.round(dC * 1000) / 1000] : [Math.round(Math.min(0, fC) * 1000) / 1000, Math.round(gC * 1000) / 1000];
+var hC = function (_C) { return Vz(_C[0], _C[1], _C[2]); };
+var iC = null;
 if (PA && QA) {
-cC = {};
-var dC = function (RC, SC, TC) {
-if (MA(RC, SC, TC)) return false;
-var UC = Math.floor((RC - wA - gA) / oA * sA / 2), VC = Math.floor((jA - (-SC - xA)) / pA * tA / 2);
-return UC < 0 || VC < 0 || UC >= RA || VC >= SA || TC <= QA[VC * RA + UC] + 0.03;
+iC = {};
+var jC = function (_C, $C, aD) {
+if (MA(_C, $C, aD)) return false;
+var bD = Math.floor((_C - wA - gA) / oA * sA / 2), cD = Math.floor((jA - (-$C - xA)) / pA * tA / 2);
+return bD < 0 || cD < 0 || bD >= RA || cD >= SA || aD <= QA[cD * RA + bD] + 0.03;
 };
-Sb.traverse(function (RC) {
-var SC = RC.userData || {}; if (!RC.isMesh || !RC.geometry || SC.expressID == null || !(SC.instPapel || SC.instFam) || SC.instUnif) return;
-var TC = RC.geometry.attributes && RC.geometry.attributes.position; if (!TC) return;
-var UC = cC[SC.expressID] || (cC[SC.expressID] = { d: Infinity, am: [] }), VC = RC.matrixWorld.elements, WC = Math.max(1, Math.floor(TC.count / 60));
-for (var XC = 0; XC < TC.count; XC++) {
-var YC = TC.getX(XC), ZC = TC.getY(XC), _C = TC.getZ(XC), $C = VC[0] * YC + VC[4] * ZC + VC[8] * _C + VC[12], aD = VC[1] * YC + VC[5] * ZC + VC[9] * _C + VC[13], bD = VC[2] * YC + VC[6] * ZC + VC[10] * _C + VC[14];
-var cD = AA($C, aD, bD); if (cD < UC.d) UC.d = cD;
-if (XC % WC === 0) UC.am.push([yA($C, aD, bD), zA($C, aD, bD)]);
+Sb.traverse(function (_C) {
+var $C = _C.userData || {}; if (!_C.isMesh || !_C.geometry || $C.expressID == null || !($C.instPapel || $C.instFam) || $C.instUnif) return;
+var aD = _C.geometry.attributes && _C.geometry.attributes.position; if (!aD) return;
+var bD = iC[$C.expressID] || (iC[$C.expressID] = { d: Infinity, am: [] }), cD = _C.matrixWorld.elements, dD = Math.max(1, Math.floor(aD.count / 60));
+for (var eD = 0; eD < aD.count; eD++) {
+var fD = aD.getX(eD), gD = aD.getY(eD), hD = aD.getZ(eD), iD = cD[0] * fD + cD[4] * gD + cD[8] * hD + cD[12], jD = cD[1] * fD + cD[5] * gD + cD[9] * hD + cD[13], kD = cD[2] * fD + cD[6] * gD + cD[10] * hD + cD[14];
+var lD = AA(iD, jD, kD); if (lD < bD.d) bD.d = lD;
+if (eD % dD === 0) bD.am.push([yA(iD, jD, kD), zA(iD, jD, kD)]);
 }
 });
-Object.keys(cC).forEach(function (RC) { var SC = cC[RC], TC = 0; SC.am.forEach(function (UC) { if (dC(UC[0], UC[1], SC.d)) TC++; }); SC.fr = SC.am.length ? TC / SC.am.length : 1; SC.am = null; });
-(MB.trechos || []).forEach(function (RC) {
-if (!RC || !RC.p1 || !RC.p2) return;
-var SC = (+RC.diametro || (+RC.dn || 0) / 1000) / 2, TC = 0, UC = [RC.p1.x, RC.p1.y, RC.p1.z], VC = [RC.p2.x, RC.p2.y, RC.p2.z];
-for (var WC = 0; WC <= 20; WC++) { var XC = WC / 20, YC = [UC[0] + (VC[0] - UC[0]) * XC, UC[1] + (VC[1] - UC[1]) * XC, UC[2] + (VC[2] - UC[2]) * XC]; if (dC(yA(YC[0], YC[1], YC[2]), zA(YC[0], YC[1], YC[2]), AA(YC[0], YC[1], YC[2]) - SC)) TC++; }
-cC[RC.id] = { fr: TC / 21, d: null };
+Object.keys(iC).forEach(function (_C) { var $C = iC[_C], aD = 0; $C.am.forEach(function (bD) { if (jC(bD[0], bD[1], $C.d)) aD++; }); $C.fr = $C.am.length ? aD / $C.am.length : 1; $C.am = null; });
+(QB.trechos || []).forEach(function (_C) {
+if (!_C || !_C.p1 || !_C.p2) return;
+var $C = (+_C.diametro || (+_C.dn || 0) / 1000) / 2, aD = 0, bD = [_C.p1.x, _C.p1.y, _C.p1.z], cD = [_C.p2.x, _C.p2.y, _C.p2.z];
+for (var dD = 0; dD <= 20; dD++) { var eD = dD / 20, fD = [bD[0] + (cD[0] - bD[0]) * eD, bD[1] + (cD[1] - bD[1]) * eD, bD[2] + (cD[2] - bD[2]) * eD]; if (jC(yA(fD[0], fD[1], fD[2]), zA(fD[0], fD[1], fD[2]), AA(fD[0], fD[1], fD[2]) - $C)) aD++; }
+iC[_C.id] = { fr: aD / 21, d: null };
 });
-Kz.tampadas = Object.keys(cC).filter(function (RC) { return cC[RC].fr < 0.02; }).length;
+Kz.tampadas = Object.keys(iC).filter(function (_C) { return iC[_C].fr < 0.02; }).length;
 }
-var eC = function (RC, SC) { var TC = cC && cC[RC]; return !!TC && TC.fr < (SC || 0.02); };
-var fC = function (RC, SC, TC) {
-var UC = Math.max(2, Math.min(200, Math.ceil(Math.sqrt((RC[2] - RC[0]) * (RC[2] - RC[0]) + (RC[3] - RC[1]) * (RC[3] - RC[1])) / 0.03) + 1)), VC = [], WC = -1;
-var XC = function (dD) { return [RC[0] + (RC[2] - RC[0]) * dD, RC[1] + (RC[3] - RC[1]) * dD]; };
-for (var YC = 0; YC < UC; YC++) {
-var ZC = YC / (UC - 1), _C = XC(ZC), $C = dC(_C[0], _C[1], SC + (TC - SC) * ZC);
-if ($C && WC < 0) WC = YC;
-if ((!$C || YC === UC - 1) && WC >= 0) { var aD = $C ? YC : YC - 1; if (aD > WC) { var bD = XC(WC / (UC - 1)), cD = XC(aD / (UC - 1)); VC.push([bD[0], bD[1], cD[0], cD[1]]); } WC = -1; }
+var kC = function (_C, $C) { var aD = iC && iC[_C]; return !!aD && aD.fr < ($C || 0.02); };
+var lC = function (_C, $C, aD) {
+var bD = Math.max(2, Math.min(200, Math.ceil(Math.sqrt((_C[2] - _C[0]) * (_C[2] - _C[0]) + (_C[3] - _C[1]) * (_C[3] - _C[1])) / 0.03) + 1)), cD = [], dD = -1;
+var eD = function (mD) { return [_C[0] + (_C[2] - _C[0]) * mD, _C[1] + (_C[3] - _C[1]) * mD]; };
+for (var fD = 0; fD < bD; fD++) {
+var gD = fD / (bD - 1), hD = eD(gD), iD = jC(hD[0], hD[1], $C + (aD - $C) * gD);
+if (iD && dD < 0) dD = fD;
+if ((!iD || fD === bD - 1) && dD >= 0) { var jD = iD ? fD : fD - 1; if (jD > dD) { var kD = eD(dD / (bD - 1)), lD = eD(jD / (bD - 1)); cD.push([kD[0], kD[1], lD[0], lD[1]]); } dD = -1; }
 }
-return VC;
+return cD;
 };
-var gC = null; try { var hC = window.BimSelInst, iC = window.BimModeloVista; if (hC && hC.ocultosMapa && !(hC.revelando && hC.revelando()) && !(iC && iC._semTemp > 0) && Object.keys(hC.ocultosMapa()).length) gC = e._foraDoCliqueTemp(true); } catch (RC) { gC = null; }
-if (gC && !Object.keys(gC).length) gC = null;
-NB.forEach(function (RC) {
-if (gC && gC['edit:' + RC.id]) return;
-if (Gz && (Gz({ tipo: RC.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: RC.id }) || ZB(RC.sistema))) return;
-if (eC(RC.id)) return;
-var SC = Jz.recortar(RC.a, RC.b, bC, $B, aC); if (!SC) return;
-var TC = yA(SC[0][0], SC[0][1], SC[0][2]), UC = zA(SC[0][0], SC[0][1], SC[0][2]), VC = yA(SC[1][0], SC[1][1], SC[1][2]), WC = zA(SC[1][0], SC[1][1], SC[1][2]);
-if (Math.abs(VC - TC) + Math.abs(WC - UC) < 1e-6) return;
-(cC ? fC([TC, UC, VC, WC], AA(SC[0][0], SC[0][1], SC[0][2]) - 0.05, AA(SC[1][0], SC[1][1], SC[1][2]) - 0.05) : [[TC, UC, VC, WC]]).forEach(function (XC) {
-UA.push(XC); VA.push(RC.ifc || 'IFCPIPESEGMENT'); Kz.linhas++;
-if (Hz) { var YC = Jz.estiloSeg(RC); Iz.push({ t: RC.ifc || 'IFCPIPESEGMENT', u: 'edit:' + RC.id, inst: { k: YC.k, pena: YC.pena, cor: YC.cor, padrao: YC.padrao } }); }
+var mC = null; try { var nC = window.BimSelInst, oC = window.BimModeloVista; if (nC && nC.ocultosMapa && !(nC.revelando && nC.revelando()) && !(oC && oC._semTemp > 0) && Object.keys(nC.ocultosMapa()).length) mC = e._foraDoCliqueTemp(true); } catch (_C) { mC = null; }
+if (mC && !Object.keys(mC).length) mC = null;
+RB.forEach(function (_C) {
+if (mC && mC['edit:' + _C.id]) return;
+if (Gz && (Gz({ tipo: _C.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: _C.id }) || bC(_C.sistema))) return;
+if (kC(_C.id)) return;
+var $C = Jz.recortar(_C.a, _C.b, hC, fC, gC); if (!$C) return;
+var aD = yA($C[0][0], $C[0][1], $C[0][2]), bD = zA($C[0][0], $C[0][1], $C[0][2]), cD = yA($C[1][0], $C[1][1], $C[1][2]), dD = zA($C[1][0], $C[1][1], $C[1][2]);
+if (Math.abs(cD - aD) + Math.abs(dD - bD) < 1e-6) return;
+(iC ? lC([aD, bD, cD, dD], AA($C[0][0], $C[0][1], $C[0][2]) - 0.05, AA($C[1][0], $C[1][1], $C[1][2]) - 0.05) : [[aD, bD, cD, dD]]).forEach(function (eD) {
+UA.push(eD); VA.push(_C.ifc || 'IFCPIPESEGMENT'); Kz.linhas++;
+if (Hz) { var fD = Jz.estiloSeg(_C); Iz.push({ t: _C.ifc || 'IFCPIPESEGMENT', u: 'edit:' + _C.id, inst: { k: fD.k, pena: fD.pena, cor: fD.cor, padrao: fD.padrao } }); }
 });
 });
-OB.forEach(function (RC) {
-if (gC && gC['edit:' + RC.id]) return;
-if (Gz && (Gz({ tipo: RC.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: RC.id }) || ZB(RC.sistema))) return;
-if (eC(RC.id, 0.5)) return;
-var SC = [0, 0, 0]; RC.pts.forEach(function (YC) { SC[0] += YC[0] / RC.pts.length; SC[1] += YC[1] / RC.pts.length; SC[2] += YC[2] / RC.pts.length; });
-var TC = bC(SC); if (TC < $B - 1e-6 || TC > aC + 1e-6) return;
-var UC = RC.oculto || (yz.instDetalhe && Kz.sombra && /p3prum/.test(String(RC.k || '')));
-var VC = { pts: RC.pts.map(function (YC) { return [yA(YC[0], YC[1], YC[2]), zA(YC[0], YC[1], YC[2])]; }), fechado: true,
-inst: UC ? { k: 'p0alvo', pena: 1, cor: '#000000', padrao: 'continua', oculto: true }
-: { k: RC.k, pena: RC.semContorno ? 1 : 4, cor: RC.semContorno ? RC.preenchCor : '#000000', padrao: 'continua', preench: 'solido', corPreench: RC.preenchCor } };
-if (cC && DA) {
-var WC = LA(yA(SC[0], SC[1], SC[2]), AA(SC[0], SC[1], SC[2])), XC = [];
-if (VC.pts.some(function (YC) { return -YC[1] < WC - 0.03; })) {
-VC.pts.forEach(function (YC, ZC) {
-var _C = VC.pts[(ZC + VC.pts.length - 1) % VC.pts.length], $C = -YC[1] >= WC, aD = -_C[1] >= WC;
-if ($C !== aD) { var bD = (-WC - _C[1]) / (YC[1] - _C[1]); XC.push([_C[0] + (YC[0] - _C[0]) * bD, -WC]); }
-if ($C) XC.push(YC);
+SB.forEach(function (_C) {
+if (mC && mC['edit:' + _C.id]) return;
+if (Gz && (Gz({ tipo: _C.ifc || 'IFCPIPESEGMENT', mid: 'edit', expressID: _C.id }) || bC(_C.sistema))) return;
+if (kC(_C.id, 0.5)) return;
+var $C = [0, 0, 0]; _C.pts.forEach(function (fD) { $C[0] += fD[0] / _C.pts.length; $C[1] += fD[1] / _C.pts.length; $C[2] += fD[2] / _C.pts.length; });
+var aD = hC($C); if (aD < fC - 1e-6 || aD > gC + 1e-6) return;
+var bD = _C.oculto || (yz.instDetalhe && Kz.sombra && /p3prum/.test(String(_C.k || '')));
+var cD = { pts: _C.pts.map(function (fD) { return [yA(fD[0], fD[1], fD[2]), zA(fD[0], fD[1], fD[2])]; }), fechado: true,
+inst: bD ? { k: 'p0alvo', pena: 1, cor: '#000000', padrao: 'continua', oculto: true }
+: { k: _C.k, pena: _C.semContorno ? 1 : 4, cor: _C.semContorno ? _C.preenchCor : '#000000', padrao: 'continua', preench: 'solido', corPreench: _C.preenchCor } };
+if (iC && DA) {
+var dD = LA(yA($C[0], $C[1], $C[2]), AA($C[0], $C[1], $C[2])), eD = [];
+if (cD.pts.some(function (fD) { return -fD[1] < dD - 0.03; })) {
+cD.pts.forEach(function (fD, gD) {
+var hD = cD.pts[(gD + cD.pts.length - 1) % cD.pts.length], iD = -fD[1] >= dD, jD = -hD[1] >= dD;
+if (iD !== jD) { var kD = (-dD - hD[1]) / (fD[1] - hD[1]); eD.push([hD[0] + (fD[0] - hD[0]) * kD, -dD]); }
+if (iD) eD.push(fD);
 });
-if (XC.length < 3) return;
-VC.pts = XC;
+if (eD.length < 3) return;
+cD.pts = eD;
 }
 }
-if (Hz) { VC.t = RC.ifc || 'IFCPIPESEGMENT'; VC.u = 'edit:' + RC.id; }
-TA.push(VC); Kz.solidos++;
+if (Hz) { cD.t = _C.ifc || 'IFCPIPESEGMENT'; cD.u = 'edit:' + _C.id; }
+TA.push(cD); Kz.solidos++;
 });
 if (Kz.sombra) {
 try {
-var jC = window.HidSombra, kC = {}, lC = [], mC = {}, nC = new THREE.Matrix3();
-(MB.trechos || []).forEach(function (RC) { mC[RC.id] = RC; });
-var oC = {}; (TB.polys || []).forEach(function (RC) { if (RC.papel === 'tubo' && RC.sistema && RC.preenchCor && !oC[RC.sistema]) oC[RC.sistema] = RC.preenchCor; });
-var pC = null;
+var pC = window.HidSombra, qC = {}, rC = [], sC = {}, tC = new THREE.Matrix3();
+(QB.trechos || []).forEach(function (_C) { sC[_C.id] = _C; });
+var uC = {}; (XB.polys || []).forEach(function (_C) { if (_C.papel === 'tubo' && _C.sistema && _C.preenchCor && !uC[_C.sistema]) uC[_C.sistema] = _C.preenchCor; });
+var vC = null;
 if (yz.instDetalhe) {
-pC = {};
-(rt.estado.familias || []).forEach(function (RC) { var SC = vt.lista[RC.famId]; if (SC && Jz.classeDaCategoria(SC.categoria) === 'aparelho') pC[RC.id] = 1; });
+vC = {};
+(rt.estado.familias || []).forEach(function (_C) { var $C = vt.lista[_C.famId]; if ($C && Jz.classeDaCategoria($C.categoria) === 'aparelho') vC[_C.id] = 1; });
 }
-var qC = function (RC) { try { var SC = new THREE.Color(oC[RC] || (BimInst.SISTEMAS[RC] || {}).cor || '#888888'); return [SC.r, SC.g, SC.b]; } catch (TC) { return null; } };
-Sb.traverse(function (RC) {
-var SC = RC.userData || {};
-if (!RC.isMesh || !RC.geometry || SC.instUnif || !qd(RC)) return;
-var TC = SC.instPapel;
-if (pC && SC.instFam && pC[SC.expressID]) {
-var UC = new THREE.Box3().setFromObject(RC), VC = UC.getCenter(new THREE.Vector3()), WC = bC([VC.x, VC.y, VC.z]);
-if (WC < $B - 0.35 || WC > aC + 0.35) return;
-TC = 'louca';
+var wC = function (_C) { try { var $C = new THREE.Color(uC[_C] || (BimInst.SISTEMAS[_C] || {}).cor || '#888888'); return [$C.r, $C.g, $C.b]; } catch (aD) { return null; } };
+Sb.traverse(function (_C) {
+var $C = _C.userData || {};
+if (!_C.isMesh || !_C.geometry || $C.instUnif || !qd(_C)) return;
+var aD = $C.instPapel;
+if (vC && $C.instFam && vC[$C.expressID]) {
+var bD = new THREE.Box3().setFromObject(_C), cD = bD.getCenter(new THREE.Vector3()), dD = hC([cD.x, cD.y, cD.z]);
+if (dD < fC - 0.35 || dD > gC + 0.35) return;
+aD = 'louca';
 }
-if (!TC) return;
-if (['tubo', 'conexao', 'peca', 'acessorio', 'louca'].indexOf(TC) < 0) return;
-if (RC.userData && (RC.userData.decal || RC.userData.semIfc)) return; if (RC.material && (RC.material.name === 'inst:marca' || RC.material.name === 'inst:marcacao')) return;
-var XC = WB['edit:' + SC.expressID];
-if (Gz && (Gz(SC) || ZB(XC))) return;
-if (eC(SC.expressID, 0.5)) return;
-var YC = RC.geometry, ZC = YC.attributes.position; if (!ZC) return;
-var _C = RC.matrixWorld.elements;
-var $C = RC.material && RC.material.color ? [RC.material.color.r, RC.material.color.g, RC.material.color.b] : null;
-var aD = String(SC.expressID != null ? SC.expressID : RC.uuid);
-if (!kC[aD]) {
-var bD = mC[SC.expressID], cD = bD ? [(bD.p2.x - bD.p1.x) * fA.x + (bD.p2.y - bD.p1.y) * fA.y + (bD.p2.z - bD.p1.z) * fA.z, -((bD.p2.x - bD.p1.x) * Pz.x + (bD.p2.y - bD.p1.y) * Pz.y + (bD.p2.z - bD.p1.z) * Pz.z)] : null;
-kC[aD] = { id: aD, papel: TC, eixo2d: cD, malhas: [], ifc: SC.tipo || '' }; lC.push(aD);
+if (!aD) return;
+if (['tubo', 'conexao', 'peca', 'acessorio', 'louca'].indexOf(aD) < 0) return;
+if (_C.userData && (_C.userData.decal || _C.userData.semIfc)) return; if (_C.material && (_C.material.name === 'inst:marca' || _C.material.name === 'inst:marcacao')) return;
+var eD = _B['edit:' + $C.expressID];
+if (Gz && (Gz($C) || bC(eD))) return;
+if (kC($C.expressID, 0.5)) return;
+var fD = _C.geometry, gD = fD.attributes.position; if (!gD) return;
+var hD = _C.matrixWorld.elements;
+var iD = _C.material && _C.material.color ? [_C.material.color.r, _C.material.color.g, _C.material.color.b] : null;
+var jD = String($C.expressID != null ? $C.expressID : _C.uuid);
+if (!qC[jD]) {
+var kD = sC[$C.expressID], lD = kD ? [(kD.p2.x - kD.p1.x) * fA.x + (kD.p2.y - kD.p1.y) * fA.y + (kD.p2.z - kD.p1.z) * fA.z, -((kD.p2.x - kD.p1.x) * Pz.x + (kD.p2.y - kD.p1.y) * Pz.y + (kD.p2.z - kD.p1.z) * Pz.z)] : null;
+qC[jD] = { id: jD, papel: aD, eixo2d: lD, malhas: [], ifc: $C.tipo || '' }; rC.push(jD);
 }
-var dD = TC === 'louca' ? [1, 1, 1] : jC.corBase(TC, $C, Kz.sombra.cor, qC(XC));
-if (yz.instDetalhe && TC !== 'tubo' && TC !== 'louca' && Math.max(dD[0], dD[1], dD[2]) > 0.35) { dD = [0.86, 0.84, 0.82]; dD.suave = true; }
-kC[aD].malhas.push({ _m: RC, base: dD });
-kC[aD].chave = (kC[aD].chave ? kC[aD].chave + ";" : "") + dq(YC) + "@" + Array.prototype.map.call(_C, function (eD) { return Math.round(eD * 1e5); }).join(",") + "#" + dD.map(function (eD) { return Math.round(eD * 255); }).join(",");
+var mD = aD === 'louca' ? [1, 1, 1] : pC.corBase(aD, iD, Kz.sombra.cor, wC(eD));
+if (yz.instDetalhe && aD !== 'tubo' && aD !== 'louca' && Math.max(mD[0], mD[1], mD[2]) > 0.35) { mD = [0.86, 0.84, 0.82]; mD.suave = true; }
+qC[jD].malhas.push({ _m: _C, base: mD });
+qC[jD].chave = (qC[jD].chave ? qC[jD].chave + ";" : "") + dq(fD) + "@" + Array.prototype.map.call(hD, function (nD) { return Math.round(nD * 1e5); }).join(",") + "#" + mD.map(function (nD) { return Math.round(nD * 255); }).join(",");
 });
-var rC = function (RC) {
-var SC = RC._m, TC = SC.geometry, UC = TC.attributes.position, VC = TC.attributes.normal;
-nC.getNormalMatrix(SC.matrixWorld);
-return { g: TC.uuid, A: UC.array, N: VC ? VC.array : null, I: TC.index ? TC.index.array : null, nV: UC.count, e16: SC.matrixWorld.elements, nm: nC.elements.slice(), base: RC.base };
+var xC = function (_C) {
+var $C = _C._m, aD = $C.geometry, bD = aD.attributes.position, cD = aD.attributes.normal;
+tC.getNormalMatrix($C.matrixWorld);
+return { g: aD.uuid, A: bD.array, N: cD ? cD.array : null, I: aD.index ? aD.index.array : null, nV: bD.count, e16: $C.matrixWorld.elements, nm: tC.elements.slice(), base: _C.base };
 };
-var sC = function (RC) { var SC = rC(RC); return jC.malhaMundo(SC.A, SC.N, SC.I, SC.nV, SC.e16, SC.nm, SC.base); };
-var tC = function (RC) { return lC.map(function (SC) { var TC = kC[SC]; return { id: TC.id, papel: TC.papel, eixo2d: TC.eixo2d, chave: TC.chave, malhas: TC.malhas.map(RC ? rC : sC) }; }); };
-var uC = { O: [Qz.x, Qz.y, Qz.z], r: [fA.x, fA.y, fA.z], up: [Pz.x, Pz.y, Pz.z], dir: [Oz.x, Oz.y, Oz.z] };
-var vC = { ppm: +yz.instPpm || 1200, faixa: { f: bC, plano: [Rz.normal.x, Rz.normal.y, Rz.normal.z, Rz.constant], lo: $B, hi: aC } };
-var wC = null;
-if (yz.instAssinc && jC.assincrona && jC.assincrona()) {
-var xC = jC.assinatura(lC.map(function (RC) { return kC[RC].chave || ''; }), uC, vC);
-wC = jC.pronto(xC);
-if (!wC) {
-if (jC.pedir(xC, uC, vC, tC)) {
-var yC = jC.ultimoDaVista(uC, vC); wC = yC || { imagens: [], arestas: [] };
-Kz.sombra.provisoria = !!yC;
+var yC = function (_C) { var $C = xC(_C); return pC.malhaMundo($C.A, $C.N, $C.I, $C.nV, $C.e16, $C.nm, $C.base); };
+var zC = function (_C) { return rC.map(function ($C) { var aD = qC[$C]; return { id: aD.id, papel: aD.papel, eixo2d: aD.eixo2d, chave: aD.chave, malhas: aD.malhas.map(_C ? xC : yC) }; }); };
+var AC = { O: [Qz.x, Qz.y, Qz.z], r: [fA.x, fA.y, fA.z], up: [Pz.x, Pz.y, Pz.z], dir: [Oz.x, Oz.y, Oz.z] };
+var BC = { ppm: +yz.instPpm || 1200, faixa: { f: hC, plano: [Rz.normal.x, Rz.normal.y, Rz.normal.z, Rz.constant], lo: fC, hi: gC } };
+var CC = null;
+if (yz.instAssinc && pC.assincrona && pC.assincrona()) {
+var DC = pC.assinatura(rC.map(function (_C) { return qC[_C].chave || ''; }), AC, BC);
+CC = pC.pronto(DC);
+if (!CC) {
+if (pC.pedir(DC, AC, BC, zC)) {
+var EC = pC.ultimoDaVista(AC, BC); CC = EC || { imagens: [], arestas: [] };
+Kz.sombra.provisoria = !!EC;
 Kz.sombra.desenhando = true;
-} else wC = null;
+} else CC = null;
 }
-if (wC) Kz.sombra.worker = true;
+if (CC) Kz.sombra.worker = true;
 }
-if (!wC) wC = jC.renderizar(tC(), uC, vC);
-Kz.imagens = wC.imagens.map(function (RC) { var SC = RC.href || RC._href || (RC._href = jC.pngDe(RC)); return { x: RC.x, y: RC.y, w: RC.w, h: RC.h, ang: RC.ang, href: SC, u: 'edit:' + RC.id, papel: RC.papel }; }).filter(function (RC) { return !!RC.href; });
-var zC = UA.length;
-wC.arestas.forEach(function (RC) {
-UA.push(RC.seg.slice()); VA.push((kC[RC.id] || {}).ifc || 'IFCPIPESEGMENT'); Kz.linhas++;
-if (Hz) Iz.push({ t: (kC[RC.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + RC.id, inst: RC.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (RC.sil ? { k: 'p5silhueta', pena: 1, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });
+if (!CC) CC = pC.renderizar(zC(), AC, BC);
+Kz.imagens = CC.imagens.map(function (_C) { var $C = _C.href || _C._href || (_C._href = pC.pngDe(_C)); return { x: _C.x, y: _C.y, w: _C.w, h: _C.h, ang: _C.ang, href: $C, u: 'edit:' + _C.id, papel: _C.papel }; }).filter(function (_C) { return !!_C.href; });
+var FC = UA.length;
+CC.arestas.forEach(function (_C) {
+UA.push(_C.seg.slice()); VA.push((qC[_C.id] || {}).ifc || 'IFCPIPESEGMENT'); Kz.linhas++;
+if (Hz) Iz.push({ t: (qC[_C.id] || {}).ifc || 'IFCPIPESEGMENT', u: 'edit:' + _C.id, inst: _C.papel === 'louca' ? { k: 'p5louca', pena: 1, cor: '#8c8c8c', padrao: 'continua' } : (_C.sil ? { k: 'p5silhueta', pena: 1, cor: '#1c1c1c', padrao: 'continua' } : { k: 'p5aresta', pena: 1, cor: '#1c1c1c', padrao: 'continua' }) });
 });
-if (Kz.sombra.desenhando) { var AC = {}; lC.forEach(function (RC) { AC[RC] = kC[RC].ifc || ''; }); Kz.sombra._patch = { assin: xC, ini: zC, n: UA.length - zC, tag: !!Hz, ifc: AC, forro: !!Fz }; }
-Kz.sombra.elementos = lC.length; Kz.sombra.imagens = Kz.imagens.length; Kz.sombra.arestas = wC.arestas.length;
-} catch (RC) { Kz.sombra.erro = String(RC && RC.message || RC); }
+if (Kz.sombra.desenhando) { var GC = {}; rC.forEach(function (_C) { GC[_C] = qC[_C].ifc || ''; }); Kz.sombra._patch = { assin: DC, ini: FC, n: UA.length - FC, tag: !!Hz, ifc: GC, forro: !!Fz }; }
+Kz.sombra.elementos = rC.length; Kz.sombra.imagens = Kz.imagens.length; Kz.sombra.arestas = CC.arestas.length;
+} catch (_C) { Kz.sombra.erro = String(_C && _C.message || _C); }
 }
 if (Kz.usado !== 'baixo') {
-var BC = {}; Object.keys(yz).forEach(function (RC) { BC[RC] = yz[RC]; });
-BC._soInst = true; BC.p6Tag = true; BC.acimaTopo = null;
-if (Ez) { BC.yCorte = _B; BC.yFundo = (yz.yFundo != null ? +yz.yFundo : Bz.min.y) - 0.8; BC._fundoVista = yz.yFundo != null ? +yz.yFundo : null; }
-var CC = Kz.usado;
-BC.p6Ocultar = function (RC) {
-RC = RC || {};
-if (!(RC.instPapel || RC.instFam) || RC.instUnif) return true;
-if (RC.instPapel === 'tubo' || RC.instPapel === 'conexao' || RC.instPapel === 'peca') return true;
-if (CC === 'medio' && RC.instPapel === 'acessorio') return true;
-if (Kz.sombra && RC.instPapel === 'acessorio') return true;
-if (RC.instPapel === 'acessorio' && ZB(WB['edit:' + RC.expressID])) return true;
-void CC;
-if (eC(RC.expressID)) return true;
-return Gz ? !!Gz(RC) : false;
+var HC = {}; Object.keys(yz).forEach(function (_C) { HC[_C] = yz[_C]; });
+HC._soInst = true; HC.p6Tag = true; HC.acimaTopo = null;
+if (Ez) { var IC = yz.yFundo != null ? +yz.yFundo + (+yz.telhadoAbaixo || 0) : null; HC.yCorte = dC; HC.yFundo = (IC != null ? IC : Bz.min.y) - 0.8; HC._fundoVista = IC; }
+var JC = Kz.usado;
+HC.p6Ocultar = function (_C) {
+_C = _C || {};
+if (!(_C.instPapel || _C.instFam) || _C.instUnif) return true;
+if (_C.instPapel === 'tubo' || _C.instPapel === 'conexao' || _C.instPapel === 'peca') return true;
+if (JC === 'medio' && _C.instPapel === 'acessorio') return true;
+if (Kz.sombra && _C.instPapel === 'acessorio') return true;
+if (_C.instPapel === 'acessorio' && bC(_B['edit:' + _C.expressID])) return true;
+void JC;
+if (eC[_C.expressID]) return true;
+if (kC(_C.expressID)) return true;
+return Gz ? !!Gz(_C) : false;
 };
-var DC = cq(BC);
-Kz.cacheInst = DC && DC.info ? DC.info.cacheArq || null : null;
-if (DC && DC.ok) {
-var EC = function (RC) { if (WB[RC]) return { k: 'p4acess', pena: 1, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 1 }; };
-var FC = function (RC) { return !!(yz.instDetalhe && Kz.sombra && GC[String(RC || '').replace(/^edit:/, '')]); };
-var GC = {};
-if (yz.instDetalhe) (rt.estado.familias || []).forEach(function (RC) { var SC = vt.lista[RC.famId]; if (SC && Jz.classeDaCategoria(SC.categoria) === 'aparelho') GC[RC.id] = 1; });
-(DC.cortes || []).forEach(function (RC) { if (FC(RC.u)) return; var SC = EC(RC.u); if (SC) RC.inst = SC; if (!Hz) { delete RC.t; delete RC.u; } TA.push(RC); Kz.solidos++; });
-var HC = {}, IC = [], JC = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
-if (cC) {
-var KC = [], LC = [], MC = [];
-(DC.linhas || []).forEach(function (RC, SC) {
-var TC = (DC.linhasUd || [])[SC] || {}, UC = cC[String(TC.u || '').replace(/^edit:/, '')];
-(UC && UC.fr < 1 && UC.d != null ? fC(RC, UC.d, UC.d) : [RC]).forEach(function (VC) { KC.push(VC); LC.push(TC); MC.push((DC.linhasIfc || [])[SC]); });
+var KC = cq(HC);
+Kz.cacheInst = KC && KC.info ? KC.info.cacheArq || null : null;
+if (KC && KC.ok) {
+var LC = function (_C) { if (_B[_C]) return { k: 'p4acess', pena: 1, cor: '#000000', padrao: 'continua' }; return { k: 'louca', fundo: true, meioTom: true, pena: 1 }; };
+var MC = function (_C) { return !!(yz.instDetalhe && Kz.sombra && NC[String(_C || '').replace(/^edit:/, '')]); };
+var NC = {};
+if (yz.instDetalhe) (rt.estado.familias || []).forEach(function (_C) { var $C = vt.lista[_C.famId]; if ($C && Jz.classeDaCategoria($C.categoria) === 'aparelho') NC[_C.id] = 1; });
+(KC.cortes || []).forEach(function (_C) { if (MC(_C.u)) return; var $C = LC(_C.u); if ($C) _C.inst = $C; if (!Hz) { delete _C.t; delete _C.u; } TA.push(_C); Kz.solidos++; });
+var OC = {}, PC = [], QC = (typeof window !== 'undefined' && window.BimFluidez) && window.BimFluidez.simplificarTracos;
+if (iC) {
+var RC = [], SC = [], TC = [];
+(KC.linhas || []).forEach(function (_C, $C) {
+var aD = (KC.linhasUd || [])[$C] || {}, bD = iC[String(aD.u || '').replace(/^edit:/, '')];
+(bD && bD.fr < 1 && bD.d != null ? lC(_C, bD.d, bD.d) : [_C]).forEach(function (cD) { RC.push(cD); SC.push(aD); TC.push((KC.linhasIfc || [])[$C]); });
 });
-DC.linhas = KC; DC.linhasUd = LC; DC.linhasIfc = MC;
+KC.linhas = RC; KC.linhasUd = SC; KC.linhasIfc = TC;
 }
-(DC.linhas || []).forEach(function (RC, SC) {
-var TC = (DC.linhasUd || [])[SC] || {}, UC = EC(TC.u);
-if (FC(TC.u)) return;
-if (JC && UC && UC.k === 'louca') {
-var VC = String(TC.u == null ? '' : TC.u);
-if (!HC[VC]) { HC[VC] = { l: [], i: [] }; IC.push(VC); }
-HC[VC].l.push(RC); HC[VC].i.push(SC); return;
+(KC.linhas || []).forEach(function (_C, $C) {
+var aD = (KC.linhasUd || [])[$C] || {}, bD = LC(aD.u);
+if (MC(aD.u)) return;
+if (QC && bD && bD.k === 'louca') {
+var cD = String(aD.u == null ? '' : aD.u);
+if (!OC[cD]) { OC[cD] = { l: [], i: [] }; PC.push(cD); }
+OC[cD].l.push(_C); OC[cD].i.push($C); return;
 }
-UA.push(RC); VA.push((DC.linhasIfc || [])[SC] || ''); Kz.solidos++;
-if (Hz) Iz.push(UC ? { t: TC.t, u: TC.u, inst: UC } : TC);
+UA.push(_C); VA.push((KC.linhasIfc || [])[$C] || ''); Kz.solidos++;
+if (Hz) Iz.push(bD ? { t: aD.t, u: aD.u, inst: bD } : aD);
 });
-var NC = 0, OC = 0, PC = performance.now();
-IC.forEach(function (RC) {
-var SC = HC[RC], TC; NC += SC.l.length;
-try { TC = JC(SC.l, 0.003); } catch (UC) { TC = null; }
-if (!TC || !TC.linhas) TC = { linhas: SC.l, origem: SC.l.map(function (UC, VC) { return VC; }) };
-TC.linhas.forEach(function (UC, VC) {
-var WC = SC.i[TC.origem[VC]] != null ? SC.i[TC.origem[VC]] : SC.i[0], XC = (DC.linhasUd || [])[WC] || {};
-UA.push(UC); VA.push((DC.linhasIfc || [])[WC] || ''); Kz.solidos++; OC++;
-if (Hz) Iz.push({ t: XC.t, u: XC.u, inst: EC(XC.u) });
+var UC = 0, VC = 0, WC = performance.now(), XC = null;
+var YC = function (_C) {
+var $C = String(_C || '').replace(/^edit:/, ''), aD = iC && iC[$C]; if (aD && aD.fr < 1) return null;
+if (!XC) { XC = {}; (rt.estado.familias || []).forEach(function (iD) { XC[iD.id] = iD; }); }
+var bD = XC[$C], cD = bD && vt.lista[bD.famId], dD = cD && Jz.classeDaCategoria(cD.categoria) === 'equipamento' ? Dt(bD.famId, bD.tipoId, bD.inst) : null, eD = dD && dD.caixa; if (!eD) return null;
+var fD = Math.cos(bD.rotY || 0), gD = Math.sin(bD.rotY || 0), hD = +bD.y || 0;
+return [[eD.x0, eD.z0], [eD.x1, eD.z0], [eD.x1, eD.z1], [eD.x0, eD.z1]].map(function (iD) { var jD = bD.x + iD[0] * fD + iD[1] * gD, kD = bD.z - iD[0] * gD + iD[1] * fD; return [yA(jD, hD, kD), zA(jD, hD, kD)]; });
+};
+PC.forEach(function (_C) {
+var $C = OC[_C], aD; UC += $C.l.length;
+try { aD = QC($C.l, 0.003); } catch (dD) { aD = null; }
+if (!aD || !aD.linhas) aD = { linhas: $C.l, origem: $C.l.map(function (dD, eD) { return eD; }) };
+var bD = Ez && Hz ? YC(_C) : null, cD = bD ? Jz.ladoQueFalta(aD.linhas, bD) : null;
+if (cD) { aD.linhas.push(cD); if (aD.origem) aD.origem[aD.linhas.length - 1] = 0; }
+aD.linhas.forEach(function (dD, eD) {
+var fD = $C.i[aD.origem[eD]] != null ? $C.i[aD.origem[eD]] : $C.i[0], gD = (KC.linhasUd || [])[fD] || {};
+UA.push(dD); VA.push((KC.linhasIfc || [])[fD] || ''); Kz.solidos++; VC++;
+if (Hz) Iz.push({ t: gD.t, u: gD.u, inst: LC(gD.u) });
 });
 });
-Object.keys(DC.linhasFase || {}).forEach(function (RC) {
-var SC = DC.linhasFase[RC], TC = null; try { TC = JC ? JC(SC, 0.003) : null; } catch (UC) { TC = null; }
-WA[RC] = (WA[RC] || []).concat(TC && TC.linhas ? TC.linhas : SC);
+Object.keys(KC.linhasFase || {}).forEach(function (_C) {
+var $C = KC.linhasFase[_C], aD = null; try { aD = QC ? QC($C, 0.003) : null; } catch (bD) { aD = null; }
+WA[_C] = (WA[_C] || []).concat(aD && aD.linhas ? aD.linhas : $C);
 });
-if (NC) Kz.loucaTracos = { antes: NC, depois: OC, pecas: IC.length, ms: Math.round(performance.now() - PC) };
+if (UC) Kz.loucaTracos = { antes: UC, depois: VC, pecas: PC.length, ms: Math.round(performance.now() - WC) };
 }
 }
-} catch (RC) { Kz.erro = String(RC && RC.message || RC); }
+} catch (_C) { Kz.erro = String(_C && _C.message || _C); }
 }
-var QC = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - Az));
+var ZC = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - Az));
 if (Fz) {
-TA.forEach(function (RC) { RC.pts.forEach(function (SC) { SC[0] = -SC[0]; }); });
-UA.forEach(function (RC) { RC[0] = -RC[0]; RC[2] = -RC[2]; });
+TA.forEach(function (_C) { _C.pts.forEach(function ($C) { $C[0] = -$C[0]; }); });
+UA.forEach(function (_C) { _C[0] = -_C[0]; _C[2] = -_C[2]; });
 }
 return { ok: true, tipo: Ez ? 'planta' : 'corte', cortes: TA, linhas: UA, linhasUd: Hz ? Iz : undefined, linhasIfc: VA, linhasFase: Object.keys(WA).length ? WA : undefined,
 instImagens: Kz && Kz.imagens && Kz.imagens.length ? Kz.imagens : undefined,
 portas: XA.length ? XA : undefined,
-acima: BA != null ? YA : undefined, acimaTopo: BA != null ? BA : undefined,
+escadas: YA && YA.length ? YA : undefined,
+acima: BA != null ? ZA : undefined, acimaTopo: BA != null ? BA : undefined,
 quadro: { dir: [Oz.x, Oz.y, Oz.z], up: [Pz.x, Pz.y, Pz.z], r: [fA.x, fA.y, fA.z], O: [Qz.x, Qz.y, Qz.z], n: [Rz.normal.x, Rz.normal.y, Rz.normal.z], c: Rz.constant, d0: Sz.clone().sub(Qz).dot(Oz) + 0.5, prof: Uz - 0.5, forro: !!Fz },
 yCorte: (Ez && !Fz && isFinite(+yz.yCorte)) ? +yz.yCorte : undefined,
-info: { ms: QC, revestPendente: zz || undefined, malhas: _A, triCortados: $A, arestas: aB, amostras: bB, px: [sA, tA], pxPorMetro: Math.round(rA * 10) / 10, uniao: ZA || undefined, nivelInst: Kz || undefined, cacheArq: NA ? (OA ? 'acerto' : 'falta') : undefined } };
+info: { ms: ZC, revestPendente: zz || undefined, malhas: $A, triCortados: aB, arestas: bB, amostras: cB, px: [sA, tA], pxPorMetro: Math.round(rA * 10) / 10, uniao: _A || undefined, nivelInst: Kz || undefined, cacheArq: NA ? (OA ? 'acerto' : 'falta') : undefined } };
 }
 function wq(yz, zz) {
 var Az = null; e.modelos.forEach(function (Iz) { if (Iz.mid === yz) Az = Iz; });

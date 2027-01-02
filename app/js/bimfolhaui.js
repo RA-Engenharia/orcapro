@@ -1,4 +1,4 @@
-/*RA:1a693f19a5906aa58823fa3d460c9623:ab67fc78d0fc93afb20b5c0e17792720*/
+/*RA:93e41b20625be3e41f68005d50244ba0:3fb99ecbf91fafb09459fa16170db8cc*/
 (function (a) {
 "use strict";
 function b() { return a.Prancha; }
@@ -302,52 +302,85 @@ var t = a.BimModeloVista, u = this, v = arguments;
 if (t && t.semRealce && !t._semRealce) return t.semRealce(function () { return u.desenho.apply(u, v); });
 if (/^d3:/.test(String(o))) return this._desenho3d(o);
 var w = this.obraKey();
+var x = this._conferirTela();
 if (this._desenhosObra !== w) { this._desenhos = {}; this._desenhosObra = w; }
-var x = r === "arquitetura" || r === "estrutural" ? r : "";
-var y = s === "construirDemolir" ? "~cd" : (s === "reforma" ? "~rf" : "");
-var z = (q ? o + "@" + q : o) + (x ? "#" + x : "") + y;
-if (!p && this._desenhos[z]) return this._desenhos[z];
-var A = e(), B = d(); if (!A || !B) return null;
-try { var C = this.G(); if (C && C._d2Config) C._d2Config(); } catch (ga) {}
-var D = A.def(o); if (!D) return null;
-var E = A._p6 ? A._p6() : null, F = !!(E && E.temporarioAtivo && E.temporarioAtivo());
-var G = function () { if (!E) return A._extrair(D); E._convForcada = true; try { return E.semTemporario ? E.semTemporario(function () { return A._extrair(D); }) : A._extrair(D); } finally { E._convForcada = false; } };
-var H = A._cache[o], I = y ? G() : (H && H.dados && !p && !F && !(E && E.realceNaTela && E.realceNaTela(o, true)) && !H.dados._temp && !H.sujo && !H._pend && !(A._desenhandoDe && A._desenhandoDe(H.dados))) ? H.dados : (F && E.semTemporario ? E.semTemporario(function () { return A._extrair(D); }) : A._extrair(D));
-if (!I || !I.ok) return null;
-var J = A._anotar(D, I, true); J.linhasIfc = I.linhasIfc || [];
+var y = r === "arquitetura" || r === "estrutural" ? r : "";
+var z = s === "construirDemolir" ? "~cd" : (s === "reforma" ? "~rf" : "");
+var A = (q ? o + "@" + q : o) + (y ? "#" + y : "") + z;
+var B = p ? null : this._desenhos[A] || null, C;
+if (B) { C = this._sinalDaVista(o); if (C === null || B.sinal === C) return B; }
+var D = e(), E = d(); if (!D || !E) return B;
+try { var F = this.G(); if (F && F._d2Config) F._d2Config(); } catch (ka) {}
+var G = D.def(o); if (!G) return B;
+var H = this._sinalDaVista(o);
+var I = D._p6 ? D._p6() : null, J = !!(I && I.temporarioAtivo && I.temporarioAtivo());
+var K = function () { if (!I) return D._extrair(G); I._convForcada = true; try { return I.semTemporario ? I.semTemporario(function () { return D._extrair(G); }) : D._extrair(G); } finally { I._convForcada = false; } };
+var L = D._cache[o], M = z ? K() : (L && L.dados && !p && !J && !(I && I.realceNaTela && I.realceNaTela(o, true)) && !L.dados._temp && !L.sujo && !L._pend && !(D._desenhandoDe && D._desenhandoDe(L.dados))) ? L.dados : (J && I.semTemporario ? I.semTemporario(function () { return D._extrair(G); }) : D._extrair(G));
+if (!M || !M.ok) return B;
+var N = D._anotar(G, M, true); N.linhasIfc = M.linhasIfc || [];
 try {
-var K = A._p6 ? A._p6() : null, L = K && K.fundoDeSistema ? K.fundoDeSistema(o, true) : null;
-if (!L && J.inst) { var M = function (ga) { if (!ga || !ga.fundo) return ga; var ha = {}; Object.keys(ga).forEach(function (ia) { if (ia !== "fundo") ha[ia] = ga[ia]; }); return ha; }; J.inst = Object.assign({}, J.inst, { linhas: (J.inst.linhas || []).map(M), simbolos: (J.inst.simbolos || []).map(M) }); }
-} catch (ga) { }
-var N = i(A.estilo(o)); N.titulo = false; if (N.revit) N.revit = 2;
-if (y) {
-N.convencao = s; if (s === "reforma") delete N.corCotas;
-if (s === "construirDemolir") try { var O = a.BimConstruirDemolir, P = this._estadoBim(); if (O && P && J.ambientes && J.ambientes.itens) J.ambientes.itens.forEach(function (ga) { if (O.pisoRemove(P, ga.id) && ga.pts && ga.pts.length >= 3) ga.hachura = "piso"; }); } catch (ga) { }
+var O = D._p6 ? D._p6() : null, P = O && O.fundoDeSistema ? O.fundoDeSistema(o, true) : null;
+if (!P && N.inst) { var Q = function (ka) { if (!ka || !ka.fundo) return ka; var la = {}; Object.keys(ka).forEach(function (ma) { if (ma !== "fundo") la[ma] = ka[ma]; }); return la; }; N.inst = Object.assign({}, N.inst, { linhas: (N.inst.linhas || []).map(Q), simbolos: (N.inst.simbolos || []).map(Q) }); }
+} catch (ka) { }
+var R = i(D.estilo(o)); R.titulo = false; if (R.revit) R.revit = 2;
+if (z) {
+R.convencao = s; if (s === "reforma") delete R.corCotas;
+if (s === "construirDemolir") try { var S = a.BimConstruirDemolir, T = this._estadoBim(); if (S && T && N.ambientes && N.ambientes.itens) N.ambientes.itens.forEach(function (ka) { if (S.pisoRemove(T, ka.id) && ka.pts && ka.pts.length >= 3) ka.hachura = "piso"; }); } catch (ka) { }
 }
-var Q = a.FolhaLetra, R = !!(Q && this.normaDaObra()); if (R) N.letraMin = Q.CORPO;
-var S = B.PAREDES_FOLHA && this.normaDaObra(); if (S) N.parede = S.parede || "cinza";
-if (q) N.escala = Math.max(1, Math.round(+q));
-var T = { titulo: "" };
-var U = false; try { U = !!(a.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()); } catch (ga) {}
-var V = false; try { var W = A._p6 ? A._p6() : null; V = !!(W && W.disciplinaDaFolha && W.disciplinaDaFolha(o)); } catch (ga) {}
-try { var X = A._p6 ? A._p6() : null; if ((U || V || N.visual) && X && X.extraSvg && I.p6Estilos) T = X.extraSvg(o, I, T) || T; } catch (ga) {}
-try { var Y = a.BimCoresCatUI ? a.BimCoresCatUI.paraImpressao(o, I, T) : null; if (Y) { J = A._anotar(D, Y, true); J.linhasIfc = I.linhasIfc || []; } } catch (ga) { T = { titulo: "" }; }
-var Z = x === "arquitetura" && !!(a.BimGrafico && a.BimGrafico.ativo());
-if (T.p6) T.p6 = this._semFita(T.p6, o, Z);
-if (x) J = this.semTuboDados(J, Z);
-if (x === "arquitetura") T.porCategoria = true;
-var _ = N.visual && a.BimVisual ? a.BimVisual.ler(N.visual, N.visualTipo) : null;
-if (_ && !y) try { var $ = A.fotoVisual(o, I, N, { jpeg: true }); if ($) J.fundoImg = $; this._texturaFalta(o, _); } catch (ga) { try { console.warn("[modelo de vista] a folha saiu sem o fundo", ga); } catch (ha) {} }
-if (y === "~rf") T.semLegenda = true;
-if (T.p6) J.p6Estilos = T.p6.estilos;
-var aa = B.svg(J, N, T);
-var ba = x ? this.semInstalacao(aa.svg, Z) : aa.svg; if (x === "arquitetura" && !_) ba = this.penasArq(ba);
-try { var ca = a.InfMapaPlantaUI, da = a.InfMapaPlanta; if (ca && da && D.tipo === "planta") { var ea = ca.fundoFolha(o, aa.vb, N.escala); if (ea) ba = da.injetarNoSvg(ba, aa.vb, ea.uri, ea.texto, N.escala); else ca.pedirFolha(o, aa.vb, N.escala); } } catch (ga) { }
-var fa = { vistaId: o, nome: D.nome, tipo: D.tipo, dados: J, estilo: N, svg: ba, vb: aa.vb, pena: N.pena, penasPx: B.PENAS[N.pena], escala: N.escala, def: (function () { try { return i(D); } catch (ga) { return null; } })() };
-if (_) fa.papel = { cor: _.papel, tinta: _.titulo.cor || _.tinta, visual: _.id, tipo: N.visualTipo };
-if (R) fa.letra = { arrumados: {}, ordem: [] };
-this._desenhos[z] = fa;
-return fa;
+var U = a.FolhaLetra, V = !!(U && this.normaDaObra()); if (V) R.letraMin = U.CORPO;
+var W = E.PAREDES_FOLHA && this.normaDaObra(); if (W) R.parede = W.parede || "cinza";
+x = x && !R.visual; if (x) this.paredeDaTela(R);
+if (x && R.revit) R.revit = 1;
+if (x && M.subj && G.tipo === "planta") N.subj = M.subj;
+if (q) R.escala = Math.max(1, Math.round(+q));
+var X = { titulo: "" };
+var Y = false; try { Y = !!(a.BimPrevia && BimPrevia.hidro && BimPrevia.hidro()); } catch (ka) {}
+var Z = false; try { var _ = D._p6 ? D._p6() : null; Z = !!(_ && _.disciplinaDaFolha && _.disciplinaDaFolha(o)); } catch (ka) {}
+try { var $ = D._p6 ? D._p6() : null; if ((Y || Z || R.visual) && $ && $.extraSvg && M.p6Estilos) X = $.extraSvg(o, M, X) || X; } catch (ka) {}
+try { var aa = a.BimCoresCatUI ? a.BimCoresCatUI.paraImpressao(o, M, X) : null; if (aa) { N = D._anotar(G, aa, true); N.linhasIfc = M.linhasIfc || []; } } catch (ka) { X = { titulo: "" }; }
+var ba = y === "arquitetura" && !!(a.BimGrafico && a.BimGrafico.ativo());
+if (X.p6) X.p6 = this._semFita(X.p6, o, ba);
+if (x && X.p6) X.p6 = this.linhasDaTela(X.p6);
+if (y) N = this.semTuboDados(N, ba);
+if (y === "arquitetura") X.porCategoria = true;
+var ca = R.visual && a.BimVisual ? a.BimVisual.ler(R.visual, R.visualTipo) : null;
+if (ca && !z) try { var da = D.fotoVisual(o, M, R, { jpeg: true }); if (da) N.fundoImg = da; this._texturaFalta(o, ca); } catch (ka) { try { console.warn("[modelo de vista] a folha saiu sem o fundo", ka); } catch (la) {} }
+if (z === "~rf") X.semLegenda = true;
+if (X.p6) N.p6Estilos = X.p6.estilos;
+if (G.tipo === "planta") this.semSeparador(N, R);
+var ea = E.svg(N, R, X);
+var fa = y ? this.semInstalacao(ea.svg, ba) : ea.svg; if (y === "arquitetura" && !ca) fa = this.penasArq(fa); if (x) fa = this.projecaoDaTela(fa);
+try { var ga = a.InfMapaPlantaUI, ha = a.InfMapaPlanta; if (ga && ha && G.tipo === "planta") { var ia = ga.fundoFolha(o, ea.vb, R.escala); if (ia) fa = ha.injetarNoSvg(fa, ea.vb, ia.uri, ia.texto, R.escala); else ga.pedirFolha(o, ea.vb, R.escala); } } catch (ka) { }
+var ja = { vistaId: o, nome: G.nome, tipo: G.tipo, dados: N, estilo: R, svg: fa, vb: ea.vb, pena: R.pena, penasPx: E.PENAS[R.pena], escala: R.escala, def: (function () { try { return i(G); } catch (ka) { return null; } })() };
+if (ca) ja.papel = { cor: ca.papel, tinta: ca.titulo.cor || ca.tinta, visual: ca.id, tipo: R.visualTipo };
+if (V) ja.letra = { arrumados: {}, ordem: [] };
+ja.sinal = H;
+this._desenhos[A] = ja;
+return ja;
+},
+_sinalDaVista: function (o) {
+var p = e(); if (!p || !p.def || !p.estilo || !p.estado) return null;
+try {
+var q = p.def(o); if (!q) return null;
+var r = p.estado(), s = {}, t = r.p6, u = p._p6 ? p._p6() : null, v = [q, p.estilo(o)];
+["estilos", "rotulos", "acima"].forEach(function (A) { s[A] = (r[A] || {})[o]; });
+Object.keys(r).forEach(function (A) { if (!(A in s) && A !== "p6") s[A] = r[A]; });
+v.push(s);
+if (t && typeof t === "object") {
+var w = {}, x = t.vistas || {}, y = x[o] || null;
+Object.keys(t).forEach(function (A) { if (A !== "vistas") w[A] = t[A]; });
+var z = Object.keys(x).filter(function (A) { var B = x[A]; return A !== o && B && (B.linha || (B.tipo === "chamada" && B.paiId === o)); }).map(function (A) {
+var B = x[A]; return [A, B.tipo, B.linha, B.ponto, B.numero, B.marca, B.interior, B.nivelId, !!B.iso, !!B.detalhe, B.ret, B.forma, B.circ];
+});
+v.push(w, y, y && u && u.efetivo ? u.efetivo(y, t) : null, z);
+}
+return this._modeloN() + "|" + JSON.stringify(v);
+} catch (A) { return null; }
+},
+_modeloN: function () {
+var o = a.BIM, p = o && o.editarEstado ? o.editarEstado() : null, q = p ? p.estado : null, r = p ? p.ops + "/" + p.refazer : "-", s = this._modeloVisto;
+if (!s || s.k !== r || (s.st !== q && p && p.ops > 0 && o.editarEstado().estado === q)) s = this._modeloVisto = { st: q, k: r, n: (s ? s.n : 0) + 1 };
+return s.n;
 },
 _texturaFalta: function (o, p) {
 var q = this, r = a.BIM, s = this._desenhosObra; if (!p.fundo || !p.fundo.textura || !r || !r.fundoPreparar || this._texturaOk === s || this._texturaPed) return;
@@ -531,7 +564,7 @@ return false;
 },
 recursos: function (o, p) {
 var q = this, r = { imagens: {}, vistas: {}, viewports: {}, projeto: this.projeto(), editor: !!p };
-if (!p && this._semImagem(o)) this._refazerAgora(o);
+this._conferirTela(); if (!p && this._semImagem(o)) this._refazerAgora(o);
 o.folha.blocos.forEach(function (t) { if (t.tipo === "viewport") { var u = q.desenhoVp(t); if (u) r.viewports[q.chaveVp(t)] = u; } });
 try { r.logo = a.Empresa && a.Empresa.logo ? a.Empresa.logo() : null; } catch (t) {}
 r.empresa = this.empresaDados();
@@ -2063,6 +2096,10 @@ var q = o.linhasUd || [], r = o.linhasIfc || [], s = o.linhasK || [];
 return !!((q[p] && q[p].inst) || /^IFC(PIPE|FLOW|DUCT|CABLE|VALVE)/.test(String(r[p] || "")) || /\|(?:inst|fundo):/.test(String(s[p] || "")));
 },
 _ehInstCorte: function (o) { return !!(o && (o.inst || /\|(?:inst|fundo):/.test(String(o.k || "")))); },
+semSeparador: function (o, p) {
+var q = (a.Desenho2D && Desenho2D.ESTILOS_VISTA || {})[p && p.estiloVista], r = o && o.ambientes; if (!q || !q.etq || !r || !j(r.separadores).length) return o;
+var s = {}; Object.keys(r).forEach(function (t) { s[t] = r[t]; }); s.separadores = []; o.ambientes = s; return o;
+},
 semTuboDados: function (o, p) {
 var q = this, r = function (v) { return !!p && q.LOUCA_ARQ.test(String(v || "")); }, s = {}; Object.keys(o || {}).forEach(function (v) { s[v] = o[v]; });
 var t = j(o && o.linhas), u = [];
@@ -2091,6 +2128,24 @@ if (w) r = /style="stroke:[^";]*/.test(r) ? r.replace(/style="stroke:[^";]*/, 's
 return r;
 });
 },
+CINZAS_TELA: /^#(?:7d838a|8d918e|858b90|9aa0a6|7f8c80|2f3338|3d4248|4a4f55|5f656c|6b7178)$/i,
+PAREDE_TELA: { rotulo: "Como na tela", alv: "#ffffff", risco: null, conc: "#9a9a9a", alvMt: "#ffffff", concMt: "#d9d9d9" },
+comoNaTela: function () { try { return !!(a.BimAparencia && a.BimAparencia.ligada && a.BimAparencia.ligada()); } catch (o) { return false; } },
+_conferirTela: function () {
+var o = this.comoNaTela(), p = this._imagensExternas; if (this._desenhosTela === o) return o;
+if (this._desenhosTela !== undefined) { this._desenhos = {}; if (p) Object.keys(p).forEach(function (q) { if (/^arqsvg:/.test(q)) delete p[q]; }); }
+this._desenhosTela = o; return o;
+},
+paredeDaTela: function (o) { var p = d(); if (o && o.parede === "cinza" && p && p.PAREDES_FOLHA) { p.PAREDES_FOLHA["tela:branca"] = this.PAREDE_TELA; o.parede = "tela:branca"; } return o; },
+linhasDaTela: function (o) {
+var p = this.CINZAS_TELA, q = o && o.estilos, r = {}, s = {}; if (!q) return o;
+Object.keys(q).forEach(function (t) {
+var u = q[t]; r[t] = u; if (!u || u.meioTom || !p.test(String(u.cor || ""))) return;
+var v = {}; Object.keys(u).forEach(function (w) { v[w] = u[w]; }); v.cor = "#000000"; r[t] = v;
+});
+Object.keys(o).forEach(function (t) { s[t] = o[t]; }); s.estilos = r; return s;
+},
+projecaoDaTela: function (o) { return String(o == null ? "" : o).replace(/var\(--d2-t-piso,#6b7178\)/g, "var(--d2-tinta,#111111)").replace(/class="d2-acima d2-acima-cz"/g, 'class="d2-acima"'); },
 _semFita: function (o, p, q) {
 var r = a.BimModeloVista, s = true, t = this, u = o && o.estilos, v = {}, w = false; if (!u) return o;
 try { s = !r || !r.disciplinaDaFolha || !!r.disciplinaDaFolha(p); } catch (y) { s = true; }

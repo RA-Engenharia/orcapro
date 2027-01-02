@@ -1,21 +1,21 @@
-/*RA:38b89edc9ef025bb38b3434c4cbab1a6:981cdd12fee155986ced5035bc172af7*/
+/*RA:aa3544c7d51b0a87dd2b0ec6aca5319c:a456c8deb231bb1966041a1318cd398f*/
 (function (a) {
 "use strict";
-function b(Ha, Ia) {
-if (a[Ha]) return a[Ha];
-if (typeof require === "function") { try { return require(Ia); } catch (Ja) { } }
+function b(Ia, Ja) {
+if (a[Ia]) return a[Ia];
+if (typeof require === "function") { try { return require(Ja); } catch (Ka) { } }
 return null;
 }
 function c() { return b("AcoPranchas", "./acopranchas.js"); }
 function d() { return b("ArqGeo", "./arqgeo.js"); }
 function e() { return b("ArqEstilo", "./arqestilo.js"); }
 function f() { return b("BimPlanta", "./bimplanta.js"); }
-function g(Ha) { return Array.isArray(Ha) ? Ha : []; }
-function h(Ha) { return Ha == null ? "" : String(Ha); }
-function i(Ha, Ia) { var Ja = Number(Ha); return Ha != null && Ha !== "" && isFinite(Ja) ? Ja : Ia; }
-function j(Ha) { return (typeof Ha === "number" && isFinite(Ha)) ? String(Math.round(Ha * 1000) / 1000) : "NaN"; }
-function k(Ha) { return h(Ha).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function l(Ha, Ia) { return Math.sqrt(Ha * Ha + Ia * Ia); }
+function g(Ia) { return Array.isArray(Ia) ? Ia : []; }
+function h(Ia) { return Ia == null ? "" : String(Ia); }
+function i(Ia, Ja) { var Ka = Number(Ia); return Ia != null && Ia !== "" && isFinite(Ka) ? Ka : Ja; }
+function j(Ia) { return (typeof Ia === "number" && isFinite(Ia)) ? String(Math.round(Ia * 1000) / 1000) : "NaN"; }
+function k(Ia) { return h(Ia).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function l(Ia, Ja) { return Math.sqrt(Ia * Ia + Ja * Ja); }
 var m = e();
 if (!m) throw new Error("js/arqestilo.js não carregou (vem antes de js/arqdesenho.js)");
 function n() { return m.CONVENCAO; }
@@ -30,936 +30,946 @@ cinzaLouca: m.CORES.preto, cinzaMovel: m.CORES.preto, pocheEscuro: q(p.parede_co
 tracoEixo: p.chamada.traco, tracoOculta: m.TRACEJADO
 };
 function s() {
-var Ha = r.pena, Ia = !!m.grafico;
-Ha.corte = p.parede_cortada.mm; Ha.vista = p.vista.mm; Ha.fina = o.marcenaria_em_vista; Ha.cota = o.linha_de_cota; Ha.hachura = o.hachura; Ha.titulo = o.sublinhado_titulo; Ha.moldura = o.moldura_da_folha;
-Ha.movel = o.mobiliario_em_planta; Ha.leader = o.leader_de_nota; Ha.luminaria = o.simbolo_luminotecnico;
-r.cinzaLouca = Ia ? "#5f656c" : m.CORES.preto; r.cinzaMovel = Ia ? "#7d838a" : m.CORES.preto; r.pocheEscuro = q(p.parede_cortada.poche); r.tracoEixo = p.chamada.traco;
+var Ia = r.pena, Ja = !!m.grafico;
+Ia.corte = p.parede_cortada.mm; Ia.vista = p.vista.mm; Ia.fina = o.marcenaria_em_vista; Ia.cota = o.linha_de_cota; Ia.hachura = o.hachura; Ia.titulo = o.sublinhado_titulo; Ia.moldura = o.moldura_da_folha;
+Ia.movel = o.mobiliario_em_planta; Ia.leader = o.leader_de_nota; Ia.luminaria = o.simbolo_luminotecnico;
+r.cinzaLouca = Ja ? "#5f656c" : m.CORES.preto; r.cinzaMovel = Ja ? "#7d838a" : m.CORES.preto; r.pocheEscuro = q(p.parede_cortada.poche); r.tracoEixo = p.chamada.traco;
 }
-function t(Ha) { var Ia = m.ligarGrafico(Ha); s(); return Ia; }
-function u(Ha) {
-var Ia = c(), Ja = Ia.estilo(Ha), Ka = n(), La = m.CORES.preto, Ma = Ka.existente.cor, Na = !!m.grafico;
-function Oa(Pa, Qa, Ra, Sa) { Ja.camadas[Pa] = { mm: Qa, dash: Sa || null, cor: Ra || La }; }
-Oa("ARQ-PAREDE", r.pena.corte, La); Oa("ARQ-PAREDE-EXISTENTE", r.pena.corte, Ma);
-Oa("ARQ-PAREDE-NOVO", r.pena.corte, La); Oa("ARQ-PAREDE-DEMOLIDO", r.pena.corte, La, Ka.demolido.tracejado);
-Oa("ARQ-BATENTE", o.bancada_e_batente, La); Oa("ARQ-BATENTE-EXISTENTE", o.bancada_e_batente, Ma); Oa("ARQ-BATENTE-NOVO", o.bancada_e_batente, Ka.novo.cor); Oa("ARQ-BATENTE-DEMOLIDO", o.bancada_e_batente, La, m.TRACEJADO);
-Oa("ARQ-VAO", r.pena.vista, La); Oa("ARQ-VAO-EXISTENTE", r.pena.vista, Ma); Oa("ARQ-VAO-NOVO", r.pena.vista, Ka.novo.cor); Oa("ARQ-VAO-DEMOLIDO", r.pena.vista, La, m.TRACEJADO);
-Oa("ARQ-ARCO", r.pena.cota, La); Oa("ARQ-ARCO-NOVO", r.pena.cota, Ka.novo.cor); Oa("ARQ-ARCO-DEMOLIDO", r.pena.cota, La, m.TRACEJADO);
-Oa("ARQ-MOVEL", r.pena.movel, r.cinzaMovel); Oa("ARQ-LOUCA", r.pena.movel, r.cinzaLouca);
-Oa("ARQ-HACHURA", r.pena.hachura, "#9a9a9a"); Oa("ARQ-HACHURA-NOVO", r.pena.hachura, Ka.novo.cor); Oa("ARQ-HACHURA-EXISTENTE", r.pena.hachura, "#666");
-Oa("ARQ-DIVISA", r.pena.divisa, La, r.tracoEixo); Oa("ARQ-EIXO", r.pena.cota, La, r.tracoEixo); Oa("ARQ-OCULTA", p.vista.mm, La, r.tracoOculta);
-Oa("ARQ-TELHADO", r.pena.telhado, La); Oa("ARQ-CUMEEIRA", r.pena.cumeeira, La); Oa("ARQ-ESPIGAO", 0.35, La); Oa("ARQ-BEIRAL", p.vista.mm, La, r.tracoOculta);
-Oa("ARQ-CORTE", p.chamada.mm, q(p.chamada.cor), p.chamada.traco); Oa("ARQ-NIVEL", r.pena.fina, La); Oa("ARQ-CONTEXTO", r.pena.cota, "#8a8a8a"); Oa("ARQ-FINA", r.pena.fina, La);
-Oa("ARQ-PISO", p.revestimento.mm, q(p.revestimento.cor)); Oa("ARQ-PISO-RECORTE", p.revestimento.mm, Na ? "#3a3f45" : "#c00000"); Oa("ARQ-LIDER", r.pena.leader, La); Oa("ARQ-SIMBOLO", r.pena.fina, La);
-Oa("ARQ-FORRO", p.forro.mm, q(p.forro.cor)); Oa("ARQ-FORRO-HACHURA", r.pena.hachura, q(p.forro.hachura)); Oa("ARQ-HACHURA-PAREDE", r.pena.hachura, q(p.parede_cortada.hachura)); Oa("ARQ-FORRO-DET", r.pena.fina, "#444"); Oa("ARQ-LUMINARIA", r.pena.luminaria, m.CORES.luminotecnico); Oa("ARQ-SANCA", r.pena.cota, La, r.tracoOculta);
-Oa("ARQ-HACHURA-PERM", r.pena.hachura, "#3c7a2a"); Oa("ARQ-TERRENO", 0.35, "#5a4a3a"); Oa("ARQ-MURO", 0.35, La); Oa("ARQ-PERMEAVEL", r.pena.fina, "#3c7a2a");
-Oa("ARQ-HUM", 0.18, "#555"); Oa("ARQ-HUM-PISO", 0.09, "#c9c2b2"); Oa("ARQ-HUM-MADEIRA", 0.09, "#9c7446"); Oa("ARQ-HUM-AGUA", 0.09, "#3f9fd1"); Oa("ARQ-TABELA", r.pena.tabela, La); Oa("ARQ-MOLDURA", r.pena.moldura, La);
-Oa("ARQ-QUADRO", o.moldura_interna, La); Oa("ARQ-QUADRO-DIV", o.linha_de_cota, La);
-if (Na) {
-Oa("ARQ-VISTA", 0.13, "#2b2b2b"); Oa("ARQ-PROJECAO", 0.13, "#6b7178", m.TRACEJADO); Oa("ARQ-APOIO", 0.25, "#4a4f55"); Oa("ARQ-TITULO", o.sublinhado_titulo, La); Oa("ARQ-COTA-MARCA", o.marca_de_cota, La);
-Oa("ARQ-TERRENO", 0.5, La); Oa("ARQ-SIMBOLO", 0.18, La); Oa("ARQ-BEIRAL", 0.13, "#4a4f55", r.tracoOculta); Oa("ARQ-ARCO", 0.13, "#4a4f55");
-Oa("ARQ-PAREDE-VAO", 0.25, La); Oa("ARQ-REFLEXO", 0.09, "#9aa0a6"); Oa("ARQ-ABERTURA", 0.13, "#6b7178", m.TRACEJADO);
+function t(Ia) { var Ja = m.ligarGrafico(Ia); s(); return Ja; }
+function u(Ia) {
+var Ja = c(), Ka = Ja.estilo(Ia), La = n(), Ma = m.CORES.preto, Na = La.existente.cor, Oa = !!m.grafico;
+function Pa(Qa, Ra, Sa, Ta) { Ka.camadas[Qa] = { mm: Ra, dash: Ta || null, cor: Sa || Ma }; }
+Pa("ARQ-PAREDE", r.pena.corte, Ma); Pa("ARQ-PAREDE-EXISTENTE", r.pena.corte, Na);
+Pa("ARQ-PAREDE-NOVO", r.pena.corte, Ma); Pa("ARQ-PAREDE-DEMOLIDO", r.pena.corte, Ma, La.demolido.tracejado);
+Pa("ARQ-BATENTE", o.bancada_e_batente, Ma); Pa("ARQ-BATENTE-EXISTENTE", o.bancada_e_batente, Na); Pa("ARQ-BATENTE-NOVO", o.bancada_e_batente, La.novo.cor); Pa("ARQ-BATENTE-DEMOLIDO", o.bancada_e_batente, Ma, m.TRACEJADO);
+Pa("ARQ-VAO", r.pena.vista, Ma); Pa("ARQ-VAO-EXISTENTE", r.pena.vista, Na); Pa("ARQ-VAO-NOVO", r.pena.vista, La.novo.cor); Pa("ARQ-VAO-DEMOLIDO", r.pena.vista, Ma, m.TRACEJADO);
+Pa("ARQ-ARCO", r.pena.cota, Ma); Pa("ARQ-ARCO-NOVO", r.pena.cota, La.novo.cor); Pa("ARQ-ARCO-DEMOLIDO", r.pena.cota, Ma, m.TRACEJADO);
+Pa("ARQ-MOVEL", r.pena.movel, r.cinzaMovel); Pa("ARQ-LOUCA", r.pena.movel, r.cinzaLouca);
+Pa("ARQ-HACHURA", r.pena.hachura, "#9a9a9a"); Pa("ARQ-HACHURA-NOVO", r.pena.hachura, La.novo.cor); Pa("ARQ-HACHURA-EXISTENTE", r.pena.hachura, "#666");
+Pa("ARQ-DIVISA", r.pena.divisa, Ma, r.tracoEixo); Pa("ARQ-EIXO", r.pena.cota, Ma, r.tracoEixo); Pa("ARQ-OCULTA", p.vista.mm, Ma, r.tracoOculta);
+Pa("ARQ-TELHADO", r.pena.telhado, Ma); Pa("ARQ-CUMEEIRA", r.pena.cumeeira, Ma); Pa("ARQ-ESPIGAO", 0.35, Ma); Pa("ARQ-BEIRAL", p.vista.mm, Ma, r.tracoOculta);
+Pa("ARQ-CORTE", p.chamada.mm, q(p.chamada.cor), p.chamada.traco); Pa("ARQ-NIVEL", r.pena.fina, Ma); Pa("ARQ-CONTEXTO", r.pena.cota, "#8a8a8a"); Pa("ARQ-FINA", r.pena.fina, Ma);
+Pa("ARQ-PISO", p.revestimento.mm, q(p.revestimento.cor)); Pa("ARQ-PISO-RECORTE", p.revestimento.mm, Oa ? "#3a3f45" : "#c00000"); Pa("ARQ-LIDER", r.pena.leader, Ma); Pa("ARQ-SIMBOLO", r.pena.fina, Ma);
+Pa("ARQ-FORRO", p.forro.mm, q(p.forro.cor)); Pa("ARQ-FORRO-HACHURA", r.pena.hachura, q(p.forro.hachura)); Pa("ARQ-HACHURA-PAREDE", r.pena.hachura, q(p.parede_cortada.hachura)); Pa("ARQ-FORRO-DET", r.pena.fina, "#444"); Pa("ARQ-LUMINARIA", r.pena.luminaria, m.CORES.luminotecnico); Pa("ARQ-SANCA", r.pena.cota, Ma, r.tracoOculta);
+Pa("ARQ-HACHURA-PERM", r.pena.hachura, "#3c7a2a"); Pa("ARQ-TERRENO", 0.35, "#5a4a3a"); Pa("ARQ-MURO", 0.35, Ma); Pa("ARQ-PERMEAVEL", r.pena.fina, "#3c7a2a");
+Pa("ARQ-HUM", 0.18, "#555"); Pa("ARQ-HUM-PISO", 0.09, "#c9c2b2"); Pa("ARQ-HUM-MADEIRA", 0.09, "#9c7446"); Pa("ARQ-HUM-AGUA", 0.09, "#3f9fd1"); Pa("ARQ-TABELA", r.pena.tabela, Ma); Pa("ARQ-MOLDURA", r.pena.moldura, Ma);
+Pa("ARQ-QUADRO", o.moldura_interna, Ma); Pa("ARQ-QUADRO-DIV", o.linha_de_cota, Ma);
+if (Oa) {
+Pa("ARQ-VISTA", 0.13, "#2b2b2b"); Pa("ARQ-PROJECAO", 0.13, "#6b7178", m.TRACEJADO); Pa("ARQ-APOIO", 0.25, "#4a4f55"); Pa("ARQ-TITULO", o.sublinhado_titulo, Ma); Pa("ARQ-COTA-MARCA", o.marca_de_cota, Ma);
+Pa("ARQ-TERRENO", 0.5, Ma); Pa("ARQ-SIMBOLO", 0.18, Ma); Pa("ARQ-BEIRAL", 0.13, "#4a4f55", r.tracoOculta); Pa("ARQ-ARCO", 0.13, "#4a4f55");
+Pa("ARQ-PAREDE-VAO", 0.25, Ma); Pa("ARQ-REFLEXO", 0.09, "#9aa0a6"); Pa("ARQ-ABERTURA", 0.13, "#6b7178", m.TRACEJADO);
 }
-Ja.camadas["MET-MOLDURA"] = Ja.camadas["ARQ-MOLDURA"]; Ja.camadas["MET-TABELA"] = Ja.camadas["ARQ-TABELA"];
-Ja.camadas["MET-COTA"] = { mm: r.pena.cota, dash: null, cor: La }; Ja.camadas["MET-TITULO"] = { mm: r.pena.titulo, dash: null, cor: La }; Ja.camadas["MET-FINA"] = { mm: r.pena.fina, dash: null, cor: La };
-return Ja;
+Ka.camadas["MET-MOLDURA"] = Ka.camadas["ARQ-MOLDURA"]; Ka.camadas["MET-TABELA"] = Ka.camadas["ARQ-TABELA"];
+Ka.camadas["MET-COTA"] = { mm: r.pena.cota, dash: null, cor: Ma }; Ka.camadas["MET-TITULO"] = { mm: r.pena.titulo, dash: null, cor: Ma }; Ka.camadas["MET-FINA"] = { mm: r.pena.fina, dash: null, cor: Ma };
+return Ka;
 }
 var v = /^(ARQ-HACHURA|ARQ-FORRO-HACHURA|ARQ-PISO|ARQ-TABELA|MET-TABELA|ARQ-MOLDURA|MET-MOLDURA|ARQ-LIDER|ARQ-HUM|MET-TITULO|ARQ-QUADRO)/;
-function w(Ha, Ia) {
-var Ja = c(), Ka = Ia === false ? null : [], La = new Ja.Desenho(Ha, Ka);
-La.sgc = []; La._cam = null; La.K = r; La.fundoCam = {};
-m.aplicar(La);
-var Ma = La.linha, Na = La.traco, Oa = La.estilo;
-La.traco = function (Pa, Qa) {
-var Ra = this.sg.length; Na.call(this, Pa, Qa);
-for (var Sa = Ra; Sa < this.sg.length; Sa++) this.sgc[Sa] = this._cam || "ARQ-SIMBOLO";
+function w(Ia, Ja) {
+var Ka = c(), La = Ja === false ? null : [], Ma = new Ka.Desenho(Ia, La);
+Ma.sgc = []; Ma._cam = null; Ma.K = r; Ma.fundoCam = {};
+m.aplicar(Ma);
+var Na = Ma.linha, Oa = Ma.traco, Pa = Ma.estilo;
+Ma.traco = function (Qa, Ra) {
+var Sa = this.sg.length; Oa.call(this, Qa, Ra);
+for (var Ta = Sa; Ta < this.sg.length; Ta++) this.sgc[Ta] = this._cam || "ARQ-SIMBOLO";
 };
-La.linha = function (Pa, Qa, Ra, Sa, Ta, Ua) {
-var Va = this.sg.length; this._cam = Ta; Ma.call(this, Pa, Qa, Ra, Sa, Ta, Ua); this._cam = null;
-for (var Wa = Va; Wa < this.sg.length; Wa++) this.sgc[Wa] = Ta || "ARQ-SIMBOLO";
+Ma.linha = function (Qa, Ra, Sa, Ta, Ua, Va) {
+var Wa = this.sg.length; this._cam = Ua; Na.call(this, Qa, Ra, Sa, Ta, Ua, Va); this._cam = null;
+for (var Xa = Wa; Xa < this.sg.length; Xa++) this.sgc[Xa] = Ua || "ARQ-SIMBOLO";
 };
-[["poli", 1], ["ret", 4], ["circ", 3], ["cheio", -1]].forEach(function (Pa) {
-var Qa = La[Pa[0]];
-La[Pa[0]] = function () {
-var Ra = Pa[1] >= 0 ? arguments[Pa[1]] : "ARQ-SIMBOLO"; this._cam = Ra;
-var Sa = Qa.apply(this, arguments); this._cam = null; return Sa;
+[["poli", 1], ["ret", 4], ["circ", 3], ["cheio", -1]].forEach(function (Qa) {
+var Ra = Ma[Qa[0]];
+Ma[Qa[0]] = function () {
+var Sa = Qa[1] >= 0 ? arguments[Qa[1]] : "ARQ-SIMBOLO"; this._cam = Sa;
+var Ta = Ra.apply(this, arguments); this._cam = null; return Ta;
 };
 });
-La.estilo = function (Pa, Qa) { var Ra = Oa.call(this, Pa, Qa); return / data-cam="/.test(Ra) ? Ra : Ra + ' data-cam="' + k(Pa || "") + '"'; };
-["livre", "livreQ"].forEach(function (Pa) {
-var Qa = La[Pa];
-La[Pa] = function () {
-if (this._ocup && Pa === "livre" && !z(this, arguments[0], arguments[1])) return false;
+Ma.estilo = function (Qa, Ra) { var Sa = Pa.call(this, Qa, Ra); return / data-cam="/.test(Sa) ? Sa : Sa + ' data-cam="' + k(Qa || "") + '"'; };
+["livre", "livreQ"].forEach(function (Qa) {
+var Ra = Ma[Qa];
+Ma[Qa] = function () {
+if (this._ocup && Qa === "livre" && !z(this, arguments[0], arguments[1])) return false;
 if (this._obstN !== this.sg.length) {
-var Ra = [], Sa; for (Sa = 0; Sa < this.sg.length; Sa++) if (!v.test(this.sgc[Sa] || "")) Ra.push(this.sg[Sa]);
-this._obst = Ra; this._obstN = this.sg.length;
+var Sa = [], Ta; for (Ta = 0; Ta < this.sg.length; Ta++) if (!v.test(this.sgc[Ta] || "")) Sa.push(this.sg[Ta]);
+this._obst = Sa; this._obstN = this.sg.length;
 }
-var Ta = this.sg; this.sg = this._obst;
-try { return Qa.apply(this, arguments); } finally { this.sg = Ta; }
+var Ua = this.sg; this.sg = this._obst;
+try { return Ra.apply(this, arguments); } finally { this.sg = Ua; }
 };
-});
-return La;
-}
-var x = 0.6;
-function y(Ha, Ia, Ja, Ka, La) {
-var Ma = Ha._ocup || (Ha._ocup = {}), Na = Math.sqrt((Ka - Ia) * (Ka - Ia) + (La - Ja) * (La - Ja)), Oa = Math.max(1, Math.ceil(Na / (x * 0.5))), Pa;
-for (Pa = 0; Pa <= Oa; Pa++) Ma[Math.floor((Ja + (La - Ja) * Pa / Oa) / x) * 8192 + Math.floor((Ia + (Ka - Ia) * Pa / Oa) / x)] = 1;
-}
-function z(Ha, Ia, Ja) {
-var Ka = Ha._ocup, La = Math.min(0.3, Ja == null ? 0.3 : Ja), Ma = Math.floor((Ia[0] - La) / x), Na = Math.floor((Ia[2] + La) / x), Oa = Math.floor((Ia[3] + La) / x), Pa, Qa;
-for (Qa = Math.floor((Ia[1] - La) / x); Qa <= Oa; Qa++) for (Pa = Ma; Pa <= Na; Pa++) if (Ka[Qa * 8192 + Pa]) return false;
-return true;
-}
-function A(Ha, Ia) { var Ja = Ha.s; Ha.s = []; try { return Ia(); } finally { Ha.s = Ja; } }
-function B(Ha, Ia, Ja) {
-var Ka = Ha.E.camadas[Ia] || Ha.E.camadas["ARQ-SIMBOLO"] || {};
-return ' stroke="' + (Ka.cor || "#000") + '" stroke-width="' + j((Ka.mm || 0.18) * (Ja || 1)) + '"' + (Ka.dash ? ' stroke-dasharray="' + Ka.dash + '"' : "") + ' stroke-linejoin="miter" data-cam="' + k(Ia) + '"';
-}
-function C(Ha) { return Ha.map(function (Ia) { return j(Ia[0]) + "," + j(Ia[1]); }).join(" "); }
-function D(Ha, Ia, Ja, Ka) { Ha.add('<polygon points="' + C(Ia) + '" fill="' + Ja + '" stroke="none"' + (Ka ? ' data-cam="' + k(Ka) + '"' : "") + "/>"); }
-function E(Ha, Ia, Ja, Ka) {
-var La = Ha[0], Ma = Ha[1];
-return {
-k: Ka, ox: Ia, oy: Ja, caixa: Ha,
-P: function (Na, Oa) { return [Ia + (Na - La) * Ka, Ja + (Oa - Ma) * Ka]; },
-Pp: function (Na) { return [Ia + (Na[0] - La) * Ka, Ja + (Na[1] - Ma) * Ka]; },
-L: function (Na) { return Na * Ka; },
-larg: (Ha[2] - Ha[0]) * Ka, alt: (Ha[3] - Ha[1]) * Ka
-};
-}
-function F(Ha, Ia) { return Ia.map(function (Ja) { return Ha.Pp(Ja); }); }
-function G(Ha, Ia, Ja, Ka, La, Ma) { return m.titulo(Ha, Ia, Ja, Ma == null ? "01" : Ma, Ka, La); }
-function H(Ha, Ia) {
-if (Ha == null || !isFinite(Ha)) return "-";
-return (Math.round(Ha * Math.pow(10, Ia)) / Math.pow(10, Ia)).toFixed(Ia).replace(".", ",");
-}
-function I(Ha) { return m.numeroCota(Ha); }
-function J(Ha) { return (Ha > 0.0005 ? "+" : (Ha < -0.0005 ? "-" : "±")) + H(Math.abs(Ha), 2); }
-function K(Ha, Ia) { return m.largTexto(Ha, Ia); }
-function L(Ha, Ia, Ja, Ka, La) {
-La = La || {};
-var Ma = La.alturas || [], Na = La.h || 2.4, Oa = 1.3, Pa = [];
-var Qa = g(La.jogos).length ? La.jogos : [Ja];
-var Ra = Ha.livre;
-if (La.poli) Ha.livre = function (_a, $a) {
-var ab = d(), bb = (_a[0] + _a[2]) / 2;
-return [[_a[0], _a[1]], [_a[2], _a[1]], [_a[2], _a[3]], [_a[0], _a[3]], [bb, _a[1]], [bb, _a[3]]].every(function (cb) { return ab.pontoEmPol(cb, La.poli); }) && Ra.call(Ha, _a, $a);
-};
-for (var Sa = 0; Sa < Qa.length; Sa++) {
-var Ta = Qa[Sa].filter(function (_a) { return !!(_a && (_a.t || typeof _a === "string")); }).map(function (_a) { return typeof _a === "string" ? { t: _a } : _a; });
-if (!Ta.length) continue;
-(La.fatores || [1, 0.9, 0.8]).forEach(function (_a) {
-var $a = Na * _a, ab = 0; Ta.forEach(function (db) { ab = Math.max(ab, K(db.t, db.h ? db.h * _a : $a) * (m.grafico && db.h ? 1.08 : 1)); });
-var bb = Ta.length * $a * Oa + 0.6;
-var cb = Ha.procura([Ia[0], Ia[1]], ab + 1.2, bb, Ka, { folga: 0.5, passo: 0.8 });
-if (cb && !Pa.length) Pa = [cb, Ta, $a, bb];
-});
-if (Pa.length) break;
-}
-Ha.livre = Ra;
-if (!Pa.length) return null;
-var Ua = Pa[0], Va = Pa[1], Wa = Pa[2], Xa = Pa[3], Ya = Ua[1] - Xa / 2 + 0.3;
-if (La.fundo || (m.visual && m.visual.ambiente.tarja && g(La.jogos).length)) {
-var Za = 0; Va.forEach(function (_a) { Za = Math.max(Za, K(_a.t, _a.h ? _a.h * (Wa / Na) : Wa)); });
-Ha.add('<rect x="' + j(Ua[0] - Za / 2 - 0.8) + '" y="' + j(Ua[1] - Xa / 2) + '" width="' + j(Za + 1.6) + '" height="' + j(Xa) + '" fill="#fff" stroke="none" data-cam="ARQ-HUM"/>');
-if (m.grafico) (Ha.mascaras = Ha.mascaras || []).push([Ua[0] - Za / 2 - 0.8, Ua[1] - Xa / 2, Ua[0] + Za / 2 + 0.8, Ua[1] + Xa / 2]);
-}
-Va.forEach(function (_a) {
-var $a = _a.h ? _a.h * (Wa / Na) : Wa;
-Ha.texto(Ua[0], Ya + $a * 0.76 + 0.1, _a.t, $a, { al: "C", cor: _a.cor, peso: _a.peso, negrito: !!(m.grafico && _a.h) });
-Ya += Wa * Oa;
-});
-return Ua;
-}
-function M(Ha) { return Ha === "existente" ? 0 : (Ha === "demolido" ? 1 : 2); }
-function N(Ha, Ia) {
-var Ja = n();
-if (Ha === "demolir") {
-if (Ia === "novo") return { cam: "ARQ-PAREDE-NOVO", fill: Ja.novo.fill, hach: null, fator: 2 };
-if (Ia === "demolido") return { cam: "ARQ-PAREDE-DEMOLIDO", fill: Ja.demolido.fill, hach: null, fator: 2 };
-return { cam: "ARQ-PAREDE-EXISTENTE", fill: Ja.existente.fill, hach: null, fator: 2 };
-}
-if (Ha === "fantasma") return m.grafico ? { cam: "ARQ-APOIO", fill: "#e9e9e9", hach: null, fator: 2 } : { cam: "ARQ-CONTEXTO", fill: "#ececec", hach: null, fator: 1 };
-if (Ha === "humanizada") return { cam: "ARQ-HUM", fill: "#3a3a3a", hach: null, fator: 1 };
-return { cam: "ARQ-PAREDE", fill: r.pocheEscuro, hach: m.grafico ? null : "ARQ-HACHURA-PAREDE", fator: 2 };
-}
-function O(Ha) {
-var Ia = d(), Ja = g(Ha), Ka = 0.05;
-function La(Oa) { var Pa = Math.cos(i(Oa.rotY, 0)), Qa = -Math.sin(i(Oa.rotY, 0)); return { c: [i(Oa.cx, 0), i(Oa.cz, 0)], u: [Pa, Qa], h: i(Oa.comprimento, 0) / 2, t: i(Oa.espessura, 0) }; }
-var Ma = Ja.map(La), Na = Ja.map(function () { return [0, 0]; });
-Ja.forEach(function (Oa, Pa) {
-var Qa = Ma[Pa];
-if (!(Qa.h > 0)) return;
-[-1, 1].forEach(function (Ra, Sa) {
-var Ta = [Qa.c[0] + Ra * Qa.u[0] * Qa.h, Qa.c[1] + Ra * Qa.u[1] * Qa.h], Ua = 0;
-Ma.forEach(function (Va, Wa) {
-if (Wa === Pa || !(Va.h > 0)) return;
-var Xa = Qa.u[0] * Va.u[1] - Qa.u[1] * Va.u[0], Ya = Math.abs(Xa);
-if (Ya < 0.17) return;
-var Za = Va.c[0] - Ta[0], _a = Va.c[1] - Ta[1];
-var $a = (Za * Va.u[1] - _a * Va.u[0]) / Xa * Ra;
-var ab = (Za * Qa.u[1] - _a * Qa.u[0]) / Xa;
-var bb = [Ta[0] + Ra * Qa.u[0] * $a, Ta[1] + Ra * Qa.u[1] * $a], cb = (bb[0] - Va.c[0]) * Va.u[0] + (bb[1] - Va.c[1]) * Va.u[1];
-void ab;
-if (Math.abs($a) > Va.t / 2 / Ya + Ka) return;
-if (Math.abs(cb) > Va.h + Qa.t / 2 / Ya + Ka) return;
-var db = Math.abs(cb) >= Va.h - Qa.t / 2 / Ya - Ka;
-var eb = $a + (db ? Va.t / 2 / Ya : 0);
-if (eb > Ua) Ua = eb;
-});
-Na[Pa][Sa] = Ua;
-});
-});
-return Ja.map(function (Oa, Pa) {
-var Qa = Na[Pa][0], Ra = Na[Pa][1];
-if (!(Qa > 1e-4 || Ra > 1e-4)) return Oa;
-var Sa = Ma[Pa], Ta = {}; Object.keys(Oa).forEach(function (Wa) { Ta[Wa] = Oa[Wa]; });
-var Ua = 2 * Sa.h + Qa + Ra, Va = (Ra - Qa) / 2;
-Ta.pts = Ia.retCaixa(Sa.c[0] + Sa.u[0] * Va, Sa.c[1] + Sa.u[1] * Va, Ua, Sa.t, i(Oa.rotY, 0));
-Ta.emendada = true;
-return Ta;
-});
-}
-function P(Ha, Ia, Ja) {
-var Ka = d(), La = {}, Ma = [];
-g(Ia).forEach(function (Pa) { if (Pa && Pa.parede != null && i(Pa.largura, 0) > 0) (La[Pa.parede] = La[Pa.parede] || []).push(Pa); });
-var Na = [], Oa = {};
-g(Ha).forEach(function (Pa) { if (Pa && Pa.id != null) Oa[Pa.id] = Pa; });
-g(Ia).forEach(function (Pa) {
-var Qa = Pa && Oa[Pa.parede], Ra = Qa && Qa.pts; if (!Ra || Ra.length !== 4 || !(i(Pa.largura, 0) > 0)) return;
-var Sa = [Ra[1][0] - Ra[0][0], Ra[1][1] - Ra[0][1]], Ta = [Ra[2][0] - Ra[1][0], Ra[2][1] - Ra[1][1]], Ua = Math.sqrt(Sa[0] * Sa[0] + Sa[1] * Sa[1]), Va = Math.sqrt(Ta[0] * Ta[0] + Ta[1] * Ta[1]);
-if (!(Ua > 0.05) || !(Va > 0.01)) return;
-var Wa = Sa[0] / Ua, Xa = Sa[1] / Ua, Ya = Ta[0] / Va, Za = Ta[1] / Va, _a = i(Pa.largura, 0) / 2, $a = Va / 2, ab = i(Pa.x, 0), bb = i(Pa.z, 0);
-Na.push({ id: Pa.parede, c: [[ab - Wa * _a - Ya * $a, bb - Xa * _a - Za * $a], [ab + Wa * _a - Ya * $a, bb + Xa * _a - Za * $a], [ab + Wa * _a + Ya * $a, bb + Xa * _a + Za * $a], [ab - Wa * _a + Ya * $a, bb - Xa * _a + Za * $a]] });
-});
-g(Ha).forEach(function (Pa) {
-var Qa = La[Pa.id], Ra = Pa.pts;
-if (!Ra || Ra.length !== 4 || (!Qa && !Na.length)) { Ma.push(Pa); return; }
-Qa = Qa || [];
-var Sa = [Ra[1][0] - Ra[0][0], Ra[1][1] - Ra[0][1]], Ta = [Ra[2][0] - Ra[1][0], Ra[2][1] - Ra[1][1]], Ua = Math.sqrt(Sa[0] * Sa[0] + Sa[1] * Sa[1]), Va = Math.sqrt(Ta[0] * Ta[0] + Ta[1] * Ta[1]);
-if (!(Ua > 0.05) || !(Va > 0.01)) { Ma.push(Pa); return; }
-var Wa = [Sa[0] / Ua, Sa[1] / Ua], Xa = [Ta[0] / Va, Ta[1] / Va], Ya = [(Ra[0][0] + Ra[2][0]) / 2, (Ra[0][1] + Ra[2][1]) / 2], Za = [];
-Qa.forEach(function (bb) {
-var cb = i(bb.x, 0) - Ya[0], db = i(bb.z, 0) - Ya[1], eb = cb * Wa[0] + db * Wa[1], fb = cb * Xa[0] + db * Xa[1];
-if (Math.abs(fb) > Va / 2 + 0.05) return;
-var gb = i(bb.largura, 0) / 2, hb = Math.max(-Ua / 2, eb - gb), ib = Math.min(Ua / 2, eb + gb);
-if (ib - hb > 0.001) { Za.push([hb, ib]); if (Ja && Ja.indexOf(bb) < 0) Ja.push(bb); }
-});
-Na.forEach(function (bb) {
-if (bb.id === Pa.id) return;
-var cb = 1e9, db = -1e9, eb = 1e9, fb = -1e9;
-bb.c.forEach(function (ib) { var jb = ib[0] - Ya[0], kb = ib[1] - Ya[1], lb = jb * Wa[0] + kb * Wa[1], mb = jb * Xa[0] + kb * Xa[1]; cb = Math.min(cb, lb); db = Math.max(db, lb); eb = Math.min(eb, mb); fb = Math.max(fb, mb); });
-if (fb < -Va / 2 + 0.001 || eb > Va / 2 - 0.001) return;
-if (db < -Ua / 2 + 0.001 || cb > Ua / 2 - 0.001) return;
-var gb = Math.max(-Ua / 2, cb - 0.004), hb = Math.min(Ua / 2, db + 0.004);
-if (gb <= -Ua / 2 + 0.002 || hb >= Ua / 2 - 0.002) { if (hb - gb > 0.001 && hb - gb < Ua - 0.05) Za.push([gb, hb]); }
-});
-if (!Za.length) { Ma.push(Pa); return; }
-Za.sort(function (bb, cb) { return bb[0] - cb[0]; });
-var _a = Math.atan2(-Wa[1], Wa[0]), $a = -Ua / 2;
-function ab(bb, cb) {
-if (cb - bb <= 0.001) return;
-var db = (bb + cb) / 2, eb = {}; Object.keys(Pa).forEach(function (fb) { eb[fb] = Pa[fb]; });
-eb.pts = Ka.retCaixa(Ya[0] + Wa[0] * db, Ya[1] + Wa[1] * db, cb - bb, Va, _a); eb.cortadaNosVaos = true;
-Ma.push(eb);
-}
-Za.forEach(function (bb) { if (bb[0] > $a) ab($a, bb[0]); if (bb[1] > $a) $a = bb[1]; });
-ab($a, Ua / 2);
 });
 return Ma;
 }
+var x = 0.6;
+function y(Ia, Ja, Ka, La, Ma) {
+var Na = Ia._ocup || (Ia._ocup = {}), Oa = Math.sqrt((La - Ja) * (La - Ja) + (Ma - Ka) * (Ma - Ka)), Pa = Math.max(1, Math.ceil(Oa / (x * 0.5))), Qa;
+for (Qa = 0; Qa <= Pa; Qa++) Na[Math.floor((Ka + (Ma - Ka) * Qa / Pa) / x) * 8192 + Math.floor((Ja + (La - Ja) * Qa / Pa) / x)] = 1;
+}
+function z(Ia, Ja, Ka) {
+var La = Ia._ocup, Ma = Math.min(0.3, Ka == null ? 0.3 : Ka), Na = Math.floor((Ja[0] - Ma) / x), Oa = Math.floor((Ja[2] + Ma) / x), Pa = Math.floor((Ja[3] + Ma) / x), Qa, Ra;
+for (Ra = Math.floor((Ja[1] - Ma) / x); Ra <= Pa; Ra++) for (Qa = Na; Qa <= Oa; Qa++) if (La[Ra * 8192 + Qa]) return false;
+return true;
+}
+function A(Ia, Ja) { var Ka = Ia.s; Ia.s = []; try { return Ja(); } finally { Ia.s = Ka; } }
+function B(Ia, Ja, Ka) {
+var La = Ia.E.camadas[Ja] || Ia.E.camadas["ARQ-SIMBOLO"] || {};
+return ' stroke="' + (La.cor || "#000") + '" stroke-width="' + j((La.mm || 0.18) * (Ka || 1)) + '"' + (La.dash ? ' stroke-dasharray="' + La.dash + '"' : "") + ' stroke-linejoin="miter" data-cam="' + k(Ja) + '"';
+}
+function C(Ia) { return Ia.map(function (Ja) { return j(Ja[0]) + "," + j(Ja[1]); }).join(" "); }
+function D(Ia, Ja, Ka, La) { Ia.add('<polygon points="' + C(Ja) + '" fill="' + Ka + '" stroke="none"' + (La ? ' data-cam="' + k(La) + '"' : "") + "/>"); }
+function E(Ia, Ja, Ka, La) {
+var Ma = Ia[0], Na = Ia[1];
+return {
+k: La, ox: Ja, oy: Ka, caixa: Ia,
+P: function (Oa, Pa) { return [Ja + (Oa - Ma) * La, Ka + (Pa - Na) * La]; },
+Pp: function (Oa) { return [Ja + (Oa[0] - Ma) * La, Ka + (Oa[1] - Na) * La]; },
+L: function (Oa) { return Oa * La; },
+larg: (Ia[2] - Ia[0]) * La, alt: (Ia[3] - Ia[1]) * La
+};
+}
+function F(Ia, Ja) { return Ja.map(function (Ka) { return Ia.Pp(Ka); }); }
+function G(Ia, Ja, Ka, La, Ma, Na) { return m.titulo(Ia, Ja, Ka, Na == null ? "01" : Na, La, Ma); }
+function H(Ia, Ja) {
+if (Ia == null || !isFinite(Ia)) return "-";
+return (Math.round(Ia * Math.pow(10, Ja)) / Math.pow(10, Ja)).toFixed(Ja).replace(".", ",");
+}
+function I(Ia) { return m.numeroCota(Ia); }
+function J(Ia) { return (Ia > 0.0005 ? "+" : (Ia < -0.0005 ? "-" : "±")) + H(Math.abs(Ia), 2); }
+function K(Ia, Ja) { return m.largTexto(Ia, Ja); }
+function L(Ia, Ja, Ka, La, Ma) {
+Ma = Ma || {};
+var Na = Ma.alturas || [], Oa = Ma.h || 2.4, Pa = 1.3, Qa = [];
+var Ra = g(Ma.jogos).length ? Ma.jogos : [Ka];
+var Sa = Ia.livre;
+if (Ma.poli) Ia.livre = function (bb, cb) {
+var db = d(), eb = (bb[0] + bb[2]) / 2;
+return [[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]], [eb, bb[1]], [eb, bb[3]]].every(function (fb) { return db.pontoEmPol(fb, Ma.poli); }) && Sa.call(Ia, bb, cb);
+};
+if (Ma.foraDe && Ma.foraDe.length) { var Ta = Ia.livre; Ia.livre = function (bb, cb) { var db = (bb[0] + bb[2]) / 2, eb = (bb[1] + bb[3]) / 2; return !Ma.foraDe.some(function (fb) { return db > fb[0] && db < fb[2] && eb > fb[1] && eb < fb[3]; }) && Ta.call(Ia, bb, cb); }; }
+for (var Ua = 0; Ua < Ra.length; Ua++) {
+var Va = Ra[Ua].filter(function (bb) { return !!(bb && (bb.t || typeof bb === "string")); }).map(function (bb) { return typeof bb === "string" ? { t: bb } : bb; });
+if (!Va.length) continue;
+(Ma.fatores || [1, 0.9, 0.8]).forEach(function (bb) {
+var cb = Oa * bb, db = 0; Va.forEach(function (hb) { db = Math.max(db, K(hb.t, hb.h ? hb.h * bb : cb) * (m.grafico && hb.h ? 1.08 : 1)); });
+var eb = Ma.traco && Va[0].h && Va.some(function (hb) { return !hb.h; }) ? cb * 0.42 : 0;
+var fb = Va.length * cb * Pa + 0.6 + eb;
+var gb = Ia.procura([Ja[0], Ja[1]], db + 1.2, fb, La, { folga: 0.5, passo: 0.8 });
+if (gb && !Qa.length) Qa = [gb, Va, cb, fb, eb, db];
+});
+if (Qa.length) break;
+}
+Ia.livre = Sa;
+if (!Qa.length) return null;
+var Wa = Qa[0], Xa = Qa[1], Ya = Qa[2], Za = Qa[3], _a = Wa[1] - Za / 2 + 0.3;
+if (Ma.fundo || (m.visual && m.visual.ambiente.tarja && g(Ma.jogos).length)) {
+var $a = 0; Xa.forEach(function (bb) { $a = Math.max($a, K(bb.t, bb.h ? bb.h * (Ya / Oa) : Ya)); });
+Ia.add('<rect x="' + j(Wa[0] - $a / 2 - 0.8) + '" y="' + j(Wa[1] - Za / 2) + '" width="' + j($a + 1.6) + '" height="' + j(Za) + '" fill="#fff" stroke="none" data-cam="ARQ-HUM"/>');
+if (m.grafico) (Ia.mascaras = Ia.mascaras || []).push([Wa[0] - $a / 2 - 0.8, Wa[1] - Za / 2, Wa[0] + $a / 2 + 0.8, Wa[1] + Za / 2]);
+}
+var ab = Qa[4];
+Xa.forEach(function (bb) {
+var cb = bb.h ? bb.h * (Ya / Oa) : Ya;
+if (ab && !bb.h) { Ia.linha(Wa[0] - Qa[5] / 2, _a + ab * 0.55, Wa[0] + Qa[5] / 2, _a + ab * 0.55, "ARQ-FINA"); _a += ab; ab = 0; }
+Ia.texto(Wa[0], _a + cb * 0.76 + 0.1, bb.t, cb, { al: "C", cor: bb.cor, peso: bb.peso, negrito: !!(m.grafico && bb.h) });
+_a += Ya * Pa;
+});
+return Wa;
+}
+function M(Ia) { return Ia === "existente" ? 0 : (Ia === "demolido" ? 1 : 2); }
+function N(Ia, Ja) {
+var Ka = n();
+if (Ia === "demolir") {
+if (Ja === "novo") return { cam: "ARQ-PAREDE-NOVO", fill: Ka.novo.fill, hach: null, fator: 2 };
+if (Ja === "demolido") return { cam: "ARQ-PAREDE-DEMOLIDO", fill: Ka.demolido.fill, hach: null, fator: 2 };
+return { cam: "ARQ-PAREDE-EXISTENTE", fill: Ka.existente.fill, hach: null, fator: 2 };
+}
+if (Ia === "fantasma") return m.grafico ? { cam: "ARQ-APOIO", fill: "#e9e9e9", hach: null, fator: 2 } : { cam: "ARQ-CONTEXTO", fill: "#ececec", hach: null, fator: 1 };
+if (Ia === "humanizada") return { cam: "ARQ-HUM", fill: "#3a3a3a", hach: null, fator: 1 };
+return { cam: "ARQ-PAREDE", fill: r.pocheEscuro, hach: m.grafico ? null : "ARQ-HACHURA-PAREDE", fator: 2 };
+}
+function O(Ia) {
+var Ja = d(), Ka = g(Ia), La = 0.05;
+function Ma(Pa) { var Qa = Math.cos(i(Pa.rotY, 0)), Ra = -Math.sin(i(Pa.rotY, 0)); return { c: [i(Pa.cx, 0), i(Pa.cz, 0)], u: [Qa, Ra], h: i(Pa.comprimento, 0) / 2, t: i(Pa.espessura, 0) }; }
+var Na = Ka.map(Ma), Oa = Ka.map(function () { return [0, 0]; });
+Ka.forEach(function (Pa, Qa) {
+var Ra = Na[Qa];
+if (!(Ra.h > 0)) return;
+[-1, 1].forEach(function (Sa, Ta) {
+var Ua = [Ra.c[0] + Sa * Ra.u[0] * Ra.h, Ra.c[1] + Sa * Ra.u[1] * Ra.h], Va = 0;
+Na.forEach(function (Wa, Xa) {
+if (Xa === Qa || !(Wa.h > 0)) return;
+var Ya = Ra.u[0] * Wa.u[1] - Ra.u[1] * Wa.u[0], Za = Math.abs(Ya);
+if (Za < 0.17) return;
+var _a = Wa.c[0] - Ua[0], $a = Wa.c[1] - Ua[1];
+var ab = (_a * Wa.u[1] - $a * Wa.u[0]) / Ya * Sa;
+var bb = (_a * Ra.u[1] - $a * Ra.u[0]) / Ya;
+var cb = [Ua[0] + Sa * Ra.u[0] * ab, Ua[1] + Sa * Ra.u[1] * ab], db = (cb[0] - Wa.c[0]) * Wa.u[0] + (cb[1] - Wa.c[1]) * Wa.u[1];
+void bb;
+if (Math.abs(ab) > Wa.t / 2 / Za + La) return;
+if (Math.abs(db) > Wa.h + Ra.t / 2 / Za + La) return;
+var eb = Math.abs(db) >= Wa.h - Ra.t / 2 / Za - La;
+var fb = ab + (eb ? Wa.t / 2 / Za : 0);
+if (fb > Va) Va = fb;
+});
+Oa[Qa][Ta] = Va;
+});
+});
+return Ka.map(function (Pa, Qa) {
+var Ra = Oa[Qa][0], Sa = Oa[Qa][1];
+if (!(Ra > 1e-4 || Sa > 1e-4)) return Pa;
+var Ta = Na[Qa], Ua = {}; Object.keys(Pa).forEach(function (Xa) { Ua[Xa] = Pa[Xa]; });
+var Va = 2 * Ta.h + Ra + Sa, Wa = (Sa - Ra) / 2;
+Ua.pts = Ja.retCaixa(Ta.c[0] + Ta.u[0] * Wa, Ta.c[1] + Ta.u[1] * Wa, Va, Ta.t, i(Pa.rotY, 0));
+Ua.emendada = true;
+return Ua;
+});
+}
+function P(Ia, Ja, Ka) {
+var La = d(), Ma = {}, Na = [];
+g(Ja).forEach(function (Qa) { if (Qa && Qa.parede != null && i(Qa.largura, 0) > 0) (Ma[Qa.parede] = Ma[Qa.parede] || []).push(Qa); });
+var Oa = [], Pa = {};
+g(Ia).forEach(function (Qa) { if (Qa && Qa.id != null) Pa[Qa.id] = Qa; });
+g(Ja).forEach(function (Qa) {
+var Ra = Qa && Pa[Qa.parede], Sa = Ra && Ra.pts; if (!Sa || Sa.length !== 4 || !(i(Qa.largura, 0) > 0)) return;
+var Ta = [Sa[1][0] - Sa[0][0], Sa[1][1] - Sa[0][1]], Ua = [Sa[2][0] - Sa[1][0], Sa[2][1] - Sa[1][1]], Va = Math.sqrt(Ta[0] * Ta[0] + Ta[1] * Ta[1]), Wa = Math.sqrt(Ua[0] * Ua[0] + Ua[1] * Ua[1]);
+if (!(Va > 0.05) || !(Wa > 0.01)) return;
+var Xa = Ta[0] / Va, Ya = Ta[1] / Va, Za = Ua[0] / Wa, _a = Ua[1] / Wa, $a = i(Qa.largura, 0) / 2, ab = Wa / 2, bb = i(Qa.x, 0), cb = i(Qa.z, 0);
+Oa.push({ id: Qa.parede, c: [[bb - Xa * $a - Za * ab, cb - Ya * $a - _a * ab], [bb + Xa * $a - Za * ab, cb + Ya * $a - _a * ab], [bb + Xa * $a + Za * ab, cb + Ya * $a + _a * ab], [bb - Xa * $a + Za * ab, cb - Ya * $a + _a * ab]] });
+});
+g(Ia).forEach(function (Qa) {
+var Ra = Ma[Qa.id], Sa = Qa.pts;
+if (!Sa || Sa.length !== 4 || (!Ra && !Oa.length)) { Na.push(Qa); return; }
+Ra = Ra || [];
+var Ta = [Sa[1][0] - Sa[0][0], Sa[1][1] - Sa[0][1]], Ua = [Sa[2][0] - Sa[1][0], Sa[2][1] - Sa[1][1]], Va = Math.sqrt(Ta[0] * Ta[0] + Ta[1] * Ta[1]), Wa = Math.sqrt(Ua[0] * Ua[0] + Ua[1] * Ua[1]);
+if (!(Va > 0.05) || !(Wa > 0.01)) { Na.push(Qa); return; }
+var Xa = [Ta[0] / Va, Ta[1] / Va], Ya = [Ua[0] / Wa, Ua[1] / Wa], Za = [(Sa[0][0] + Sa[2][0]) / 2, (Sa[0][1] + Sa[2][1]) / 2], _a = [];
+Ra.forEach(function (cb) {
+var db = i(cb.x, 0) - Za[0], eb = i(cb.z, 0) - Za[1], fb = db * Xa[0] + eb * Xa[1], gb = db * Ya[0] + eb * Ya[1];
+if (Math.abs(gb) > Wa / 2 + 0.05) return;
+var hb = i(cb.largura, 0) / 2, ib = Math.max(-Va / 2, fb - hb), jb = Math.min(Va / 2, fb + hb);
+if (jb - ib > 0.001) { _a.push([ib, jb]); if (Ka && Ka.indexOf(cb) < 0) Ka.push(cb); }
+});
+Oa.forEach(function (cb) {
+if (cb.id === Qa.id) return;
+var db = 1e9, eb = -1e9, fb = 1e9, gb = -1e9;
+cb.c.forEach(function (jb) { var kb = jb[0] - Za[0], lb = jb[1] - Za[1], mb = kb * Xa[0] + lb * Xa[1], nb = kb * Ya[0] + lb * Ya[1]; db = Math.min(db, mb); eb = Math.max(eb, mb); fb = Math.min(fb, nb); gb = Math.max(gb, nb); });
+if (gb < -Wa / 2 + 0.001 || fb > Wa / 2 - 0.001) return;
+if (eb < -Va / 2 + 0.001 || db > Va / 2 - 0.001) return;
+var hb = Math.max(-Va / 2, db - 0.004), ib = Math.min(Va / 2, eb + 0.004);
+if (hb <= -Va / 2 + 0.002 || ib >= Va / 2 - 0.002) { if (ib - hb > 0.001 && ib - hb < Va - 0.05) _a.push([hb, ib]); }
+});
+if (!_a.length) { Na.push(Qa); return; }
+_a.sort(function (cb, db) { return cb[0] - db[0]; });
+var $a = Math.atan2(-Xa[1], Xa[0]), ab = -Va / 2;
+function bb(cb, db) {
+if (db - cb <= 0.001) return;
+var eb = (cb + db) / 2, fb = {}; Object.keys(Qa).forEach(function (gb) { fb[gb] = Qa[gb]; });
+fb.pts = La.retCaixa(Za[0] + Xa[0] * eb, Za[1] + Xa[1] * eb, db - cb, Wa, $a); fb.cortadaNosVaos = true;
+Na.push(fb);
+}
+_a.forEach(function (cb) { if (cb[0] > ab) bb(ab, cb[0]); if (cb[1] > ab) ab = cb[1]; });
+bb(ab, Va / 2);
+});
+return Na;
+}
 var Q = 0.5, R = 0.13, S = "#E9E9E9";
-function T(Ha, Ia, Ja, Ka) {
-var La = d(), Ma = O(Ja), Na = [], Oa = [], Pa = [], Qa = [];
-if (Ka && Ga.cortarVaos !== false) { Ha._vaosCortados = Ha._vaosCortados || []; Ma = P(Ma, Ka, Ha._vaosCortados); }
-Ma.forEach(function (Ra) {
-var Sa = F(Ia, Ra.pts), Ta = g(Ra.camadas), Ua = Ta.length >= 2, Va = C(Sa);
-Ha._cam = "ARQ-PAREDE"; Ha.traco(Sa, true); Ha._cam = null;
-Na.push('<polygon points="' + Va + '" fill="#000" stroke="#000" stroke-width="' + U((Ua ? R : Q) * 2) + '" stroke-linejoin="miter" data-w="' + k(Ra.id) + '"/>');
-Oa.push('<polygon points="' + Va + '" fill="#fff" stroke="none"/>');
-if (Ra.status === "existente" || Ra.status == null) Pa.push(Sa);
-if (Ua) {
-var Wa = 0, Xa, Ya = 0, Za = [], _a = [], $a = [Math.cos(i(Ra.rotY, 0)), -Math.sin(i(Ra.rotY, 0))], ab = [Math.sin(i(Ra.rotY, 0)), Math.cos(i(Ra.rotY, 0))], bb = Ra.invFaces ? -1 : 1;
-Ta.forEach(function (fb) { Wa += Math.max(0, i(fb.e, 0)); });
-if (Wa > 0.001) {
-var cb = i(Ra.espessura, Wa), db = [0, 0], eb = [1e9, -1e9];
-Ra.pts.forEach(function (fb) { db[0] += fb[0] / Ra.pts.length; db[1] += fb[1] / Ra.pts.length; });
-Ra.pts.forEach(function (fb) { var gb = (fb[0] - db[0]) * $a[0] + (fb[1] - db[1]) * $a[1]; eb[0] = Math.min(eb[0], gb); eb[1] = Math.max(eb[1], gb); });
-for (Xa = 0; Xa + 1 < Ta.length; Xa++) { Ya += Math.max(0, i(Ta[Xa].e, 0)); Za.push({ w: (-Wa / 2 + Ya) / Wa * cb * bb, grosso: Ta[Xa].face === "nucleo" || Ta[Xa + 1].face === "nucleo" }); }
-Za.forEach(function (fb) {
-var gb = Ia.P(db[0] + $a[0] * eb[0] + ab[0] * fb.w, db[1] + $a[1] * eb[0] + ab[1] * fb.w), hb = Ia.P(db[0] + $a[0] * eb[1] + ab[0] * fb.w, db[1] + $a[1] * eb[1] + ab[1] * fb.w);
-Qa.push({ a: gb, b: hb, mm: fb.grosso ? Q : R });
+function T(Ia, Ja, Ka, La) {
+var Ma = d(), Na = O(Ka), Oa = [], Pa = [], Qa = [], Ra = [];
+if (La && Ha.cortarVaos !== false) { Ia._vaosCortados = Ia._vaosCortados || []; Na = P(Na, La, Ia._vaosCortados); }
+Na.forEach(function (Sa) {
+var Ta = F(Ja, Sa.pts), Ua = g(Sa.camadas), Va = Ua.length >= 2, Wa = C(Ta);
+Ia._cam = "ARQ-PAREDE"; Ia.traco(Ta, true); Ia._cam = null;
+Oa.push('<polygon points="' + Wa + '" fill="#000" stroke="#000" stroke-width="' + U((Va ? R : Q) * 2) + '" stroke-linejoin="miter" data-w="' + k(Sa.id) + '"/>');
+Pa.push('<polygon points="' + Wa + '" fill="#fff" stroke="none"/>');
+if (Sa.status === "existente" || Sa.status == null) Qa.push(Ta);
+if (Va) {
+var Xa = 0, Ya, Za = 0, _a = [], $a = [], ab = [Math.cos(i(Sa.rotY, 0)), -Math.sin(i(Sa.rotY, 0))], bb = [Math.sin(i(Sa.rotY, 0)), Math.cos(i(Sa.rotY, 0))], cb = Sa.invFaces ? -1 : 1;
+Ua.forEach(function (gb) { Xa += Math.max(0, i(gb.e, 0)); });
+if (Xa > 0.001) {
+var db = i(Sa.espessura, Xa), eb = [0, 0], fb = [1e9, -1e9];
+Sa.pts.forEach(function (gb) { eb[0] += gb[0] / Sa.pts.length; eb[1] += gb[1] / Sa.pts.length; });
+Sa.pts.forEach(function (gb) { var hb = (gb[0] - eb[0]) * ab[0] + (gb[1] - eb[1]) * ab[1]; fb[0] = Math.min(fb[0], hb); fb[1] = Math.max(fb[1], hb); });
+for (Ya = 0; Ya + 1 < Ua.length; Ya++) { Za += Math.max(0, i(Ua[Ya].e, 0)); _a.push({ w: (-Xa / 2 + Za) / Xa * db * cb, grosso: Ua[Ya].face === "nucleo" || Ua[Ya + 1].face === "nucleo" }); }
+_a.forEach(function (gb) {
+var hb = Ja.P(eb[0] + ab[0] * fb[0] + bb[0] * gb.w, eb[1] + ab[1] * fb[0] + bb[1] * gb.w), ib = Ja.P(eb[0] + ab[0] * fb[1] + bb[0] * gb.w, eb[1] + ab[1] * fb[1] + bb[1] * gb.w);
+Ra.push({ a: hb, b: ib, mm: gb.grosso ? Q : R });
 });
 }
 }
 });
-Na.forEach(function (Ra) { Ha.add(Ra); });
-Oa.forEach(function (Ra) { Ha.add(Ra); });
-Pa.forEach(function (Ra) { La.hachuraLinhas(Ra, r.passoHachura, 45).forEach(function (Sa) { Ha.linha(Sa[0], Sa[1], Sa[2], Sa[3], "ARQ-HACHURA-CAD"); }); });
-Qa.forEach(function (Ra) { Ha.add('<line x1="' + U(Ra.a[0]) + '" y1="' + U(Ra.a[1]) + '" x2="' + U(Ra.b[0]) + '" y2="' + U(Ra.b[1]) + '" stroke="#000" stroke-width="' + U(Ra.mm) + '" data-cam="ARQ-PAREDE"/>'); });
+Oa.forEach(function (Sa) { Ia.add(Sa); });
+Pa.forEach(function (Sa) { Ia.add(Sa); });
+Qa.forEach(function (Sa) { Ma.hachuraLinhas(Sa, r.passoHachura, 45).forEach(function (Ta) { Ia.linha(Ta[0], Ta[1], Ta[2], Ta[3], "ARQ-HACHURA-CAD"); }); });
+Ra.forEach(function (Sa) { Ia.add('<line x1="' + U(Sa.a[0]) + '" y1="' + U(Sa.a[1]) + '" x2="' + U(Sa.b[0]) + '" y2="' + U(Sa.b[1]) + '" stroke="#000" stroke-width="' + U(Sa.mm) + '" data-cam="ARQ-PAREDE"/>'); });
 }
-function U(Ha) { return String(Math.round(Ha * 1000) / 1000); }
-function V(Ha, Ia, Ja, Ka, La) {
-if (m.paredeCaderno && (Ka === "layout" || Ka === "existente")) return T(Ha, Ia, Ja, La);
-var Ma = {};
-Ja = O(Ja);
-if (La && Ga.cortarVaos !== false) { Ha._vaosCortados = Ha._vaosCortados || []; Ja = P(Ja, La, Ha._vaosCortados); }
-Ja.forEach(function (Na) { (Ma[Na.status] = Ma[Na.status] || []).push(Na); });
-Object.keys(Ma).sort(function (Na, Oa) { return M(Na) - M(Oa); }).forEach(function (Na) {
-var Oa = N(Ka, Na), Pa = d(), Qa = Ma[Na];
-Qa.forEach(function (Ra) {
-var Sa = F(Ia, Ra.pts);
-Ha._cam = Oa.cam; Ha.traco(Sa, true); Ha._cam = null;
-Ha.add('<polygon points="' + C(Sa) + '" fill="' + Oa.fill + '"' + B(Ha, Oa.cam, Oa.fator) + ' data-w="' + k(Ra.id) + '"/>');
+function U(Ia) { return String(Math.round(Ia * 1000) / 1000); }
+function V(Ia, Ja, Ka, La, Ma) {
+if (m.paredeCaderno && (La === "layout" || La === "existente")) return T(Ia, Ja, Ka, Ma);
+var Na = {};
+Ka = O(Ka);
+if (Ma && Ha.cortarVaos !== false) { Ia._vaosCortados = Ia._vaosCortados || []; Ka = P(Ka, Ma, Ia._vaosCortados); }
+Ka.forEach(function (Oa) { (Na[Oa.status] = Na[Oa.status] || []).push(Oa); });
+Object.keys(Na).sort(function (Oa, Pa) { return M(Oa) - M(Pa); }).forEach(function (Oa) {
+var Pa = N(La, Oa), Qa = d(), Ra = Na[Oa];
+Ra.forEach(function (Sa) {
+var Ta = F(Ja, Sa.pts);
+Ia._cam = Pa.cam; Ia.traco(Ta, true); Ia._cam = null;
+Ia.add('<polygon points="' + C(Ta) + '" fill="' + Pa.fill + '"' + B(Ia, Pa.cam, Pa.fator) + ' data-w="' + k(Sa.id) + '"/>');
 });
-if (Oa.fator > 1) Qa.forEach(function (Ra) { D(Ha, F(Ia, Ra.pts), Oa.fill); });
-if (Oa.hach && typeof Ha.linha === "function") Qa.forEach(function (Ra) {
-var Sa = F(Ia, Ra.pts);
-Pa.hachuraLinhas(Sa, r.passoHachura, 45).forEach(function (Ta) { Ha.linha(Ta[0], Ta[1], Ta[2], Ta[3], Oa.hach); });
-});
-});
-}
-function W(Ha, Ia, Ja) {
-var Ka = function (La) { return (Math.round(La * 100) / 100).toFixed(2).replace(".", ","); };
-g(Ja).forEach(function (La) {
-if (!(La.comprimento > 2)) return;
-var Ma = Math.cos(i(La.rotY, 0)), Na = -Math.sin(i(La.rotY, 0)), Oa = La.comprimento / 2;
-var Pa = Ia.P(La.cx - Ma * Oa, La.cz - Na * Oa), Qa = Ia.P(La.cx + Ma * Oa, La.cz + Na * Oa), Ra = Ia.P(La.cx, La.cz);
-var Sa = Math.atan2(Qa[1] - Pa[1], Qa[0] - Pa[0]) * 180 / Math.PI;
-if (Sa > 90) Sa -= 180; if (Sa < -90) Sa += 180;
-var Ta = Sa * Math.PI / 180, Ua = -Math.sin(Ta), Va = Math.cos(Ta), Wa = "MURO H=" + Ka(La.altura) + " m", Xa = false;
-var Ya = K(Wa, 1.8);
-[0.5, 0.3, 0.7, 0.15, 0.85].forEach(function (Za) {
-[1, -1].forEach(function (_a) {
-if (Xa) return;
-var $a = (La.espessura * Ia.k) / 2 + 1.6, ab = Pa[0] + (Qa[0] - Pa[0]) * Za + Ua * $a * _a, bb = Pa[1] + (Qa[1] - Pa[1]) * Za + Va * $a * _a;
-var cb = Ha.caixaTexto ? null : null; void cb;
-var db = Math.abs(Math.cos(Ta)) * Ya / 2 + Math.abs(Math.sin(Ta)) * 1.4, eb = Math.abs(Math.sin(Ta)) * Ya / 2 + Math.abs(Math.cos(Ta)) * 1.4;
-if (Ha.livre([ab - db, bb - eb, ab + db, bb + eb], 0.3)) { Ha.texto(ab, bb, Wa, 1.8, { al: "C", rot: Sa, meio: true }); Xa = true; }
-});
+if (Pa.fator > 1) Ra.forEach(function (Sa) { D(Ia, F(Ja, Sa.pts), Pa.fill); });
+if (Pa.hach && typeof Ia.linha === "function") Ra.forEach(function (Sa) {
+var Ta = F(Ja, Sa.pts);
+Qa.hachuraLinhas(Ta, r.passoHachura, 45).forEach(function (Ua) { Ia.linha(Ua[0], Ua[1], Ua[2], Ua[3], Pa.hach); });
 });
 });
 }
-function X(Ha, Ia, Ja, Ka) {
-var La = n();
-Ja.forEach(function (Ma) {
-var Na = F(Ia, Ma.pts), Oa = Ka === "demolir" ? (Ma.status === "novo" ? "ARQ-PAREDE-NOVO" : (Ma.status === "demolido" ? "ARQ-PAREDE-DEMOLIDO" : "ARQ-PAREDE-EXISTENTE")) : "ARQ-PAREDE";
-var Pa = Ka === "demolir" ? (Ma.status === "novo" ? La.novo.fill : (Ma.status === "demolido" ? La.demolido.fill : La.existente.fill)) : (Ka === "humanizada" && m.grafico ? "#3a3a3a" : r.pocheEscuro);
-Ha._cam = Oa; Ha.traco(Na, true); Ha._cam = null;
-Ha.add('<polygon points="' + C(Na) + '" fill="' + Pa + '"' + B(Ha, Oa, 1) + "/>");
+function W(Ia, Ja, Ka) {
+var La = function (Ma) { return (Math.round(Ma * 100) / 100).toFixed(2).replace(".", ","); };
+g(Ka).forEach(function (Ma) {
+if (!(Ma.comprimento > 2)) return;
+var Na = Math.cos(i(Ma.rotY, 0)), Oa = -Math.sin(i(Ma.rotY, 0)), Pa = Ma.comprimento / 2;
+var Qa = Ja.P(Ma.cx - Na * Pa, Ma.cz - Oa * Pa), Ra = Ja.P(Ma.cx + Na * Pa, Ma.cz + Oa * Pa), Sa = Ja.P(Ma.cx, Ma.cz);
+var Ta = Math.atan2(Ra[1] - Qa[1], Ra[0] - Qa[0]) * 180 / Math.PI;
+if (Ta > 90) Ta -= 180; if (Ta < -90) Ta += 180;
+var Ua = Ta * Math.PI / 180, Va = -Math.sin(Ua), Wa = Math.cos(Ua), Xa = "MURO H=" + La(Ma.altura) + " m", Ya = false;
+var Za = K(Xa, 1.8);
+[0.5, 0.3, 0.7, 0.15, 0.85].forEach(function (_a) {
+[1, -1].forEach(function ($a) {
+if (Ya) return;
+var ab = (Ma.espessura * Ja.k) / 2 + 1.6, bb = Qa[0] + (Ra[0] - Qa[0]) * _a + Va * ab * $a, cb = Qa[1] + (Ra[1] - Qa[1]) * _a + Wa * ab * $a;
+var db = Ia.caixaTexto ? null : null; void db;
+var eb = Math.abs(Math.cos(Ua)) * Za / 2 + Math.abs(Math.sin(Ua)) * 1.4, fb = Math.abs(Math.sin(Ua)) * Za / 2 + Math.abs(Math.cos(Ua)) * 1.4;
+if (Ia.livre([bb - eb, cb - fb, bb + eb, cb + fb], 0.3)) { Ia.texto(bb, cb, Xa, 1.8, { al: "C", rot: Ta, meio: true }); Ya = true; }
+});
+});
 });
 }
-function Y(Ha, Ia, Ja) {
-if (Ha !== "demolir") return Ja;
-return Ja + (Ia === "novo" ? "-NOVO" : (Ia === "demolido" ? "-DEMOLIDO" : "-EXISTENTE"));
+function X(Ia, Ja, Ka, La) {
+var Ma = n();
+Ka.forEach(function (Na) {
+var Oa = F(Ja, Na.pts), Pa = La === "demolir" ? (Na.status === "novo" ? "ARQ-PAREDE-NOVO" : (Na.status === "demolido" ? "ARQ-PAREDE-DEMOLIDO" : "ARQ-PAREDE-EXISTENTE")) : "ARQ-PAREDE";
+var Qa = La === "demolir" ? (Na.status === "novo" ? Ma.novo.fill : (Na.status === "demolido" ? Ma.demolido.fill : Ma.existente.fill)) : (La === "humanizada" && m.grafico ? "#3a3a3a" : r.pocheEscuro);
+Ia._cam = Pa; Ia.traco(Oa, true); Ia._cam = null;
+Ia.add('<polygon points="' + C(Oa) + '" fill="' + Qa + '"' + B(Ia, Pa, 1) + "/>");
+});
 }
-function Z(Ha, Ia, Ja, Ka, La) {
-Ja.forEach(function (Ma) {
-var Na = Ka[Ma.parede]; if (!Na) return;
-var Oa = i(Ma.rotY, Na.rotY), Pa = Math.cos(Oa), Qa = Math.sin(Oa), Ra = [Pa, -Qa], Sa = [Qa, Pa], Ta = Ma.largura / 2, Ua = Na.espessura / 2 + 0.003;
-function Va(rb, sb) { return Ia.P(Ma.x + Ra[0] * rb + Sa[0] * sb, Ma.z + Ra[1] * rb + Sa[1] * sb); }
-var Wa = [Va(-Ta, -Ua), Va(Ta, -Ua), Va(Ta, Ua), Va(-Ta, Ua)];
-if (!(Ha._vaosCortados && Ha._vaosCortados.indexOf(Ma) >= 0)) D(Ha, Wa, "#fff");
-var Xa = Y(La, Ma.status, "ARQ-VAO"), Ya = Ma.status === "novo" && La === "demolir" ? "ARQ-ARCO-NOVO" : (Ma.status === "demolido" && La === "demolir" ? "ARQ-ARCO-DEMOLIDO" : "ARQ-ARCO");
-var Za = Y(La, Ma.status, "ARQ-BATENTE");
-Ha.linha(Va(-Ta, -Ua)[0], Va(-Ta, -Ua)[1], Va(-Ta, Ua)[0], Va(-Ta, Ua)[1], Za); Ha.linha(Va(Ta, -Ua)[0], Va(Ta, -Ua)[1], Va(Ta, Ua)[0], Va(Ta, Ua)[1], Za);
-var _a = /correr/i.test(Ma.famId);
-if (Ma.tipo === "janela") {
-[-Ua / 3, Ua / 3].forEach(function (rb) { var sb = Va(-Ta, rb), tb = Va(Ta, rb); Ha.linha(sb[0], sb[1], tb[0], tb[1], Xa); });
-var $a = Va(-Ta, -Ua), ab = Va(Ta, -Ua); Ha.linha($a[0], $a[1], ab[0], ab[1], Xa); var bb = Va(-Ta, Ua), cb = Va(Ta, Ua); Ha.linha(bb[0], bb[1], cb[0], cb[1], Xa);
-} else if (_a) {
-var db = Va(-Ta, -Ua / 3), eb = Va(0, -Ua / 3), fb = Va(0, Ua / 3), gb = Va(Ta, Ua / 3);
-Ha.linha(db[0], db[1], eb[0], eb[1], Xa); Ha.linha(fb[0], fb[1], gb[0], gb[1], Xa);
-var hb = Va(-Ta, Ua), ib = Va(Ta, Ua); Ha.linha(hb[0], hb[1], ib[0], ib[1], Xa);
+function Y(Ia, Ja, Ka) {
+if (Ia !== "demolir") return Ka;
+return Ka + (Ja === "novo" ? "-NOVO" : (Ja === "demolido" ? "-DEMOLIDO" : "-EXISTENTE"));
+}
+function Z(Ia, Ja, Ka, La, Ma) {
+Ka.forEach(function (Na) {
+var Oa = La[Na.parede]; if (!Oa) return;
+var Pa = i(Na.rotY, Oa.rotY), Qa = Math.cos(Pa), Ra = Math.sin(Pa), Sa = [Qa, -Ra], Ta = [Ra, Qa], Ua = Na.largura / 2, Va = Oa.espessura / 2 + 0.003;
+function Wa(sb, tb) { return Ja.P(Na.x + Sa[0] * sb + Ta[0] * tb, Na.z + Sa[1] * sb + Ta[1] * tb); }
+var Xa = [Wa(-Ua, -Va), Wa(Ua, -Va), Wa(Ua, Va), Wa(-Ua, Va)];
+if (!(Ia._vaosCortados && Ia._vaosCortados.indexOf(Na) >= 0)) D(Ia, Xa, "#fff");
+var Ya = Y(Ma, Na.status, "ARQ-VAO"), Za = Na.status === "novo" && Ma === "demolir" ? "ARQ-ARCO-NOVO" : (Na.status === "demolido" && Ma === "demolir" ? "ARQ-ARCO-DEMOLIDO" : "ARQ-ARCO");
+var _a = Y(Ma, Na.status, "ARQ-BATENTE");
+Ia.linha(Wa(-Ua, -Va)[0], Wa(-Ua, -Va)[1], Wa(-Ua, Va)[0], Wa(-Ua, Va)[1], _a); Ia.linha(Wa(Ua, -Va)[0], Wa(Ua, -Va)[1], Wa(Ua, Va)[0], Wa(Ua, Va)[1], _a);
+var $a = /correr/i.test(Na.famId);
+if (Na.tipo === "janela") {
+[-Va / 3, Va / 3].forEach(function (sb) { var tb = Wa(-Ua, sb), ub = Wa(Ua, sb); Ia.linha(tb[0], tb[1], ub[0], ub[1], Ya); });
+var ab = Wa(-Ua, -Va), bb = Wa(Ua, -Va); Ia.linha(ab[0], ab[1], bb[0], bb[1], Ya); var cb = Wa(-Ua, Va), db = Wa(Ua, Va); Ia.linha(cb[0], cb[1], db[0], db[1], Ya);
+} else if ($a) {
+var eb = Wa(-Ua, -Va / 3), fb = Wa(0, -Va / 3), gb = Wa(0, Va / 3), hb = Wa(Ua, Va / 3);
+Ia.linha(eb[0], eb[1], fb[0], fb[1], Ya); Ia.linha(gb[0], gb[1], hb[0], hb[1], Ya);
+var ib = Wa(-Ua, Va), jb = Wa(Ua, Va); Ia.linha(ib[0], ib[1], jb[0], jb[1], Ya);
 } else {
-var jb = Ma.abreFora ? 1 : -1, kb = Ma.maoDireita ? 1 : -1, lb = Va(kb * Ta, 0), mb = Va(kb * Ta, jb * Ma.largura);
-Ha.linha(lb[0], lb[1], mb[0], mb[1], Xa);
-var nb = [];
-for (var ob = 0; ob <= 14; ob++) { var pb = ob / 14 * Math.PI / 2, qb = Va(kb * (Ta - Ma.largura * Math.sin(pb)), jb * Ma.largura * Math.cos(pb)); nb.push(qb); }
-Ha.poli(nb, Ya, false);
+var kb = Na.abreFora ? 1 : -1, lb = Na.maoDireita ? 1 : -1, mb = Wa(lb * Ua, 0), nb = Wa(lb * Ua, kb * Na.largura);
+Ia.linha(mb[0], mb[1], nb[0], nb[1], Ya);
+var ob = [];
+for (var pb = 0; pb <= 14; pb++) { var qb = pb / 14 * Math.PI / 2, rb = Wa(lb * (Ua - Na.largura * Math.sin(qb)), kb * Na.largura * Math.cos(qb)); ob.push(rb); }
+Ia.poli(ob, Za, false);
 }
 });
 }
-function _(Ha, Ia, Ja, Ka) {
-Ka = Ka || {};
-Ja.forEach(function (La) {
-var Ma = La.categoria === "loucas" ? "ARQ-LOUCA" : "ARQ-MOVEL", Na = Math.cos(La.rotY), Oa = Math.sin(La.rotY);
-function Pa(Ua, Va) { return Ia.P(La.x + Ua * Na + Va * Oa, La.z - Ua * Oa + Va * Na); }
-var Qa = 0;
-g(La.solidos).forEach(function (Ua) {
-if (Ua.forma === "caixa" && Ua.dx > 0 && Ua.dz > 0 && (Ua.y == null || Ua.y < 1.2)) {
-var Va = [Pa(Ua.x - Ua.dx / 2, Ua.z - Ua.dz / 2), Pa(Ua.x + Ua.dx / 2, Ua.z - Ua.dz / 2), Pa(Ua.x + Ua.dx / 2, Ua.z + Ua.dz / 2), Pa(Ua.x - Ua.dx / 2, Ua.z + Ua.dz / 2)];
-if (Ka.cheio) D(Ha, Va, Ka.cheio(La, Ua) || "#eee");
-Ha.poli(Va, Ma, true); Qa++;
-} else if (Ua.forma === "cilindro" && Ua.eixo === "y") {
-var Wa = Pa(Ua.x, Ua.z); if (Ka.cheio) Ha.add('<circle cx="' + j(Wa[0]) + '" cy="' + j(Wa[1]) + '" r="' + j(Ua.raio * Ia.k) + '" fill="' + (Ka.cheio(La, Ua) || "#eee") + '" stroke="none"/>');
-Ha.circ(Wa[0], Wa[1], Ua.raio * Ia.k, Ma); Qa++;
+function _(Ia, Ja, Ka, La) {
+La = La || {};
+Ka.forEach(function (Ma) {
+var Na = Ma.categoria === "loucas" ? "ARQ-LOUCA" : "ARQ-MOVEL", Oa = Math.cos(Ma.rotY), Pa = Math.sin(Ma.rotY);
+function Qa(Va, Wa) { return Ja.P(Ma.x + Va * Oa + Wa * Pa, Ma.z - Va * Pa + Wa * Oa); }
+var Ra = 0;
+g(Ma.solidos).forEach(function (Va) {
+if (Va.forma === "caixa" && Va.dx > 0 && Va.dz > 0 && (Va.y == null || Va.y < 1.2)) {
+var Wa = [Qa(Va.x - Va.dx / 2, Va.z - Va.dz / 2), Qa(Va.x + Va.dx / 2, Va.z - Va.dz / 2), Qa(Va.x + Va.dx / 2, Va.z + Va.dz / 2), Qa(Va.x - Va.dx / 2, Va.z + Va.dz / 2)];
+if (La.cheio) D(Ia, Wa, La.cheio(Ma, Va) || "#eee");
+Ia.poli(Wa, Na, true); Ra++;
+} else if (Va.forma === "cilindro" && Va.eixo === "y") {
+var Xa = Qa(Va.x, Va.z); if (La.cheio) Ia.add('<circle cx="' + j(Xa[0]) + '" cy="' + j(Xa[1]) + '" r="' + j(Va.raio * Ja.k) + '" fill="' + (La.cheio(Ma, Va) || "#eee") + '" stroke="none"/>');
+Ia.circ(Xa[0], Xa[1], Va.raio * Ja.k, Na); Ra++;
 }
 });
-if (!Qa && La.simbolo && (g(La.simbolo.copa).length || La.simbolo.faixa)) {
-g(La.simbolo.copa).forEach(function (Ua) { var Va = Pa(Ua.x, Ua.z); Ha.circ(Va[0], Va[1], Math.max(0.8, Ua.r * Ia.k), Ma); });
-g(La.simbolo.tronco).forEach(function (Ua) { var Va = Pa(Ua.x, Ua.z); Ha.circ(Va[0], Va[1], Math.max(0.3, Ua.r * Ia.k), Ma); });
-if (La.simbolo.faixa) { var Ra = La.simbolo.faixa, Sa = (Ra.larg || 1) / 2, Ta = (Ra.prof || 1) / 2; Ha.poli([Pa(Ra.x - Sa, Ra.z - Ta), Pa(Ra.x + Sa, Ra.z - Ta), Pa(Ra.x + Sa, Ra.z + Ta), Pa(Ra.x - Sa, Ra.z + Ta)], Ma, true); }
-Qa++;
+if (!Ra && Ma.simbolo && (g(Ma.simbolo.copa).length || Ma.simbolo.faixa)) {
+g(Ma.simbolo.copa).forEach(function (Va) { var Wa = Qa(Va.x, Va.z); Ia.circ(Wa[0], Wa[1], Math.max(0.8, Va.r * Ja.k), Na); });
+g(Ma.simbolo.tronco).forEach(function (Va) { var Wa = Qa(Va.x, Va.z); Ia.circ(Wa[0], Wa[1], Math.max(0.3, Va.r * Ja.k), Na); });
+if (Ma.simbolo.faixa) { var Sa = Ma.simbolo.faixa, Ta = (Sa.larg || 1) / 2, Ua = (Sa.prof || 1) / 2; Ia.poli([Qa(Sa.x - Ta, Sa.z - Ua), Qa(Sa.x + Ta, Sa.z - Ua), Qa(Sa.x + Ta, Sa.z + Ua), Qa(Sa.x - Ta, Sa.z + Ua)], Na, true); }
+Ra++;
 }
-if (!Qa) Ha.poli(F(Ia, La.pts), Ma, true);
+if (!Ra) Ia.poli(F(Ja, Ma.pts), Na, true);
 });
 }
-function $(Ha, Ia) {
-var Ja = Ha.slice().sort(function (La, Ma) { return La - Ma; }), Ka = [];
-Ja.forEach(function (La) { if (!Ka.length || La - Ka[Ka.length - 1] > Ia) Ka.push(La); });
+function $(Ia, Ja) {
+var Ka = Ia.slice().sort(function (Ma, Na) { return Ma - Na; }), La = [];
+Ka.forEach(function (Ma) { if (!La.length || Ma - La[La.length - 1] > Ja) La.push(Ma); });
+return La;
+}
+function aa(Ia) { var Ja = Math.abs(Math.sin(Ia.rotY)); return Ja < 0.02 || Ja > 0.98; }
+function ba(Ia, Ja) {
+var Ka = [Ia[0]], La = 2.6 / Ja;
+for (var Ma = 1; Ma < Ia.length; Ma++) { if (Ia[Ma] - Ka[Ka.length - 1] >= La || Ma === Ia.length - 1) { if (Ia[Ma] - Ka[Ka.length - 1] < La && Ka.length > 1) Ka.pop(); Ka.push(Ia[Ma]); } }
 return Ka;
 }
-function aa(Ha) { var Ia = Math.abs(Math.sin(Ha.rotY)); return Ia < 0.02 || Ia > 0.98; }
-function ba(Ha, Ia) {
-var Ja = [Ha[0]], Ka = 2.6 / Ia;
-for (var La = 1; La < Ha.length; La++) { if (Ha[La] - Ja[Ja.length - 1] >= Ka || La === Ha.length - 1) { if (Ha[La] - Ja[Ja.length - 1] < Ka && Ja.length > 1) Ja.pop(); Ja.push(Ha[La]); } }
-return Ja;
+function ca(Ia) { return Math.round(1000 / Ia.k); }
+function da(Ia, Ja) { Ia.escCota = Ja > 0 ? Ja : 50; return Ia.escCota; }
+function ea(Ia) { var Ja = {}; Ia.forEach(function (Ka) { Ja[Ka.id] = Ka; }); return Ja; }
+function fa(Ia, Ja, Ka, La, Ma) {
+Ma = Ma || {};
+var Na = d(), Oa = f(), Pa = Ka.filter(aa);
+if (!Pa.length || !Oa || !Oa.ladosPlanta) return 0;
+var Qa = da(Ia, ca(Ja)), Ra = m.afastamento1(), Sa = m.entreCadeias(Qa), Ta = ea(Ka), Ua = 0, Va = 0.05;
+var Wa = Pa.map(function (ab) { var bb = Na.bbox(ab.pts); return { minx: bb[0], minz: bb[1], maxx: bb[2], maxz: bb[3], w: ab }; }), Xa = Wa;
+var Ya = g(Ma.ambientes).filter(function (ab) { return ab && g(ab.pts).length >= 3; }).map(function (ab) { return { pts: ab.pts.map(function (bb) { return { x: bb[0], z: bb[1] }; }) }; });
+if (Ya.length && Oa.paredesDaEdificacao) { var Za = Oa.paredesDaEdificacao(Wa, Ya, 0.3); if (Za.paredes.length) Xa = Za.paredes; }
+var _a = Oa.ladosPlanta(Xa, {}), $a = { topo: 1, base: -1, esq: 1, dir: -1 };
+["topo", "base", "esq", "dir"].forEach(function (ab) {
+var bb = _a[ab]; if (!bb || !bb.ticks || bb.ticks.length < 2) return;
+var cb = _a.faces[ab], db = ab === "topo" || ab === "base", eb = $a[ab], fb = bb.ticks.slice(), gb = fb[0], hb = fb[fb.length - 1], ib = [], jb = [];
+g(La).forEach(function (mb) {
+var nb = Ta[mb.parede]; if (!nb || (Math.abs(Math.sin(nb.rotY)) < 0.02) !== db) return;
+var ob = Na.bbox(nb.pts), pb = db ? (ab === "topo" ? ob[1] : ob[3]) : (ab === "esq" ? ob[0] : ob[2]), qb = db ? mb.x : mb.z;
+if (Math.abs(pb - cb) > Va) return;
+ib.push(qb - mb.largura / 2, qb + mb.largura / 2);
+});
+var kb = $([gb, hb].concat(ib.filter(function (mb) { return mb > gb + 0.02 && mb < hb - 0.02; })), 0.04);
+if (ib.length && kb.length > 2) jb.push(kb);
+if (fb.length > 2) jb.push(fb);
+jb.push([gb, hb]);
+var lb = Ra * eb;
+jb.forEach(function (mb, nb) {
+var ob = ba(mb, Ja.k); if (ob.length < 2) return;
+var pb, qb = [];
+if (db) { pb = ob.map(function (ub) { return Ja.P(ub, cb); }); for (var rb = 0; rb + 1 < ob.length; rb++) qb.push(I(ob[rb + 1] - ob[rb])); }
+else { ob = ob.slice().reverse(); pb = ob.map(function (ub) { return Ja.P(cb, ub); }); for (var sb = 0; sb + 1 < ob.length; sb++) qb.push(I(ob[sb] - ob[sb + 1])); }
+var tb = Ia.cadeia(pb, lb, qb, { offs: [lb + eb * 4.5, lb + eb * 7], semExt: nb > 0, desde: pb.map(function () { return m.COTA.linha_de_chamada.do_objeto_mm; }) });
+lb = (typeof tb === "number" ? tb : lb) + eb * Sa; Ua++;
+});
+(Ia._cotaLado = Ia._cotaLado || {})[ab] = { of: lb, face: cb };
+});
+return Ua;
 }
-function ca(Ha) { return Math.round(1000 / Ha.k); }
-function da(Ha, Ia) { Ha.escCota = Ia > 0 ? Ia : 50; return Ha.escCota; }
-function ea(Ha) { var Ia = {}; Ha.forEach(function (Ja) { Ia[Ja.id] = Ja; }); return Ia; }
-function fa(Ha, Ia, Ja, Ka, La) {
-La = La || {};
-var Ma = d(), Na = f(), Oa = Ja.filter(aa);
-if (!Oa.length || !Na || !Na.ladosPlanta) return 0;
-var Pa = da(Ha, ca(Ia)), Qa = m.afastamento1(), Ra = m.entreCadeias(Pa), Sa = ea(Ja), Ta = 0, Ua = 0.05;
-var Va = Oa.map(function ($a) { var ab = Ma.bbox($a.pts); return { minx: ab[0], minz: ab[1], maxx: ab[2], maxz: ab[3], w: $a }; }), Wa = Va;
-var Xa = g(La.ambientes).filter(function ($a) { return $a && g($a.pts).length >= 3; }).map(function ($a) { return { pts: $a.pts.map(function (ab) { return { x: ab[0], z: ab[1] }; }) }; });
-if (Xa.length && Na.paredesDaEdificacao) { var Ya = Na.paredesDaEdificacao(Va, Xa, 0.3); if (Ya.paredes.length) Wa = Ya.paredes; }
-var Za = Na.ladosPlanta(Wa, {}), _a = { topo: 1, base: -1, esq: 1, dir: -1 };
-["topo", "base", "esq", "dir"].forEach(function ($a) {
-var ab = Za[$a]; if (!ab || !ab.ticks || ab.ticks.length < 2) return;
-var bb = Za.faces[$a], cb = $a === "topo" || $a === "base", db = _a[$a], eb = ab.ticks.slice(), fb = eb[0], gb = eb[eb.length - 1], hb = [], ib = [];
-g(Ka).forEach(function (lb) {
-var mb = Sa[lb.parede]; if (!mb || (Math.abs(Math.sin(mb.rotY)) < 0.02) !== cb) return;
-var nb = Ma.bbox(mb.pts), ob = cb ? ($a === "topo" ? nb[1] : nb[3]) : ($a === "esq" ? nb[0] : nb[2]), pb = cb ? lb.x : lb.z;
-if (Math.abs(ob - bb) > Ua) return;
-hb.push(pb - lb.largura / 2, pb + lb.largura / 2);
-});
-var jb = $([fb, gb].concat(hb.filter(function (lb) { return lb > fb + 0.02 && lb < gb - 0.02; })), 0.04);
-if (hb.length && jb.length > 2) ib.push(jb);
-if (eb.length > 2) ib.push(eb);
-ib.push([fb, gb]);
-var kb = Qa * db;
-ib.forEach(function (lb, mb) {
-var nb = ba(lb, Ia.k); if (nb.length < 2) return;
-var ob, pb = [];
-if (cb) { ob = nb.map(function (tb) { return Ia.P(tb, bb); }); for (var qb = 0; qb + 1 < nb.length; qb++) pb.push(I(nb[qb + 1] - nb[qb])); }
-else { nb = nb.slice().reverse(); ob = nb.map(function (tb) { return Ia.P(bb, tb); }); for (var rb = 0; rb + 1 < nb.length; rb++) pb.push(I(nb[rb] - nb[rb + 1])); }
-var sb = Ha.cadeia(ob, kb, pb, { offs: [kb + db * 4.5, kb + db * 7], semExt: mb > 0, desde: ob.map(function () { return m.COTA.linha_de_chamada.do_objeto_mm; }) });
-kb = (typeof sb === "number" ? sb : kb) + db * Ra; Ta++;
-});
-(Ha._cotaLado = Ha._cotaLado || {})[$a] = { of: kb, face: bb };
-});
-return Ta;
-}
-function ga(Ha, Ia, Ja, Ka) {
-var La = Ha._cotaLado; if (!La || !Ja || !Ka) return 0;
-var Ma = da(Ha, ca(Ia)), Na = m.entreCadeias(Ma), Oa = 0;
-[["topo", 1, true], ["base", -1, true], ["esq", 1, false], ["dir", -1, false]].forEach(function (Pa) {
-var Qa = Pa[0], Ra = Pa[1], Sa = Pa[2], Ta = La[Qa]; if (!Ta) return;
-var Ua = Sa ? 0 : 1, Va = Sa ? 2 : 3, Wa = [Ja[Ua], Ka[Ua], Ka[Va], Ja[Va]].sort(function (cb, db) { return cb - db; }), Xa = m.afastamento1() * Ra, Ya;
-var Za = Qa === "topo" ? Ja[1] : (Qa === "base" ? Ja[3] : (Qa === "esq" ? Ja[0] : Ja[2])), _a = Ia.caixa;
-if (Math.abs(Za - Ta.face) < 1.0) Xa = Ta.of;
+function ga(Ia, Ja, Ka, La) {
+var Ma = Ia._cotaLado; if (!Ma || !Ka || !La) return 0;
+var Na = da(Ia, ca(Ja)), Oa = m.entreCadeias(Na), Pa = 0;
+[["topo", 1, true], ["base", -1, true], ["esq", 1, false], ["dir", -1, false]].forEach(function (Qa) {
+var Ra = Qa[0], Sa = Qa[1], Ta = Qa[2], Ua = Ma[Ra]; if (!Ua) return;
+var Va = Ta ? 0 : 1, Wa = Ta ? 2 : 3, Xa = [Ka[Va], La[Va], La[Wa], Ka[Wa]].sort(function (db, eb) { return db - eb; }), Ya = m.afastamento1() * Sa, Za;
+var _a = Ra === "topo" ? Ka[1] : (Ra === "base" ? Ka[3] : (Ra === "esq" ? Ka[0] : Ka[2])), $a = Ja.caixa;
+if (Math.abs(_a - Ua.face) < 1.0) Ya = Ua.of;
 else {
-var $a = (Qa === "topo" || Qa === "esq" ? Ta.face - Za : Za - Ta.face) * Ia.k, ab = Math.abs(Ta.of) - $a;
-if (ab > Math.abs(Xa)) Xa = Ra * ab;
+var ab = (Ra === "topo" || Ra === "esq" ? Ua.face - _a : _a - Ua.face) * Ja.k, bb = Math.abs(Ua.of) - ab;
+if (bb > Math.abs(Ya)) Ya = Sa * bb;
 }
-if (Math.abs(Za - (Qa === "topo" ? _a[1] : (Qa === "base" ? _a[3] : (Qa === "esq" ? _a[0] : _a[2])))) > 0.3) return;
-if (Ja[Ua] < (Sa ? _a[0] : _a[1]) - 0.3 || Ja[Va] > (Sa ? _a[2] : _a[3]) + 0.3) return;
-var bb = [$(Wa, 0.04), [Ja[Ua], Ja[Va]]];
-bb.forEach(function (cb, db) {
-var eb = ba(cb, Ia.k); if (eb.length < 2) return;
-var fb = Sa ? Ia.P(0, Za)[1] : Ia.P(Za, 0)[0], gb = Qa === "topo" ? fb - (Ia.oy - r.margemCotas) : (Qa === "base" ? (Ia.oy + Ia.alt + r.margemCotas) - fb : (Qa === "esq" ? fb - (Ia.ox - r.margemCotas) : (Ia.ox + Ia.larg + r.margemCotas) - fb));
-if (Math.abs(Xa) + 9 > gb) return;
-var hb, ib = [];
-if (Sa) { hb = eb.map(function (mb) { return Ia.P(mb, Za); }); for (var jb = 0; jb + 1 < eb.length; jb++) ib.push(I(eb[jb + 1] - eb[jb])); }
-else { eb = eb.slice().reverse(); hb = eb.map(function (mb) { return Ia.P(Za, mb); }); for (var kb = 0; kb + 1 < eb.length; kb++) ib.push(I(eb[kb] - eb[kb + 1])); }
-var lb = Ha.cadeia(hb, Xa, ib, { offs: [Xa + Ra * 4.5, Xa + Ra * 7], semExt: db > 0, desde: hb.map(function () { return m.COTA.linha_de_chamada.do_objeto_mm; }) });
-Xa = (typeof lb === "number" ? lb : Xa) + Ra * Na; Oa++;
+if (Math.abs(_a - (Ra === "topo" ? $a[1] : (Ra === "base" ? $a[3] : (Ra === "esq" ? $a[0] : $a[2])))) > 0.3) return;
+if (Ka[Va] < (Ta ? $a[0] : $a[1]) - 0.3 || Ka[Wa] > (Ta ? $a[2] : $a[3]) + 0.3) return;
+var cb = [$(Xa, 0.04), [Ka[Va], Ka[Wa]]];
+cb.forEach(function (db, eb) {
+var fb = ba(db, Ja.k); if (fb.length < 2) return;
+var gb = Ta ? Ja.P(0, _a)[1] : Ja.P(_a, 0)[0], hb = Ra === "topo" ? gb - (Ja.oy - r.margemCotas) : (Ra === "base" ? (Ja.oy + Ja.alt + r.margemCotas) - gb : (Ra === "esq" ? gb - (Ja.ox - r.margemCotas) : (Ja.ox + Ja.larg + r.margemCotas) - gb));
+if (Math.abs(Ya) + 9 > hb) return;
+var ib, jb = [];
+if (Ta) { ib = fb.map(function (nb) { return Ja.P(nb, _a); }); for (var kb = 0; kb + 1 < fb.length; kb++) jb.push(I(fb[kb + 1] - fb[kb])); }
+else { fb = fb.slice().reverse(); ib = fb.map(function (nb) { return Ja.P(_a, nb); }); for (var lb = 0; lb + 1 < fb.length; lb++) jb.push(I(fb[lb] - fb[lb + 1])); }
+var mb = Ia.cadeia(ib, Ya, jb, { offs: [Ya + Sa * 4.5, Ya + Sa * 7], semExt: eb > 0, desde: ib.map(function () { return m.COTA.linha_de_chamada.do_objeto_mm; }) });
+Ya = (typeof mb === "number" ? mb : Ya) + Sa * Oa; Pa++;
 });
+});
+return Pa;
+}
+function ha(Ia, Ja, Ka, La) {
+La = La || {}; var Ma = [], Na = d();
+g(Ka).forEach(function (Oa) {
+if (!Oa || g(Oa.pts).length < 3) return;
+var Pa = Oa.pts.map(function (hb) { return Ja.P(hb[0], hb[1]); }), Qa = Na.bbox(Pa), Ra = Na.centroide(Pa);
+if (i(Oa.pe, 0) >= (La.peDuplo || 3.6)) {
+var Sa = 1.2; Ia.linha(Qa[0] + Sa, Qa[1] + Sa, Qa[2] - Sa, Qa[3] - Sa, "ARQ-FINA"); Ia.linha(Qa[2] - Sa, Qa[1] + Sa, Qa[0] + Sa, Qa[3] - Sa, "ARQ-FINA");
+}
+var Ta = J(i(Oa.base, 0)), Ua = K(Ta, 2.2) + 4, Va = [[0, 7], [0, -7], [10, 0], [-10, 0], [0, 12], [0, -12]], Wa = false;
+for (var Xa = 0; Xa < Va.length && !Wa; Xa++) {
+var Ya = Ra[0] + Va[Xa][0], Za = Ra[1] + Va[Xa][1];
+if (!Na.pontoEmPol([Ya, Za], Pa)) continue;
+if (Ia.livre([Ya - 4, Za - 5, Ya + Ua + 8, Za + 3], 0.3)) { Ia.nivel(Ya, Za, Ta, 1); Wa = true; }
+}
+if (!Wa && m.grafico) {
+var _a = Ia.procura([Ra[0] + Ua / 2, Ra[1] + 7], Ua + 12, 8, [Qa[0] + 0.5, Qa[1] + 0.5, Qa[2] - 0.5, Qa[3] - 0.5], { folga: 0.3, passo: 1 });
+if (_a && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(function (hb) { return Na.pontoEmPol([_a[0] + hb[0] * (Ua + 12) / 2, _a[1] + hb[1] * 4], Pa); })) { Ia.nivel(_a[0] - (Ua + 12) / 2 + 4, _a[1] + 1, Ta, 1); Wa = true; }
+}
+if (!Wa && La.forcar !== false) {
+var $a = null, ab = 1e9;
+for (var bb = -14; bb <= 14 && !Wa; bb += 2) for (var cb = -14; cb <= 14; cb += 2) {
+var db = Ra[0] + bb, eb = Ra[1] + cb, fb = [db - 4, eb - 5, db + Ua + 8, eb + 3];
+if (!Na.pontoEmPol([db, eb], Pa) || !Na.pontoEmPol([db + Ua + 6, eb], Pa) || !Na.pontoEmPol([db, eb - 4], Pa)) continue;
+if (g(Ia.tb).some(function (hb) { return ka(hb, fb, 0.1); })) continue;
+var gb = bb * bb + cb * cb; if (gb < ab) { ab = gb; $a = [db, eb, fb]; }
+}
+if ($a) { ia(Ia, $a[2]); Ia.nivel($a[0], $a[1], Ta, 1); Wa = true; }
+}
+if (!Wa) Ma.push(Oa.nome);
+});
+return Ma;
+}
+function ia(Ia, Ja) {
+Ia.add('<rect x="' + j(Ja[0]) + '" y="' + j(Ja[1]) + '" width="' + j(Ja[2] - Ja[0]) + '" height="' + j(Ja[3] - Ja[1]) + '" fill="#fff" stroke="none"/>');
+(Ia.mascaras = Ia.mascaras || []).push(Ja);
+}
+function ja(Ia, Ja, Ka, La, Ma) {
+var Na = d(), Oa = K(Ka, La), Pa = [], Qa, Ra;
+for (Qa = -30; Qa <= 30; Qa += 3) for (Ra = -30; Ra <= 30; Ra += 3) Pa.push([Qa, Ra, Qa * Qa + Ra * Ra]);
+Pa.sort(function (Wa, Xa) { return Wa[2] - Xa[2]; });
+function Sa(Wa) { var Xa = Ja[0] + Wa[0], Ya = Ja[1] + Wa[1]; return [Xa - Oa / 2 - 0.4, Ya - La * 0.9, Xa + Oa / 2 + 0.4, Ya + La * 0.3]; }
+function Ta(Wa) { return !Ma || (Na.pontoEmPol([Wa[0], Wa[1]], Ma) && Na.pontoEmPol([Wa[2], Wa[1]], Ma) && Na.pontoEmPol([Wa[0], Wa[3]], Ma) && Na.pontoEmPol([Wa[2], Wa[3]], Ma)); }
+var Ua, Va;
+for (Ua = 0; Ua < Pa.length; Ua++) { Va = Sa(Pa[Ua]); if (Ta(Va) && Ia.livre(Va, 0.2)) { Ia.texto(Ja[0] + Pa[Ua][0], Ja[1] + Pa[Ua][1], Ka, La, { al: "C" }); return true; } }
+for (Ua = 0; Ua < Pa.length; Ua++) {
+Va = Sa(Pa[Ua]); if (!Ta(Va) || g(Ia.tb).some(function (Wa) { return ka(Wa, Va, 0.1); })) continue;
+ia(Ia, Va);
+Ia.texto(Ja[0] + Pa[Ua][0], Ja[1] + Pa[Ua][1], Ka, La, { al: "C" }); return true;
+}
+return false;
+}
+function ka(Ia, Ja, Ka) { return Ia[0] < Ja[2] + Ka && Ia[2] > Ja[0] - Ka && Ia[1] < Ja[3] + Ka && Ia[3] > Ja[1] - Ka; }
+function la(Ia, Ja, Ka, La, Ma) {
+var Na = d(), Oa = La.tipo === "larg", Pa = Ka.map(function (fb) { return Ja.Pp(fb); }), Qa = [0], Ra, Sa, Ta, Ua = null, Va = null, Wa = null;
+for (Ra = 1; Ra <= 40; Ra++) Qa.push(0.1 * Ra, -0.1 * Ra);
+function Xa(fb, gb) { return Na.pontoEmPol(Oa ? [fb, gb] : [gb, fb], Ka); }
+function Ya(fb) { if (Xa(La.a - 0.03, fb) || Xa(La.b + 0.03, fb)) return false; for (var gb = 0; gb <= 8; gb++) if (!Xa(La.a + 0.03 + (La.b - La.a - 0.06) * gb / 8, fb)) return false; return true; }
+function Za(fb) { var gb = (fb[0] + fb[2]) / 2, hb = (fb[1] + fb[3]) / 2; return [[fb[0], fb[1]], [fb[2], fb[1]], [fb[2], fb[3]], [fb[0], fb[3]], [gb, fb[1]], [gb, fb[3]], [fb[0], hb], [fb[2], hb]].every(function (ib) { return Na.pontoEmPol(ib, Pa); }); }
+for (Sa = 0; Sa < Qa.length && !Ua; Sa++) {
+var _a = La.fixo + Qa[Sa]; if (_a < Ma.lo + Ma.margem - 1e-6 || _a > Ma.hi - Ma.margem + 1e-6 || !Ya(_a)) continue;
+var $a = Oa ? Ja.P(La.a, _a) : Ja.P(_a, La.b), ab = Oa ? Ja.P(La.b, _a) : Ja.P(_a, La.a), bb = (l(ab[0] - $a[0], ab[1] - $a[1]) - Ma.tw) / 2 - 1, cb = Oa ? [$a[0] + 0.6, $a[1] - 0.3, ab[0] - 0.6, $a[1] + 0.3] : [$a[0] - 0.3, ab[1] + 0.6, $a[0] + 0.3, $a[1] - 0.6];
+if (g(Ia.tb).some(function (fb) { return ka(fb, cb, 0.1); }) || Ma.feitas.some(function (fb) { return ka(cb, fb.box, 0.2); })) continue;
+var db = Ia.livre(cb, 0.05);
+if (!db && Va) continue;
+for (Ta = 0; Ta <= Math.max(0, bb); Ta += 1.5) {
+var eb = [Ta, -Ta].some(function (fb) {
+var gb = ($a[0] + ab[0]) / 2 + (Oa ? fb : 0), hb = ($a[1] + ab[1]) / 2 - (Oa ? 0 : fb), ib = Oa ? [gb - Ma.tw / 2 - 0.3, hb - Ma.sobe - Ma.h * 0.76 - 0.2, gb + Ma.tw / 2 + 0.3, hb + 0.5] : [gb - Ma.lado - Ma.h * 0.76 - 0.2, hb - Ma.tw / 2 - 0.3, gb + 0.5, hb + Ma.tw / 2 + 0.3];
+if (!Za(ib) || Ma.feitas.some(function (kb) { return ka(kb.tira, ib, 0.2); })) return false;
+var jb = { A0: $a, A1: ab, box: ib, tira: cb, desl: fb, limpa: db };
+if (!Ia.livre(ib, 0.2)) { if (!Wa && !g(Ia.tb).some(function (kb) { return ka(kb, ib, 0.1); })) { Wa = jb; Wa.mascara = true; } return false; }
+if (db) Ua = jb; else Va = jb;
+return true;
+});
+if (eb) break;
+}
+}
+return Ua || Va || Wa;
+}
+function ma(Ia, Ja, Ka, La) {
+La = La || {};
+var Ma = d(), Na = f(), Oa = 0;
+if (!Na || !Na.cotasInternas) return 0;
+var Pa = da(Ia, ca(Ja)), Qa = m.alturaCota(Pa), Ra = m.COTA.texto_acima_da_linha_mm, Sa = Ja.k, Ta = m.COTA.texto_ao_lado_vertical_mm;
+var Ua = Math.max(0.25, (Qa * 0.76 + Ra + 0.8) / Sa);
+var Va = g(La.moveis).map(function (Wa) { var Xa = Ma.bbox(Wa.pts); return Xa ? { minx: Xa[0], minz: Xa[1], maxx: Xa[2], maxz: Xa[3] } : null; }).filter(function (Wa) { return !!Wa; });
+g(Ka).forEach(function (Wa) {
+var Xa = g(Wa.pts); if (Xa.length < 3) return;
+var Ya = Na.cotasInternas([{ nome: Wa.nome, pts: Xa.map(function (eb) { return { x: eb[0], z: eb[1] }; }) }], { obstaculos: Va, margem: Ua });
+var Za = Wa.bbox || Ma.bbox(Xa), _a = !!Za && Math.abs(Ma.areaPol(Xa) - (Za[2] - Za[0]) * (Za[3] - Za[1])) < 0.05, $a = 0;
+var ab = [];
+var bb = Ya.cotas;
+if (!g(bb).length && La.forcar !== false && Za && Math.abs(Ma.areaPol(Xa) - (Za[2] - Za[0]) * (Za[3] - Za[1])) < 0.12 * (Za[2] - Za[0]) * (Za[3] - Za[1])) {
+var cb = (Za[0] + Za[2]) / 2, db = (Za[1] + Za[3]) / 2;
+bb = [{ tipo: "larg", a: Za[0], b: Za[2], fixo: db, v: Za[2] - Za[0] }, { tipo: "alt", a: Za[1], b: Za[3], fixo: cb, v: Za[3] - Za[1] }];
+}
+bb.forEach(function (eb) {
+var fb = I(eb.v), gb = m.largTexto(fb, Qa), hb = eb.tipo === "larg", ib = hb ? Za[1] : Za[0], jb = hb ? Za[3] : Za[2], kb = null, lb = null;
+if (gb + 1.0 > eb.v * Sa) return;
+if (m.grafico) { var mb = la(Ia, Ja, Xa, eb, { tw: gb, h: Qa, sobe: Ra, lado: Ta, lo: ib, hi: jb, margem: Ua, feitas: ab }); if (mb) ab.push({ c: mb, val: fb, cruza: !mb.limpa, box: mb.box, tira: mb.tira }); return; }
+var nb = [0]; if (_a) { for (var ob = 1; ob <= 60; ob++) nb.push(0.05 * ob, -0.05 * ob); }
+for (var pb = 0; pb < nb.length && !kb; pb++) {
+var qb = eb.fixo + nb[pb]; if (qb < ib + Ua - 1e-6 || qb > jb - Ua + 1e-6) continue;
+var rb = hb ? Ja.P(eb.a, qb) : Ja.P(qb, eb.b), sb = hb ? Ja.P(eb.b, qb) : Ja.P(qb, eb.a), tb = [(rb[0] + sb[0]) / 2, (rb[1] + sb[1]) / 2], ub, vb;
+if (hb) { ub = [tb[0] - gb / 2 - 0.3, rb[1] - Ra - Qa * 0.76 - 0.2, tb[0] + gb / 2 + 0.3, rb[1] + 0.5]; vb = [rb[0] + 0.6, rb[1] - 0.3, sb[0] - 0.6, rb[1] + 0.3]; }
+else { ub = [rb[0] - Ta - Qa * 0.76 - 0.2, tb[1] - gb / 2 - 0.3, rb[0] + 0.5, tb[1] + gb / 2 + 0.3]; vb = [rb[0] - 0.3, sb[1] + 0.6, rb[0] + 0.3, rb[1] - 0.6]; }
+if (!Ia.livre(ub, 0.2)) continue;
+if (g(Ia.tb).some(function (Kb) { return ka(Kb, vb, 0.1); })) continue;
+var wb = ab.some(function (Kb) { return ka(Kb.tira, ub, 0.2) || ka(vb, Kb.box, 0.2); });
+if (wb) continue;
+var xb = { A0: rb, A1: sb, box: ub, tira: vb };
+if (Ia.livre(vb, 0.05)) kb = xb; else if (!lb) lb = xb;
+}
+if (!kb && !lb && La.forcar !== false) {
+var yb = [0]; for (var zb = 1; zb <= 80; zb++) yb.push(0.05 * zb, -0.05 * zb);
+for (var Ab = 0; Ab < yb.length && !lb; Ab++) {
+var Bb = eb.fixo + yb[Ab];
+var Cb = hb ? [eb.a, Bb] : [Bb, eb.b], Db = hb ? [eb.b, Bb] : [Bb, eb.a];
+if (!Ma.pontoEmPol([(Cb[0] + Db[0]) / 2, (Cb[1] + Db[1]) / 2], Xa) || !Ma.pontoEmPol([Cb[0] * 0.75 + Db[0] * 0.25, Cb[1] * 0.75 + Db[1] * 0.25], Xa) || !Ma.pontoEmPol([Cb[0] * 0.25 + Db[0] * 0.75, Cb[1] * 0.25 + Db[1] * 0.75], Xa)) continue;
+var Eb = Ja.P(Cb[0], Cb[1]), Fb = Ja.P(Db[0], Db[1]), Gb = [(Eb[0] + Fb[0]) / 2, (Eb[1] + Fb[1]) / 2], Hb, Ib;
+if (hb) { Hb = [Gb[0] - gb / 2 - 0.3, Eb[1] - Ra - Qa * 0.76 - 0.2, Gb[0] + gb / 2 + 0.3, Eb[1] + 0.5]; Ib = [Eb[0] + 0.6, Eb[1] - 0.3, Fb[0] - 0.6, Eb[1] + 0.3]; }
+else { Hb = [Eb[0] - Ta - Qa * 0.76 - 0.2, Gb[1] - gb / 2 - 0.3, Eb[0] + 0.5, Gb[1] + gb / 2 + 0.3]; Ib = [Eb[0] - 0.3, Fb[1] + 0.6, Eb[0] + 0.3, Eb[1] - 0.6]; }
+if (g(Ia.tb).some(function (Kb) { return ka(Kb, Hb, 0.1) || ka(Kb, Ib, 0.1); })) continue;
+if (ab.some(function (Kb) { return ka(Kb.tira, Hb, 0.2) || ka(Ib, Kb.box, 0.2); })) continue;
+lb = { A0: Eb, A1: Fb, box: Hb, tira: Ib, mascara: true };
+}
+}
+var Jb = kb || lb;
+if (!Jb) return;
+ab.push({ c: Jb, val: fb, cruza: !kb, box: Jb.box, tira: Jb.tira });
+});
+ab.forEach(function (eb) {
+if (eb.c.mascara) ia(Ia, eb.box);
+Ia.cota(eb.c.A0[0], eb.c.A0[1], eb.c.A1[0], eb.c.A1[1], 0, eb.val, { desde: [false, false], semExt: true, txDesl: eb.c.desl }); Oa++; $a++;
+if (eb.cruza && La.cruza && La.cruza.indexOf(Wa.nome) < 0) La.cruza.push(Wa.nome);
+});
+if (!$a && La.semLugar) La.semLugar.push(Wa.nome);
 });
 return Oa;
 }
-function ha(Ha, Ia, Ja, Ka) {
-Ka = Ka || {}; var La = [], Ma = d();
-g(Ja).forEach(function (Na) {
-if (!Na || g(Na.pts).length < 3) return;
-var Oa = Na.pts.map(function (gb) { return Ia.P(gb[0], gb[1]); }), Pa = Ma.bbox(Oa), Qa = Ma.centroide(Oa);
-if (i(Na.pe, 0) >= (Ka.peDuplo || 3.6)) {
-var Ra = 1.2; Ha.linha(Pa[0] + Ra, Pa[1] + Ra, Pa[2] - Ra, Pa[3] - Ra, "ARQ-FINA"); Ha.linha(Pa[2] - Ra, Pa[1] + Ra, Pa[0] + Ra, Pa[3] - Ra, "ARQ-FINA");
-}
-var Sa = J(i(Na.base, 0)), Ta = K(Sa, 2.2) + 4, Ua = [[0, 7], [0, -7], [10, 0], [-10, 0], [0, 12], [0, -12]], Va = false;
-for (var Wa = 0; Wa < Ua.length && !Va; Wa++) {
-var Xa = Qa[0] + Ua[Wa][0], Ya = Qa[1] + Ua[Wa][1];
-if (!Ma.pontoEmPol([Xa, Ya], Oa)) continue;
-if (Ha.livre([Xa - 4, Ya - 5, Xa + Ta + 8, Ya + 3], 0.3)) { Ha.nivel(Xa, Ya, Sa, 1); Va = true; }
-}
-if (!Va && m.grafico) {
-var Za = Ha.procura([Qa[0] + Ta / 2, Qa[1] + 7], Ta + 12, 8, [Pa[0] + 0.5, Pa[1] + 0.5, Pa[2] - 0.5, Pa[3] - 0.5], { folga: 0.3, passo: 1 });
-if (Za && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(function (gb) { return Ma.pontoEmPol([Za[0] + gb[0] * (Ta + 12) / 2, Za[1] + gb[1] * 4], Oa); })) { Ha.nivel(Za[0] - (Ta + 12) / 2 + 4, Za[1] + 1, Sa, 1); Va = true; }
-}
-if (!Va && Ka.forcar !== false) {
-var _a = null, $a = 1e9;
-for (var ab = -14; ab <= 14 && !Va; ab += 2) for (var bb = -14; bb <= 14; bb += 2) {
-var cb = Qa[0] + ab, db = Qa[1] + bb, eb = [cb - 4, db - 5, cb + Ta + 8, db + 3];
-if (!Ma.pontoEmPol([cb, db], Oa) || !Ma.pontoEmPol([cb + Ta + 6, db], Oa) || !Ma.pontoEmPol([cb, db - 4], Oa)) continue;
-if (g(Ha.tb).some(function (gb) { return ka(gb, eb, 0.1); })) continue;
-var fb = ab * ab + bb * bb; if (fb < $a) { $a = fb; _a = [cb, db, eb]; }
-}
-if (_a) { ia(Ha, _a[2]); Ha.nivel(_a[0], _a[1], Sa, 1); Va = true; }
-}
-if (!Va) La.push(Na.nome);
-});
-return La;
-}
-function ia(Ha, Ia) {
-Ha.add('<rect x="' + j(Ia[0]) + '" y="' + j(Ia[1]) + '" width="' + j(Ia[2] - Ia[0]) + '" height="' + j(Ia[3] - Ia[1]) + '" fill="#fff" stroke="none"/>');
-(Ha.mascaras = Ha.mascaras || []).push(Ia);
-}
-function ja(Ha, Ia, Ja, Ka, La) {
-var Ma = d(), Na = K(Ja, Ka), Oa = [], Pa, Qa;
-for (Pa = -30; Pa <= 30; Pa += 3) for (Qa = -30; Qa <= 30; Qa += 3) Oa.push([Pa, Qa, Pa * Pa + Qa * Qa]);
-Oa.sort(function (Va, Wa) { return Va[2] - Wa[2]; });
-function Ra(Va) { var Wa = Ia[0] + Va[0], Xa = Ia[1] + Va[1]; return [Wa - Na / 2 - 0.4, Xa - Ka * 0.9, Wa + Na / 2 + 0.4, Xa + Ka * 0.3]; }
-function Sa(Va) { return !La || (Ma.pontoEmPol([Va[0], Va[1]], La) && Ma.pontoEmPol([Va[2], Va[1]], La) && Ma.pontoEmPol([Va[0], Va[3]], La) && Ma.pontoEmPol([Va[2], Va[3]], La)); }
-var Ta, Ua;
-for (Ta = 0; Ta < Oa.length; Ta++) { Ua = Ra(Oa[Ta]); if (Sa(Ua) && Ha.livre(Ua, 0.2)) { Ha.texto(Ia[0] + Oa[Ta][0], Ia[1] + Oa[Ta][1], Ja, Ka, { al: "C" }); return true; } }
-for (Ta = 0; Ta < Oa.length; Ta++) {
-Ua = Ra(Oa[Ta]); if (!Sa(Ua) || g(Ha.tb).some(function (Va) { return ka(Va, Ua, 0.1); })) continue;
-ia(Ha, Ua);
-Ha.texto(Ia[0] + Oa[Ta][0], Ia[1] + Oa[Ta][1], Ja, Ka, { al: "C" }); return true;
-}
-return false;
-}
-function ka(Ha, Ia, Ja) { return Ha[0] < Ia[2] + Ja && Ha[2] > Ia[0] - Ja && Ha[1] < Ia[3] + Ja && Ha[3] > Ia[1] - Ja; }
-function la(Ha, Ia, Ja, Ka, La) {
-var Ma = d(), Na = Ka.tipo === "larg", Oa = Ja.map(function (eb) { return Ia.Pp(eb); }), Pa = [0], Qa, Ra, Sa, Ta = null, Ua = null, Va = null;
-for (Qa = 1; Qa <= 40; Qa++) Pa.push(0.1 * Qa, -0.1 * Qa);
-function Wa(eb, fb) { return Ma.pontoEmPol(Na ? [eb, fb] : [fb, eb], Ja); }
-function Xa(eb) { if (Wa(Ka.a - 0.03, eb) || Wa(Ka.b + 0.03, eb)) return false; for (var fb = 0; fb <= 8; fb++) if (!Wa(Ka.a + 0.03 + (Ka.b - Ka.a - 0.06) * fb / 8, eb)) return false; return true; }
-function Ya(eb) { var fb = (eb[0] + eb[2]) / 2, gb = (eb[1] + eb[3]) / 2; return [[eb[0], eb[1]], [eb[2], eb[1]], [eb[2], eb[3]], [eb[0], eb[3]], [fb, eb[1]], [fb, eb[3]], [eb[0], gb], [eb[2], gb]].every(function (hb) { return Ma.pontoEmPol(hb, Oa); }); }
-for (Ra = 0; Ra < Pa.length && !Ta; Ra++) {
-var Za = Ka.fixo + Pa[Ra]; if (Za < La.lo + La.margem - 1e-6 || Za > La.hi - La.margem + 1e-6 || !Xa(Za)) continue;
-var _a = Na ? Ia.P(Ka.a, Za) : Ia.P(Za, Ka.b), $a = Na ? Ia.P(Ka.b, Za) : Ia.P(Za, Ka.a), ab = (l($a[0] - _a[0], $a[1] - _a[1]) - La.tw) / 2 - 1, bb = Na ? [_a[0] + 0.6, _a[1] - 0.3, $a[0] - 0.6, _a[1] + 0.3] : [_a[0] - 0.3, $a[1] + 0.6, _a[0] + 0.3, _a[1] - 0.6];
-if (g(Ha.tb).some(function (eb) { return ka(eb, bb, 0.1); }) || La.feitas.some(function (eb) { return ka(bb, eb.box, 0.2); })) continue;
-var cb = Ha.livre(bb, 0.05);
-if (!cb && Ua) continue;
-for (Sa = 0; Sa <= Math.max(0, ab); Sa += 1.5) {
-var db = [Sa, -Sa].some(function (eb) {
-var fb = (_a[0] + $a[0]) / 2 + (Na ? eb : 0), gb = (_a[1] + $a[1]) / 2 - (Na ? 0 : eb), hb = Na ? [fb - La.tw / 2 - 0.3, gb - La.sobe - La.h * 0.76 - 0.2, fb + La.tw / 2 + 0.3, gb + 0.5] : [fb - La.lado - La.h * 0.76 - 0.2, gb - La.tw / 2 - 0.3, fb + 0.5, gb + La.tw / 2 + 0.3];
-if (!Ya(hb) || La.feitas.some(function (jb) { return ka(jb.tira, hb, 0.2); })) return false;
-var ib = { A0: _a, A1: $a, box: hb, tira: bb, desl: eb, limpa: cb };
-if (!Ha.livre(hb, 0.2)) { if (!Va && !g(Ha.tb).some(function (jb) { return ka(jb, hb, 0.1); })) { Va = ib; Va.mascara = true; } return false; }
-if (cb) Ta = ib; else Ua = ib;
-return true;
-});
-if (db) break;
+function na(Ia, Ja, Ka, La, Ma, Na, Oa) {
+var Pa = d(), Qa = c(), Ra = g(Ka.pts).map(function (xb) { return Ja.Pp(xb); }), Sa = Ra.length > 2 ? Pa.bbox(Ra) : null, Ta = Ja.P(Ka.cx, Ka.cz), Ua = K(Ma, Na) + 1, Va = Na * 1.25, Wa = 55, Xa = [], Ya = [], Za = null, _a = 1e18, $a, ab, bb;
+if (!Sa) return false;
+var cb = Oa.area || [Sa[0] - Wa, Sa[1] - Wa, Sa[2] + Wa, Sa[3] + Wa], db = [Math.min(Sa[0], Ta[0] - Wa), Math.min(Sa[1], Ta[1] - Wa), Math.max(Sa[2], Ta[0] + Wa), Math.max(Sa[3], Ta[1] + Wa)];
+var eb = g(Ia.tb).filter(function (xb) { return ka(xb, db, 0); }), fb = [], gb = [];
+g(Ia.sg).forEach(function (xb, yb) { if (Math.max(xb[0], xb[2]) < db[0] || Math.min(xb[0], xb[2]) > db[2] || Math.max(xb[1], xb[3]) < db[1] || Math.min(xb[1], xb[3]) > db[3]) return; (g(Ia.sgc)[yb] === Oa.tubo ? gb : fb).push(xb); });
+function hb(xb, yb) { for (var zb = 0; zb < xb.length; zb++) if (Qa.dentroCaixa(xb[zb], yb)) return false; return true; }
+function ib(xb, yb) { return [xb[0] - yb, xb[1] - yb, xb[2] + yb, xb[3] + yb]; }
+function jb(xb, yb) { return !eb.some(function (zb) { return ka(zb, xb, yb); }); }
+function kb(xb, yb, zb) { var Ab = (yb[0] - xb[0]) * (zb[3] - zb[1]) - (yb[1] - xb[1]) * (zb[2] - zb[0]), Bb, Cb; if (Math.abs(Ab) < 1e-12) return false; Bb = ((zb[0] - xb[0]) * (zb[3] - zb[1]) - (zb[1] - xb[1]) * (zb[2] - zb[0])) / Ab; Cb = ((zb[0] - xb[0]) * (yb[1] - xb[1]) - (zb[1] - xb[1]) * (yb[0] - xb[0])) / Ab; return Bb >= 0 && Bb <= 1 && Cb >= 0 && Cb <= 1; }
+function lb(xb) { var yb = 1e9; Ra.forEach(function (zb, Ab) { var Bb = Ra[(Ab + 1) % Ra.length], Cb = Bb[0] - zb[0], Db = Bb[1] - zb[1], Eb = Cb * Cb + Db * Db, Fb = Eb ? Math.max(0, Math.min(1, ((xb[0] - zb[0]) * Cb + (xb[1] - zb[1]) * Db) / Eb)) : 0; yb = Math.min(yb, Math.hypot(xb[0] - zb[0] - Fb * Cb, xb[1] - zb[1] - Fb * Db)); }); return yb; }
+var mb = null, nb = Ra.length > 2 ? Pa.bbox(Ra) : null, ob = [Na, Na * 0.9, Math.max(1.8, Na * 0.82)], pb;
+for (pb = 0; pb < ob.length && !mb; pb++) {
+var qb = K(Ma, ob[pb]) + 0.4, rb = ob[pb] * 1.1;
+for (ab = nb[1] + rb / 2; ab <= nb[3] - rb / 2; ab += 0.6) for ($a = nb[0] + qb / 2; $a <= nb[2] - qb / 2; $a += 0.6) {
+var sb = [$a - qb / 2, ab - rb / 2, $a + qb / 2, ab + rb / 2];
+if (mb && Math.hypot($a - Ta[0], ab - Ta[1]) >= mb.d) continue;
+if (![[sb[0], sb[1]], [sb[2], sb[1]], [sb[0], sb[3]], [sb[2], sb[3]]].every(function (xb) { return Pa.pontoEmPol(xb, Ra); })) continue;
+if (!jb(sb, 0.4) || !hb(gb, ib(sb, 0.4)) || ta(Ja, Oa.paredes, sb)) continue;
+mb = { x: $a, y: ab, d: Math.hypot($a - Ta[0], ab - Ta[1]), h: ob[pb], b: sb };
 }
 }
-return Ta || Ua || Va;
-}
-function ma(Ha, Ia, Ja, Ka) {
-Ka = Ka || {};
-var La = d(), Ma = f(), Na = 0;
-if (!Ma || !Ma.cotasInternas) return 0;
-var Oa = da(Ha, ca(Ia)), Pa = m.alturaCota(Oa), Qa = m.COTA.texto_acima_da_linha_mm, Ra = Ia.k, Sa = m.COTA.texto_ao_lado_vertical_mm;
-var Ta = Math.max(0.25, (Pa * 0.76 + Qa + 0.8) / Ra);
-var Ua = g(Ka.moveis).map(function (Va) { var Wa = La.bbox(Va.pts); return Wa ? { minx: Wa[0], minz: Wa[1], maxx: Wa[2], maxz: Wa[3] } : null; }).filter(function (Va) { return !!Va; });
-g(Ja).forEach(function (Va) {
-var Wa = g(Va.pts); if (Wa.length < 3) return;
-var Xa = Ma.cotasInternas([{ nome: Va.nome, pts: Wa.map(function (db) { return { x: db[0], z: db[1] }; }) }], { obstaculos: Ua, margem: Ta });
-var Ya = Va.bbox || La.bbox(Wa), Za = !!Ya && Math.abs(La.areaPol(Wa) - (Ya[2] - Ya[0]) * (Ya[3] - Ya[1])) < 0.05, _a = 0;
-var $a = [];
-var ab = Xa.cotas;
-if (!g(ab).length && Ka.forcar !== false && Ya && Math.abs(La.areaPol(Wa) - (Ya[2] - Ya[0]) * (Ya[3] - Ya[1])) < 0.12 * (Ya[2] - Ya[0]) * (Ya[3] - Ya[1])) {
-var bb = (Ya[0] + Ya[2]) / 2, cb = (Ya[1] + Ya[3]) / 2;
-ab = [{ tipo: "larg", a: Ya[0], b: Ya[2], fixo: cb, v: Ya[2] - Ya[0] }, { tipo: "alt", a: Ya[1], b: Ya[3], fixo: bb, v: Ya[3] - Ya[1] }];
-}
-ab.forEach(function (db) {
-var eb = I(db.v), fb = m.largTexto(eb, Pa), gb = db.tipo === "larg", hb = gb ? Ya[1] : Ya[0], ib = gb ? Ya[3] : Ya[2], jb = null, kb = null;
-if (fb + 1.0 > db.v * Ra) return;
-if (m.grafico) { var lb = la(Ha, Ia, Wa, db, { tw: fb, h: Pa, sobe: Qa, lado: Sa, lo: hb, hi: ib, margem: Ta, feitas: $a }); if (lb) $a.push({ c: lb, val: eb, cruza: !lb.limpa, box: lb.box, tira: lb.tira }); return; }
-var mb = [0]; if (Za) { for (var nb = 1; nb <= 60; nb++) mb.push(0.05 * nb, -0.05 * nb); }
-for (var ob = 0; ob < mb.length && !jb; ob++) {
-var pb = db.fixo + mb[ob]; if (pb < hb + Ta - 1e-6 || pb > ib - Ta + 1e-6) continue;
-var qb = gb ? Ia.P(db.a, pb) : Ia.P(pb, db.b), rb = gb ? Ia.P(db.b, pb) : Ia.P(pb, db.a), sb = [(qb[0] + rb[0]) / 2, (qb[1] + rb[1]) / 2], tb, ub;
-if (gb) { tb = [sb[0] - fb / 2 - 0.3, qb[1] - Qa - Pa * 0.76 - 0.2, sb[0] + fb / 2 + 0.3, qb[1] + 0.5]; ub = [qb[0] + 0.6, qb[1] - 0.3, rb[0] - 0.6, qb[1] + 0.3]; }
-else { tb = [qb[0] - Sa - Pa * 0.76 - 0.2, sb[1] - fb / 2 - 0.3, qb[0] + 0.5, sb[1] + fb / 2 + 0.3]; ub = [qb[0] - 0.3, rb[1] + 0.6, qb[0] + 0.3, qb[1] - 0.6]; }
-if (!Ha.livre(tb, 0.2)) continue;
-if (g(Ha.tb).some(function (Jb) { return ka(Jb, ub, 0.1); })) continue;
-var vb = $a.some(function (Jb) { return ka(Jb.tira, tb, 0.2) || ka(ub, Jb.box, 0.2); });
-if (vb) continue;
-var wb = { A0: qb, A1: rb, box: tb, tira: ub };
-if (Ha.livre(ub, 0.05)) jb = wb; else if (!kb) kb = wb;
-}
-if (!jb && !kb && Ka.forcar !== false) {
-var xb = [0]; for (var yb = 1; yb <= 80; yb++) xb.push(0.05 * yb, -0.05 * yb);
-for (var zb = 0; zb < xb.length && !kb; zb++) {
-var Ab = db.fixo + xb[zb];
-var Bb = gb ? [db.a, Ab] : [Ab, db.b], Cb = gb ? [db.b, Ab] : [Ab, db.a];
-if (!La.pontoEmPol([(Bb[0] + Cb[0]) / 2, (Bb[1] + Cb[1]) / 2], Wa) || !La.pontoEmPol([Bb[0] * 0.75 + Cb[0] * 0.25, Bb[1] * 0.75 + Cb[1] * 0.25], Wa) || !La.pontoEmPol([Bb[0] * 0.25 + Cb[0] * 0.75, Bb[1] * 0.25 + Cb[1] * 0.75], Wa)) continue;
-var Db = Ia.P(Bb[0], Bb[1]), Eb = Ia.P(Cb[0], Cb[1]), Fb = [(Db[0] + Eb[0]) / 2, (Db[1] + Eb[1]) / 2], Gb, Hb;
-if (gb) { Gb = [Fb[0] - fb / 2 - 0.3, Db[1] - Qa - Pa * 0.76 - 0.2, Fb[0] + fb / 2 + 0.3, Db[1] + 0.5]; Hb = [Db[0] + 0.6, Db[1] - 0.3, Eb[0] - 0.6, Db[1] + 0.3]; }
-else { Gb = [Db[0] - Sa - Pa * 0.76 - 0.2, Fb[1] - fb / 2 - 0.3, Db[0] + 0.5, Fb[1] + fb / 2 + 0.3]; Hb = [Db[0] - 0.3, Eb[1] + 0.6, Db[0] + 0.3, Db[1] - 0.6]; }
-if (g(Ha.tb).some(function (Jb) { return ka(Jb, Gb, 0.1) || ka(Jb, Hb, 0.1); })) continue;
-if ($a.some(function (Jb) { return ka(Jb.tira, Gb, 0.2) || ka(Hb, Jb.box, 0.2); })) continue;
-kb = { A0: Db, A1: Eb, box: Gb, tira: Hb, mascara: true };
-}
-}
-var Ib = jb || kb;
-if (!Ib) return;
-$a.push({ c: Ib, val: eb, cruza: !jb, box: Ib.box, tira: Ib.tira });
-});
-$a.forEach(function (db) {
-if (db.c.mascara) ia(Ha, db.box);
-Ha.cota(db.c.A0[0], db.c.A0[1], db.c.A1[0], db.c.A1[1], 0, db.val, { desde: [false, false], semExt: true, txDesl: db.c.desl }); Na++; _a++;
-if (db.cruza && Ka.cruza && Ka.cruza.indexOf(Va.nome) < 0) Ka.cruza.push(Va.nome);
-});
-if (!_a && Ka.semLugar) Ka.semLugar.push(Va.nome);
-});
-return Na;
-}
-function na(Ha, Ia, Ja, Ka, La, Ma, Na) {
-var Oa = d(), Pa = c(), Qa = g(Ja.pts).map(function (wb) { return Ia.Pp(wb); }), Ra = Qa.length > 2 ? Oa.bbox(Qa) : null, Sa = Ia.P(Ja.cx, Ja.cz), Ta = K(La, Ma) + 1, Ua = Ma * 1.25, Va = 55, Wa = [], Xa = [], Ya = null, Za = 1e18, _a, $a, ab;
-if (!Ra) return false;
-var bb = Na.area || [Ra[0] - Va, Ra[1] - Va, Ra[2] + Va, Ra[3] + Va], cb = [Math.min(Ra[0], Sa[0] - Va), Math.min(Ra[1], Sa[1] - Va), Math.max(Ra[2], Sa[0] + Va), Math.max(Ra[3], Sa[1] + Va)];
-var db = g(Ha.tb).filter(function (wb) { return ka(wb, cb, 0); }), eb = [], fb = [];
-g(Ha.sg).forEach(function (wb, xb) { if (Math.max(wb[0], wb[2]) < cb[0] || Math.min(wb[0], wb[2]) > cb[2] || Math.max(wb[1], wb[3]) < cb[1] || Math.min(wb[1], wb[3]) > cb[3]) return; (g(Ha.sgc)[xb] === Na.tubo ? fb : eb).push(wb); });
-function gb(wb, xb) { for (var yb = 0; yb < wb.length; yb++) if (Pa.dentroCaixa(wb[yb], xb)) return false; return true; }
-function hb(wb, xb) { return [wb[0] - xb, wb[1] - xb, wb[2] + xb, wb[3] + xb]; }
-function ib(wb, xb) { return !db.some(function (yb) { return ka(yb, wb, xb); }); }
-function jb(wb, xb, yb) { var zb = (xb[0] - wb[0]) * (yb[3] - yb[1]) - (xb[1] - wb[1]) * (yb[2] - yb[0]), Ab, Bb; if (Math.abs(zb) < 1e-12) return false; Ab = ((yb[0] - wb[0]) * (yb[3] - yb[1]) - (yb[1] - wb[1]) * (yb[2] - yb[0])) / zb; Bb = ((yb[0] - wb[0]) * (xb[1] - wb[1]) - (yb[1] - wb[1]) * (xb[0] - wb[0])) / zb; return Ab >= 0 && Ab <= 1 && Bb >= 0 && Bb <= 1; }
-function kb(wb) { var xb = 1e9; Qa.forEach(function (yb, zb) { var Ab = Qa[(zb + 1) % Qa.length], Bb = Ab[0] - yb[0], Cb = Ab[1] - yb[1], Db = Bb * Bb + Cb * Cb, Eb = Db ? Math.max(0, Math.min(1, ((wb[0] - yb[0]) * Bb + (wb[1] - yb[1]) * Cb) / Db)) : 0; xb = Math.min(xb, Math.hypot(wb[0] - yb[0] - Eb * Bb, wb[1] - yb[1] - Eb * Cb)); }); return xb; }
-var lb = null, mb = Qa.length > 2 ? Oa.bbox(Qa) : null, nb = [Ma, Ma * 0.9, Math.max(1.8, Ma * 0.82)], ob;
-for (ob = 0; ob < nb.length && !lb; ob++) {
-var pb = K(La, nb[ob]) + 0.4, qb = nb[ob] * 1.1;
-for ($a = mb[1] + qb / 2; $a <= mb[3] - qb / 2; $a += 0.6) for (_a = mb[0] + pb / 2; _a <= mb[2] - pb / 2; _a += 0.6) {
-var rb = [_a - pb / 2, $a - qb / 2, _a + pb / 2, $a + qb / 2];
-if (lb && Math.hypot(_a - Sa[0], $a - Sa[1]) >= lb.d) continue;
-if (![[rb[0], rb[1]], [rb[2], rb[1]], [rb[0], rb[3]], [rb[2], rb[3]]].every(function (wb) { return Oa.pontoEmPol(wb, Qa); })) continue;
-if (!ib(rb, 0.4) || !gb(fb, hb(rb, 0.4)) || sa(Ia, Na.paredes, rb)) continue;
-lb = { x: _a, y: $a, d: Math.hypot(_a - Sa[0], $a - Sa[1]), h: nb[ob], b: rb };
-}
-}
-if (lb) { if (!gb(eb, lb.b)) ia(Ha, [lb.b[0] - 0.1, lb.b[1] - 0.1, lb.b[2] + 0.1, lb.b[3] + 0.1]); Ha.texto(lb.x, lb.y + lb.h * 0.36, La, lb.h, { al: "C" }); return true; }
-[true, false].forEach(function (wb) {
-if (Wa.length) return;
-for ($a = Ra[1] + 0.8; $a < Ra[3]; $a += 1.1) for (_a = Ra[0] + 0.8; _a < Ra[2]; _a += 1.1) {
-var xb = [_a - 0.6, $a - 0.6, _a + 0.6, $a + 0.6];
-if (Oa.pontoEmPol([_a, $a], Qa) && kb([_a, $a]) >= 0.9 && ib(xb, 0.2) && gb(fb, xb) && (!wb || gb(eb, xb))) Wa.push([_a, $a]);
+if (mb) { if (!hb(fb, mb.b)) ia(Ia, [mb.b[0] - 0.1, mb.b[1] - 0.1, mb.b[2] + 0.1, mb.b[3] + 0.1]); Ia.texto(mb.x, mb.y + mb.h * 0.36, Ma, mb.h, { al: "C" }); return true; }
+[true, false].forEach(function (xb) {
+if (Xa.length) return;
+for (ab = Sa[1] + 0.8; ab < Sa[3]; ab += 1.1) for ($a = Sa[0] + 0.8; $a < Sa[2]; $a += 1.1) {
+var yb = [$a - 0.6, ab - 0.6, $a + 0.6, ab + 0.6];
+if (Pa.pontoEmPol([$a, ab], Ra) && lb([$a, ab]) >= 0.9 && jb(yb, 0.2) && hb(gb, yb) && (!xb || hb(fb, yb))) Xa.push([$a, ab]);
 }
 });
-if (!Wa.length) return false;
-var sb = g(Ka).filter(function (wb) { return wb !== Ja && g(wb.pts).length > 2; }).map(function (wb) { return wb.pts.map(function (xb) { return Ia.Pp(xb); }); });
-for ($a = Math.max(bb[1], Sa[1] - Va) + Ua / 2; $a <= Math.min(bb[3], Sa[1] + Va) - Ua / 2; $a += 1.5) for (_a = Math.max(bb[0], Sa[0] - Va) + Ta / 2; _a <= Math.min(bb[2], Sa[0] + Va) - Ta / 2; _a += 1.5) Xa.push([_a, $a, Math.hypot(_a - Sa[0], $a - Sa[1])]);
-Xa.sort(function (wb, xb) { return wb[2] - xb[2]; });
-var tb = Wa.reduce(function (wb, xb) { return Math.max(wb, Math.hypot(xb[0] - Sa[0], xb[1] - Sa[1])); }, 0);
-function ub(wb, xb) {
-for (ab = 0; ab < Xa.length && xb > 0 && Xa[ab][2] - tb - Ta / 2 - 1 <= Za; ab++) {
-var yb = Xa[ab], zb = [yb[0] - Ta / 2, yb[1] - Ua / 2, yb[0] + Ta / 2, yb[1] + Ua / 2];
-if (!ib(zb, 0.6) || !gb(fb, hb(zb, 0.5)) || !gb(eb, hb(zb, 0.5)) || sa(Ia, Na.paredes, zb)) continue;
-xb--;
-var Ab = sb.some(function (Bb) { return Oa.pontoEmPol([yb[0], yb[1]], Bb) || Oa.pontoEmPol([zb[0], yb[1]], Bb) || Oa.pontoEmPol([zb[2], yb[1]], Bb); }) ? 30 : 0;
-[[zb[0] - 0.7, yb[1]], [zb[2] + 0.7, yb[1]], [yb[0], zb[1] - 0.5], [yb[0], zb[3] + 0.5]].forEach(function (Bb, Cb) {
-Wa.map(function (Db) { return { q: Db, d: Math.hypot(Db[0] - Bb[0], Db[1] - Bb[1]) + Ab + (Cb > 1 ? 1.5 : 0) }; }).sort(function (Db, Eb) { return Db.d - Eb.d; }).slice(0, wb).forEach(function (Db) {
-if (Db.d >= Za) return;
-if (db.some(function (Fb) { return !!Pa.dentroCaixa([Bb[0], Bb[1], Db.q[0], Db.q[1]], [Fb[0] - 0.3, Fb[1] - 0.3, Fb[2] + 0.3, Fb[3] + 0.3]); })) return;
-var Eb = Db.d + 6 * fb.filter(function (Fb) { return jb(Bb, Db.q, Fb); }).length + 0.3 * Math.min(12, eb.filter(function (Fb) { return jb(Bb, Db.q, Fb); }).length);
-if (Eb < Za) { Za = Eb; Ya = { c: yb, de: Bb, ate: Db.q }; }
+if (!Xa.length) return false;
+var tb = g(La).filter(function (xb) { return xb !== Ka && g(xb.pts).length > 2; }).map(function (xb) { return xb.pts.map(function (yb) { return Ja.Pp(yb); }); });
+for (ab = Math.max(cb[1], Ta[1] - Wa) + Va / 2; ab <= Math.min(cb[3], Ta[1] + Wa) - Va / 2; ab += 1.5) for ($a = Math.max(cb[0], Ta[0] - Wa) + Ua / 2; $a <= Math.min(cb[2], Ta[0] + Wa) - Ua / 2; $a += 1.5) Ya.push([$a, ab, Math.hypot($a - Ta[0], ab - Ta[1])]);
+Ya.sort(function (xb, yb) { return xb[2] - yb[2]; });
+var ub = Xa.reduce(function (xb, yb) { return Math.max(xb, Math.hypot(yb[0] - Ta[0], yb[1] - Ta[1])); }, 0);
+function vb(xb, yb) {
+for (bb = 0; bb < Ya.length && yb > 0 && Ya[bb][2] - ub - Ua / 2 - 1 <= _a; bb++) {
+var zb = Ya[bb], Ab = [zb[0] - Ua / 2, zb[1] - Va / 2, zb[0] + Ua / 2, zb[1] + Va / 2];
+if (!jb(Ab, 0.6) || !hb(gb, ib(Ab, 0.5)) || !hb(fb, ib(Ab, 0.5)) || ta(Ja, Oa.paredes, Ab)) continue;
+yb--;
+var Bb = tb.some(function (Cb) { return Pa.pontoEmPol([zb[0], zb[1]], Cb) || Pa.pontoEmPol([Ab[0], zb[1]], Cb) || Pa.pontoEmPol([Ab[2], zb[1]], Cb); }) ? 30 : 0;
+[[Ab[0] - 0.7, zb[1]], [Ab[2] + 0.7, zb[1]], [zb[0], Ab[1] - 0.5], [zb[0], Ab[3] + 0.5]].forEach(function (Cb, Db) {
+Xa.map(function (Eb) { return { q: Eb, d: Math.hypot(Eb[0] - Cb[0], Eb[1] - Cb[1]) + Bb + (Db > 1 ? 1.5 : 0) }; }).sort(function (Eb, Fb) { return Eb.d - Fb.d; }).slice(0, xb).forEach(function (Eb) {
+if (Eb.d >= _a) return;
+if (eb.some(function (Gb) { return !!Qa.dentroCaixa([Cb[0], Cb[1], Eb.q[0], Eb.q[1]], [Gb[0] - 0.3, Gb[1] - 0.3, Gb[2] + 0.3, Gb[3] + 0.3]); })) return;
+var Fb = Eb.d + 6 * gb.filter(function (Gb) { return kb(Cb, Eb.q, Gb); }).length + 0.3 * Math.min(12, fb.filter(function (Gb) { return kb(Cb, Eb.q, Gb); }).length);
+if (Fb < _a) { _a = Fb; Za = { c: zb, de: Cb, ate: Eb.q }; }
 });
 });
 }
 }
-ub(5, Infinity);
-if (!Ya) ub(60, 600);
-if (!Ya) return false;
-var vb = []; for (ab = 0; ab < 8; ab++) vb.push([Ya.ate[0] + 0.45 * Math.cos(ab * Math.PI / 4), Ya.ate[1] + 0.45 * Math.sin(ab * Math.PI / 4)]);
-Ha.linha(Ya.de[0], Ya.de[1], Ya.ate[0], Ya.ate[1], "ARQ-LIDER"); Ha.cheio(vb, "#000", ' data-cam="ARQ-LIDER"');
-Ha.texto(Ya.c[0], Ya.c[1] - Ua / 2 + Ma * 0.98, La, Ma, { al: "C" });
-(Ha._guias = Ha._guias || []).push([Ya.de[0], Ya.de[1], Ya.ate[0], Ya.ate[1]]);
+vb(5, Infinity);
+if (!Za) vb(60, 600);
+if (!Za) return false;
+var wb = []; for (bb = 0; bb < 8; bb++) wb.push([Za.ate[0] + 0.45 * Math.cos(bb * Math.PI / 4), Za.ate[1] + 0.45 * Math.sin(bb * Math.PI / 4)]);
+Ia.linha(Za.de[0], Za.de[1], Za.ate[0], Za.ate[1], "ARQ-LIDER"); Ia.cheio(wb, "#000", ' data-cam="ARQ-LIDER"');
+Ia.texto(Za.c[0], Za.c[1] - Va / 2 + Na * 0.98, Ma, Na, { al: "C" });
+(Ia._guias = Ia._guias || []).push([Za.de[0], Za.de[1], Za.ate[0], Za.ate[1]]);
 return true;
 }
-function oa(Ha) {
-var Ia = Ha.length / 2, Ja = -1, Ka; for (Ka = 0; Ka < Ha.length; Ka++) if (Ha.charAt(Ka) === " " && (Ja < 0 || Math.abs(Ka - Ia) < Math.abs(Ja - Ia))) Ja = Ka;
-return Ja > 0 ? [Ha.slice(0, Ja), Ha.slice(Ja + 1)] : null;
+function oa(Ia) {
+var Ja = Ia.length / 2, Ka = -1, La; for (La = 0; La < Ia.length; La++) if (Ia.charAt(La) === " " && (Ka < 0 || Math.abs(La - Ja) < Math.abs(Ka - Ja))) Ka = La;
+return Ka > 0 ? [Ia.slice(0, Ka), Ia.slice(Ka + 1)] : null;
 }
-function pa(Ha, Ia) {
-var Ja = Ha._ocup, Ka = Ha.sg, La = Ha.sgc; Ha._ocup = null; Ha.sg = []; Ha.sgc = []; Ha._obstN = -1;
-Ka.forEach(function (Ma, Na) { if (/COTA|NIVEL/.test(La[Na] || "")) { Ha.sg.push(Ma); Ha.sgc.push(La[Na]); } });
-try { return Ia(); } finally { Ha._ocup = Ja; Ha.sg = Ka; Ha.sgc = La; Ha._obstN = -1; }
+function pa(Ia, Ja) {
+var Ka = Ia._ocup, La = Ia.sg, Ma = Ia.sgc; Ia._ocup = null; Ia.sg = []; Ia.sgc = []; Ia._obstN = -1;
+La.forEach(function (Na, Oa) { if (/COTA|NIVEL/.test(Ma[Oa] || "")) { Ia.sg.push(Na); Ia.sgc.push(Ma[Oa]); } });
+try { return Ja(); } finally { Ia._ocup = Ka; Ia.sg = La; Ia.sgc = Ma; Ia._obstN = -1; }
 }
-function qa(Ha, Ia, Ja, Ka, La) {
-La = La || {};
-var Ma = Ia.P(Ja.cx, Ja.cz), Na = Ja.bbox || d().bbox(Ja.pts), Oa = Ia.P(Na[0], Na[1]), Pa = Ia.P(Na[2], Na[3]);
-var Qa = [Oa[0] + 0.5, Oa[1] + 0.5, Pa[0] - 0.5, Pa[1] - 0.5], Ra = g(Ja.pts).length > 2 ? Ja.pts.map(function (Za) { return Ia.Pp(Za); }) : null, Sa = [];
-Ka.forEach(function (Za) {
-var _a = Za.filter(function (ab) { return !!ab; }), $a = _a.length && _a[0].h ? oa(_a[0].t) : null;
-Sa.push(_a); if ($a) Sa.push([{ t: $a[0], h: _a[0].h, cor: _a[0].cor }, { t: $a[1], h: _a[0].h, cor: _a[0].cor }].concat(_a.slice(1)));
+function qa(Ia, Ja, Ka, La, Ma) {
+Ma = Ma || {};
+var Na = Ja.P(Ka.cx, Ka.cz), Oa = Ka.bbox || d().bbox(Ka.pts), Pa = Ja.P(Oa[0], Oa[1]), Qa = Ja.P(Oa[2], Oa[3]);
+var Ra = [Pa[0] + 0.5, Pa[1] + 0.5, Qa[0] - 0.5, Qa[1] - 0.5], Sa = g(Ka.pts).length > 2 ? Ka.pts.map(function (_a) { return Ja.Pp(_a); }) : null, Ta = [];
+La.forEach(function (_a) {
+var $a = _a.filter(function (bb) { return !!bb; }), ab = $a.length && $a[0].h ? oa($a[0].t) : null;
+Ta.push($a); if (ab) Ta.push([{ t: ab[0], h: $a[0].h, cor: $a[0].cor }, { t: ab[1], h: $a[0].h, cor: $a[0].cor }].concat($a.slice(1)));
 });
-var Ta = L(Ha, Ma, null, Qa, { jogos: Sa, h: 2.4, poli: Ra, fundo: La.fundo });
-if (Ta || !Ra) return Ta;
-var Ua = Ha._ocup, Va = Ha.sg, Wa = Ha.sgc, Xa = [], Ya = [];
-Va.forEach(function (Za, _a) { if (/ARCO|PAREDE/.test(Wa[_a] || "")) { Xa.push(Za); Ya.push(Wa[_a]); } });
-Ha._ocup = null; Ha.sg = Xa; Ha.sgc = Ya; Ha._obstN = -1;
+var Ua = Ia._moveis ? L(Ia, Na, null, Ra, { jogos: Ta.filter(function (_a) { return _a.length > 1 && !(_a.length === 2 && _a[1].h); }), foraDe: Ia._moveis, traco: true, h: 2.4, poli: Sa, fundo: Ma.fundo }) : null;
+if (!Ua) Ua = L(Ia, Na, null, Ra, { jogos: Ta, traco: true, h: 2.4, poli: Sa, fundo: Ma.fundo });
+if (Ua || !Sa) return Ua;
+var Va = Ia._ocup, Wa = Ia.sg, Xa = Ia.sgc, Ya = [], Za = [];
+Wa.forEach(function (_a, $a) { if (/ARCO|PAREDE/.test(Xa[$a] || "")) { Ya.push(_a); Za.push(Xa[$a]); } });
+Ia._ocup = null; Ia.sg = Ya; Ia.sgc = Za; Ia._obstN = -1;
 try {
-Ta = L(Ha, Ma, null, Qa, { jogos: Sa, h: 2.4, poli: Ra, fundo: true, fatores: [1, 0.9, 0.8, 0.7, 0.62] });
-if (!Ta) { Ha.sg = []; Ha.sgc = []; Ha._obstN = -1; Ta = L(Ha, Ma, null, Qa, { jogos: Sa, h: 2.4, poli: Ra, fundo: true, fatores: [1, 0.9, 0.8, 0.7] }); }
-} finally { Ha._ocup = Ua; Ha.sg = Va; Ha.sgc = Wa; Ha._obstN = -1; }
-return Ta;
-}
-function ra(Ha, Ia, Ja, Ka) {
-Ka = Ka || {};
-var La = [];
-Ja.forEach(function (Ma) {
-var Na = Ia.P(Ma.cx, Ma.cz), Oa = Ma.bbox || d().bbox(Ma.pts), Pa = Ia.P(Oa[0], Oa[1]), Qa = Ia.P(Oa[2], Oa[3]);
-var Ra = [Pa[0] + 0.5, Pa[1] + 0.5, Qa[0] - 0.5, Qa[1] - 0.5];
-var Sa = { t: h(Ma.nome).toUpperCase(), h: r.hLetra.rotulo }, Ta = { t: "A = " + H(Ma.area, 2) + " m²" }, Ua = { t: "Piso: " + Ma.piso }, Va = { t: "PD = " + H(Ma.pe, 2) + " m" };
-var Wa = [];
-if (Ka.completo) Wa.push([Sa, Ta, Ma.piso && !m.grafico ? Ua : null, Va]);
-Wa.push([Sa, Ta]);
-Wa.push([Sa]);
-Wa = Wa.map(function (Ya) { return Ya.filter(function (Za) { return !!Za; }); });
-var Xa = m.grafico ? qa(Ha, Ia, Ma, Wa) : L(Ha, Na, null, Ra, { jogos: Wa, h: 2.4 });
-if (!Xa && Ka.guia) Xa = na(Ha, Ia, Ma, Ja, h(Ma.nome).toUpperCase(), 2.2, Ka.guia);
-if (!Xa && Ka.forcar !== false) Xa = ja(Ha, Na, h(Ma.nome).toUpperCase(), 2.4, g(Ma.pts).map(function (Ya) { return Ia.Pp(Ya); }));
-if (!Xa) La.push(Ma.nome);
-});
-return La;
-}
-function sa(Ha, Ia, Ja, Ka) {
-var La = d();
-return g(Ia).some(function (Ma) {
-var Na = g(Ma && Ma.pts); if (Na.length < 3) return false;
-var Oa = Na.map(function (Sa) { return Ha.Pp(Sa); }), Pa = La.bbox(Oa); if (!Pa || !ka(Pa, Ja, 0)) return false;
-for (var Qa = Ja[1]; Qa <= Ja[3] + 1e-6; Qa += (Ja[3] - Ja[1]) / 2) for (var Ra = Ja[0]; Ra <= Ja[2] + 1e-6; Ra += 1) if (La.pontoEmPol([Ra, Qa], Oa) !== !!Ka) return !Ka;
-return !!Ka;
-});
-}
-function ta(Ha, Ia, Ja, Ka, La, Ma, Na, Oa, Pa) {
-var Qa = Ia.P(Ja.x, Ja.z), Ra = Ia.P(Ja.x + Na[0], Ja.z + Na[1])[0] < Qa[0] ? -1 : 1, Sa = Ka.espessura / 2 * Ia.k + La / 2 + 1.1, Ta = Math.max(i(Ja.largura, 1) * Ia.k / 2 + Ma * 2.7, Ma * 4);
-var Ua = Object.keys(Oa).map(function (eb) { return Oa[eb]; }), Va = [], Wa = null, Xa, Ya, Za, _a, $a;
-for (Xa = 1; Xa >= -1; Xa -= 2) for (Ya = 0; Ya <= 20; Ya += 2.5) for (Za = 0; Za <= Ta + 1e-6; Za += Ma * 0.9) for (_a = Za ? -1 : 1; _a <= 1; _a += 2) {
-var ab = [Qa[0] + Ra * Xa * (Sa + Ya), Qa[1] + _a * Za], bb = [ab[0] - La / 2, ab[1] - Ma * 0.5, ab[0] + La / 2, ab[1] + Ma * 0.5];
-Va.push({ c: ab, b: bb, preco: (sa(Ia, Pa.ambientes, bb, true) ? 0 : 1.5) + Ya * 0.3 + Za * 0.1 + (Xa < 0 ? 0.05 : 0) });
-}
-Va.sort(function (eb, fb) { return eb.preco - fb.preco; });
-for ($a = 0; $a < Va.length && !(Wa && Va[$a].preco >= Wa.total); $a++) {
-var cb = Va[$a];
-if (g(Ha.tb).some(function (eb) { return ka(eb, cb.b, 0.1); }) || sa(Ia, Ua, cb.b)) continue;
-var db = Ha.livre(cb.b, 0.25) ? 0 : g(Ha._obst).filter(function (eb) { return !!c().dentroCaixa(eb, cb.b); }).length || 1;
-if (db && Pa.forcar === false) continue;
-if (!Wa || cb.preco + db * 8 < Wa.total) Wa = { total: cb.preco + db * 8, c: cb.c, b: cb.b, corta: db };
-}
-if (!Wa) return false;
-if (Wa.corta) ia(Ha, [Wa.b[0] - 0.2, Wa.b[1] - 0.1, Wa.b[2] + 0.2, Wa.b[3] + 0.1]);
-Ha.texto(Wa.c[0], Wa.c[1], Ja.cod, Ma, { al: "C", meio: true });
-return true;
-}
-function ua(Ha, Ia, Ja, Ka) {
-var La = 1.8, Ma = 3.2, Na = [], Oa = Object.keys(Ka).map(function (Pa) { return Ka[Pa]; });
-Ja.forEach(function (Pa) {
-var Qa = Ka[Pa.parede]; if (!Qa || !Pa.cod) return;
-var Ra = i(Pa.rotY, Qa.rotY), Sa = [Math.sin(Ra), Math.cos(Ra)], Ta = [Math.cos(Ra), -Math.sin(Ra)], Ua = Math.max(5.2, K(Pa.cod, La) + 2), Va = Ia.P(Pa.x, Pa.z);
-var Wa = Pa.tipo === "porta" && !/correr/i.test(h(Pa.famId)) && Pa.abreFora ? -1 : 1, Xa = Math.abs(Sa[0]) > 0.7, Ya = Qa.espessura / 2 * Ia.k + (Xa ? Ua : Ma) / 2 + 0.9, Za = [], _a = null, $a;
-[0, 1.6, 3.2, 5.2, 7.5].forEach(function (gb) { [1, -1].forEach(function (hb) { [0, 1, -1, 2, -2, 3, -3].forEach(function (ib) {
-Za.push({ g: Ya + gb, s: hb, t: ib * (Xa ? Ma : Ua) * 0.6, p: gb + Math.abs(ib) * 1.1 + (hb > 0 ? 0 : 0.8) });
-}); }); });
-Za.sort(function (gb, hb) { return gb.p - hb.p; });
-for ($a = 0; $a < 2 && !_a; $a++) for (var ab = 0; ab < Za.length && !_a; ab++) {
-var bb = Za[ab], cb = Va[0] + Sa[0] * Wa * bb.s * bb.g + Ta[0] * bb.t, db = Va[1] + Sa[1] * Wa * bb.s * bb.g + Ta[1] * bb.t, eb = [cb - Ua / 2, db - Ma / 2, cb + Ua / 2, db + Ma / 2];
-if (g(Ha.tb).some(function (gb) { return ka(gb, eb, 0.3); }) || sa(Ia, Oa, eb)) continue;
-if (!$a && !Ha.livre(eb, 0.2)) continue;
-_a = [cb, db, eb];
-}
-if (!_a) { Na.push(Pa.cod); return; }
-var fb = Ma / 2;
-Ha.add('<rect x="' + j(_a[2][0]) + '" y="' + j(_a[2][1]) + '" width="' + j(Ua) + '" height="' + j(Ma) + '" rx="' + j(fb) + '" ry="' + j(fb) + '" fill="#fff" stroke="' + m.CORES.preto + '" stroke-width="0.13" data-cam="ARQ-SIMBOLO"/>');
-Ha.texto(_a[0], _a[1], Pa.cod, La, { al: "C", meio: true });
-});
-return Na;
-}
-function va(Ha, Ia, Ja, Ka, La) {
-if (La && La.placa) return ua(Ha, Ia, Ja, Ka);
-var Ma = r.hLetra.vao, Na = [], Oa = !!(La && La.medidas);
-Ja.forEach(function (Pa) {
-var Qa = Ka[Pa.parede]; if (!Qa) return;
-var Ra = Pa.cod; if (Oa) { var Sa = function (hb) { return (Math.round(hb * 100) / 100).toFixed(2).replace(".", ","); }; var Ta = {}; Object.keys(Pa).forEach(function (hb) { Ta[hb] = Pa[hb]; }); var Ua = Pa.folha || Pa; Ta.cod = Pa.cod + " " + Sa(Ua.largura) + "x" + Sa(Ua.altura) + (Pa.tipo === "janela" ? "/" + Sa(Pa.peitoril) : ""); Pa = Ta; } void Ra;
-var Va = i(Pa.rotY, Qa.rotY), Wa = [Math.sin(Va), Math.cos(Va)], Xa = Qa.espessura / 2 + (Ma * 0.9 + 1.3) / Ia.k, Ya = K(Pa.cod, Ma);
-var Za = [1, -1, 2, -2].concat(Oa ? [3, -3, 4, -4] : []).map(function (hb) { var ib = Math.abs(hb) === 2 ? 1.9 : (Math.abs(hb) === 3 ? 3.0 : (Math.abs(hb) === 4 ? 4.2 : 1)); return Ia.P(Pa.x + Wa[0] * Xa * ib * (hb > 0 ? 1 : -1), Pa.z + Wa[1] * Xa * ib * (hb > 0 ? 1 : -1)); });
-if (Oa && Math.abs(Ia.P(Pa.x + Wa[0], Pa.z + Wa[1])[0] - Ia.P(Pa.x, Pa.z)[0]) / Ia.k > 0.7) { if (!ta(Ha, Ia, Pa, Qa, Ya, Ma, Wa, Ka, La)) Na.push(Pa.cod); return; }
-var _a = false;
-for (var $a = 0; $a < Za.length && !_a; $a++) {
-var ab = Za[$a];
-if (Ha.livre([ab[0] - Ya / 2, ab[1] - Ma * 0.5, ab[0] + Ya / 2, ab[1] + Ma * 0.5], 0.25)) { Ha.texto(ab[0], ab[1], Pa.cod, Ma, { al: "C", meio: true }); _a = true; }
-}
-if (!_a && !(La && La.forcar === false)) {
-var bb = [1, -1, 1.5, -1.5, 2.2, -2.2, 3, -3], cb = [0, 1, -1, 2, -2], db = [];
-bb.forEach(function (hb) { cb.forEach(function (ib) { db.push([hb, ib]); }); });
-for (var eb = 0; eb < db.length && !_a; eb++) {
-var fb = Ia.P(Pa.x + Wa[0] * Xa * db[eb][0] + Math.cos(Va) * Ya / Ia.k * 0.55 * db[eb][1], Pa.z + Wa[1] * Xa * db[eb][0] - Math.sin(Va) * Ya / Ia.k * 0.55 * db[eb][1]), gb = [fb[0] - Ya / 2, fb[1] - Ma * 0.5, fb[0] + Ya / 2, fb[1] + Ma * 0.5];
-if (g(Ha.tb).some(function (hb) { return ka(hb, gb, 0.1); })) continue;
-ia(Ha, [gb[0] - 0.2, gb[1] - 0.1, gb[2] + 0.2, gb[3] + 0.1]);
-Ha.texto(fb[0], fb[1], Pa.cod, Ma, { al: "C", meio: true }); _a = true;
-}
-}
-if (!_a) Na.push(Pa.cod);
-});
-return Na;
-}
-function wa(Ha, Ia, Ja, Ka, La) {
-La = La || 7;
-var Ma = (Ka || 0) * Math.PI / 180, Na = -Math.sin(Ma), Oa = -Math.cos(Ma), Pa = -Oa, Qa = Na;
-Ha.circ(Ia, Ja, La, "ARQ-SIMBOLO");
-Ha.cheio([[Ia + Na * La * 1.35, Ja + Oa * La * 1.35], [Ia + Pa * La * 0.38, Ja + Qa * La * 0.38], [Ia - Pa * La * 0.38, Ja - Qa * La * 0.38]], "#000");
-Ha.linha(Ia - Na * La, Ja - Oa * La, Ia + Na * La * 0.2, Ja + Oa * La * 0.2, "ARQ-SIMBOLO");
-Ha.texto(Ia + Na * La * 1.35 + Na * 1.0, Ja + Oa * La * 1.35 + Oa * 1.0 + (Oa < -0.5 ? -0.8 : 0.9), "N", 3.4, { al: "C", meio: true });
-}
-function xa(Ha, Ia, Ja, Ka, La) {
-var Ma = La / 5, Na = 1.6;
-for (var Oa = 0; Oa < 5; Oa++) {
-var Pa = Ia + Oa * Ma * Ka;
-Ha.ret(Pa, Ja, Ma * Ka, Na, "ARQ-SIMBOLO");
-if (Oa % 2 === 0) Ha.add('<rect x="' + j(Pa) + '" y="' + j(Ja) + '" width="' + j(Ma * Ka) + '" height="' + j(Na) + '" fill="#000" stroke="none"/>');
-Ha.texto(Pa, Ja - 0.9, H(Oa * Ma, Ma % 1 ? 1 : 0), 2.1, { al: "C" });
-}
-Ha.texto(Ia + La * Ka, Ja - 0.9, H(La, 0) + " m", 2.1, { al: "C" });
-}
-function ya(Ha, Ia, Ja, Ka, La, Ma) {
-if (m.visual && Ma === "ARQ-EIXO" && !(m.visualCorte || m.visual).nivel.ver) return;
-var Na = Math.abs(Ja - La) < 0.01, Oa = Math.abs(Ia - Ka) < 0.01, Pa = 0.7, Qa = [];
-if (!m.grafico || !(Na || Oa)) { Ha.linha(Ia, Ja, Ka, La, Ma); return; }
-var Ra = Na ? 0 : 1, Sa = Na ? Ja : Ia, Ta = Na ? Ia : Ja, Ua = Na ? Ka : La, Va = Ta <= Ua ? 1 : -1, Wa = Math.min(Ta, Ua), Xa = Math.max(Ta, Ua);
-g(Ha.tb).forEach(function (ab) { if (ab[1 - Ra] - 0.2 < Sa && ab[3 - Ra] + 0.2 > Sa && ab[Ra + 2] + Pa > Wa && ab[Ra] - Pa < Xa) Qa.push([ab[Ra] - Pa, ab[Ra + 2] + Pa]); });
-Qa.sort(function (ab, bb) { return ab[0] - bb[0]; });
-var Ya = Wa, Za = [];
-Qa.forEach(function (ab) { if (ab[0] > Ya) Za.push([Ya, ab[0]]); Ya = Math.max(Ya, ab[1]); });
-if (Ya < Xa) Za.push([Ya, Xa]);
-if (Va < 0) Za = Za.reverse().map(function (ab) { return [ab[1], ab[0]]; });
-if (m.visual && (Ma === "ARQ-EIXO" || Ma === "ARQ-CORTE")) {
-var _a = m.visualCorte || m.visual, $a = Ma === "ARQ-EIXO" ? { w: _a.nivel.pena, c: _a.nivel.corLinha || _a.nivel.cor, tr: _a.nivel.traco } : { w: _a.secao.pena * 0.7, c: _a.secao.cor, tr: _a.secao.traco };
-Za.forEach(function (ab) { var bb = Na ? [ab[0], Sa, ab[1], Sa] : [Sa, ab[0], Sa, ab[1]]; Ha._cam = Ma; Ha.traco([[bb[0], bb[1]], [bb[2], bb[3]]], false); Ha._cam = null; Ha.add(m._motorVisual().svgMm([{ l: bb, w: $a.w, c: $a.c, tr: $a.tr }], function (cb, db) { return [cb, db]; }, { cam: Ma })); });
-return;
-}
-Za.forEach(function (ab) { if (Na) Ha.linha(ab[0], Sa, ab[1], Sa, Ma); else Ha.linha(Sa, ab[0], Sa, ab[1], Ma); });
-}
-function za(Ha, Ia, Ja, Ka, La) {
-var Ma = Ja[0] - Ia[0], Na = Ja[1] - Ia[1], Oa = l(Ma, Na), Pa = Ma / Oa, Qa = Na / Oa, Ra = -Qa * La, Sa = Pa * La;
-if (m.visual) {
-var Ta = m.visual.secao, Ua = m._motorVisual(); Ha._cam = "ARQ-CORTE"; Ha.traco([Ia, Ja], false); Ha._cam = null;
-Ha.add(Ua.svgMm([{ l: [0, 0, 1, 0], w: Ta.pena, c: Ta.cor, tr: Ta.traco }], function (Va) { return Va ? Ja : Ia; }, { cam: "ARQ-CORTE" }));
-[[Ia, -1, "ini"], [Ja, 1, "fim"]].forEach(function (Va) {
-var Wa = Va[0], Xa = Va[1], Ya = Ta.r, Za = [0, 6, 10, 14, 18], _a, $a = 0, ab = false;
-for (_a = 0; _a < Za.length && !ab; _a++) { var bb = Wa[0] + Xa * Pa * (Za[_a] + Ya) + Ra * Ya * 0.3, cb = Wa[1] + Xa * Qa * (Za[_a] + Ya) + Sa * Ya * 0.3; if (Ha.livre([bb - Ya * 1.3, cb - Ya * 1.3, bb + Ya * 1.3, cb + Ya * 1.3], 0.2)) { ab = true; $a = Za[_a]; } }
-if ($a) Ha.add(Ua.svgMm([{ l: [0, 0, 1, 0], w: Ta.pena, c: Ta.cor }], function (fb) { return [Wa[0] + Xa * Pa * $a * fb, Wa[1] + Xa * Qa * $a * fb]; }, { cam: "ARQ-CORTE" }));
-Ha.mascaras = Ha.mascaras || []; var db = Wa[0] + Xa * Pa * ($a + Ya), eb = Wa[1] + Xa * Qa * ($a + Ya); Ha.mascaras.push([db - Ya, eb - Ya, db + Ya, eb + Ya]);
-Ha.pecas(Ua.secao(m.visual, { letra: Ka }, Va[2]), function (fb, gb) { return [Wa[0] + Xa * Pa * ($a + fb) + Ra * gb, Wa[1] + Xa * Qa * ($a + fb) + Sa * gb]; }, "ARQ-SIMBOLO");
-});
-return;
-}
-ya(Ha, Ia[0], Ia[1], Ja[0], Ja[1], "ARQ-CORTE");
-[Ia, Ja].forEach(function (Va, Wa) {
-var Xa = Wa === 0 ? -Pa : Pa, Ya = Wa === 0 ? -Qa : Qa;
-Ha.linha(Va[0], Va[1], Va[0] + Ra * 4, Va[1] + Sa * 4, "ARQ-PAREDE");
-var Za = 2.6, _a = K(Ka + Ka, Za), $a = Math.max(3.4, _a / 2 + 0.9), ab = false, bb = [$a + 6, $a + 10, $a + 14, $a + 18], cb = 0, db = 0, eb;
-for (eb = 0; eb < bb.length && !ab; eb++) {
-cb = Va[0] + Xa * bb[eb]; db = Va[1] + Ya * bb[eb];
-if (Ha.livre([cb - $a - 0.5, db - $a - 0.5, cb + $a + 0.5, db + $a + 0.5], 0.3)) ab = true;
-}
-if (!ab) { cb = Va[0] + Xa * bb[0]; db = Va[1] + Ya * bb[0]; }
-Ha.linha(Va[0], Va[1], cb - Xa * $a, db - Ya * $a, "ARQ-CORTE");
-Ha.add('<circle cx="' + j(cb) + '" cy="' + j(db) + '" r="' + j($a) + '" fill="#fff" stroke="none"/>');
-if (m.grafico) (Ha.mascaras = Ha.mascaras || []).push([cb - $a, db - $a, cb + $a, db + $a]);
-Ha.circ(cb, db, $a, "ARQ-SIMBOLO");
-Ha.texto(cb, db + Za * 0.36, Ka + Ka, Za, { al: "C" });
-var fb = cb + Ra * ($a + 0.2), gb = db + Sa * ($a + 0.2), hb = cb + Ra * ($a + 3.6), ib = db + Sa * ($a + 3.6), jb = 1.5;
-Ha.cheio([[hb, ib], [fb - Sa * jb, gb + Ra * jb], [fb + Sa * jb, gb - Ra * jb]], "#000", ' data-cam="ARQ-SIMBOLO"');
-});
-}
-function Aa(Ha, Ia, Ja, Ka) {
-var La = g(Ja.cands).length ? Ja.cands : [Ja.coord], Ma = La[0];
-for (var Na = 0; Na < La.length; Na++) {
-var Oa = Ja.pu0 != null ? Ja.pu0 : Ja.u0, Pa = Ja.pu1 != null ? Ja.pu1 : Ja.u1, Qa = La[Na], Ra = Ja.eixo === "x" ? Ia.P(Oa - Ka, Qa) : Ia.P(Qa, Oa - Ka), Sa = Ja.eixo === "x" ? Ia.P(Pa + Ka, Qa) : Ia.P(Qa, Pa + Ka);
-var Ta = (Sa[0] - Ra[0]), Ua = (Sa[1] - Ra[1]), Va = l(Ta, Ua), Wa = Ua / Va, Xa = -Ta / Va;
-if (!Ha.cortaTexto(Ra[0], Ra[1], Sa[0], Sa[1]) && !Ha.cortaTexto(Ra[0], Ra[1], Ra[0] + Wa * 22, Ra[1] + Xa * 22) && !Ha.cortaTexto(Sa[0], Sa[1], Sa[0] + Wa * 22, Sa[1] + Xa * 22)) { Ma = Qa; break; }
-}
-return Ma;
-}
-function Ba(Ha, Ia, Ja) {
-var Ka = Ia.coluna, La = Ia.carimbo, Ma = Ka.x + 4, Na = Ka.w - 7, Oa = La.y - 3, Pa = Ka.y + 4, Qa = Ha.E.T, Ra = m.TEXTOS.legenda;
-var Sa = [Ra, Ra * 0.92, Ra * 0.84, Ra * 0.76, Ra * 0.68].filter(function (ab) { return ab >= Qa.minimo - 1e-9; }), Ta = null, Ua = true;
-if (Sa[Sa.length - 1] > Qa.minimo + 1e-9) Sa.push(Qa.minimo);
-var Va = m.TEXTOS.legenda_titulo, Wa = m.LEGENDAS.demolir_construir;
-function Xa(ab) { return m.maiusc((ab && typeof ab === "object") ? ab.t : ab); }
-function Ya(ab) {
-var bb = 0;
-Ja.forEach(function (cb) {
-if (cb.quadro) { bb += Wa.linha_titulo + g(cb.quadro.itens).length * Wa.linha + Wa.obs_abaixo + Ra * 0.76 + 0.8 + 3.5; return; }
-bb += Va * 0.76 + Va * 0.55 + 1.5;
-g(cb.itens).forEach(function (db, eb) {
-var fb = cb.numerar ? (eb + 1) + "- " : "- ", gb = m.largTexto(fb, ab);
-bb += m.quebrar(Xa(db), ab, Na - gb).length * ab * 1.42 + 0.7;
-});
-bb += 3.5;
-});
-return bb;
-}
-for (var Za = 0; Za < Sa.length; Za++) { if (Ya(Sa[Za]) <= Oa - Pa) { Ta = Sa[Za]; break; } }
-if (!Ta) { Ta = Sa[Sa.length - 1]; Ua = false; }
-var _a = Ta, $a = Oa - Ya(_a);
-Ha.linha(Ka.x, Ka.y, Ka.x, La.y, "ARQ-MOLDURA");
-Ja.forEach(function (ab) {
-if (ab.quadro) {
-var bb = m.quadroLegendas(Ha, Ma, $a, Math.min(Wa.largura, Na), ab.quadro.itens, {});
-$a += bb.h + 3.5; return;
-}
-Ha.texto(Ma, $a + Va * 0.76, m.maiusc(ab.titulo), Va);
-$a += Va * 0.76 + Va * 0.55 + 1.5;
-g(ab.itens).forEach(function (cb, db) {
-var eb = (cb && typeof cb === "object") ? cb : { t: h(cb) }, fb = ab.numerar ? (db + 1) + "- " : "- ", gb = m.largTexto(fb, _a);
-var hb = m.quebrar(m.maiusc(eb.t), _a, Na - gb);
-Ha.texto(Ma, $a + _a * 0.76, fb, _a, { cor: eb.cor });
-hb.forEach(function (ib) { Ha.texto(Ma + gb, $a + _a * 0.76, ib, _a, { cor: eb.cor }); $a += _a * 1.42; });
-$a += 0.7;
-});
-$a += 3.5;
-});
+Ua = L(Ia, Na, null, Ra, { jogos: Ta, traco: true, h: 2.4, poli: Sa, fundo: true, fatores: [1, 0.9, 0.8, 0.7, 0.62] });
+if (!Ua) { Ia.sg = []; Ia.sgc = []; Ia._obstN = -1; Ua = L(Ia, Na, null, Ra, { jogos: Ta, traco: true, h: 2.4, poli: Sa, fundo: true, fatores: [1, 0.9, 0.8, 0.7] }); }
+} finally { Ia._ocup = Va; Ia.sg = Wa; Ia.sgc = Xa; Ia._obstN = -1; }
 return Ua;
 }
-function Ca(Ha, Ia, Ja) {
-var Ka = [Ia[0], Ia[1]], La = [Ia[2], Ia[3]];
-if (Ha.pontoEmPol(Ka, Ja) || Ha.pontoEmPol(La, Ja)) return true;
-for (var Ma = 0; Ma < 4; Ma++) if (Ha.interSegSeg(Ka, La, Ja[Ma], Ja[(Ma + 1) % 4])) return true;
-return false;
+function ra(Ia) { return i(Ia, 0) > 0 ? "PD " + H(i(Ia, 0), 2) : ""; }
+function sa(Ia, Ja, Ka, La) {
+La = La || {};
+var Ma = [];
+Ka.forEach(function (Na) {
+var Oa = Ja.P(Na.cx, Na.cz), Pa = Na.bbox || d().bbox(Na.pts), Qa = Ja.P(Pa[0], Pa[1]), Ra = Ja.P(Pa[2], Pa[3]);
+var Sa = [Qa[0] + 0.5, Qa[1] + 0.5, Ra[0] - 0.5, Ra[1] - 0.5];
+var Ta = { t: h(Na.nome).toUpperCase(), h: r.hLetra.rotulo }, Ua = { t: "A = " + H(Na.area, 2) + " m²" }, Va = { t: "Piso: " + Na.piso }, Wa = { t: "PD = " + H(Na.pe, 2) + " m" };
+var Xa = [];
+if (m.grafico) {
+Ua.t = H(Na.area, 2) + " m²"; Wa.t = ra(Na.pe);
+if (La.completo && Wa.t) Xa.push([Ta, { t: Ua.t + "   " + Wa.t }]);
 }
-function Da(Ha) { var Ia = Ha.map(function (Ka) { return Ka[0]; }), Ja = Ha.map(function (Ka) { return Ka[1]; }); return [Math.min.apply(null, Ia), Math.min.apply(null, Ja), Math.max.apply(null, Ia), Math.max.apply(null, Ja)]; }
-function Ea(Ha, Ia) {
-var Ja = [(Ha[0][0] + Ha[1][0] + Ha[2][0] + Ha[3][0]) / 4, (Ha[0][1] + Ha[1][1] + Ha[2][1] + Ha[3][1]) / 4];
-return Ha.map(function (Ka) { var La = Ka[0] - Ja[0], Ma = Ka[1] - Ja[1], Na = l(La, Ma) || 1; return [Ka[0] - La / Na * Ia, Ka[1] - Ma / Na * Ia]; });
-}
-function Fa(Ha, Ia, Ja) {
-var Ka = d(), La = c(), Ma = { textoTexto: [], textoLinha: [], foraJanela: [], n: { textos: g(Ha.caixas).length, segmentos: Ha.sg.length } };
-var Na = g(Ha.caixas), Oa = Ja || null;
-Ma.textoTexto = La.sobreposicoes(Na, 0.15).map(function (Qa) { return Qa[0] + " × " + Qa[1]; });
-var Pa = [];
-Ha.sg.forEach(function (Qa, Ra) { var Sa = Ha.sgc[Ra] || "ARQ-SIMBOLO"; if (!v.test(Sa)) Pa.push({ s: Qa, cam: Sa }); });
-Na.forEach(function (Qa) {
-var Ra = Ea(Qa.p, 0.12), Sa = Da(Ra);
-if (g(Ha.mascaras).some(function (Wa) { var Xa = (Sa[0] + Sa[2]) / 2, Ya = (Sa[1] + Sa[3]) / 2; return Xa >= Wa[0] - 0.6 && Xa <= Wa[2] + 0.6 && Ya >= Wa[1] - 0.6 && Ya <= Wa[3] + 0.6; })) { if (Ia && (Sa[0] < Ia[0] - 0.01 || Sa[1] < Ia[1] - 0.01 || Sa[2] > Ia[2] + 0.01 || Sa[3] > Ia[3] + 0.01)) Ma.foraJanela.push(Qa.s); return; }
-for (var Ta = 0; Ta < Pa.length; Ta++) {
-var Ua = Pa[Ta], Va = Ua.s;
-if (Math.max(Va[0], Va[2]) < Sa[0] || Math.min(Va[0], Va[2]) > Sa[2] || Math.max(Va[1], Va[3]) < Sa[1] || Math.min(Va[1], Va[3]) > Sa[3]) continue;
-if (Ca(Ka, Va, Ra)) { if (!Oa || !Oa(Qa, Ua)) { Ma.textoLinha.push(Qa.s + " × " + Ua.cam); (Ma.detalhe = Ma.detalhe || []).push({ t: Qa.s, cam: Ua.cam, seg: Ua.s, box: Sa }); } break; }
-}
-if (Ia && (Sa[0] < Ia[0] - 0.01 || Sa[1] < Ia[1] - 0.01 || Sa[2] > Ia[2] + 0.01 || Sa[3] > Ia[3] + 0.01)) Ma.foraJanela.push(Qa.s);
+if (La.completo) Xa.push([Ta, Ua, Na.piso && !m.grafico ? Va : null, Wa.t ? Wa : null]);
+Xa.push([Ta, Ua]);
+Xa.push([Ta]);
+Xa = Xa.map(function (Za) { return Za.filter(function (_a) { return !!_a; }); });
+var Ya = m.grafico ? qa(Ia, Ja, Na, Xa) : L(Ia, Oa, null, Sa, { jogos: Xa, h: 2.4 });
+if (!Ya && La.guia) Ya = na(Ia, Ja, Na, Ka, h(Na.nome).toUpperCase(), 2.2, La.guia);
+if (!Ya && La.forcar !== false) Ya = ja(Ia, Oa, h(Na.nome).toUpperCase(), 2.4, g(Na.pts).map(function (Za) { return Ja.Pp(Za); }));
+if (!Ya) Ma.push(Na.nome);
 });
-Ma.total = Ma.textoTexto.length + Ma.textoLinha.length + Ma.foraJanela.length;
 return Ma;
 }
-var Ga = { K: r, ligarGrafico: t, calado: A, ocupar: y, estilo: u, novo: w, atr: B, pts: C, fundoPol: D, mapa: E, polyPapel: F, br: H, cotaTxt: I, cm1: I, escalaCota: da, titulo: G, nivelTxt: J, esc: k, n: j,
-rotuloBloco: L, rotuloNoAmbiente: qa, soTextos: pa, paredesPlanta: V, cortarParedesNosVaos: P, cortarVaos: true, cotasDivisas: ga, niveisAmbientes: ha, rotuloLivre: ja, mascara: ia, emendarParedes: O, rotulosMuros: W, pilaresPlanta: X, vaosPlanta: Z, moveisPlanta: _, cotasExternas: fa, cotasInternas: ma,
-rotulosAmbientes: ra, etiquetasVaos: va, norte: wa, escalaGrafica: xa, marcaCorte: za, linhaVazada: ya, escolherLinhaCorte: Aa, colunaNotas: Ba, conferir: Fa,
+function ta(Ia, Ja, Ka, La) {
+var Ma = d();
+return g(Ja).some(function (Na) {
+var Oa = g(Na && Na.pts); if (Oa.length < 3) return false;
+var Pa = Oa.map(function (Ta) { return Ia.Pp(Ta); }), Qa = Ma.bbox(Pa); if (!Qa || !ka(Qa, Ka, 0)) return false;
+for (var Ra = Ka[1]; Ra <= Ka[3] + 1e-6; Ra += (Ka[3] - Ka[1]) / 2) for (var Sa = Ka[0]; Sa <= Ka[2] + 1e-6; Sa += 1) if (Ma.pontoEmPol([Sa, Ra], Pa) !== !!La) return !La;
+return !!La;
+});
+}
+function ua(Ia, Ja, Ka, La, Ma, Na, Oa, Pa, Qa) {
+var Ra = Ja.P(Ka.x, Ka.z), Sa = Ja.P(Ka.x + Oa[0], Ka.z + Oa[1])[0] < Ra[0] ? -1 : 1, Ta = La.espessura / 2 * Ja.k + Ma / 2 + 1.1, Ua = Math.max(i(Ka.largura, 1) * Ja.k / 2 + Na * 2.7, Na * 4);
+var Va = Object.keys(Pa).map(function (fb) { return Pa[fb]; }), Wa = [], Xa = null, Ya, Za, _a, $a, ab;
+for (Ya = 1; Ya >= -1; Ya -= 2) for (Za = 0; Za <= 20; Za += 2.5) for (_a = 0; _a <= Ua + 1e-6; _a += Na * 0.9) for ($a = _a ? -1 : 1; $a <= 1; $a += 2) {
+var bb = [Ra[0] + Sa * Ya * (Ta + Za), Ra[1] + $a * _a], cb = [bb[0] - Ma / 2, bb[1] - Na * 0.5, bb[0] + Ma / 2, bb[1] + Na * 0.5];
+Wa.push({ c: bb, b: cb, preco: (ta(Ja, Qa.ambientes, cb, true) ? 0 : 1.5) + Za * 0.3 + _a * 0.1 + (Ya < 0 ? 0.05 : 0) });
+}
+Wa.sort(function (fb, gb) { return fb.preco - gb.preco; });
+for (ab = 0; ab < Wa.length && !(Xa && Wa[ab].preco >= Xa.total); ab++) {
+var db = Wa[ab];
+if (g(Ia.tb).some(function (fb) { return ka(fb, db.b, 0.1); }) || ta(Ja, Va, db.b)) continue;
+var eb = Ia.livre(db.b, 0.25) ? 0 : g(Ia._obst).filter(function (fb) { return !!c().dentroCaixa(fb, db.b); }).length || 1;
+if (eb && Qa.forcar === false) continue;
+if (!Xa || db.preco + eb * 8 < Xa.total) Xa = { total: db.preco + eb * 8, c: db.c, b: db.b, corta: eb };
+}
+if (!Xa) return false;
+if (Xa.corta) ia(Ia, [Xa.b[0] - 0.2, Xa.b[1] - 0.1, Xa.b[2] + 0.2, Xa.b[3] + 0.1]);
+Ia.texto(Xa.c[0], Xa.c[1], Ka.cod, Na, { al: "C", meio: true });
+return true;
+}
+function va(Ia, Ja, Ka, La) {
+var Ma = 1.8, Na = 3.2, Oa = [], Pa = Object.keys(La).map(function (Qa) { return La[Qa]; });
+Ka.forEach(function (Qa) {
+var Ra = La[Qa.parede]; if (!Ra || !Qa.cod) return;
+var Sa = i(Qa.rotY, Ra.rotY), Ta = [Math.sin(Sa), Math.cos(Sa)], Ua = [Math.cos(Sa), -Math.sin(Sa)], Va = Math.max(5.2, K(Qa.cod, Ma) + 2), Wa = Ja.P(Qa.x, Qa.z);
+var Xa = Qa.tipo === "porta" && !/correr/i.test(h(Qa.famId)) && Qa.abreFora ? -1 : 1, Ya = Math.abs(Ta[0]) > 0.7, Za = Ra.espessura / 2 * Ja.k + (Ya ? Va : Na) / 2 + 0.9, _a = [], $a = null, ab;
+[0, 1.6, 3.2, 5.2, 7.5].forEach(function (hb) { [1, -1].forEach(function (ib) { [0, 1, -1, 2, -2, 3, -3].forEach(function (jb) {
+_a.push({ g: Za + hb, s: ib, t: jb * (Ya ? Na : Va) * 0.6, p: hb + Math.abs(jb) * 1.1 + (ib > 0 ? 0 : 0.8) });
+}); }); });
+_a.sort(function (hb, ib) { return hb.p - ib.p; });
+for (ab = 0; ab < 2 && !$a; ab++) for (var bb = 0; bb < _a.length && !$a; bb++) {
+var cb = _a[bb], db = Wa[0] + Ta[0] * Xa * cb.s * cb.g + Ua[0] * cb.t, eb = Wa[1] + Ta[1] * Xa * cb.s * cb.g + Ua[1] * cb.t, fb = [db - Va / 2, eb - Na / 2, db + Va / 2, eb + Na / 2];
+if (g(Ia.tb).some(function (hb) { return ka(hb, fb, 0.3); }) || ta(Ja, Pa, fb)) continue;
+if (!ab && !Ia.livre(fb, 0.2)) continue;
+$a = [db, eb, fb];
+}
+if (!$a) { Oa.push(Qa.cod); return; }
+var gb = Na / 2;
+Ia.add('<rect x="' + j($a[2][0]) + '" y="' + j($a[2][1]) + '" width="' + j(Va) + '" height="' + j(Na) + '" rx="' + j(gb) + '" ry="' + j(gb) + '" fill="#fff" stroke="' + m.CORES.preto + '" stroke-width="0.13" data-cam="ARQ-SIMBOLO"/>');
+Ia.texto($a[0], $a[1], Qa.cod, Ma, { al: "C", meio: true });
+});
+return Oa;
+}
+function wa(Ia, Ja, Ka, La, Ma) {
+if (Ma && Ma.placa) return va(Ia, Ja, Ka, La);
+var Na = r.hLetra.vao, Oa = [], Pa = !!(Ma && Ma.medidas);
+Ka.forEach(function (Qa) {
+var Ra = La[Qa.parede]; if (!Ra) return;
+var Sa = Qa.cod; if (Pa) { var Ta = function (ib) { return (Math.round(ib * 100) / 100).toFixed(2).replace(".", ","); }; var Ua = {}; Object.keys(Qa).forEach(function (ib) { Ua[ib] = Qa[ib]; }); var Va = Qa.folha || Qa; Ua.cod = Qa.cod + " " + Ta(Va.largura) + "x" + Ta(Va.altura) + (Qa.tipo === "janela" ? "/" + Ta(Qa.peitoril) : ""); Qa = Ua; } void Sa;
+var Wa = i(Qa.rotY, Ra.rotY), Xa = [Math.sin(Wa), Math.cos(Wa)], Ya = Ra.espessura / 2 + (Na * 0.9 + 1.3) / Ja.k, Za = K(Qa.cod, Na);
+var _a = [1, -1, 2, -2].concat(Pa ? [3, -3, 4, -4] : []).map(function (ib) { var jb = Math.abs(ib) === 2 ? 1.9 : (Math.abs(ib) === 3 ? 3.0 : (Math.abs(ib) === 4 ? 4.2 : 1)); return Ja.P(Qa.x + Xa[0] * Ya * jb * (ib > 0 ? 1 : -1), Qa.z + Xa[1] * Ya * jb * (ib > 0 ? 1 : -1)); });
+if (Pa && Math.abs(Ja.P(Qa.x + Xa[0], Qa.z + Xa[1])[0] - Ja.P(Qa.x, Qa.z)[0]) / Ja.k > 0.7) { if (!ua(Ia, Ja, Qa, Ra, Za, Na, Xa, La, Ma)) Oa.push(Qa.cod); return; }
+var $a = false;
+for (var ab = 0; ab < _a.length && !$a; ab++) {
+var bb = _a[ab];
+if (Ia.livre([bb[0] - Za / 2, bb[1] - Na * 0.5, bb[0] + Za / 2, bb[1] + Na * 0.5], 0.25)) { Ia.texto(bb[0], bb[1], Qa.cod, Na, { al: "C", meio: true }); $a = true; }
+}
+if (!$a && !(Ma && Ma.forcar === false)) {
+var cb = [1, -1, 1.5, -1.5, 2.2, -2.2, 3, -3], db = [0, 1, -1, 2, -2], eb = [];
+cb.forEach(function (ib) { db.forEach(function (jb) { eb.push([ib, jb]); }); });
+for (var fb = 0; fb < eb.length && !$a; fb++) {
+var gb = Ja.P(Qa.x + Xa[0] * Ya * eb[fb][0] + Math.cos(Wa) * Za / Ja.k * 0.55 * eb[fb][1], Qa.z + Xa[1] * Ya * eb[fb][0] - Math.sin(Wa) * Za / Ja.k * 0.55 * eb[fb][1]), hb = [gb[0] - Za / 2, gb[1] - Na * 0.5, gb[0] + Za / 2, gb[1] + Na * 0.5];
+if (g(Ia.tb).some(function (ib) { return ka(ib, hb, 0.1); })) continue;
+ia(Ia, [hb[0] - 0.2, hb[1] - 0.1, hb[2] + 0.2, hb[3] + 0.1]);
+Ia.texto(gb[0], gb[1], Qa.cod, Na, { al: "C", meio: true }); $a = true;
+}
+}
+if (!$a) Oa.push(Qa.cod);
+});
+return Oa;
+}
+function xa(Ia, Ja, Ka, La, Ma) {
+Ma = Ma || 7;
+var Na = (La || 0) * Math.PI / 180, Oa = -Math.sin(Na), Pa = -Math.cos(Na), Qa = -Pa, Ra = Oa;
+Ia.circ(Ja, Ka, Ma, "ARQ-SIMBOLO");
+Ia.cheio([[Ja + Oa * Ma * 1.35, Ka + Pa * Ma * 1.35], [Ja + Qa * Ma * 0.38, Ka + Ra * Ma * 0.38], [Ja - Qa * Ma * 0.38, Ka - Ra * Ma * 0.38]], "#000");
+Ia.linha(Ja - Oa * Ma, Ka - Pa * Ma, Ja + Oa * Ma * 0.2, Ka + Pa * Ma * 0.2, "ARQ-SIMBOLO");
+Ia.texto(Ja + Oa * Ma * 1.35 + Oa * 1.0, Ka + Pa * Ma * 1.35 + Pa * 1.0 + (Pa < -0.5 ? -0.8 : 0.9), "N", 3.4, { al: "C", meio: true });
+}
+function ya(Ia, Ja, Ka, La, Ma) {
+var Na = Ma / 5, Oa = 1.6;
+for (var Pa = 0; Pa < 5; Pa++) {
+var Qa = Ja + Pa * Na * La;
+Ia.ret(Qa, Ka, Na * La, Oa, "ARQ-SIMBOLO");
+if (Pa % 2 === 0) Ia.add('<rect x="' + j(Qa) + '" y="' + j(Ka) + '" width="' + j(Na * La) + '" height="' + j(Oa) + '" fill="#000" stroke="none"/>');
+Ia.texto(Qa, Ka - 0.9, H(Pa * Na, Na % 1 ? 1 : 0), 2.1, { al: "C" });
+}
+Ia.texto(Ja + Ma * La, Ka - 0.9, H(Ma, 0) + " m", 2.1, { al: "C" });
+}
+function za(Ia, Ja, Ka, La, Ma, Na) {
+if (m.visual && Na === "ARQ-EIXO" && !(m.visualCorte || m.visual).nivel.ver) return;
+var Oa = Math.abs(Ka - Ma) < 0.01, Pa = Math.abs(Ja - La) < 0.01, Qa = 0.7, Ra = [];
+if (!m.grafico || !(Oa || Pa)) { Ia.linha(Ja, Ka, La, Ma, Na); return; }
+var Sa = Oa ? 0 : 1, Ta = Oa ? Ka : Ja, Ua = Oa ? Ja : Ka, Va = Oa ? La : Ma, Wa = Ua <= Va ? 1 : -1, Xa = Math.min(Ua, Va), Ya = Math.max(Ua, Va);
+g(Ia.tb).forEach(function (bb) { if (bb[1 - Sa] - 0.2 < Ta && bb[3 - Sa] + 0.2 > Ta && bb[Sa + 2] + Qa > Xa && bb[Sa] - Qa < Ya) Ra.push([bb[Sa] - Qa, bb[Sa + 2] + Qa]); });
+Ra.sort(function (bb, cb) { return bb[0] - cb[0]; });
+var Za = Xa, _a = [];
+Ra.forEach(function (bb) { if (bb[0] > Za) _a.push([Za, bb[0]]); Za = Math.max(Za, bb[1]); });
+if (Za < Ya) _a.push([Za, Ya]);
+if (Wa < 0) _a = _a.reverse().map(function (bb) { return [bb[1], bb[0]]; });
+if (m.visual && (Na === "ARQ-EIXO" || Na === "ARQ-CORTE")) {
+var $a = m.visualCorte || m.visual, ab = Na === "ARQ-EIXO" ? { w: $a.nivel.pena, c: $a.nivel.corLinha || $a.nivel.cor, tr: $a.nivel.traco } : { w: $a.secao.pena * 0.7, c: $a.secao.cor, tr: $a.secao.traco };
+_a.forEach(function (bb) { var cb = Oa ? [bb[0], Ta, bb[1], Ta] : [Ta, bb[0], Ta, bb[1]]; Ia._cam = Na; Ia.traco([[cb[0], cb[1]], [cb[2], cb[3]]], false); Ia._cam = null; Ia.add(m._motorVisual().svgMm([{ l: cb, w: ab.w, c: ab.c, tr: ab.tr }], function (db, eb) { return [db, eb]; }, { cam: Na })); });
+return;
+}
+_a.forEach(function (bb) { if (Oa) Ia.linha(bb[0], Ta, bb[1], Ta, Na); else Ia.linha(Ta, bb[0], Ta, bb[1], Na); });
+}
+function Aa(Ia, Ja, Ka, La, Ma) {
+var Na = Ka[0] - Ja[0], Oa = Ka[1] - Ja[1], Pa = l(Na, Oa), Qa = Na / Pa, Ra = Oa / Pa, Sa = -Ra * Ma, Ta = Qa * Ma;
+if (m.visual) {
+var Ua = m.visual.secao, Va = m._motorVisual(); Ia._cam = "ARQ-CORTE"; Ia.traco([Ja, Ka], false); Ia._cam = null;
+Ia.add(Va.svgMm([{ l: [0, 0, 1, 0], w: Ua.pena, c: Ua.cor, tr: Ua.traco }], function (Wa) { return Wa ? Ka : Ja; }, { cam: "ARQ-CORTE" }));
+[[Ja, -1, "ini"], [Ka, 1, "fim"]].forEach(function (Wa) {
+var Xa = Wa[0], Ya = Wa[1], Za = Ua.r, _a = [0, 6, 10, 14, 18], $a, ab = 0, bb = false;
+for ($a = 0; $a < _a.length && !bb; $a++) { var cb = Xa[0] + Ya * Qa * (_a[$a] + Za) + Sa * Za * 0.3, db = Xa[1] + Ya * Ra * (_a[$a] + Za) + Ta * Za * 0.3; if (Ia.livre([cb - Za * 1.3, db - Za * 1.3, cb + Za * 1.3, db + Za * 1.3], 0.2)) { bb = true; ab = _a[$a]; } }
+if (ab) Ia.add(Va.svgMm([{ l: [0, 0, 1, 0], w: Ua.pena, c: Ua.cor }], function (gb) { return [Xa[0] + Ya * Qa * ab * gb, Xa[1] + Ya * Ra * ab * gb]; }, { cam: "ARQ-CORTE" }));
+Ia.mascaras = Ia.mascaras || []; var eb = Xa[0] + Ya * Qa * (ab + Za), fb = Xa[1] + Ya * Ra * (ab + Za); Ia.mascaras.push([eb - Za, fb - Za, eb + Za, fb + Za]);
+Ia.pecas(Va.secao(m.visual, { letra: La }, Wa[2]), function (gb, hb) { return [Xa[0] + Ya * Qa * (ab + gb) + Sa * hb, Xa[1] + Ya * Ra * (ab + gb) + Ta * hb]; }, "ARQ-SIMBOLO");
+});
+return;
+}
+za(Ia, Ja[0], Ja[1], Ka[0], Ka[1], "ARQ-CORTE");
+[Ja, Ka].forEach(function (Wa, Xa) {
+var Ya = Xa === 0 ? -Qa : Qa, Za = Xa === 0 ? -Ra : Ra;
+Ia.linha(Wa[0], Wa[1], Wa[0] + Sa * 4, Wa[1] + Ta * 4, "ARQ-PAREDE");
+var _a = 2.6, $a = K(La + La, _a), ab = Math.max(3.4, $a / 2 + 0.9), bb = false, cb = [ab + 6, ab + 10, ab + 14, ab + 18], db = 0, eb = 0, fb;
+for (fb = 0; fb < cb.length && !bb; fb++) {
+db = Wa[0] + Ya * cb[fb]; eb = Wa[1] + Za * cb[fb];
+if (Ia.livre([db - ab - 0.5, eb - ab - 0.5, db + ab + 0.5, eb + ab + 0.5], 0.3)) bb = true;
+}
+if (!bb) { db = Wa[0] + Ya * cb[0]; eb = Wa[1] + Za * cb[0]; }
+Ia.linha(Wa[0], Wa[1], db - Ya * ab, eb - Za * ab, "ARQ-CORTE");
+Ia.add('<circle cx="' + j(db) + '" cy="' + j(eb) + '" r="' + j(ab) + '" fill="#fff" stroke="none"/>');
+if (m.grafico) (Ia.mascaras = Ia.mascaras || []).push([db - ab, eb - ab, db + ab, eb + ab]);
+Ia.circ(db, eb, ab, "ARQ-SIMBOLO");
+Ia.texto(db, eb + _a * 0.36, La + La, _a, { al: "C" });
+var gb = db + Sa * (ab + 0.2), hb = eb + Ta * (ab + 0.2), ib = db + Sa * (ab + 3.6), jb = eb + Ta * (ab + 3.6), kb = 1.5;
+Ia.cheio([[ib, jb], [gb - Ta * kb, hb + Sa * kb], [gb + Ta * kb, hb - Sa * kb]], "#000", ' data-cam="ARQ-SIMBOLO"');
+});
+}
+function Ba(Ia, Ja, Ka, La) {
+var Ma = g(Ka.cands).length ? Ka.cands : [Ka.coord], Na = Ma[0];
+for (var Oa = 0; Oa < Ma.length; Oa++) {
+var Pa = Ka.pu0 != null ? Ka.pu0 : Ka.u0, Qa = Ka.pu1 != null ? Ka.pu1 : Ka.u1, Ra = Ma[Oa], Sa = Ka.eixo === "x" ? Ja.P(Pa - La, Ra) : Ja.P(Ra, Pa - La), Ta = Ka.eixo === "x" ? Ja.P(Qa + La, Ra) : Ja.P(Ra, Qa + La);
+var Ua = (Ta[0] - Sa[0]), Va = (Ta[1] - Sa[1]), Wa = l(Ua, Va), Xa = Va / Wa, Ya = -Ua / Wa;
+if (!Ia.cortaTexto(Sa[0], Sa[1], Ta[0], Ta[1]) && !Ia.cortaTexto(Sa[0], Sa[1], Sa[0] + Xa * 22, Sa[1] + Ya * 22) && !Ia.cortaTexto(Ta[0], Ta[1], Ta[0] + Xa * 22, Ta[1] + Ya * 22)) { Na = Ra; break; }
+}
+return Na;
+}
+function Ca(Ia, Ja, Ka) {
+var La = Ja.coluna, Ma = Ja.carimbo, Na = La.x + 4, Oa = La.w - 7, Pa = Ma.y - 3, Qa = La.y + 4, Ra = Ia.E.T, Sa = m.TEXTOS.legenda;
+var Ta = [Sa, Sa * 0.92, Sa * 0.84, Sa * 0.76, Sa * 0.68].filter(function (bb) { return bb >= Ra.minimo - 1e-9; }), Ua = null, Va = true;
+if (Ta[Ta.length - 1] > Ra.minimo + 1e-9) Ta.push(Ra.minimo);
+var Wa = m.TEXTOS.legenda_titulo, Xa = m.LEGENDAS.demolir_construir;
+function Ya(bb) { return m.maiusc((bb && typeof bb === "object") ? bb.t : bb); }
+function Za(bb) {
+var cb = 0;
+Ka.forEach(function (db) {
+if (db.quadro) { cb += Xa.linha_titulo + g(db.quadro.itens).length * Xa.linha + Xa.obs_abaixo + Sa * 0.76 + 0.8 + 3.5; return; }
+cb += Wa * 0.76 + Wa * 0.55 + 1.5;
+g(db.itens).forEach(function (eb, fb) {
+var gb = db.numerar ? (fb + 1) + "- " : "- ", hb = m.largTexto(gb, bb);
+cb += m.quebrar(Ya(eb), bb, Oa - hb).length * bb * 1.42 + 0.7;
+});
+cb += 3.5;
+});
+return cb;
+}
+for (var _a = 0; _a < Ta.length; _a++) { if (Za(Ta[_a]) <= Pa - Qa) { Ua = Ta[_a]; break; } }
+if (!Ua) { Ua = Ta[Ta.length - 1]; Va = false; }
+var $a = Ua, ab = Pa - Za($a);
+Ia.linha(La.x, La.y, La.x, Ma.y, "ARQ-MOLDURA");
+Ka.forEach(function (bb) {
+if (bb.quadro) {
+var cb = m.quadroLegendas(Ia, Na, ab, Math.min(Xa.largura, Oa), bb.quadro.itens, {});
+ab += cb.h + 3.5; return;
+}
+Ia.texto(Na, ab + Wa * 0.76, m.maiusc(bb.titulo), Wa);
+ab += Wa * 0.76 + Wa * 0.55 + 1.5;
+g(bb.itens).forEach(function (db, eb) {
+var fb = (db && typeof db === "object") ? db : { t: h(db) }, gb = bb.numerar ? (eb + 1) + "- " : "- ", hb = m.largTexto(gb, $a);
+var ib = m.quebrar(m.maiusc(fb.t), $a, Oa - hb);
+Ia.texto(Na, ab + $a * 0.76, gb, $a, { cor: fb.cor });
+ib.forEach(function (jb) { Ia.texto(Na + hb, ab + $a * 0.76, jb, $a, { cor: fb.cor }); ab += $a * 1.42; });
+ab += 0.7;
+});
+ab += 3.5;
+});
+return Va;
+}
+function Da(Ia, Ja, Ka) {
+var La = [Ja[0], Ja[1]], Ma = [Ja[2], Ja[3]];
+if (Ia.pontoEmPol(La, Ka) || Ia.pontoEmPol(Ma, Ka)) return true;
+for (var Na = 0; Na < 4; Na++) if (Ia.interSegSeg(La, Ma, Ka[Na], Ka[(Na + 1) % 4])) return true;
+return false;
+}
+function Ea(Ia) { var Ja = Ia.map(function (La) { return La[0]; }), Ka = Ia.map(function (La) { return La[1]; }); return [Math.min.apply(null, Ja), Math.min.apply(null, Ka), Math.max.apply(null, Ja), Math.max.apply(null, Ka)]; }
+function Fa(Ia, Ja) {
+var Ka = [(Ia[0][0] + Ia[1][0] + Ia[2][0] + Ia[3][0]) / 4, (Ia[0][1] + Ia[1][1] + Ia[2][1] + Ia[3][1]) / 4];
+return Ia.map(function (La) { var Ma = La[0] - Ka[0], Na = La[1] - Ka[1], Oa = l(Ma, Na) || 1; return [La[0] - Ma / Oa * Ja, La[1] - Na / Oa * Ja]; });
+}
+function Ga(Ia, Ja, Ka) {
+var La = d(), Ma = c(), Na = { textoTexto: [], textoLinha: [], foraJanela: [], n: { textos: g(Ia.caixas).length, segmentos: Ia.sg.length } };
+var Oa = g(Ia.caixas), Pa = Ka || null;
+Na.textoTexto = Ma.sobreposicoes(Oa, 0.15).map(function (Ra) { return Ra[0] + " × " + Ra[1]; });
+var Qa = [];
+Ia.sg.forEach(function (Ra, Sa) { var Ta = Ia.sgc[Sa] || "ARQ-SIMBOLO"; if (!v.test(Ta)) Qa.push({ s: Ra, cam: Ta }); });
+Oa.forEach(function (Ra) {
+var Sa = Fa(Ra.p, 0.12), Ta = Ea(Sa);
+if (g(Ia.mascaras).some(function (Xa) { var Ya = (Ta[0] + Ta[2]) / 2, Za = (Ta[1] + Ta[3]) / 2; return Ya >= Xa[0] - 0.6 && Ya <= Xa[2] + 0.6 && Za >= Xa[1] - 0.6 && Za <= Xa[3] + 0.6; })) { if (Ja && (Ta[0] < Ja[0] - 0.01 || Ta[1] < Ja[1] - 0.01 || Ta[2] > Ja[2] + 0.01 || Ta[3] > Ja[3] + 0.01)) Na.foraJanela.push(Ra.s); return; }
+for (var Ua = 0; Ua < Qa.length; Ua++) {
+var Va = Qa[Ua], Wa = Va.s;
+if (Math.max(Wa[0], Wa[2]) < Ta[0] || Math.min(Wa[0], Wa[2]) > Ta[2] || Math.max(Wa[1], Wa[3]) < Ta[1] || Math.min(Wa[1], Wa[3]) > Ta[3]) continue;
+if (Da(La, Wa, Sa)) { if (!Pa || !Pa(Ra, Va)) { Na.textoLinha.push(Ra.s + " × " + Va.cam); (Na.detalhe = Na.detalhe || []).push({ t: Ra.s, cam: Va.cam, seg: Va.s, box: Ta }); } break; }
+}
+if (Ja && (Ta[0] < Ja[0] - 0.01 || Ta[1] < Ja[1] - 0.01 || Ta[2] > Ja[2] + 0.01 || Ta[3] > Ja[3] + 0.01)) Na.foraJanela.push(Ra.s);
+});
+Na.total = Na.textoTexto.length + Na.textoLinha.length + Na.foraJanela.length;
+return Na;
+}
+var Ha = { K: r, ligarGrafico: t, calado: A, ocupar: y, estilo: u, novo: w, atr: B, pts: C, fundoPol: D, mapa: E, polyPapel: F, br: H, cotaTxt: I, cm1: I, escalaCota: da, titulo: G, nivelTxt: J, esc: k, n: j,
+rotuloBloco: L, pdTxt: ra, rotuloNoAmbiente: qa, soTextos: pa, paredesPlanta: V, cortarParedesNosVaos: P, cortarVaos: true, cotasDivisas: ga, niveisAmbientes: ha, rotuloLivre: ja, mascara: ia, emendarParedes: O, rotulosMuros: W, pilaresPlanta: X, vaosPlanta: Z, moveisPlanta: _, cotasExternas: fa, cotasInternas: ma,
+rotulosAmbientes: sa, etiquetasVaos: wa, norte: xa, escalaGrafica: ya, marcaCorte: Aa, linhaVazada: za, escolherLinhaCorte: Ba, colunaNotas: Ca, conferir: Ga,
 estiloParede: N, conv: n, S: m, CAM_SEM_OBSTACULO: v, largTexto: K };
-a.ArqDesenho = Ga;
-if (typeof module !== "undefined" && module.exports) module.exports = Ga;
+a.ArqDesenho = Ha;
+if (typeof module !== "undefined" && module.exports) module.exports = Ha;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

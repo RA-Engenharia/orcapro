@@ -1,4 +1,4 @@
-/*RA:f75302cb4197eb3dbfd2ced2e3e5b6d3:22ba0c09490fa79ad1ab545f0844e3b5*/
+/*RA:876edd0b2f9cf5da8e45936f6a16675e:d1545d0e66aacdde2067792a5be51faa*/
 (function (a) {
 "use strict";
 var b = "orcapro:bim:telarevit", c = 96 / 25.4, d = 12, e = 0.6, f = 1.75, g = 0.3, h = 0.9;
@@ -42,8 +42,9 @@ return w;
 }
 function r() {
 q();
-try { var v = a.Bim2D; if (v && v._cache) Object.keys(v._cache).forEach(function (w) { v.redesenhar(w, false); }); } catch (w) {}
-try { a.BimShell.pintarFita(); } catch (w) {}
+try { var v = a.Bim2D; if (v && v._cache) Object.keys(v._cache).forEach(function (x) { v.redesenhar(x, false); }); } catch (x) {}
+try { var w = a.BimFolhaUI; if (w && w._repintarTodas) w._repintarTodas(); } catch (x) {}
+try { a.BimShell.pintarFita(); } catch (x) {}
 }
 function s(v) {
 var w = v == null ? !j() : !!v;
@@ -60,7 +61,7 @@ a.BimTwinmotion.conferirLiberado().then(function (x) { t._espera = false; if (x 
 return false;
 }
 w.acrescentar("vista", "Vista", "Janelas", [{ id: "tela-revit", rotulo: "Tela padrão\nRevit", icone: "tema", grande: true, tipo: "alterna",
-dica: "A área de desenho como no Revit: linhas em preto, parede sem miolo cinza, espessura pela pena e pelo zoom, cota em Arial 3 mm. A cota vale também na folha; a cor e a parede, só na tela." }]);
+dica: "A área de desenho como no Revit: linhas em preto, parede sem miolo cinza, espessura pela pena e pelo zoom, cota em Arial 3 mm. A folha, o PDF e o DXF saem do mesmo jeito." }]);
 v["tela-revit"] = function () {
 var x = s(); try { a.BimShell.status(x ? "Tela padrão Revit ligada." : "Tela padrão Revit desligada: a aparência do NativBIM voltou."); } catch (y) {}
 return true;

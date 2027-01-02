@@ -1,4 +1,4 @@
-/*RA:1ffbf282864c0c504287281c43b37f5b:9c757ebdca84952efbc4e82d60c93bba*/
+/*RA:ab13abc7eab20419a0eff2b2bd99f220:09ee949c6ba2d4ab4c7632141da8304c*/
 (function (a) {
 "use strict";
 function b(e) { return Array.isArray(e) ? e : []; }
@@ -15,7 +15,7 @@ b(e.ambientes).forEach(function (q) {
 var r = q && n.porId ? n.porId[String(q.id)] : null; if (!r || r.estado !== "delimitado") return;
 var s = b(q.calc && q.calc.contorno).map(function (t) { return [t.x, t.z]; });
 p.push({ id: String(q.id), nome: r.nome, contorno: s, acabPiso: q.acabPiso, acabForro: q.acabForro, acabBase: q.acabBase, acabParede: q.acabParede,
-altura: r.altura, areaPiso: r.areaPiso, areaPisoBase: r.areaPisoBase, partesPiso: r.partesPiso, areaTeto: r.areaTeto, rodape: r.rodape, deslocBase: q.deslocBase,
+altura: r.altura, areaPiso: r.areaPiso, areaPisoBase: r.areaPisoBase, partesPiso: r.partesPiso, areaTeto: r.areaTeto, rodape: r.rodape, deslocBase: q.deslocBase, nivel: q.calc && q.calc.base,
 portas: g ? b(r.lados).reduce(function (t, u) { b(u.vaos).forEach(function (v) { if (v.piso && v.p0 && v.p1) t.push([v.p0[0], v.p0[1], v.p1[0], v.p1[1]]); }); return t; }, []) : [],
 lados: b(r.lados).map(function (t) {
 var u = [];

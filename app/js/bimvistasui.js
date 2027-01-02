@@ -1,4 +1,4 @@
-/*RA:c11eb93bced5b05f563b917c20bd343c:127e0c5e2eae754e25784d53f16d26bd*/
+/*RA:8db62c77da88b101e463865ca59f4eb7:ec8e0c56a18644cdf20b97f5c3ca611d*/
 (function (a) {
 "use strict";
 function b(v) { return Array.isArray(v) ? v : []; }
@@ -298,13 +298,13 @@ if (I === "meioTom") J._base = G.getAttribute("data-base") === "1";
 });
 Object.keys(B).forEach(function (G) {
 var H = B[G], I = {};
-if (H.visivel === false) I.visivel = false;
+var J = a.BimEstiloVista, K = J && J.visivelLido ? J.visivelLido(d(w.vg)[G], H.visivel) : H.visivel === false ? false : undefined; if (K !== undefined) I.visivel = K;
 if (H.meioTom !== undefined && !!H.meioTom !== !!H._base) I.meioTom = !!H.meioTom;
 if (H.penaProj) I.penaProj = +H.penaProj; if (H.penaCorte) I.penaCorte = +H.penaCorte;
 if (H.cor) I.cor = H.cor; if (H.padrao) I.padrao = H.padrao;
 if (H.pcPad) I.pcPad = H.pcPad; if (H.pcCor) I.pcCor = H.pcCor; if (H.psPad) I.psPad = H.psPad; if (H.psCor) I.psCor = H.psCor;
 if (+H.transp > 0) I.transp = Math.min(100, Math.round(+H.transp));
-var J = z.normOv(I); if (J) A[G] = J; else delete A[G];
+var L = z.normOv(I); if (L) A[G] = L; else delete A[G];
 });
 var C = v.querySelector("[data-vg-pag]");
 if (C && !C.disabled && a.BimEstiloVista) A[a.BimEstiloVista.CHAVE_PAG] = { visivel: !!C.checked };

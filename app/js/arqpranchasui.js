@@ -1,4 +1,4 @@
-/*RA:9589fcf84b120405df6e6de7e96310ca:cdc84b1f4c814039534cb325e4e662b2*/
+/*RA:2428ca845ce13ca1ce236347758c20d7:09855a59562f7cd8d61822c1edcec448*/
 (function (a) {
 "use strict";
 function b(wa, xa) {
@@ -51,7 +51,7 @@ if (Aa.jogo === "escadas") Ba.escadas = Aa.escadas || {};
 if (wa && wa.contornoLote) Ba.contornoLote = wa.contornoLote;
 var Ca = (wa && typeof wa.foto3d === "function") ? wa.foto3d : (a.BIM && a.BIM.fotoIso ? function (Ga) { return a.BIM.fotoIso(Ga); } : null);
 if (Ca) Ba.foto3d = Ca;
-if (a.BimGrafico && a.BimGrafico.ativo()) { Ba.grafico = true; try { var Da = a.BimModeloVista, Ea = /^(legal|bombeiro|acessibilidade|escadas)$/.test(k(Aa.jogo)); Ba.vista = a.ArqVista ? a.ArqVista.provedor(!Ea && Da && Da.visualDe ? (Da.visualDaDisciplina ? Da.visualDaDisciplina("arquitetura") : Da.visualDe(null)) : null) : null; } catch (Ga) { Ba.vista = null; } }
+if (a.BimGrafico && a.BimGrafico.ativo()) { Ba.grafico = true; try { var Da = a.BimModeloVista, Ea = /^(legal|bombeiro|acessibilidade|escadas)$/.test(k(Aa.jogo)); Ba.vista = a.ArqVista ? a.ArqVista.provedor(!Ea && Da && Da.visualDe ? (Da.visualDaDisciplina ? Da.visualDaDisciplina("arquitetura") : Da.visualDe(null)) : null, !Ea && !!(a.BimFolhaUI && a.BimFolhaUI.comoNaTela && a.BimFolhaUI.comoNaTela()), k(Aa.jogo) !== "legal") : null; } catch (Ga) { Ba.vista = null; } }
 if (wa && wa.extras && typeof wa.extras === "object") Object.keys(wa.extras).forEach(function (Ga) { if (Ba[Ga] == null) Ba[Ga] = wa.extras[Ga]; });
 var Fa = (wa && wa.cortes) || r(xa && xa.cortes) || (wa && wa.obraKey ? q(wa.obraKey).cortes : null);
 if (Fa) Ba.cortes = Fa;

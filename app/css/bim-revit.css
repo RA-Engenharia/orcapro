@@ -1,4 +1,4 @@
-/*RA:82aa3f6258c55a13b5f3dc7255e68023:5c01c3ce061b2030ae406f839d57f198*/
+/*RA:e105fb758a9af8e995ab32289ec5a3b2:0c510a912b95a12acfb27962c8476621*/
 .bim-revit {
   --rv-titulo-bg: #2f2f2f;
   --rv-titulo-tx: #f0f0f0;
@@ -651,6 +651,7 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
   --d2-amb-7: #2f6a62; --d2-amb-8: #6a5843; --d2-amb-9: #3f4c7a; --d2-amb-10: #5c6a27; --d2-amb-11: #74493a; --d2-amb-12: #355f72; --d2-amb-av: #ff8a7a;
 }
 .d2-amb-cor { stroke: none; }
+.d2-esc-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .d2-amb-tx, .d2-amb-leg-tit, .d2-amb-leg-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .d2-amb-tx, .d2-nivel-tx { paint-order: stroke; stroke: var(--d2-papel, #fff); stroke-opacity: .95; stroke-width: 2.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .d2-amb-leg-tit { font-weight: 700; }

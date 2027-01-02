@@ -1,4 +1,4 @@
-/*RA:392a596f25c6ae20f3b57e8b37203395:263c720e8c434d471d5a1c847a865b23*/
+/*RA:38572f83e19118475a86c18b484ac9cd:f18878b2b173371396a6c2835be758b9*/
 (function (a) {
 "use strict";
 function b() { return a.Desenho2D; }
@@ -248,7 +248,7 @@ try { var j = this.estado().estilos[i.id], k = this._p6(), l = k ? k.estado().vi
 },
 _extrairModelo0: function (i, j) {
 if (this._p6() && !/^d2e-/.test(String(i.id))) { var k = this._p6Extrair(i, j); if (k) return k; }
-if (i.tipo === "planta") return j.vista2d({ tipo: "planta", yCorte: i.nivel.y + i.altura, yFundo: i.nivel.y - i.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(i, i.nivel.y + i.altura), acimaTopoCob: this.acimaTopoCob(i, i.nivel.y + i.altura) });
+if (i.tipo === "planta") return j.vista2d({ tipo: "planta", yPiso: i.nivel.y, yCorte: i.nivel.y + i.altura, yFundo: i.nivel.y - i.abaixo, p6Tag: true, instAssinc: !!this._assinc, acimaTopo: this.acimaTopo(i, i.nivel.y + i.altura), acimaTopoCob: this.acimaTopoCob(i, i.nivel.y + i.altura) });
 var l = i.corte;
 return j.vista2d({ tipo: "corte", ax: l.ax, az: l.az, bx: l.bx, bz: l.bz, inv: !!l.inv, prof: l.prof > 0 ? l.prof : null, elevacao: !!i.elev, p6Tag: true, instAssinc: !!this._assinc });
 },
@@ -576,6 +576,7 @@ if (j.chao) m.chao = j.chao;
 if (j.area) m.area = j.area;
 if (j.instImagens) { m.instImagens = j.instImagens; if (j.instClip) m.instClip = j.instClip; }
 if (j.portas && j.portas.length) m.portas = j.portas;
+if (j.escadas && j.escadas.length) m.escadas = j.escadas;
 if (j.subj && i.tipo === "planta" && !k) m.subj = j.subj;
 if (i.tipo === "planta" && j.acima && j.acima.length && this.acimaCfg(i.id).on) {
 var n = b().Acima, o = this._p6 ? this._p6() : null, p = ""; try { if (o) p = (o.efetivo(o.estado().vistas[i.id] || o.vistaPadrao("planta"), o.estado()) || {}).disciplina || ""; } catch (Ba) { p = ""; }
@@ -1796,12 +1797,13 @@ if (i.tipo === "planta") {
 var r = i.p6 === "chamada" ? null : k.estado().vistas[i.id], s = r ? k.efetivo(r, k.estado()) : null, t = s && s.faixa;
 var u = t ? t.corte : i.altura, v = t ? Math.min(t.inf, t.prof) : -i.abaixo, w = t ? t.sup : (i.topo != null ? i.topo : 2.3);
 p = (i.p6 === "forro" || i.p6base === "forro") ? { tipo: "forro", yCorte: i.nivel.y + u, yTopo: i.nivel.y + Math.max(w, u + 0.1) }
-: { tipo: "planta", yCorte: i.nivel.y + u, yFundo: i.nivel.y + v, acimaTopo: this.acimaTopo(i, i.nivel.y + u), acimaTopoCob: this.acimaTopoCob(i, i.nivel.y + u) };
+: { tipo: "planta", yPiso: i.nivel.y, yCorte: i.nivel.y + u, yFundo: i.nivel.y + v, acimaTopo: this.acimaTopo(i, i.nivel.y + u), acimaTopoCob: this.acimaTopoCob(i, i.nivel.y + u) };
 } else {
 var x = i.corte;
 p = { tipo: "corte", ax: x.ax, az: x.az, bx: x.bx, bz: x.bz, inv: !!x.inv, prof: x.prof > 0 ? x.prof : null };
 }
 Object.keys(q).forEach(function (F) { p[F] = q[F]; });
+if (p.tipo === "planta" && q.semJuntaPiso && Math.abs(p.yFundo - p.yPiso + 0.05) < 1e-9 && this.niveis().some(function (F) { return F && g(F.y, 0) < i.nivel.y - 1.8; })) { p.telhadoAbaixo = 0.3; p.yFundo -= 0.3; }
 try { var y = k.estado().vistas[i.id], z = y ? k.efetivo(y, k.estado()) : null; if (z && z.disciplina) p.disciplina = z.disciplina; var A = k.realceNaTela ? k.realceNaTela(i.id) : null; if (A && A !== "coordenacao") p.disciplina = A; } catch (F) {}
 var B = k.estado().vistas[i.id]; if (B && B.detalhe) { p.instDetalhe = true; p.instFrente = B.detFrente || 0; }
 if (B && B.iso) { var C = this._fotoDetalheIso(B); return k.posExtracao(i.id, C, B.iso.param ? C.area : null); }

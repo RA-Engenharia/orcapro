@@ -1,4 +1,4 @@
-/*RA:14161dc6797677a1e66acfda5cd7fa5e:1c834c080e139bc9ed78662c3d6f3a15*/
+/*RA:62452d5591a8b41ebadc6806bbeff744:913c3179246ad8564779b77286dc804a*/
 (function (a) {
 "use strict";
 function b(gb, hb) {
@@ -205,17 +205,18 @@ if (pb.length) jb.push({ titulo: "PENDÊNCIAS", itens: pb.slice(0, 8) });
 return jb;
 }
 function ca(gb, hb) {
-var ib = gb.dados, jb = [], kb = function (rb) { return hb === "existente" ? (rb.status === "existente" || rb.status === "demolido") : (hb === "demolir" ? true : rb.status !== "demolido"); };
-var lb = u(ib.paredes).filter(kb), mb = lb.filter(function (rb) { return rb.muro; }), nb = lb.filter(function (rb) { return !rb.muro; });
-if (nb.length) jb.push(hb === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : (f() && f().visual ? "Parede cortada: na cor do modelo de vista, com contorno; encontros fechados (emendados)." : "Parede cortada: poché cinza com contorno preto; encontros fechados (emendados)."));
-if (mb.length) jb.push((f() && f().visual ? "Muro de divisa: na cor da parede cortada, com o rótulo MURO H= (altura do modelo)." : "Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo)."));
-if (u(ib.pilares).filter(kb).length) jb.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
-var ob = u(ib.vaos).filter(kb), pb = ob.filter(function (rb) { return rb.tipo === "porta"; }).length, qb = ob.filter(function (rb) { return rb.tipo === "janela"; }).length;
-if (pb) jb.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
-if (qb) jb.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
-if (hb === "layout" && u(ib.moveis).filter(kb).length) jb.push(f() && f().grafico ? "Linha fina cinza: mobiliário e louças do modelo." : "Linha fina cinza: mobiliário e louças pela pegada do modelo.");
+var ib = gb.dados, jb = [], kb = function (sb) { return hb === "existente" ? (sb.status === "existente" || sb.status === "demolido") : (hb === "demolir" ? true : sb.status !== "demolido"); };
+var lb = u(ib.paredes).filter(kb), mb = lb.filter(function (sb) { return sb.muro; }), nb = lb.filter(function (sb) { return !sb.muro; });
+var ob = hb === "layout" && !!(gb.vista && gb.vista.daTela);
+if (nb.length) jb.push(hb === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : (f() && f().visual ? "Parede cortada: na cor do modelo de vista, com contorno; encontros fechados (emendados)." : (ob ? "Parede cortada: branca por dentro com contorno preto; concreto em cinza;" : "Parede cortada: poché cinza com contorno preto;") + " encontros fechados (emendados)."));
+if (mb.length) jb.push((f() && f().visual ? "Muro de divisa: na cor da parede cortada, com o rótulo MURO H= (altura do modelo)." : (ob ? "Muro de divisa: contorno preto, com" : "Muro de divisa: poché cinza, com") + " o rótulo MURO H= (altura do modelo)."));
+if (u(ib.pilares).filter(kb).length && !(gb.cfg && gb.cfg.jogo === "legal")) jb.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
+var pb = u(ib.vaos).filter(kb), qb = pb.filter(function (sb) { return sb.tipo === "porta"; }).length, rb = pb.filter(function (sb) { return sb.tipo === "janela"; }).length;
+if (qb) jb.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
+if (rb) jb.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
+if (hb === "layout" && u(ib.moveis).filter(kb).length) jb.push(ob ? "Linha fina: mobiliário e louças do modelo." : f() && f().grafico ? "Linha fina cinza: mobiliário e louças do modelo." : "Linha fina cinza: mobiliário e louças pela pegada do modelo.");
 if (hb === "layout" && gb.vista) jb.push("Linha tracejada: projeção do que está acima do corte (laje, viga, beiral).");
-if (hb === "layout" && u(ib.telhados).some(function (rb) { return rb.status !== "demolido" && u(rb.pBeiral).length >= 3; })) jb.push("Linha tracejada: projeção do beiral.");
+if (hb === "layout" && u(ib.telhados).some(function (sb) { return sb.status !== "demolido" && u(sb.pBeiral).length >= 3; })) jb.push("Linha tracejada: projeção do beiral.");
 if (hb === "layout" && u(gb.cortes).length) jb.push((f() && f().visual ? "Círculo com ponta cheia: marca do plano de corte e do sentido em que se olha." : "Círculo com seta: marca do plano de corte e do sentido em que se olha."));
 if (u(((hb === "existente" ? gb.antes : gb.depois) || ib).ambientes).length) jb.push("Nome e área (m²) de cada ambiente; nível do piso acabado em m.");
 return jb;

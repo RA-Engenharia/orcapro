@@ -1,4 +1,4 @@
-/*RA:c3744f07e433eed19a2102f46543782c:dc6c953bb97a6ed2d979030f062ae6ed*/
+/*RA:f4e16bef588f6891bcfa167cc8eef678:962d6d8a339fb0918133f6082eed5cca*/
 (function (a) {
 "use strict";
 function b(T) { return Array.isArray(T) ? T : []; }
@@ -262,13 +262,13 @@ return g(T && T.modelos)[U] || null;
 },
 efetivo: function (T, U, V) {
 var W = f(T), X = this.modelo(U, T && T.modeloId), Y = {};
-if (X) Object.keys(X.campos).forEach(function (ca) {
-if (!X.campos[ca] || X.valores[ca] === undefined) return;
-if (ca === "faixa" && !y[W.tipo]) return;
-W[ca] = f(X.valores[ca]); Y[ca] = X.nome;
+if (X) Object.keys(X.campos).forEach(function (fa) {
+if (!X.campos[fa] || X.valores[fa] === undefined) return;
+if (fa === "faixa" && !y[W.tipo]) return;
+W[fa] = f(X.valores[fa]); Y[fa] = X.nome;
 });
 if (!Y.disciplina && W.discExp !== true && a.BimFoco && a.BimDisciplinas && a.BimDisciplinas.atual) {
-try { W.disciplina = a.BimFoco.paraVista(a.BimFoco.daFita(a.BimDisciplinas.atual())); } catch (ca) { }
+try { W.disciplina = a.BimFoco.paraVista(a.BimFoco.daFita(a.BimDisciplinas.atual())); } catch (fa) { }
 }
 if (!Y.disciplina && W.discExp !== true && W.disciplina === "coordenacao" && !W.detalhe) {
 var Z = (T && T.visual) || g(g(U && U.visual).obra).id; if (Z && Z !== "nenhum" && p() && p().existe(Z)) { W.disciplina = p().disciplina(Z) || "arquitetura"; W.discExp = true; }
@@ -277,16 +277,21 @@ if (T && T.depId && !V) {
 var _ = g(U && U.vistas)[T.depId];
 if (_ && _.id !== T.id && !_.depId) {
 var $ = this.efetivo(_, U, 1);
-["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "convencao", "recorte", "subj"].forEach(function (ca) {
-if (ca === "faixa" && !y[W.tipo]) return;
-W[ca] = f($[ca]); Y[ca] = "Dependente de " + c(_.nome);
+["escala", "nivelDetalhe", "disciplina", "estiloVisual", "faixa", "vg", "filtros", "anot", "fase", "filtroFase", "convencao", "recorte", "subj"].forEach(function (fa) {
+if (fa === "faixa" && !y[W.tipo]) return;
+W[fa] = f($[fa]); Y[fa] = "Dependente de " + c(_.nome);
 });
 W.depDe = c(_.nome);
 if ($.estilo) { W.estilo = $.estilo; W.modeloId = $.modeloId; } else delete W.estilo;
 if (y[W.tipo] && y[$.tipo] && W.tipo !== $.tipo) W.tipo = $.tipo;
 }
 }
-try { var aa = s(), ba = aa && aa.vgSoArquitetura ? aa.vgSoArquitetura(W) : null; if (ba) W.vg = i({}, g(W.vg), ba); } catch (ca) { }
+try { var aa = s(), ba = aa && aa.vgSoArquitetura ? aa.vgSoArquitetura(W) : null; if (ba) W.vg = i({}, g(W.vg), ba); } catch (fa) { }
+try {
+var ca = s(), da = !Y.disciplina && W.discExp !== true && !c(W.estilo);
+if (ca && ca.semVigaDoPiso && !(da && this._semRealce) && ca.semVigaDoPiso(W)) W.semVigaPiso = true;
+if (ca && ca.semPilar && !(da && this._semRealce) && g(g(W.vg)[ca.PILAR]).visivel !== true && ca.semPilar(W)) { var ea = {}; ea[ca.PILAR] = i({}, g(g(W.vg)[ca.PILAR]), { visivel: false, regra: true }); W.vg = i({}, g(W.vg), ea); }
+} catch (fa) { }
 W.objProj = g(U && U.estilosObj);
 W.travados = Y;
 return W;
@@ -353,7 +358,7 @@ _efTela: function (T) {
 var U = T && T.id ? this.realceNaTela(T.id) : null, V = this;
 if (!U) return T;
 var W = s(), X = W && W.estiloDe ? W.estiloDe(T) : null, Y = X && W.estilo ? g((W.estilo(X) || {}).vg) : {}, Z = W && W.vgSoArquitetura ? g(W.vgSoArquitetura(T)) : {}, _ = !!(T.travados && T.travados.vg);
-var $ = function (da) { return _ || g(Y[da]).visivel === false || g(Z[da]).visivel === false; };
+var $ = function (da) { return _ || g(g(T.vg)[da]).regra || g(Y[da]).visivel === false || g(Z[da]).visivel === false; };
 var aa = {}, ba = false;
 Object.keys(g(T.vg)).forEach(function (da) {
 var ea = T.vg[da]; aa[da] = ea;
@@ -414,52 +419,55 @@ try { return !!((T.meioTom && T.meioTom().length) || (T.revelando && T.revelando
 classificar: function (T, U, V, W) {
 var X = this, Y = {}, Z = {}, _ = typeof this.materialDe === "function" ? this.materialDe : null, $ = this._fundoDeDisciplina(U), aa = this._ocultaDeDisciplina(U), ba = this._convForcada || (U && U.convencao) ? null : this._faseDe(U);
 var ca = this._semTemp > 0;
-var da = null; try { da = !ca && a.BimSelInst && a.BimSelInst.revelando && a.BimSelInst.revelando() ? a.BimSelInst.ocultosMapa() : null; } catch (ma) { da = null; }
-var ea = null; try { ea = !ca && a.BimSelInst && a.BimSelInst.meioTomMapa ? a.BimSelInst.meioTomMapa() : null; if (ea && !Object.keys(ea).length) ea = null; } catch (ma) { ea = null; }
+var da = null; try { da = !ca && a.BimSelInst && a.BimSelInst.revelando && a.BimSelInst.revelando() ? a.BimSelInst.ocultosMapa() : null; } catch (oa) { da = null; }
+var ea = null; try { ea = !ca && a.BimSelInst && a.BimSelInst.meioTomMapa ? a.BimSelInst.meioTomMapa() : null; if (ea && !Object.keys(ea).length) ea = null; } catch (oa) { ea = null; }
 var fa = {};
 var ga = U && U.id ? this.realceNaTela(U.id) : null, ha = ga !== "estrutural" && !!this._foraDaArq(U, ga); if (ha) $ = null;
-function ia(ma) {
-var na = ma && ma.inst && ma.inst.k ? ma.inst : null;
-var oa = ma ? c(ma.t) + "\u0001" + (ma.u == null ? "" : ma.u) + "\u0001" + (na ? (na.fundo ? "f:" : "i:") + na.k : "") : "\u0002";
-var pa = fa[oa]; if (pa !== undefined) return pa;
-return (fa[oa] = ja(ma));
+function ia(oa) {
+var pa = oa && oa.inst && oa.inst.k ? oa.inst : null;
+var qa = oa ? c(oa.t) + "\u0001" + (oa.u == null ? "" : oa.u) + "\u0001" + (pa ? (pa.fundo ? "f:" : "i:") + pa.k : "") : "\u0002";
+var ra = fa[qa]; if (ra !== undefined) return ra;
+return (fa[qa] = ja(oa));
 }
-function ja(ma) {
-ma = ma || {};
-var na = c(ma.t), oa = Z[na] || (Z[na] = X.categoriaDe(na, V)), pa = W && ma.u ? W(ma.u) : null;
-var qa = ga && ma.inst && /(^|:)eletrica(:|$)/.test(c(ma.inst.k)) ? "IFCCABLECARRIERSEGMENT" : na, ra = $ ? $(qa, ma.u) : false;
-var sa = aa ? aa(na, ma.u) : false; if (sa) ra = false;
-if (ra && X.estiloCategoria(oa, U, V, pa ? g(U.filtros)[pa] : null).meioTom) ra = false;
-var ta = null; if (_ && ma.u) { try { ta = _(ma.u); } catch (ya) { ta = null; } }
-var ua = ma.inst && ma.inst.k ? ma.inst : null;
-var va = ba && ma.u != null ? ba(ma.u) : null, wa = "";
-if (va) wa = !va.visivel ? "|fhide" : va.meioTom ? "|fmt" : (va.linha && va.linha !== "continua") || va.opacidade < 1 ? "|fdem" : "";
-if (da && ma.u != null && da[ma.u]) wa = "|rev";
-else if (ea && ma.u != null && ea[ma.u] && wa !== "|fhide") wa = "|ctx";
-var xa = oa + (pa ? "|" + pa : "") + (sa ? "|doculto" : ra ? "|dfundo" : "") + (ta ? "|mat:" + ta.id : "") + wa + (ua ? (ua.fundo ? "|fundo:" : "|inst:") + ua.k : "");
-if (!Y[xa]) {
-Y[xa] = X.estiloCategoria(oa, U, V, pa ? g(U.filtros)[pa] : null);
-if (ta && ta.preench) { Y[xa].preench = ta.preench; if (ta.cor) Y[xa].corPreench = ta.cor; }
-if (ua) {
-if (ua.pena) Y[xa].proj = Y[xa].corte = ua.pena; if (ua.cor) Y[xa].cor = ua.cor; if (ua.padrao) Y[xa].padrao = ua.padrao;
-if (ua.meioTom && !ha && !(U && U.detalhe)) Y[xa].meioTom = true;
-if (ua.oculto) Y[xa].oculto = true;
-if (ua.preench) { Y[xa].preench = ua.preench; if (ua.corPreench) Y[xa].corPreench = ua.corPreench; }
+function ja(oa) {
+oa = oa || {};
+var pa = c(oa.t), qa = Z[pa] || (Z[pa] = X.categoriaDe(pa, V)), ra = W && oa.u ? W(oa.u) : null;
+var sa = ga && oa.inst && /(^|:)eletrica(:|$)/.test(c(oa.inst.k)) ? "IFCCABLECARRIERSEGMENT" : pa, ta = $ ? $(sa, oa.u) : false;
+var ua = aa ? aa(pa, oa.u) : false; if (ua) ta = false;
+if (ta && X.estiloCategoria(qa, U, V, ra ? g(U.filtros)[ra] : null).meioTom) ta = false;
+var va = null; if (_ && oa.u) { try { va = _(oa.u); } catch (Aa) { va = null; } }
+var wa = oa.inst && oa.inst.k ? oa.inst : null;
+var xa = ba && oa.u != null ? ba(oa.u) : null, ya = "";
+if (xa) ya = !xa.visivel ? "|fhide" : xa.meioTom ? "|fmt" : (xa.linha && xa.linha !== "continua") || xa.opacidade < 1 ? "|fdem" : "";
+if (da && oa.u != null && da[oa.u]) ya = "|rev";
+else if (ea && oa.u != null && ea[oa.u] && ya !== "|fhide") ya = "|ctx";
+var za = qa + (ra ? "|" + ra : "") + (ua ? "|doculto" : ta ? "|dfundo" : "") + (va ? "|mat:" + va.id : "") + ya + (wa ? (wa.fundo ? "|fundo:" : "|inst:") + wa.k : "");
+if (!Y[za]) {
+Y[za] = X.estiloCategoria(qa, U, V, ra ? g(U.filtros)[ra] : null);
+if (va && va.preench) { Y[za].preench = va.preench; if (va.cor) Y[za].corPreench = va.cor; }
+if (wa) {
+if (wa.pena) Y[za].proj = Y[za].corte = wa.pena; if (wa.cor) Y[za].cor = wa.cor; if (wa.padrao) Y[za].padrao = wa.padrao;
+if (wa.meioTom && !ha && !(U && U.detalhe)) Y[za].meioTom = true;
+if (wa.oculto) Y[za].oculto = true;
+if (wa.preench) { Y[za].preench = wa.preench; if (wa.corPreench) Y[za].corPreench = wa.corPreench; }
 }
-if (wa === "|rev") { Y[xa].cor = "#c2185b"; Y[xa].meioTom = false; Y[xa].visivel = true; Y[xa].padrao = "continua"; Y[xa].proj = Math.max(Y[xa].proj, 5); Y[xa].corte = Math.max(Y[xa].corte, 6); }
-else if (wa === "|ctx") Y[xa].meioTom = true;
-else if (wa === "|fhide") Y[xa].visivel = false;
-else if (wa === "|fmt") Y[xa].meioTom = true;
-else if (wa === "|fdem") { Y[xa].padrao = "demolido"; Y[xa].transp = Math.max(1, Math.min(95, Math.round((1 - (va.opacidade || 1)) * 100))); }
-if (ra) Y[xa].meioTom = true;
-if (sa) Y[xa].visivel = false;
+if (ya === "|rev") { Y[za].cor = "#c2185b"; Y[za].meioTom = false; Y[za].visivel = true; Y[za].padrao = "continua"; Y[za].proj = Math.max(Y[za].proj, 5); Y[za].corte = Math.max(Y[za].corte, 6); }
+else if (ya === "|ctx") Y[za].meioTom = true;
+else if (ya === "|fhide") Y[za].visivel = false;
+else if (ya === "|fmt") Y[za].meioTom = true;
+else if (ya === "|fdem") { Y[za].padrao = "demolido"; Y[za].transp = Math.max(1, Math.min(95, Math.round((1 - (xa.opacidade || 1)) * 100))); }
+if (ta) Y[za].meioTom = true;
+if (ua) Y[za].visivel = false;
 }
-return xa;
+return za;
 }
-b(T && T.cortes).forEach(function (ma) { ma.k = ia({ t: ma.t, u: ma.u, inst: ma.inst }); });
-var ka = [], la = b(T && T.linhasUd); b(T && T.linhas).forEach(function (ma, na) { var oa = la[na]; ka.push(ia(oa ? { t: oa.t, u: oa.u, inst: oa.inst } : null)); });
+b(T && T.cortes).forEach(function (oa) { oa.k = ia({ t: oa.t, u: oa.u, inst: oa.inst }); });
+var ka = [], la = b(T && T.linhasUd), ma = U && U.semVigaPiso && !(ga === "estrutural") ? "OST_StructuralFraming" : null, na = ma + "|doculto";
+if (ma) { Y[na] = this.estiloCategoria(ma, U, V, null); Y[na].visivel = false; }
+b(T && T.linhas).forEach(function (oa, pa) { var qa = la[pa]; if (ma && qa && (Z[c(qa.t)] || (Z[c(qa.t)] = X.categoriaDe(c(qa.t), V))) === ma) { ka.push(na); return; } ka.push(ia(qa ? { t: qa.t, u: qa.u, inst: qa.inst } : null)); });
 if (T) T.linhasK = ka;
-b(T && T.portas).forEach(function (ma) { if (ma) ma.k = ia({ t: ma.t || "IFCDOOR", u: ma.u }); });
+b(T && T.portas).forEach(function (oa) { if (oa) oa.k = ia({ t: oa.t || "IFCDOOR", u: oa.u }); });
+b(T && T.escadas).forEach(function (oa) { if (oa) oa.k = ia({ t: oa.t || "IFCSTAIR", u: oa.u }); });
 if (!Y._) Y._ = this.estiloCategoria("OST_GenericModel", U, V, null);
 return Y;
 },
@@ -589,6 +597,14 @@ if (T.portas) ea.portas = b(T.portas).filter(function (fa) {
 var ga = fa && fa.arcos && fa.arcos[0] ? fa.arcos[0].c : (fa && fa.folhas && fa.folhas[0] ? fa.folhas[0][0] : null);
 return !!ga && ga[0] >= V - ca && ga[0] <= W + ca && ga[1] >= X - ca && ga[1] <= Y + ca;
 });
+if (T.escadas) ea.escadas = b(T.escadas).map(function (fa) {
+if (!fa) return null;
+var ga = {}, ha = function (ia, ja) { return ia >= V - ca && ia <= W + ca && ja >= X - ca && ja <= Y + ca; }; Object.keys(fa).forEach(function (ia) { ga[ia] = fa[ia]; });
+["trac", "corte", "eixo"].forEach(function (ia) { ga[ia] = b(fa[ia]).map(function (ja) { return R._clipSeg(ja[0], ja[1], ja[2], ja[3], V, X, W, Y); }).filter(Boolean); });
+ga.numeros = b(fa.numeros).filter(function (ia) { return ha(ia.x, ia.y); });
+if (fa.inicio && !ha(fa.inicio[0], fa.inicio[1])) ga.inicio = null; if (fa.seta && !ha(fa.seta[0], fa.seta[1])) ga.seta = null; if (fa.palavra && !ha(fa.palavra.x, fa.palavra.y)) ga.palavra = null;
+return ga.numeros.length || ga.eixo.length || ga.trac.length ? ga : null;
+}).filter(Boolean);
 return ea;
 },
 _clipSeg: function (T, U, V, W, X, Y, Z, _) {
@@ -949,7 +965,7 @@ return function (Z) { return V[Z] || null; };
 defExtracao: function (T) {
 var U = this.estado().vistas[T] || this.vistaPadrao(/^d2c-/.test(c(T)) ? "corte" : "planta");
 var V = this._efTela(this.efetivo(U, this.estado())), W = this.dados();
-return { p6Tag: true, p6Ocultar: this.ocultador(V, W.estilos, this._filtroDe(V)), p6Aramado: V.estiloVisual === "aramado", nivelInst: V.nivelDetalhe, escalaInst: V.escala };
+return { p6Tag: true, p6Ocultar: this.ocultador(V, W.estilos, this._filtroDe(V)), p6Aramado: V.estiloVisual === "aramado", nivelInst: V.nivelDetalhe, escalaInst: V.escala, semJuntaPiso: V.semVigaPiso === true };
 },
 _semRegistro: function (T) {
 var U = this.estado(), V = g(g(U.visual).obra).id;
@@ -1472,26 +1488,26 @@ return true;
 },
 _lerVG: function (T, U) {
 var V = this, W = l(), X = W ? W.def(T) : null, Y = this.vistaObj(T, X); if (!Y) return;
-var Z = {}, _ = this.dados();
-[].forEach.call(U.querySelectorAll("[data-vg-cat]"), function (aa) {
-var ba = aa.getAttribute("data-vg-cat"), ca = aa.getAttribute("data-vg"), da = Z[ba] || (Z[ba] = {});
-da[ca] = aa.type === "checkbox" ? aa.checked : aa.value;
+var Z = {}, _ = this.dados(), $ = s(), aa = g(this.efetivo(Y, this.estado()).vg);
+[].forEach.call(U.querySelectorAll("[data-vg-cat]"), function (ca) {
+var da = ca.getAttribute("data-vg-cat"), ea = ca.getAttribute("data-vg"), fa = Z[da] || (Z[da] = {});
+fa[ea] = ca.type === "checkbox" ? ca.checked : ca.value;
 });
-Object.keys(Z).forEach(function (aa) {
-var ba = g(g(_.estilos.categorias)[aa]), ca = Z[aa], da = {};
-if (ca.visivel === false) da.visivel = false;
-if (ca.meioTom !== undefined && !!ca.meioTom !== !!ba.meioTom) da.meioTom = !!ca.meioTom;
-if (ca.penaProj) da.penaProj = +ca.penaProj; if (ca.penaCorte) da.penaCorte = +ca.penaCorte; if (ca.padrao) da.padrao = ca.padrao;
-var ea = V.normOv(da); if (ea) Y.vg[aa] = ea; else delete Y.vg[aa];
+Object.keys(Z).forEach(function (ca) {
+var da = g(g(_.estilos.categorias)[ca]), ea = Z[ca], fa = {};
+var ga = $ && $.visivelLido ? $.visivelLido(aa[ca], ea.visivel) : ea.visivel === false ? false : undefined; if (ga !== undefined) fa.visivel = ga;
+if (ea.meioTom !== undefined && !!ea.meioTom !== !!da.meioTom) fa.meioTom = !!ea.meioTom;
+if (ea.penaProj) fa.penaProj = +ea.penaProj; if (ea.penaCorte) fa.penaCorte = +ea.penaCorte; if (ea.padrao) fa.padrao = ea.padrao;
+var ha = V.normOv(fa); if (ha) Y.vg[ca] = ha; else delete Y.vg[ca];
 });
-var $ = {};
-[].forEach.call(U.querySelectorAll("[data-vg-filtro]"), function (aa) {
-var ba = aa.getAttribute("data-vg-filtro"), ca = aa.getAttribute("data-vg"), da = $[ba] || ($[ba] = {});
-da[ca] = aa.type === "checkbox" ? aa.checked : aa.value;
+var ba = {};
+[].forEach.call(U.querySelectorAll("[data-vg-filtro]"), function (ca) {
+var da = ca.getAttribute("data-vg-filtro"), ea = ca.getAttribute("data-vg"), fa = ba[da] || (ba[da] = {});
+fa[ea] = ca.type === "checkbox" ? ca.checked : ca.value;
 });
-Object.keys($).forEach(function (aa) {
-if (!$[aa].usar) { delete Y.filtros[aa]; return; }
-Y.filtros[aa] = V.normOv({ visivel: $[aa].visivel !== false, meioTom: !!$[aa].meioTom, cor: $[aa].cor }) || { visivel: true };
+Object.keys(ba).forEach(function (ca) {
+if (!ba[ca].usar) { delete Y.filtros[ca]; return; }
+Y.filtros[ca] = V.normOv({ visivel: ba[ca].visivel !== false, meioTom: !!ba[ca].meioTom, cor: ba[ca].cor }) || { visivel: true };
 });
 this.gravar();
 this._redesenhar(T, true);
