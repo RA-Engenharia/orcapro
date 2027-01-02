@@ -1,166 +1,181 @@
-/*RA:5f17508c232ac6468cbb3aae17854b6c:29b9cd0439424e6c54d82f8b8b343c3e*/
+/*RA:e0672ddb74635160168db6f96d95dede:a0bf38a3463a5b18ab5555f9352190d5*/
 (function (a) {
 "use strict";
-function b(y, z) { if (a[y]) return a[y]; if (typeof require === "function") { try { return require(z); } catch (A) {} } return null; }
+function b(z, A) { if (a[z]) return a[z]; if (typeof require === "function") { try { return require(A); } catch (B) {} } return null; }
 function c() { return b("BimInst", "./biminst.js"); }
-function d(y) { return Array.isArray(y) ? y : []; }
-function e(y, z) { var A = Number(y); return isFinite(A) ? A : z; }
-function f(y) { return Math.round(y * 10000) / 10000; }
+function d(z) { return Array.isArray(z) ? z : []; }
+function e(z, A) { var B = Number(z); return isFinite(B) ? B : A; }
+function f(z) { return Math.round(z * 10000) / 10000; }
 var g = 0.005;
-function h(y) {
-var z = b("HidGeo", "./biminstgeo.js"), A = 0;
-try { var B = z && z.cotasConexao ? z.cotasConexao(y.material, "luva", y.dn) : null; A = B ? Math.max(B.pb || 0, B.pb2 || 0) / 1000 : 0; } catch (C) { A = 0; }
-return Math.max(g, 2 * A - 0.002);
+function h(z) {
+var A = b("HidGeo", "./biminstgeo.js"), B = 0;
+try { var C = A && A.cotasConexao ? A.cotasConexao(z.material, "luva", z.dn) : null; B = C ? Math.max(C.pb || 0, C.pb2 || 0) / 1000 : 0; } catch (D) { B = 0; }
+return Math.max(g, 2 * B - 0.002);
 }
 var i = ["emenda", "excentrica", "isolamento", "aparente", "comentarios", "nome", "faseCriada", "faseDemolida", "passantes", "aplicacao"];
 var j = { eletrica: 1, ar: 1 };
-function k(y) {
-var z = y && y.instalacoes && y.instalacoes.opcoes;
-return !(z && z.partirNasConexoes === false);
+function k(z) {
+var A = z && z.instalacoes && z.instalacoes.opcoes;
+return !(A && A.partirNasConexoes === false);
 }
-function l(y) { return { op: "instOpcao", id: "partirNasConexoes", valor: !!y }; }
-function m(y) {
-var z = {}, A = (y && y.instalacoes) || {};
-d(A.trechos).concat(d(A.pecas), d(A.acessorios)).forEach(function (B) { if (B && B.id != null) z[String(B.id)] = 1; if (B && B.novoId != null) z[String(B.novoId)] = 1; });
-d(y && y.familias).forEach(function (B) { if (B && B.id != null) z[String(B.id)] = 1; });
-d(y && y.caixas).forEach(function (B) { if (B && B.id != null) z[String(B.id)] = 1; });
-return z;
+function l(z) { return { op: "instOpcao", id: "partirNasConexoes", valor: !!z }; }
+function m(z) {
+var A = {}, B = (z && z.instalacoes) || {};
+d(B.trechos).concat(d(B.pecas), d(B.acessorios)).forEach(function (C) { if (C && C.id != null) A[String(C.id)] = 1; if (C && C.novoId != null) A[String(C.novoId)] = 1; });
+d(z && z.familias).forEach(function (C) { if (C && C.id != null) A[String(C.id)] = 1; });
+d(z && z.caixas).forEach(function (C) { if (C && C.id != null) A[String(C.id)] = 1; });
+return A;
 }
-function n(y, z) {
-for (var A = 0; A < 1000; A++) { var B = y + (A === 0 ? "b" : "b" + (A + 1)); if (!z[B]) { z[B] = 1; return B; } }
-return y + "x" + Date.now();
+function n(z, A) {
+for (var B = 0; B < 1000; B++) { var C = z + (B === 0 ? "b" : "b" + (B + 1)); if (!A[C]) { A[C] = 1; return C; } }
+return z + "x" + Date.now();
 }
-function o(y) {
-var z = y.p2.x - y.p1.x, A = y.p2.y - y.p1.y, B = y.p2.z - y.p1.z, C = Math.sqrt(z * z + A * A + B * B);
-return C > 0 ? { o: y.p1, u: { x: z / C, y: A / C, z: B / C }, L: C } : null;
+function o(z) {
+var A = z.p2.x - z.p1.x, B = z.p2.y - z.p1.y, C = z.p2.z - z.p1.z, D = Math.sqrt(A * A + B * B + C * C);
+return D > 0 ? { o: z.p1, u: { x: A / D, y: B / D, z: C / D }, L: D } : null;
 }
-function p(y, z) {
-var A = z.x - y.o.x, B = z.y - y.o.y, C = z.z - y.o.z, D = A * y.u.x + B * y.u.y + C * y.u.z;
-var E = y.o.x + y.u.x * D, F = y.o.y + y.u.y * D, G = y.o.z + y.u.z * D;
-return { s: D, d: Math.sqrt((z.x - E) * (z.x - E) + (z.y - F) * (z.y - F) + (z.z - G) * (z.z - G)) };
+function p(z, A) {
+var B = A.x - z.o.x, C = A.y - z.o.y, D = A.z - z.o.z, E = B * z.u.x + C * z.u.y + D * z.u.z;
+var F = z.o.x + z.u.x * E, G = z.o.y + z.u.y * E, H = z.o.z + z.u.z * E;
+return { s: E, d: Math.sqrt((A.x - F) * (A.x - F) + (A.y - G) * (A.y - G) + (A.z - H) * (A.z - H)) };
 }
-function q(y, z) { return { x: f(y.o.x + y.u.x * z), y: f(y.o.y + y.u.y * z), z: f(y.o.z + y.u.z * z) }; }
-function r(y, z) {
-if (z.derivado) return false;
-var A = y.MATERIAIS[z.material], B = y.SISTEMAS[z.sistema];
-return !!(A && B && !A.secao && !A.flexivel && !j[B.grupo]);
+function q(z, A) { return { x: f(z.o.x + z.u.x * A), y: f(z.o.y + z.u.y * A), z: f(z.o.z + z.u.z * A) }; }
+function r(z, A) {
+if (A.derivado) return false;
+var B = z.MATERIAIS[A.material], C = z.SISTEMAS[A.sistema];
+return !!(B && C && !B.secao && !B.flexivel && !j[C.grupo]);
 }
-function s(y, z, A) {
-var B = !!(A && A.forcar);
-var C = c(), D = (y && y.instalacoes) || {}, E = d(D.trechos), F = {}, G = C ? C.TOL : 0.02;
-if (!C || !E.length) return { cortes: {}, n: 0 };
-var H = {};
-E.forEach(function (N) { if (N && N.p1 && N.p2 && r(C, N)) { var O = o(N); if (O) H[N.id] = { t: N, e: O }; } });
-function I(N, O) { (F[N] = F[N] || []).push(O); }
-var J = []; E.forEach(function (N) { if (N && N.p1 && N.pecaIni === "curva_transposicao") J.push(N.p1); if (N && N.p2 && N.pecaFim === "curva_transposicao") J.push(N.p2); });
-function K(N) { return J.some(function (O) { return Math.abs(O.x - N.x) + Math.abs(O.y - N.y) + Math.abs(O.z - N.z) <= G; }); }
-E.forEach(function (N) {
-if (!N || !N.p1 || !N.p2) return;
-Object.keys(H).forEach(function (O) {
-var P = H[O]; if (P.t.id === N.id || P.t.sistema !== N.sistema) return;
-["p1", "p2"].forEach(function (Q) {
-var R = p(P.e, N[Q]);
-if (R.d <= G && R.s > G && R.s < P.e.L - G && !K(N[Q])) I(O, { sa: R.s, sb: R.s, de: "ramal", ref: N.id });
+var s = { ligada: true };
+function t(z, A, B) {
+var C = !!(B && B.forcar);
+var D = c(), E = (z && z.instalacoes) || {}, F = d(E.trechos), G = {}, H = D ? D.TOL : 0.02;
+if (!D || !F.length) return { cortes: {}, n: 0 };
+var I = {};
+F.forEach(function (S) { if (S && S.p1 && S.p2 && r(D, S)) { var T = o(S); if (T) I[S.id] = { t: S, e: T }; } });
+var J = Object.keys(I).map(function (S, T) { var U = I[S], V = U.t.p1, W = U.t.p2; U.id = S; U.n = T; U.c = [Math.min(V.x, W.x), Math.max(V.x, W.x), Math.min(V.y, W.y), Math.max(V.y, W.y), Math.min(V.z, W.z), Math.max(V.z, W.z)]; return U; });
+function K(S, T, U) { var V = S.c; U += 1e-6; return !s.ligada || !(T.x < V[0] - U || T.x > V[1] + U || T.y < V[2] - U || T.y > V[3] + U || T.z < V[4] - U || T.z > V[5] + U); }
+function L(S, T) { (G[S] = G[S] || []).push(T); }
+var M = []; F.forEach(function (S) { if (S && S.p1 && S.pecaIni === "curva_transposicao") M.push(S.p1); if (S && S.p2 && S.pecaFim === "curva_transposicao") M.push(S.p2); });
+function N(S) { return M.some(function (T) { return Math.abs(T.x - S.x) + Math.abs(T.y - S.y) + Math.abs(T.z - S.z) <= H; }); }
+var O = {}; if (s.ligada) J.forEach(function (S) {
+var T = H + 1e-6, U = Math.floor(S.c[0] - T), V = Math.floor(S.c[1] + T), W = Math.floor(S.c[4] - T), X = Math.floor(S.c[5] + T);
+for (var Y = U; Y <= V; Y++) for (var Z = W; Z <= X; Z++) { var _ = S.t.sistema + "|" + Y + "|" + Z; (O[_] = O[_] || []).push(S); }
+});
+function P(S) {
+if (!s.ligada) return J;
+var T = O[S.sistema + "|" + Math.floor(S.p1.x) + "|" + Math.floor(S.p1.z)] || [], U = O[S.sistema + "|" + Math.floor(S.p2.x) + "|" + Math.floor(S.p2.z)] || [];
+if (T === U || !U.length) return T; if (!T.length) return U;
+return T.concat(U.filter(function (V) { return T.indexOf(V) < 0; })).sort(function (V, W) { return V.n - W.n; });
+}
+F.forEach(function (S) {
+if (!S || !S.p1 || !S.p2) return;
+P(S).forEach(function (T) {
+var U = T.id; if (T.t.sistema !== S.sistema || T.t.id === S.id) return;
+["p1", "p2"].forEach(function (V) {
+if (!K(T, S[V], H)) return;
+var W = p(T.e, S[V]);
+if (W.d <= H && W.s > H && W.s < T.e.L - H && !N(S[V])) L(U, { sa: W.s, sb: W.s, de: "ramal", ref: S.id });
 });
 });
 });
-var L = {};
-if (typeof z === "function") {
-C.conectoresDoEstado(y, z).forEach(function (N) { if (N && N.famInst != null) (L[N.famInst] = L[N.famInst] || []).push(N); });
+var Q = {};
+if (typeof A === "function") {
+D.conectoresDoEstado(z, A).forEach(function (S) { if (S && S.famInst != null) (Q[S.famInst] = Q[S.famInst] || []).push(S); });
 }
-Object.keys(L).forEach(function (N) {
-Object.keys(H).forEach(function (O) {
-var P = H[O], Q = [], R = false, S = null;
-L[N].forEach(function (Y) {
-if (Y.sistema !== P.t.sistema) return;
-var Z = p(P.e, Y);
-if (Z.d <= C.TOL_CONECTOR && Z.s > G && Z.s < P.e.L - G) { Q.push(Z.s); if (Y.dirTubo) S = Y.dirTubo; }
-else if (Z.d > C.TOL_CONECTOR) R = true;
+Object.keys(Q).forEach(function (S) {
+J.forEach(function (T) {
+var U = T.id, V = [], W = false, X = null;
+if (!Q[S].some(function (ba) { return ba.sistema === T.t.sistema && K(T, ba, D.TOL_CONECTOR); })) return;
+Q[S].forEach(function (ba) {
+if (ba.sistema !== T.t.sistema) return;
+var ca = p(T.e, ba);
+if (ca.d <= D.TOL_CONECTOR && ca.s > H && ca.s < T.e.L - H) { V.push(ca.s); if (ba.dirTubo) X = ba.dirTubo; }
+else if (ca.d > D.TOL_CONECTOR) W = true;
 });
-if (!Q.length) return;
-Q.sort(function (Y, Z) { return Y - Z; });
-if (B && Q.length === 1 && R && S) {
-var T = S.x * P.e.u.x + S.y * P.e.u.y + S.z * P.e.u.z, U = 0, V;
-L[N].forEach(function (Y) { L[N].forEach(function (Z) { V = Math.sqrt(Math.pow(Y.x - Z.x, 2) + Math.pow(Y.y - Z.y, 2) + Math.pow(Y.z - Z.z, 2)); if (V > U) U = V; }); });
-var W = T > 0 ? Q[0] : P.e.L - Q[0], X = P.e.L - W;
-if (Math.abs(T) > 0.5 && W <= X && U > 0 && W < 2 * U) { I(O, T > 0 ? { sa: 0, sb: Q[0], de: "peca", ref: N, descarta: true } : { sa: Q[0], sb: P.e.L, de: "peca", ref: N, descarta: true }); return; }
+if (!V.length) return;
+V.sort(function (ba, ca) { return ba - ca; });
+if (C && V.length === 1 && W && X) {
+var Y = X.x * T.e.u.x + X.y * T.e.u.y + X.z * T.e.u.z, Z = 0, _;
+Q[S].forEach(function (ba) { Q[S].forEach(function (ca) { _ = Math.sqrt(Math.pow(ba.x - ca.x, 2) + Math.pow(ba.y - ca.y, 2) + Math.pow(ba.z - ca.z, 2)); if (_ > Z) Z = _; }); });
+var $ = Y > 0 ? V[0] : T.e.L - V[0], aa = T.e.L - $;
+if (Math.abs(Y) > 0.5 && $ <= aa && Z > 0 && $ < 2 * Z) { L(U, Y > 0 ? { sa: 0, sb: V[0], de: "peca", ref: S, descarta: true } : { sa: V[0], sb: T.e.L, de: "peca", ref: S, descarta: true }); return; }
 }
-I(O, { sa: Q[0], sb: Q[Q.length - 1], de: "peca", ref: N });
+L(U, { sa: V[0], sb: V[V.length - 1], de: "peca", ref: S });
 });
 });
-var M = 0;
-Object.keys(F).forEach(function (N) {
-var O = H[N].e.L, P = F[N].sort(function (S, T) { return S.sa - T.sa; }), Q = [];
-P.forEach(function (S) {
-var T = Q[Q.length - 1];
-if (T && S.sa <= T.sb + G) { if (S.sb > T.sb) T.sb = S.sb; if (S.de === "peca") T.de = "peca"; if (S.descarta) T.descarta = true; }
-else Q.push({ sa: S.sa, sb: S.sb, de: S.de, ref: S.ref, descarta: !!S.descarta });
+var R = 0;
+Object.keys(G).forEach(function (S) {
+var T = I[S].e.L, U = G[S].sort(function (X, Y) { return X.sa - Y.sa; }), V = [];
+U.forEach(function (X) {
+var Y = V[V.length - 1];
+if (Y && X.sa <= Y.sb + H) { if (X.sb > Y.sb) Y.sb = X.sb; if (X.de === "peca") Y.de = "peca"; if (X.descarta) Y.descarta = true; }
+else V.push({ sa: X.sa, sb: X.sb, de: X.de, ref: X.ref, descarta: !!X.descarta });
 });
-var R = h(H[N].t);
-Q = Q.filter(function (S) { return S.descarta ? (S.sb - S.sa > G) : (S.sa >= R && O - S.sb >= R); });
-if (Q.length) { F[N] = Q; M += Q.length; } else delete F[N];
+var W = h(I[S].t);
+V = V.filter(function (X) { return X.descarta ? (X.sb - X.sa > H) : (X.sa >= W && T - X.sb >= W); });
+if (V.length) { G[S] = V; R += V.length; } else delete G[S];
 });
-return { cortes: F, E: H, n: M };
+return { cortes: G, E: I, n: R };
 }
-function t(y, z, A, B, C) {
-var D = [0], E = [];
-B.forEach(function (K) { E.push(K.sa); D.push(K.sb); });
-E.push(A.L);
-var F = [];
-for (var G = 0; G < D.length; G++) {
-if (E[G] - D[G] < g) continue;
-var H = y.opDoTrecho(z);
-i.forEach(function (K) { if (z[K] !== undefined && z[K] !== null && z[K] !== "") H[K] = JSON.parse(JSON.stringify(z[K])); });
-if (z.aplicacaoAuto) delete H.aplicacao;
-delete H.continua; delete H.pecaIni; delete H.pecaFim;
-var I = G === 0, J = G === D.length - 1;
-H.id = F.length ? n(z.id, C) : z.id;
-H.p1 = G === 0 ? { x: z.p1.x, y: z.p1.y, z: z.p1.z } : q(A, D[G]);
-H.p2 = J ? { x: z.p2.x, y: z.p2.y, z: z.p2.z } : q(A, E[G]);
-if (I && (z.continua === "p1" || z.continua === "ambos")) H.continua = "p1";
-if (J && (z.continua === "p2" || z.continua === "ambos")) H.continua = H.continua ? "ambos" : "p2";
-if (I && z.pecaIni) H.pecaIni = z.pecaIni;
-if (J && z.pecaFim) H.pecaFim = z.pecaFim;
-if (!I) delete H.juntaIni;
-if (!J) delete H.juntaFim;
-F.push(H);
+function u(z, A, B, C, D) {
+var E = [0], F = [];
+C.forEach(function (L) { F.push(L.sa); E.push(L.sb); });
+F.push(B.L);
+var G = [];
+for (var H = 0; H < E.length; H++) {
+if (F[H] - E[H] < g) continue;
+var I = z.opDoTrecho(A);
+i.forEach(function (L) { if (A[L] !== undefined && A[L] !== null && A[L] !== "") I[L] = JSON.parse(JSON.stringify(A[L])); });
+if (A.aplicacaoAuto) delete I.aplicacao;
+delete I.continua; delete I.pecaIni; delete I.pecaFim;
+var J = H === 0, K = H === E.length - 1;
+I.id = G.length ? n(A.id, D) : A.id;
+I.p1 = H === 0 ? { x: A.p1.x, y: A.p1.y, z: A.p1.z } : q(B, E[H]);
+I.p2 = K ? { x: A.p2.x, y: A.p2.y, z: A.p2.z } : q(B, F[H]);
+if (J && (A.continua === "p1" || A.continua === "ambos")) I.continua = "p1";
+if (K && (A.continua === "p2" || A.continua === "ambos")) I.continua = I.continua ? "ambos" : "p2";
+if (J && A.pecaIni) I.pecaIni = A.pecaIni;
+if (K && A.pecaFim) I.pecaFim = A.pecaFim;
+if (!J) delete I.juntaIni;
+if (!K) delete I.juntaFim;
+G.push(I);
 }
-return F;
+return G;
 }
-var u = ["amb", "ambParte", "kit", "kitParte", "rede", "redeParte", "bar", "barParte", "aq", "aqParte", "predio", "predioParte", "lig", "ligParte"];
-function v(y, z) {
-var A = {};
-(function C(D) { d(D).forEach(function (E) { if (!E) return; if (E.op === "lote") { C(E.ops); return; } if (E.op === "trecho" && E.id != null) A[String(E.id)] = E; else if (E.op === "apagar" && E.id != null) delete A[String(E.id)]; }); })(y);
-var B = null;
-return d(z).map(function (C) {
-if (!C || C.op !== "trecho") return C;
-if (A[String(C.id)]) B = A[String(C.id)];
-if (!B) return C;
-var D = {}; Object.keys(C).forEach(function (E) { D[E] = C[E]; });
-u.forEach(function (E) { if (D[E] == null && B[E] != null) D[E] = B[E]; });
-return D;
+var v = ["amb", "ambParte", "kit", "kitParte", "rede", "redeParte", "bar", "barParte", "aq", "aqParte", "predio", "predioParte", "lig", "ligParte"];
+function w(z, A) {
+var B = {};
+(function D(E) { d(E).forEach(function (F) { if (!F) return; if (F.op === "lote") { D(F.ops); return; } if (F.op === "trecho" && F.id != null) B[String(F.id)] = F; else if (F.op === "apagar" && F.id != null) delete B[String(F.id)]; }); })(z);
+var C = null;
+return d(A).map(function (D) {
+if (!D || D.op !== "trecho") return D;
+if (B[String(D.id)]) C = B[String(D.id)];
+if (!C) return D;
+var E = {}; Object.keys(D).forEach(function (F) { E[F] = D[F]; });
+v.forEach(function (F) { if (E[F] == null && C[F] != null) E[F] = C[F]; });
+return E;
 });
 }
-function w(y, z, A) {
-A = A || {};
-var B = c();
-if (!B) return { ok: false, erro: "O motor das instalações não está carregado.", ops: [], n: 0, pedacos: 0 };
-if (!A.forcar && !k(y)) return { ok: true, ops: [], n: 0, pedacos: 0, desligado: true };
-var C = s(y, z, A), D = m(y), E = [], F = 0, G = [];
-Object.keys(C.cortes).forEach(function (H) {
-var I = C.E[H], J = t(B, I.t, I.e, C.cortes[H], D);
-if (!J.length) return;
-if (J.length < 2 && !C.cortes[H].some(function (K) { return K.descarta; })) return;
-J.forEach(function (K) { E.push(K); });
-F++; G.push(H);
+function x(z, A, B) {
+B = B || {};
+var C = c();
+if (!C) return { ok: false, erro: "O motor das instalações não está carregado.", ops: [], n: 0, pedacos: 0 };
+if (!B.forcar && !k(z)) return { ok: true, ops: [], n: 0, pedacos: 0, desligado: true };
+var D = t(z, A, B), E = m(z), F = [], G = 0, H = [];
+Object.keys(D.cortes).forEach(function (I) {
+var J = D.E[I], K = u(C, J.t, J.e, D.cortes[I], E);
+if (!K.length) return;
+if (K.length < 2 && !D.cortes[I].some(function (L) { return L.descarta; })) return;
+K.forEach(function (L) { F.push(L); });
+G++; H.push(I);
 });
-return { ok: true, ops: E, n: F, pedacos: E.length, trechos: G };
+return { ok: true, ops: F, n: G, pedacos: F.length, trechos: H };
 }
-function x(y, z, A) {
-var B = w(y, z, A);
-if (!B.ok || !B.ops.length) return null;
-return { op: "lote", id: "partir-" + Date.now(), ops: B.ops };
+function y(z, A, B) {
+var C = x(z, A, B);
+if (!C.ok || !C.ops.length) return null;
+return { op: "lote", id: "partir-" + Date.now(), ops: C.ops };
 }
-a.BimInstPartir = { ops: w, lote: x, marcar: v, MARCAS: u, achar: s, opcaoLigada: k, opOpcao: l, MIN_PEDACO: g };
+a.BimInstPartir = { ops: x, lote: y, marcar: w, MARCAS: v, achar: t, _caixa: s, opcaoLigada: k, opOpcao: l, MIN_PEDACO: g };
 if (typeof module !== "undefined" && module.exports) module.exports = a.BimInstPartir;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

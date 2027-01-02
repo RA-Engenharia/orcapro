@@ -1,4 +1,4 @@
-/*RA:8e47ce6cc5dbfd0587c7a37b594a9e47:86a0d99f787994277b7ac6b7e9c4303f*/
+/*RA:5a5d0caaf0021f9f1575d31d42af16f7:439ec74750f89f2a033fddd34991c495*/
 (function (a) {
 "use strict";
 var b = 9.80665;
@@ -338,9 +338,12 @@ var Ta = Pa.tipo === "propria" && Sa.status === "ok" ? ja.obter(Pa.codigo) : nul
 if (Ta && Ta.provisorio) Sa.provisorio = { motivo: Ta.provisorio };
 if (Ta && Ta.observacao) Sa.avisos.push(Ta.observacao);
 G(Sa, Pa, na.unidade);
+if (Pa.opcional && Sa.status === "ok" && ka && ka.mobiliario) Sa.grupoLigado = Pa.opcional;
+else if (Pa.opcional && Sa.status === "ok") { Sa.opcional = { grupo: Pa.opcional, total: g(Sa.custo.total) }; Sa.status = "fora-escopo"; Sa.custo = null; Sa.horas = []; Sa.horasTotal = 0; Sa.duracaoDias = 0; delete Sa.provisorio; Sa.avisos = ["grupo " + Pa.opcional + ": fora do total até você incluir no painel do orçamento"]; }
 oa[0] = Sa;
+if (Sa.status === "ok" && f(Pa.inclui).length) oa = oa.filter(function (Wa, Xa) { return Xa === 0 || Wa.codigoOrigem === "instancia" || Pa.inclui.indexOf(Wa.servico) < 0; });
 if (Sa.status === "ok" && Oa.mais) Oa.mais(ia.famId, ya).forEach(function (Wa) {
-var Xa = t({ id: Wa.papel, codigo: Wa.codigo, unidade: "un", quantidade: Wa.quantidade, descricao: "", rotulo: Wa.papel.charAt(0).toUpperCase() + Wa.papel.slice(1) + " da bancada" }, ja, ka);
+var Xa = t({ id: Wa.papel, codigo: Wa.codigo, unidade: "un", quantidade: Wa.quantidade, descricao: "", rotulo: Wa.papel.charAt(0).toUpperCase() + Wa.papel.slice(1) + " da " + (Wa.de || "bancada") }, ja, ka);
 Xa.codigoOrigem = "familia-custo"; Xa.medida = "un"; if (Wa.porque) { Xa.avisos.push(Wa.porque); Xa.provisorio = { motivo: Wa.porque }; } oa.push(Xa);
 });
 }
@@ -512,6 +515,8 @@ ka.push(pa);
 if (oa.provisorio) ra.provisorio = oa.provisorio;
 if (oa.semPrecoBase) ra.semPrecoBase = true;
 if (qa) ra.estimativa = qa;
+if (oa.grupoLigado) ra.grupoLigado = oa.grupoLigado;
+if (oa.opcional) { if (!ra.opcional) ra.opcional = { grupo: oa.opcional.grupo, total: 0 }; ra.opcional.total = g(ra.opcional.total + oa.opcional.total); }
 ra.quantidade += e(oa.quantidade);
 if (ra.elementos.indexOf(na) < 0) ra.elementos.push(na);
 oa.avisos.forEach(function (sa) { if (ra.avisos.indexOf(sa) < 0) ra.avisos.push(sa); });
@@ -529,6 +534,7 @@ unitario: pa.unitario, horas: qa.horas, horasTotal: qa.horasTotal, duracaoDias: 
 elementos: pa.elementos, avisos: pa.avisos, bloco: pa.bloco || undefined, provisorio: pa.provisorio || undefined, estimativa: pa.estimativa || undefined,
 semPrecoBase: pa.semPrecoBase || undefined };
 });
+ka.forEach(function (oa, pa) { if (ja[oa].opcional) na[pa].opcional = ja[oa].opcional; if (ja[oa].grupoLigado) na[pa].grupoLigado = ja[oa].grupoLigado; });
 na.forEach(function (oa) { if (!oa.semPrecoBase) delete oa.semPrecoBase; });
 na.forEach(function (oa) { if (!oa.provisorio) delete oa.provisorio; if (!oa.estimativa) delete oa.estimativa; });
 na.forEach(function (oa) { if (!oa.bloco) delete oa.bloco; });
@@ -939,7 +945,8 @@ var cb = {
 porComposicao: $a, elementos: Da, resumo: bb,
 peso: { kg: g(Ga), comPeso: Ha, semPeso: Ia },
 pendencias: $a.filter(function (eb) { return eb.status !== "ok" && eb.status !== "fora-escopo"; }),
-foraEscopo: $a.filter(function (eb) { return eb.status === "fora-escopo"; }),
+foraEscopo: $a.filter(function (eb) { return eb.status === "fora-escopo" && !eb.opcional; }),
+opcionais: $a.filter(function (eb) { return !!eb.opcional; }),
 pendenciasPreco: $a.filter(function (eb) { return eb.status === "ok" && eb.provisorio; })
 };
 if (va) {
@@ -990,38 +997,39 @@ return la;
 function ga(ia, ja) {
 ja = ja || {};
 if (ja.porDisciplina) {
-var ka = { nome: ja.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], etapas: [], ordem: [] };
-ca(ia, ja.opcoes).forEach(function (oa) {
-if (ja.disciplinas && ja.disciplinas.indexOf(oa.disciplina) < 0) return;
-var pa = ga({ porComposicao: oa.porComposicao }, {}); pa.itens.forEach(function (qa) { qa.etapa = oa.nome; });
-pa.fora.forEach(function (qa) { qa.etapa = oa.nome; });
-if (pa.itens.length || pa.fora.length) ka.ordem.push({ id: oa.id, nome: oa.nome, disciplina: oa.disciplina });
-if (pa.itens.length) ka.etapas.push({ id: oa.id, nome: oa.nome, disciplina: oa.disciplina, custo: oa.custo, itens: pa.itens.length });
-ka.itens = ka.itens.concat(pa.itens); ka.fora = ka.fora.concat(pa.fora); ka.foraEscopo = ka.foraEscopo.concat(pa.foraEscopo);
+var ka = { nome: ja.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: [], fora: [], foraEscopo: [], opcionais: [], etapas: [], ordem: [] };
+ca(ia, ja.opcoes).forEach(function (pa) {
+if (ja.disciplinas && ja.disciplinas.indexOf(pa.disciplina) < 0) return;
+var qa = ga({ porComposicao: pa.porComposicao }, {}); qa.itens.forEach(function (ra) { ra.etapa = pa.nome; });
+qa.fora.forEach(function (ra) { ra.etapa = pa.nome; });
+if (qa.itens.length || qa.fora.length) ka.ordem.push({ id: pa.id, nome: pa.nome, disciplina: pa.disciplina });
+if (qa.itens.length) ka.etapas.push({ id: pa.id, nome: pa.nome, disciplina: pa.disciplina, custo: pa.custo, itens: qa.itens.length });
+ka.itens = ka.itens.concat(qa.itens); ka.fora = ka.fora.concat(qa.fora); ka.foraEscopo = ka.foraEscopo.concat(qa.foraEscopo); ka.opcionais = ka.opcionais.concat(qa.opcionais);
 });
 return ka;
 }
-var la = [], ma = [], na = [];
-f(ia && ia.porComposicao).forEach(function (oa) {
-if (oa.status === "ok" && oa.quantidade > 0) {
-var pa = { codigo: oa.codigo, descricao: oa.descricao, unidade: oa.unidade, quantidade: h(oa.quantidade), elementos: oa.elementos.slice() };
-if (oa.bloco === "demolicao") pa.bloco = "demolicao";
-if (/^REF-MERC:/.test(String(oa.codigo)) && oa.custo && oa.quantidade > 0) pa.mercado = { custoUnitario: g(oa.custo.total / oa.quantidade), baseFonte: "MERCADO" };
-if (/^MO-ANAL:/.test(String(oa.codigo)) && oa.custo && oa.quantidade > 0) pa.mercado = { custoUnitario: g(oa.custo.total / oa.quantidade), custoMO: g(oa.custo.mo / oa.quantidade), baseFonte: "SINAPI-MO" };
-if (/^PROP-/.test(String(oa.codigo)) && oa.provisorio) pa.provisorio = { motivo: oa.provisorio.motivo };
-if (pa.mercado && oa.provisorio) pa.mercado.provisorio = { motivo: oa.provisorio.motivo };
-if (/^MARM:/.test(String(oa.codigo)) && oa.custo && oa.quantidade > 0) pa.mercado = { custoUnitario: g(oa.custo.total / oa.quantidade), baseFonte: "MARMORARIA" };
-if (oa.estimativa) { pa.estimativa = { motivo: oa.estimativa }; pa.descricao = d(pa.descricao) + " — " + oa.estimativa; }
-la.push(pa);
+var la = [], ma = [], na = [], oa = [];
+f(ia && ia.porComposicao).forEach(function (pa) {
+if (pa.status === "ok" && pa.quantidade > 0) {
+var qa = { codigo: pa.codigo, descricao: pa.descricao, unidade: pa.unidade, quantidade: h(pa.quantidade), elementos: pa.elementos.slice() };
+if (pa.bloco === "demolicao") qa.bloco = "demolicao";
+if (/^REF-MERC:/.test(String(pa.codigo)) && pa.custo && pa.quantidade > 0) qa.mercado = { custoUnitario: g(pa.custo.total / pa.quantidade), baseFonte: "MERCADO" };
+if (/^MO-ANAL:/.test(String(pa.codigo)) && pa.custo && pa.quantidade > 0) qa.mercado = { custoUnitario: g(pa.custo.total / pa.quantidade), custoMO: g(pa.custo.mo / pa.quantidade), baseFonte: "SINAPI-MO" };
+if (/^PROP-/.test(String(pa.codigo)) && pa.provisorio) qa.provisorio = { motivo: pa.provisorio.motivo };
+if (qa.mercado && pa.provisorio) qa.mercado.provisorio = { motivo: pa.provisorio.motivo };
+if (/^MARM:/.test(String(pa.codigo)) && pa.custo && pa.quantidade > 0) qa.mercado = { custoUnitario: g(pa.custo.total / pa.quantidade), baseFonte: "MARMORARIA" };
+if (pa.estimativa) { qa.estimativa = { motivo: pa.estimativa }; qa.descricao = d(qa.descricao) + " — " + pa.estimativa; }
+la.push(qa);
 }
-else if (oa.semPrecoBase && oa.status === "pendente" && oa.quantidade > 0) {
-la.push({ codigo: "", descricao: oa.descricao + " (sem composição SINAPI)", unidade: oa.unidade, quantidade: h(oa.quantidade), elementos: oa.elementos.slice(),
-semPreco: { motivo: (oa.avisos || [])[0] || "sem composição SINAPI" } });
+else if (pa.semPrecoBase && pa.status === "pendente" && pa.quantidade > 0) {
+la.push({ codigo: "", descricao: pa.descricao + " (sem composição SINAPI)", unidade: pa.unidade, quantidade: h(pa.quantidade), elementos: pa.elementos.slice(),
+semPreco: { motivo: (pa.avisos || [])[0] || "sem composição SINAPI" } });
 }
-else if (oa.status === "fora-escopo") na.push({ codigo: oa.codigo, descricao: oa.descricao, status: oa.status, quantidade: oa.quantidade, motivo: (oa.avisos || [])[0] || "fora do escopo da obra", elementos: oa.elementos.slice() });
-else ma.push({ codigo: oa.codigo, descricao: oa.descricao, status: oa.status, unidade: oa.unidade, quantidade: oa.quantidade, motivo: (oa.avisos || [])[0] || (oa.status === "ok" ? "quantidade zero" : oa.status), elementos: oa.elementos.slice() });
+else if (pa.opcional) oa.push({ grupo: pa.opcional.grupo, codigo: pa.codigo, descricao: pa.descricao, quantidade: pa.quantidade, total: pa.opcional.total, elementos: pa.elementos.slice() });
+else if (pa.status === "fora-escopo") na.push({ codigo: pa.codigo, descricao: pa.descricao, status: pa.status, quantidade: pa.quantidade, motivo: (pa.avisos || [])[0] || "fora do escopo da obra", elementos: pa.elementos.slice() });
+else ma.push({ codigo: pa.codigo, descricao: pa.descricao, status: pa.status, unidade: pa.unidade, quantidade: pa.quantidade, motivo: (pa.avisos || [])[0] || (pa.status === "ok" ? "quantidade zero" : pa.status), elementos: pa.elementos.slice() });
 });
-return { nome: ja.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: la, fora: ma, foraEscopo: na };
+return { nome: ja.nomeEtapa || "Modelo BIM (orçamento pelo modelo)", itens: la, fora: ma, foraEscopo: na, opcionais: oa };
 }
 var ha = {
 VERSAO: 1,

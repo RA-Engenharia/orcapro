@@ -1,4 +1,4 @@
-/*RA:52914553f84f9c4ee232e9a4614484ca:9b0c881e83844e01ba31ae544cbee9e6*/
+/*RA:43a3abe33436a0142e964b1aa87d75e7:ffffe0ed528929c5edba931ce5582c41*/
 (function (a) {
 "use strict";
 function b() { return a.CadAmbientes; }
@@ -52,6 +52,7 @@ return u;
 _ligado: function (j, k) { return e(c().cadLista(j)).some(function (l) { return l.cadRef && l.cadRef[k]; }); },
 paredesRef: function () {
 var j = this, k = [], l = c(); if (!l || !l.cadLista || !b()) return k;
+if (l.estado && !Object.keys((l.estado() || {}).cad || {}).length) return k;
 this.niveis().forEach(function (m) {
 if (!j._ligado(m.id, "paredes")) return;
 var n = null; try { n = j.analisar(m.id); } catch (r) { n = null; }

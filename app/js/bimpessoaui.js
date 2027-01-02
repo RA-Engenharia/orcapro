@@ -1,4 +1,4 @@
-/*RA:9b313e86098f244bda8fc7cce81399a3:27e0e35de4130c4282956d0b16fc51b7*/
+/*RA:9cf33785219f1bb439bac4e06d6e7213:0826b1e9d592ead5d704d3b83e4c246e*/
 (function (a) {
 "use strict";
 var b = a.BimPessoa, c = a.BimPessoaRota, d = a.BimPessoa3D, e = a.BimPessoaAcoes, f = a.BimPessoaFoto, g = Math.PI / 180;
@@ -109,7 +109,7 @@ if (H) q.pisos.forEach(function (na) { if (Math.abs(na.y - q.piso) < 0.05 || !q.
 var L = null, M = B("Abrir e fechar"); L = M.parentNode; function N() { var na = q.acoes || []; M.textContent = ""; L.hidden = !na.length; na.forEach(function (oa) { var pa = n("", function () { s.visitando = false; s.faz(oa); O(); E(); }); pa._a = oa; M.appendChild(pa); }); O(); }
 function O() { var na = q.casa; Array.prototype.forEach.call(M.children, function (oa) { var pa = ((na.ab[oa._a.id] === undefined ? oa._a.ini || 0 : na.ab[oa._a.id]) > 0.1 ? "Fechar " : "Abrir ") + oa._a.nome; if (oa.textContent !== pa) oa.textContent = pa; }); } N(); s.acTx = O;
 var P = null, Q = null; if (f && q.foto) {
-var R = B("Celular na mão"); Q = m("select", "bpes-s"); Q.setAttribute("aria-label", "Ambiente para fotografar"); R.appendChild(Q); R.appendChild(n("Tirar fotos", function () { var na = S[+Q.value]; if (!na) return; if (P) P.cx.hidden = !P.fotos.length; function oa() { I(s.fotografa(na.l, na.y)); } if (!q.foto.aquece) return oa(); A("Preparando a câmera do celular…", 20); setTimeout(function () { if (!q.foto.aquece) return oa(); q.foto.aquece(f.camera(na.l.x, na.l.z, 0, na.y)).then(oa, oa); }, 60); }));
+var R = B("Celular na mão"); Q = m("select", "bpes-s"); Q.setAttribute("aria-label", "Ambiente para fotografar"); R.appendChild(Q); R.appendChild(n("Tirar fotos", function () { var na = S[+Q.value]; if (!na) return; if (P) P.cx.hidden = !P.fotos.length; function oa() { I(s.fotografa(na.l, na.y)); } if (!q.foto.aquece) return oa(); var pa = this; if (pa.disabled) return; pa.disabled = true; A("Preparando a câmera do celular…", 90); function qa() { pa.disabled = false; if (q.foto) oa(); } q.foto.aquece(f.camera(na.l.x, na.l.z, 0, na.y)).then(qa, qa); }));
 s.aoClique = function (na, oa) { if (!P) { P = s.cel = new f.Celular(q); } P.tira(na, oa); };
 } var S = []; function T() { if (!Q) return; var na = Q.options[Q.selectedIndex], oa = na && na.textContent; S = []; Q.textContent = ""; function pa(qa, ra, sa) { if (!qa.pts) return; var ta = m("option", "", qa.nome + (sa ? " (" + sa + ")" : "")); ta.value = S.length; S.push({ l: qa, y: ra }); Q.appendChild(ta); if (ta.textContent === oa) ta.selected = true; } q.lugares.forEach(function (qa) { pa(qa, q.piso); }); if (H) q.pisos.forEach(function (qa) { if (Math.abs(qa.y - q.piso) < 0.05 || !q.ligado(qa.y)) return; var ra = q.outro(qa.y); if (ra) ra.lugares.forEach(function (sa) { pa(sa, qa.y, qa.nome); }); }); } T();
 var U = B("Pessoa"), V = B("Roupa");

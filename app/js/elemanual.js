@@ -1,4 +1,4 @@
-/*RA:f88c7277371c2f26c11ca72a5b27ca7b:5cba58124bc448f90e04c9c517cc5521*/
+/*RA:55a2f9a2b754974d5d464b72c3be4940:b15b1c72e25f472ac8e06aea19f2c44a*/
 (function (a) {
 "use strict";
 function b(ja, ka) { if (a[ja]) return a[ja]; if (typeof require === "function") { try { return require(ka); } catch (la) {} } return null; }
@@ -453,42 +453,43 @@ else { za = { op: "lote", id: "cxa-" + Date.now().toString(36) + Math.random().t
 var Aa = ka.sanear([za])[0];
 return Aa ? { op: Aa, avisos: va } : null;
 }
-function da(ja, ka, la) {
-var ma = b("EleTracado", "./eletracado.js"), na = e(la), oa = (ja && ja.instalacoes) || {};
-var pa = c(oa.trechos).filter(function (ua) { return ua && e(ua.id) === na && ua.sistema === "eletrica"; })[0];
-if (!pa) return { ok: false, motivo: "selecione um eletroduto" };
-var qa = L(ja, ka), ra = qa.filter(function (ua) { return ua.tipo === "quadro"; });
-var sa = null;
-(ra.length ? ra : [null]).forEach(function (ua) {
-if (sa && sa.ok) return;
-var va = ma.grafo(ja, ua ? { id: ua.id, p: ua.p, raio: 0.5, u: [Math.cos(ua.rotY), -Math.sin(ua.rotY)], dir: [Math.sin(ua.rotY), Math.cos(ua.rotY)], largura: ua.largura, altura: ua.altura } : null, []);
-var wa = ma.caminhos({ estado: ja, analise: { ok: true, grafo: va, pontos: [], eletrodutos: {} } });
-var xa = wa.caminhos.filter(function (Ia) { return Ia.trechos.indexOf(na) >= 0; });
-var ya = xa.filter(function (Ia) { return ta(Ia.de) && ta(Ia.para) && ta(Ia.de) !== ta(Ia.para); });
-if (!ya.length) { sa = sa || { ok: false, motivo: "este eletroduto não vai de uma caixa a outra (tem ponta solta ou deriva de outro eletroduto)" }; return; }
-if (ya.length > 1) { sa = { ok: false, motivo: "este trecho é tronco de " + ya.length + " caminhos: selecione um trecho que seja de um caminho só" }; return; }
-var za = ya[0], Aa = {}; wa.caminhos.forEach(function (Ia) { if (Ia !== za) Ia.trechos.forEach(function (Ja) { Aa[Ja] = 1; }); });
-var Ba = za.trechos.filter(function (Ia) { return Aa[Ia]; }), Ca = za.trechos.filter(function (Ia) { return !Aa[Ia]; });
-var Da = ta(za.de), Ea = ta(za.para), Fa = {}; c(oa.trechos).forEach(function (Ia) { Fa[e(Ia.id)] = Ia; });
-Ca = Ca.filter(function (Ia) {
-var Ja = j(Fa[Ia].p1), Ka = j(Fa[Ia].p2);
-var La = c(oa.trechos).some(function (Ma) {
-if (!Ma || Ma.sistema !== "eletrica" || za.trechos.indexOf(e(Ma.id)) >= 0 || !Ma.p1 || !Ma.p2) return false;
-return [j(Ma.p1), j(Ma.p2)].some(function (Na) { return ea(Na, Ja, Ka) <= 0.03 && g(Na, Ja) > 0.03 && g(Na, Ka) > 0.03; });
+function da(ja, ka, la, ma) {
+var na = b("EleTracado", "./eletracado.js"), oa = e(la), pa = (ja && ja.instalacoes) || {};
+var qa = c(pa.trechos).filter(function (wa) { return wa && e(wa.id) === oa && wa.sistema === "eletrica"; })[0];
+if (!qa) return { ok: false, motivo: "selecione um eletroduto" };
+ma = ma || {}; var ra = ma.lista || (ma.lista = L(ja, ka)), sa = ma.porQ || (ma.porQ = {}), ta = ra.filter(function (wa) { return wa.tipo === "quadro"; });
+var ua = null;
+(ta.length ? ta : [null]).forEach(function (wa) {
+if (ua && ua.ok) return;
+var xa = sa[wa ? wa.id : ""]; if (!xa) {
+var ya = na.grafo(ja, wa ? { id: wa.id, p: wa.p, raio: 0.5, u: [Math.cos(wa.rotY), -Math.sin(wa.rotY)], dir: [Math.sin(wa.rotY), Math.cos(wa.rotY)], largura: wa.largura, altura: wa.altura } : null, []);
+xa = sa[wa ? wa.id : ""] = na.caminhos({ estado: ja, analise: { ok: true, grafo: ya, pontos: [], eletrodutos: {} } }); }
+var za = xa.caminhos.filter(function (Ka) { return Ka.trechos.indexOf(oa) >= 0; });
+var Aa = za.filter(function (Ka) { return va(Ka.de) && va(Ka.para) && va(Ka.de) !== va(Ka.para); });
+if (!Aa.length) { ua = ua || { ok: false, motivo: "este eletroduto não vai de uma caixa a outra (tem ponta solta ou deriva de outro eletroduto)" }; return; }
+if (Aa.length > 1) { ua = { ok: false, motivo: "este trecho é tronco de " + Aa.length + " caminhos: selecione um trecho que seja de um caminho só" }; return; }
+var Ba = Aa[0], Ca = {}; xa.caminhos.forEach(function (Ka) { if (Ka !== Ba) Ka.trechos.forEach(function (La) { Ca[La] = 1; }); });
+var Da = Ba.trechos.filter(function (Ka) { return Ca[Ka]; }), Ea = Ba.trechos.filter(function (Ka) { return !Ca[Ka]; });
+var Fa = va(Ba.de), Ga = va(Ba.para), Ha = {}; c(pa.trechos).forEach(function (Ka) { Ha[e(Ka.id)] = Ka; });
+Ea = Ea.filter(function (Ka) {
+var La = j(Ha[Ka].p1), Ma = j(Ha[Ka].p2);
+var Na = c(pa.trechos).some(function (Oa) {
+if (!Oa || Oa.sistema !== "eletrica" || Ba.trechos.indexOf(e(Oa.id)) >= 0 || !Oa.p1 || !Oa.p2) return false;
+return [j(Oa.p1), j(Oa.p2)].some(function (Pa) { return ea(Pa, La, Ma) <= 0.03 && g(Pa, La) > 0.03 && g(Pa, Ma) > 0.03; });
 });
-if (La) Ba.push(Ia); return !La;
+if (Na) Da.push(Ka); return !Na;
 });
-if (!Ca.length) { sa = { ok: false, motivo: "este caminho é todo compartilhado com outros eletrodutos: mude os ramais primeiro" }; return; }
-var Ga = c(za.passagem).map(function (Ia) { return Ia.id; }).filter(function (Ia) { return /^elecp-/.test(Ia); });
-var Ha = Ga.filter(function (Ia) {
-var Ja = c(oa.pecas).filter(function (Ka) { return Ka && e(Ka.id) === Ia; })[0]; if (!Ja) return false;
-return !c(oa.trechos).some(function (Ka) { return Ka && Ka.sistema === "eletrica" && Ka.p1 && Ka.p2 && Ca.indexOf(e(Ka.id)) < 0 && [j(Ka.p1), j(Ka.p2)].some(function (La) { return g(La, j(Ja)) <= 0.12; }); });
+if (!Ea.length) { ua = { ok: false, motivo: "este caminho é todo compartilhado com outros eletrodutos: mude os ramais primeiro" }; return; }
+var Ia = c(Ba.passagem).map(function (Ka) { return Ka.id; }).filter(function (Ka) { return /^elecp-/.test(Ka); });
+var Ja = Ia.filter(function (Ka) {
+var La = c(pa.pecas).filter(function (Ma) { return Ma && e(Ma.id) === Ka; })[0]; if (!La) return false;
+return !c(pa.trechos).some(function (Ma) { return Ma && Ma.sistema === "eletrica" && Ma.p1 && Ma.p2 && Ea.indexOf(e(Ma.id)) < 0 && [j(Ma.p1), j(Ma.p2)].some(function (Na) { return g(Na, j(La)) <= 0.12; }); });
 });
-sa = { ok: true, de: Da, para: Ea, trechos: za.trechos.slice(), tirar: Ca, ficam: Ba, caixas: Ha, onde: za.onde === "teto" ? "teto" : (za.onde === "parede" ? "parede" : za.onde), dn: za.dn,
-avisos: Ba.length ? ["o trecho " + Ba.join(", ") + " também serve a outro caminho e ficou"] : [] };
+ua = { ok: true, de: Fa, para: Ga, trechos: Ba.trechos.slice(), tirar: Ea, ficam: Da, caixas: Ja, onde: Ba.onde === "teto" ? "teto" : (Ba.onde === "parede" ? "parede" : Ba.onde), dn: Ba.dn,
+avisos: Da.length ? ["o trecho " + Da.join(", ") + " também serve a outro caminho e ficou"] : [] };
 });
-return sa;
-function ta(ua) { if (!ua || ua.tipo === "solta" || ua.tipo === "derivacao" || ua.id == null) return null; return qa.filter(function (va) { return va.id === e(ua.id); })[0] || null; }
+return ua;
+function va(wa) { if (!wa || wa.tipo === "solta" || wa.tipo === "derivacao" || wa.id == null) return null; return ra.filter(function (xa) { return xa.id === e(wa.id); })[0] || null; }
 }
 function ea(ja, ka, la) { var ma = [la[0] - ka[0], la[1] - ka[1], la[2] - ka[2]], na = ma[0] * ma[0] + ma[1] * ma[1] + ma[2] * ma[2], oa = na > 0 ? Math.max(0, Math.min(1, ((ja[0] - ka[0]) * ma[0] + (ja[1] - ka[1]) * ma[1] + (ja[2] - ka[2]) * ma[2]) / na)) : 0; return g(ja, [ka[0] + ma[0] * oa, ka[1] + ma[1] * oa, ka[2] + ma[2] * oa]); }
 function fa(ja) {

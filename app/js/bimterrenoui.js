@@ -1,4 +1,4 @@
-/*RA:7bb97b81309de33a461e74b82b0fc73d:70a8964bc24899e7cef9b624b408c6f0*/
+/*RA:2c00764f8e9c977f0f2d680444783206:e7fa35d253259e1a4f7f030ae7d0f62d*/
 (function (a) {
 "use strict";
 function b() { return a.BimTerreno || null; }
@@ -541,9 +541,10 @@ var x = new v.Group(); x.name = "p11-curvas"; t.scene.add(x);
 var y = new v.Group(); y.name = "p11-previa"; t.scene.add(y);
 var z = new v.Group(); z.name = "p11-divisa-linha"; t.scene.add(z);
 try { if (t.S && t.S._tickExtra) t.S._tickExtra.push(function () {
-var L = false; try { var M = a.BIM, N = M && (M.estiloVisualModo ? M.estiloVisualModo() : (M.estiloVisualEstado && M.estiloVisualEstado())); L = !!(N && (N.modo === "realista" || N.realista)); } catch (Q) {}
+var L = false; try { var M = a.BIM, N = M && (M.estiloVisualModo ? M.estiloVisualModo() : (M.estiloVisualEstado && M.estiloVisualEstado())); L = !!(N && (N.modo === "realista" || N.realista)); } catch (R) {}
 var O = !!(a.BimApresentacaoUI && a.BimApresentacaoUI.ativa);
 var P = !(L || O); if (z.visible !== P) z.visible = P;
+var Q = !!(t.S._pessoa && t.S._pessoa.ligado()); z.children.forEach(function (R) { if (!R.isSprite || Q === !!R.userData._naVisita) return; if (Q && !R.visible) return; R.userData._naVisita = Q; R.visible = !Q; });
 }); } catch (L) { }
 u._eixoArmado = function () { return !!(w && w.on && w.sub === "p11-eixo"); };
 try { if (t.S && t.S._tickExtra) t.S._tickExtra.push(function () {

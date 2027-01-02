@@ -1,4 +1,4 @@
-/*RA:6fa9c6cee11882302878c334dfd98f98:29970d9c47bb16e8de7f9a665bf1ed33*/
+/*RA:03d561665c769eae61ffeb7d5b3bdb6b:01c8e06a29f9ed52b890b3461af08f68*/
 (function (a) {
 "use strict";
 function b(Ka, La) { if (Ka == null || Ka === "") return La; var Ma = Number(Ka); return isFinite(Ma) ? Ma : La; }
@@ -667,6 +667,13 @@ Ka.massa = Ma.rho ? n(Ka.volume * Ma.rho) : null;
 delete Ka.avisos;
 return Ka;
 },
+_recuoLe: function (Ka) { return [F(Ka), Ka.perfil, Ka.cy, Ka.altura, Ka.topoViga, Ka.basePilar, Ka.material]; },
+_recuosLembrados: function (Ka, La, Ma) {
+if (!Ma) return this.recuosViga(Ka, La);
+var Na = this, Oa = this._recMem = this._recMem || a.BimRefaz.lembrar(8000);
+if (this._recPil !== Ma) { this._recPil = Ma; this._recN = (this._recN || 0) + 1; }
+return Oa(this._recN + "|" + JSON.stringify(this._recuoLe(Ka)), function () { return Na.recuosViga(Ka, La); });
+},
 recuosViga: function (Ka, La) {
 var Ma = F(Ka), Na = Ma.L, Oa = [0, 0], Pa = ca(Ka.perfil);
 var Qa = Ka.topoViga != null ? b(Ka.topoViga, 0) : b(Ka.cy, 0) + b(Ka.altura, 0) / 2, Ra = Qa - (Pa.ok ? Pa.alt : b(Ka.altura, 0));
@@ -1291,12 +1298,12 @@ if (Oa.contorno) {
 var Qa = d() && d().temArco(Oa.contorno) ? d().pontosContorno(Oa.contorno, 0.001) : C(Oa.contorno), Ra = q(Oa.furos).map(function (Ya) { return C(Ya.pts); }), Sa = [];
 [Qa].concat(Ra).forEach(function (Ya) { Ya.forEach(function (Za, _a) { Sa.push([Za, Ya[(_a + 1) % Ya.length]]); }); });
 var Ta = function (Ya, Za, _a, $a) { return _a.some(function (ab, bb) { return z([Ya, Za], ab, _a[(bb + 1) % _a.length]) <= $a + 1e-7; }); };
-Ma.push({ id: Oa.id, bordas: Sa, dobras: [], cobre: function (Ya, Za, _a) { _a = _a || 0; return (y([Ya, Za], Qa) || Ta(Ya, Za, Qa, _a)) && !Ra.some(function ($a) { return y([Ya, Za], $a) && !Ta(Ya, Za, $a, _a); }); }, y: function () { return Pa; } });
+Ma.push({ chave: [1, Pa, Qa, Ra], id: Oa.id, bordas: Sa, dobras: [], cobre: function (Ya, Za, _a) { _a = _a || 0; return (y([Ya, Za], Qa) || Ta(Ya, Za, Qa, _a)) && !Ra.some(function ($a) { return y([Ya, Za], $a) && !Ta(Ya, Za, $a, _a); }); }, y: function () { return Pa; } });
 } else {
 var Ua = { cx: b(Oa.cx, 0), cz: b(Oa.cz, 0), co: Math.cos(b(Oa.rotY, 0)), si: Math.sin(b(Oa.rotY, 0)) };
 var Va = b(Oa.comprimento, 0) / 2, Wa = b(Oa.espessura, 0) / 2;
 var Xa = [G(Ua, -Va, -Wa), G(Ua, Va, -Wa), G(Ua, Va, Wa), G(Ua, -Va, Wa)];
-Ma.push({ id: Oa.id, bordas: Xa.map(function (Ya, Za) { return [Ya, Xa[(Za + 1) % 4]]; }), dobras: [],
+Ma.push({ chave: [2, Pa, Ua, Va, Wa], id: Oa.id, bordas: Xa.map(function (Ya, Za) { return [Ya, Xa[(Za + 1) % 4]]; }), dobras: [],
 cobre: function (Ya, Za, _a) { var $a = H(Ua, Ya, Za); _a = _a || 0; return Math.abs($a[0]) <= Va + _a + 1e-7 && Math.abs($a[1]) <= Wa + _a + 1e-7; }, y: function () { return Pa; } });
 }
 });
@@ -1312,7 +1319,7 @@ else {
 bb = function (db, eb) { return Xa - Ua * Math.abs(Ya ? eb - _a : db - Za) - Va; };
 cb.push(Ya ? [[Qa, _a], [1, 0]] : [[Za, Sa], [0, 1]]);
 }
-Ma.push({ id: Oa.id, bordas: ab.map(function (db, eb) { return [db, ab[(eb + 1) % 4]]; }), dobras: cb,
+Ma.push({ chave: [3, Oa.aguas === 1, Ya, Ua, Va, Wa, Xa, $a, Za, _a, Qa, Ra, Sa, Ta], id: Oa.id, bordas: ab.map(function (db, eb) { return [db, ab[(eb + 1) % 4]]; }), dobras: cb,
 cobre: function (db, eb, fb) { fb = (fb || 0) + 1e-7; return db >= Qa - fb && db <= Ra + fb && eb >= Sa - fb && eb <= Ta + fb; }, y: bb });
 });
 var Na = a.BimTelhado || null;
@@ -1334,6 +1341,17 @@ var Ya = Ra.y(Wa, Xa); Ta++; if (Ya > Sa) Sa = Ya;
 }
 return !(Ta > 0 && Pa > Sa + Math.max(0.10, b(Ra.esp, 0)));
 });
+},
+_supsChave: function (Ka) {
+if (!a.BimRefaz || !a.BimRefaz.lembrar || !q(Ka).every(function (La) { return La && La.chave; })) return null;
+return JSON.stringify(Ka.map(function (La) { return [La.chave, La.id, La.telhado, La.esp]; }));
+},
+_topoLembrado: function (Ka, La, Ma) {
+if (!Ma || Ka.arco || Ka.geoUnioes || g(Ka)) return this.topoParede(Ka, La);
+var Na = this, Oa = this._topoMem = this._topoMem || a.BimRefaz.lembrar(8000);
+if (this._topoSup !== Ma) { this._topoSup = Ma; this._topoN = (this._topoN || 0) + 1; }
+return Oa(this._topoN + "|" + JSON.stringify([F(Ka), Ka.anexarTopo, Ka.anexarTopoAuto, Ka.anexarTelhado]), function () { return Na.topoParede(Ka, La); })
+.map(function (Pa) { return { u0: Pa.u0, u1: Pa.u1, a: Pa.a, b: Pa.b }; });
 },
 topoParede: function (Ka, La) {
 La = this.supsTelhado(Ka, La);
@@ -1436,76 +1454,77 @@ var Oa = Ma[La < Ma[0].u0 ? 0 : Ma.length - 1]; return Oa.a + Oa.b * La;
 derivar: function (Ka) {
 var La = q(Ka && Ka.caixas), Ma = this;
 this.vaosDasEscadas(La);
-La.forEach(function (Ua) {
-if (!Ua || !Ua.b2) return;
-if (Ua.tipo === "laje" && Ua.contorno) Ma.recalcLaje(Ua);
-else if (Ua.tipo === "pilar" && Ua.perfil) Ma.recalcPeca(Ua);
-else if (Ua.tipo === "escada" && Ua.escada) Ma.recalcEscada(Ua);
-else if (Ua.tipo === "rampa" && Ua.rampa && c()) c().recalcRampa(Ua);
+La.forEach(function (Wa) {
+if (!Wa || !Wa.b2) return;
+if (Wa.tipo === "laje" && Wa.contorno) Ma.recalcLaje(Wa);
+else if (Wa.tipo === "pilar" && Wa.perfil) Ma.recalcPeca(Wa);
+else if (Wa.tipo === "escada" && Wa.escada) Ma.recalcEscada(Wa);
+else if (Wa.tipo === "rampa" && Wa.rampa && c()) c().recalcRampa(Wa);
 });
-var Na = La.filter(function (Ua) { return Ua && Ua.b2 && Ua.tipo === "pilar" && Ua.perfil; });
-La.forEach(function (Ua) {
-if (!Ua || !Ua.b2 || Ua.tipo !== "viga" || !Ua.perfil) return;
-if (Ua.arco) { Ma.recalcPeca(Ua); return; }
-var Va = Ma.recuosViga(Ua, Na); Ua.recuoIni = Va[0]; Ua.recuoFim = Va[1];
-if (!(Ua.recuoIni > 0)) delete Ua.recuoIni;
-if (!(Ua.recuoFim > 0)) delete Ua.recuoFim;
-Ma.recalcPeca(Ua);
+var Na = La.filter(function (Wa) { return Wa && Wa.b2 && Wa.tipo === "pilar" && Wa.perfil; });
+var Oa = a.BimRefaz && a.BimRefaz.lembrar ? JSON.stringify(Na.map(Ma._recuoLe)) : null;
+La.forEach(function (Wa) {
+if (!Wa || !Wa.b2 || Wa.tipo !== "viga" || !Wa.perfil) return;
+if (Wa.arco) { Ma.recalcPeca(Wa); return; }
+var Xa = Ma._recuosLembrados(Wa, Na, Oa); Wa.recuoIni = Xa[0]; Wa.recuoFim = Xa[1];
+if (!(Wa.recuoIni > 0)) delete Wa.recuoIni;
+if (!(Wa.recuoFim > 0)) delete Wa.recuoFim;
+Ma.recalcPeca(Wa);
 });
-var Oa = {}; La.forEach(function (Ua) { if (Ua && Ua.id != null) Oa[Ua.id] = Ua; });
-var Pa = {};
-La.forEach(function (Ua) {
-if (!Ua || !Ua.b2 || Ua.tipo !== "guarda" || !Ua.guarda) return;
-var Va = Ua.guarda.host;
-if (Va && Va.id != null) {
-var Wa = Oa[Va.id], Xa = Wa && Wa.tipo === "escada" && Wa.escada && Wa.escada.caminhos;
-if (!Xa && Wa && Wa.tipo === "rampa" && Wa.rampa) Xa = Wa.rampa.caminhos;
-if (!Xa) { Pa[Ua.id] = 1; return; }
-var Ya = Xa[Va.lado] || (/^vao/.test(String(Va.lado)) ? null : Xa[Object.keys(Xa)[b(Va.ordem, 0)]]);
-if (!Ya && /^vao/.test(String(Va.lado))) { Pa[Ua.id] = 1; return; }
-if (Ya) Ua.guarda.pts = r(Ya);
+var Pa = {}; La.forEach(function (Wa) { if (Wa && Wa.id != null) Pa[Wa.id] = Wa; });
+var Qa = {};
+La.forEach(function (Wa) {
+if (!Wa || !Wa.b2 || Wa.tipo !== "guarda" || !Wa.guarda) return;
+var Xa = Wa.guarda.host;
+if (Xa && Xa.id != null) {
+var Ya = Pa[Xa.id], Za = Ya && Ya.tipo === "escada" && Ya.escada && Ya.escada.caminhos;
+if (!Za && Ya && Ya.tipo === "rampa" && Ya.rampa) Za = Ya.rampa.caminhos;
+if (!Za) { Qa[Wa.id] = 1; return; }
+var _a = Za[Xa.lado] || (/^vao/.test(String(Xa.lado)) ? null : Za[Object.keys(Za)[b(Xa.ordem, 0)]]);
+if (!_a && /^vao/.test(String(Xa.lado))) { Qa[Wa.id] = 1; return; }
+if (_a) Wa.guarda.pts = r(_a);
 }
-Ma.recalcGuarda(Ua);
+Ma.recalcGuarda(Wa);
 });
-if (Object.keys(Pa).length && Ka) {
-Ka.caixas = La = La.filter(function (Ua) { return !(Ua && Pa[Ua.id]); });
-Ka.guardasOrfaos = Object.keys(Pa).length;
+if (Object.keys(Qa).length && Ka) {
+Ka.caixas = La = La.filter(function (Wa) { return !(Wa && Qa[Wa.id]); });
+Ka.guardasOrfaos = Object.keys(Qa).length;
 }
 if (Y() && Ka) Y().seguir(Ka);
 if (c() && Ka) c().fimDerivar(Ka);
-var Qa = [];
-La.forEach(function (Ua) {
-if (!Ua || Ua.b2 || Ua.tipo !== "parede" || Ua.unir === false || !(b(Ua.comprimento, 0) > 0.01) || !(b(Ua.espessura, 0) > 0)) return;
-Ua.b2 = 1; Ua.unir = true; Ua.b2Legado = 1;
-Qa.push({ c: Ua, area: Ua.area, volume: Ua.volume });
+var Ra = [];
+La.forEach(function (Wa) {
+if (!Wa || Wa.b2 || Wa.tipo !== "parede" || Wa.unir === false || !(b(Wa.comprimento, 0) > 0.01) || !(b(Wa.espessura, 0) > 0)) return;
+Wa.b2 = 1; Wa.unir = true; Wa.b2Legado = 1;
+Ra.push({ c: Wa, area: Wa.area, volume: Wa.volume });
 });
-var Ra = La.filter(function (Ua) { return Ua && Ua.b2 && Ua.tipo === "parede"; });
-if (!Ra.length) { this.descontarUnioes(Ka); return Ka; }
-var Sa = this.juntas(Ra.filter(function (Ua) { return Ua.unir !== false; }));
-var Ta = this.superficies(Ka);
-Ra.forEach(function (Ua) {
-Ua.uniao = Sa[Ua.id] || { ini: null, fim: null, cruz: [], abut: [], juntas: [] };
-Ua.juntas = Ua.uniao.juntas;
-var Va = Ta;
-if (g(Ua)) {
-Ua.ifc = "IFCCURTAINWALL"; Ua.fechPilares = f().pilares(Ka, Ua); if (!Ua.fechPilares.length) delete Ua.fechPilares;
-if (h(Ua)) Va = Ta.concat(f().superficies(Ka, Ua));
-} else { if (Ua.ifc === "IFCCURTAINWALL") Ua.ifc = "IFCWALL"; delete Ua.fechPilares; }
-Ua.topo = Ma.topoParede(Ua, Ua.geoUnioes ? Va.filter(function (Za) { return !Ma.lajeNaoCorta(Ua, Za.id); }) : Va);
-var Wa = Ma.pecasParede(Ua, []), Xa = F(Ua);
-var Ya = { fora: 0, dentro: 0 };
-q(Ua.uniao.abut).forEach(function (Za) {
-var _a = (Za.u0 + Za.u1) / 2, $a = Math.max(0, Math.min(Ma.topoEm(Ua, _a), b(Za.topo, Xa.y1)) - Math.max(Xa.y0, b(Za.base, Xa.y0)));
-var ab = (Za.lado > 0) !== !!Ua.inverterFaces ? "dentro" : "fora";
-Ya[ab] += (Za.comp != null ? Za.comp : Za.u1 - Za.u0) * $a;
+var Sa = La.filter(function (Wa) { return Wa && Wa.b2 && Wa.tipo === "parede"; });
+if (!Sa.length) { this.descontarUnioes(Ka); return Ka; }
+var Ta = this.juntas(Sa.filter(function (Wa) { return Wa.unir !== false; }));
+var Ua = this.superficies(Ka), Va = this._supsChave(Ua);
+Sa.forEach(function (Wa) {
+Wa.uniao = Ta[Wa.id] || { ini: null, fim: null, cruz: [], abut: [], juntas: [] };
+Wa.juntas = Wa.uniao.juntas;
+var Xa = Ua;
+if (g(Wa)) {
+Wa.ifc = "IFCCURTAINWALL"; Wa.fechPilares = f().pilares(Ka, Wa); if (!Wa.fechPilares.length) delete Wa.fechPilares;
+if (h(Wa)) Xa = Ua.concat(f().superficies(Ka, Wa));
+} else { if (Wa.ifc === "IFCCURTAINWALL") Wa.ifc = "IFCWALL"; delete Wa.fechPilares; }
+Wa.topo = !Wa.geoUnioes && Xa === Ua ? Ma._topoLembrado(Wa, Ua, Va) : Ma.topoParede(Wa, Wa.geoUnioes ? Xa.filter(function ($a) { return !Ma.lajeNaoCorta(Wa, $a.id); }) : Xa);
+var Ya = Ma.pecasParede(Wa, []), Za = F(Wa);
+var _a = { fora: 0, dentro: 0 };
+q(Wa.uniao.abut).forEach(function ($a) {
+var ab = ($a.u0 + $a.u1) / 2, bb = Math.max(0, Math.min(Ma.topoEm(Wa, ab), b($a.topo, Za.y1)) - Math.max(Za.y0, b($a.base, Za.y0)));
+var cb = ($a.lado > 0) !== !!Wa.inverterFaces ? "dentro" : "fora";
+_a[cb] += ($a.comp != null ? $a.comp : $a.u1 - $a.u0) * bb;
 });
-Ua.volume = n(Wa.volume);
-Ua.area = n(Xa.t > 0 ? Wa.volume / Xa.t : 0);
-Ua.comprimentoLiq = n(Wa.comprimento);
-Ua.faces = { fora: n(Math.max(0, Wa.faces.fora - Ya.fora)), dentro: n(Math.max(0, Wa.faces.dentro - Ya.dentro)) };
-p(Ua, { volume: Wa.volume, area: Xa.t > 0 ? Wa.volume / Xa.t : 0, comprimentoLiq: Wa.comprimento, faces: { fora: Math.max(0, Wa.faces.fora - Ya.fora), dentro: Math.max(0, Wa.faces.dentro - Ya.dentro) } });
+Wa.volume = n(Ya.volume);
+Wa.area = n(Za.t > 0 ? Ya.volume / Za.t : 0);
+Wa.comprimentoLiq = n(Ya.comprimento);
+Wa.faces = { fora: n(Math.max(0, Ya.faces.fora - _a.fora)), dentro: n(Math.max(0, Ya.faces.dentro - _a.dentro)) };
+p(Wa, { volume: Ya.volume, area: Za.t > 0 ? Ya.volume / Za.t : 0, comprimentoLiq: Ya.comprimento, faces: { fora: Math.max(0, Ya.faces.fora - _a.fora), dentro: Math.max(0, Ya.faces.dentro - _a.dentro) } });
 });
-Qa.forEach(function (Ua) { var Va = Ua.c; Va.area = Ua.area; Va.volume = Ua.volume; delete Va.comprimentoLiq; delete Va.faces; delete Va._exato; });
+Ra.forEach(function (Wa) { var Xa = Wa.c; Xa.area = Wa.area; Xa.volume = Wa.volume; delete Xa.comprimentoLiq; delete Xa.faces; delete Xa._exato; });
 this.descontarUnioes(Ka);
 return Ka;
 },

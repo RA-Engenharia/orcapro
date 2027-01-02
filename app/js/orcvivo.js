@@ -1,4 +1,4 @@
-/*RA:ff458202b946c95490cb72668263d4cf:02c21a77404316e9a00ddfd89c92f304*/
+/*RA:7428c769e4767ff4b7b7328bcc28cf76:22640e8f94973a82f71baab1461d29dd*/
 (function (a) {
 "use strict";
 function b(p) { return Array.isArray(p) ? p : []; }
@@ -47,6 +47,7 @@ custoUnit: 0, custo: 0, precoUnit: 0, preco: 0, mo: 0, mat: 0, eq: 0, fonte: "",
 b(p.fora).forEach(function (z) { y(z, e(z.motivo) || "sem preço"); });
 b(q && q.semLinha).forEach(function (z) { y(z, "o código " + z.codigo + " não está na base de preço carregada"); });
 s.foraEscopo = b(p.foraEscopo).length;
+s.opcional = d(b(p.opcionais).reduce(function (z, A) { return z + c(A.total); }, 0));
 s.disciplinas = s.disciplinas.filter(function (z) { return z.itens > 0; });
 s.disciplinas.forEach(function (z) {
 z.etapas = z.etapas.filter(function (A) { return A.itens.length > 0; });

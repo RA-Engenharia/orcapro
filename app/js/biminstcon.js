@@ -1,4 +1,4 @@
-/*RA:4759c6c9c8f1ab0caf72628cae22ce5e:e42f49bd0c1efb8dd2c25ff13f2b2e60*/
+/*RA:89f5761eff336a625860b6ba0bd084a1:5f23c6cf23b60eed9a3384638be58985*/
 (function (a) {
 "use strict";
 function b() { return a.BimInst || (typeof require === "function" ? (function () { try { return require("./biminst.js"); } catch (v) { return null; } })() : null); }
@@ -14,7 +14,7 @@ function j(v) { var w = a.HidFamBocas; return !!((w && w.FAMILIAS ? w.FAMILIAS :
 var k = 0.03;
 function l(v, w, x) {
 var y = b(); if (!y || !v) return [];
-var z = String(x || "").replace(/^edit:/, ""), A = y.rede(v, w), B = [];
+var z = String(x || "").replace(/^edit:/, ""), A = (y.redeTela || y.rede)(v, w), B = [];
 var C = (v.instalacoes || {}).trechos || [], D = (v.instalacoes || {}).pecas || [];
 var E = {}; A.conectoresLivres.forEach(function (X) { E[X.id] = 1; });
 var F = {}; A.ligacoes.forEach(function (X) { F[X.alvo] = 1; });

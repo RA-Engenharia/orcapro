@@ -1,192 +1,228 @@
-/*RA:62b5f603a36545d2a7c2a35b27b86977:d888d76d6d70a010024f9dbf76d77baf*/
+/*RA:289606f89e81942d1dc3a0132f794d31:2bc5ded65a890c7cb72aca915d2d1fa3*/
 (function (a) {
 "use strict";
-function b(u) { var v = +u; return isFinite(v) ? v : 0; }
-function c(u) { if (typeof u === "string" && u !== "" && !isFinite(+u)) return u; return b(u); }
-function d(u, v) {
-var w = u || [1, 1, 1, 1];
-return (b(w[0]) * 255 | 0) + "_" + (b(w[1]) * 255 | 0) + "_" + (b(w[2]) * 255 | 0) + "_" + b(w[3]).toFixed(2) + (v ? "|" + String(v) : "");
+function b(A) { var B = +A; return isFinite(B) ? B : 0; }
+function c(A) { if (typeof A === "string" && A !== "" && !isFinite(+A)) return A; return b(A); }
+function d(A, B) {
+var C = A || [1, 1, 1, 1];
+return (b(C[0]) * 255 | 0) + "_" + (b(C[1]) * 255 | 0) + "_" + (b(C[2]) * 255 | 0) + "_" + b(C[3]).toFixed(2) + (B ? "|" + String(B) : "");
 }
-function e(u) {
-return !!u && u.length >= 16 && u[0] === 1 && u[1] === 0 && u[2] === 0 && u[3] === 0 && u[4] === 0 && u[5] === 1 && u[6] === 0 && u[7] === 0 &&
-u[8] === 0 && u[9] === 0 && u[10] === 1 && u[11] === 0 && u[12] === 0 && u[13] === 0 && u[14] === 0 && u[15] === 1;
+function e(A) {
+return !!A && A.length >= 16 && A[0] === 1 && A[1] === 0 && A[2] === 0 && A[3] === 0 && A[4] === 0 && A[5] === 1 && A[6] === 0 && A[7] === 0 &&
+A[8] === 0 && A[9] === 0 && A[10] === 1 && A[11] === 0 && A[12] === 0 && A[13] === 0 && A[14] === 0 && A[15] === 1;
 }
-function f(u, v, w, x, y) {
-var z = u[3] * v + u[7] * w + u[11] * x + u[15];
-if (!z) z = 1;
-y[0] = (u[0] * v + u[4] * w + u[8] * x + u[12]) / z;
-y[1] = (u[1] * v + u[5] * w + u[9] * x + u[13]) / z;
-y[2] = (u[2] * v + u[6] * w + u[10] * x + u[14]) / z;
-return y;
+function f(A, B, C, D, E) {
+var F = A[3] * B + A[7] * C + A[11] * D + A[15];
+if (!F) F = 1;
+E[0] = (A[0] * B + A[4] * C + A[8] * D + A[12]) / F;
+E[1] = (A[1] * B + A[5] * C + A[9] * D + A[13]) / F;
+E[2] = (A[2] * B + A[6] * C + A[10] * D + A[14]) / F;
+return E;
 }
-function g(u, v, w, x, y) {
-y[0] = u[0] * v + u[4] * w + u[8] * x;
-y[1] = u[1] * v + u[5] * w + u[9] * x;
-y[2] = u[2] * v + u[6] * w + u[10] * x;
-var z = Math.sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
-if (z > 1e-12) { y[0] /= z; y[1] /= z; y[2] /= z; }
-return y;
+function g(A, B, C, D, E) {
+E[0] = A[0] * B + A[4] * C + A[8] * D;
+E[1] = A[1] * B + A[5] * C + A[9] * D;
+E[2] = A[2] * B + A[6] * C + A[10] * D;
+var F = Math.sqrt(E[0] * E[0] + E[1] * E[1] + E[2] * E[2]);
+if (F > 1e-12) { E[0] /= F; E[1] /= F; E[2] /= F; }
+return E;
 }
-function h(u, v) {
-u = u || {}; v = v || {};
-var w = u.instancias || [];
-var x = u.geometrias || {};
-var y = {}, z = [];
-for (var A = 0; A < w.length; A++) {
-var B = w[A];
-var C = x[String(B.g)];
-if (!C || !C.idx || !C.idx.length) continue;
-var D = d(B.cor, B.tx);
-if (!y[D]) {
-y[D] = { chave: D, cor: [b(B.cor[0]), b(B.cor[1]), b(B.cor[2]), b(B.cor[3])],
+function h(A, B) {
+A = A || {}; B = B || {};
+var C = A.instancias || [];
+var D = A.geometrias || {};
+var E = {}, F = [];
+for (var G = 0; G < C.length; G++) {
+var H = C[G];
+var I = D[String(H.g)];
+if (!I || !I.idx || !I.idx.length) continue;
+var J = d(H.cor, H.tx);
+if (!E[J]) {
+E[J] = { chave: J, cor: [b(H.cor[0]), b(H.cor[1]), b(H.cor[2]), b(H.cor[3])],
 membros: [], nVert: 0, nIdx: 0 };
-if (B.tx) { y[D].tx = String(B.tx); y[D].tex = B.tex || null; }
-z.push(D);
+if (H.tx) { E[J].tx = String(H.tx); E[J].tex = H.tex || null; }
+F.push(J);
 }
-var E = y[D];
-E.membros.push({ e: c(B.e), g: String(B.g), m: B.m, ref: B.ref });
-E.nVert += C.pos.length / 3;
-E.nIdx += C.idx.length;
+var K = E[J];
+K.membros.push({ e: c(H.e), g: String(H.g), m: H.m, ref: H.ref, c: H.c, s: H.s });
+K.nVert += I.pos.length / 3;
+K.nIdx += I.idx.length;
 }
-z.sort();
-var F = z.map(function (I) { return y[I]; });
-var G = 0;
-for (var H = 0; H < w.length; H++) if (x[String(w[H].g)]) G++;
+F.sort();
+var L = F.map(function (O) { return E[O]; });
+var M = 0;
+for (var N = 0; N < C.length; N++) if (D[String(C[N].g)]) M++;
 return {
-buckets: F,
+buckets: L,
 resumo: {
-malhasHoje: G,
-malhasDepois: F.length,
-materiais: F.length,
-vertices: F.reduce(function (I, J) { return I + J.nVert; }, 0),
-triangulos: F.reduce(function (I, J) { return I + J.nIdx / 3; }, 0)
+malhasHoje: M,
+malhasDepois: L.length,
+materiais: L.length,
+vertices: L.reduce(function (O, P) { return O + P.nVert; }, 0),
+triangulos: L.reduce(function (O, P) { return O + P.nIdx / 3; }, 0)
 }
 };
 }
-function i(u) {
-if (!u.length) return 0;
-u.sort(function (w, x) { return w - x; });
-var v = u.length >> 1;
-return u.length % 2 ? u[v] : (u[v - 1] + u[v]) / 2;
+var i = { ligada: true, teto: 30000, lado: 12 };
+function j(A, B, C) {
+var D = C || i, E = [];
+(A || []).forEach(function (F) {
+if (!i.ligada || F.nVert <= D.teto || (F.cor && b(F.cor[3]) < 1)) { F.fatia = F.chave + "@"; E.push(F); return; }
+var G = {}, H = [];
+F.membros.forEach(function (I) {
+var J = I.c || [I.m[12], I.m[13], I.m[14]], K = Math.floor(b(J[0]) / D.lado) + "," + Math.floor(b(J[1]) / D.lado) + "," + Math.floor(b(J[2]) / D.lado);
+var L = G[K];
+if (!L) { L = G[K] = {}; for (var M in F) L[M] = F[M]; L.membros = []; L.nVert = 0; L.nIdx = 0; L.fatia = F.chave + "@" + K; H.push(K); }
+L.membros.push(I); L.nVert += B[I.g].pos.length / 3; L.nIdx += B[I.g].idx.length;
+});
+H.sort(); H.forEach(function (I) { E.push(G[I]); });
+});
+return E;
 }
-function j(u, v) {
-if (Array.isArray(v) && v.length === 3) return [b(v[0]), b(v[1]), b(v[2])];
-var w = [], x = [], y = [];
-(u.buckets || []).forEach(function (z) {
-z.membros.forEach(function (A) {
-var B = A.m; if (!B || B.length < 16) return;
-var C = +B[12], D = +B[13], E = +B[14];
-if (!isFinite(C) || !isFinite(D) || !isFinite(E)) return;
-w.push(C); x.push(D); y.push(E);
+function k(A, B) {
+if (A === B) return true;
+if (!A || !B || A.length !== B.length) return false;
+for (var C = 0; C < A.length; C++) if (A[C] !== B[C]) return false;
+return true;
+}
+var l = ["pos", "nor", "idx", "uv", "esc", "pano"];
+function m(A, B, C) {
+return { o: C.slice(), l: A.membros.map(function (D) { var E = new Float64Array(16); for (var F = 0; F < 16; F++) E[F] = D.m[F]; return { m: E, g: B[D.g], s: D.s || "" }; }) };
+}
+function n(A, B, C, D) {
+if (!A || A.l.length !== B.membros.length || !k(A.o, D)) return false;
+for (var E = 0; E < A.l.length; E++) {
+var F = A.l[E], G = B.membros[E], H = C[G.g], I = F.g;
+if (F.s !== (G.s || "") || (H.v || 0) !== (I.v || 0) || !k(F.m, G.m)) return false;
+for (var J = 0; J < l.length; J++) { var K = l[J]; if ((H[K] || I[K]) && !k(H[K] || null, I[K] || null)) return false; }
+}
+return true;
+}
+function o(A) {
+if (!A.length) return 0;
+A.sort(function (C, D) { return C - D; });
+var B = A.length >> 1;
+return A.length % 2 ? A[B] : (A[B - 1] + A[B]) / 2;
+}
+function p(A, B) {
+if (Array.isArray(B) && B.length === 3) return [b(B[0]), b(B[1]), b(B[2])];
+var C = [], D = [], E = [];
+(A.buckets || []).forEach(function (F) {
+F.membros.forEach(function (G) {
+var H = G.m; if (!H || H.length < 16) return;
+var I = +H[12], J = +H[13], K = +H[14];
+if (!isFinite(I) || !isFinite(J) || !isFinite(K)) return;
+C.push(I); D.push(J); E.push(K);
 });
 });
-if (!w.length) return [0, 0, 0];
-return [i(w), i(x), i(y)];
+if (!C.length) return [0, 0, 0];
+return [o(C), o(D), o(E)];
 }
-function k(u, v, w) {
-var x = w || [0, 0, 0];
-var y = new Float32Array(u.nVert * 3);
-var z = new Float32Array(u.nVert * 3);
-var A = new Uint32Array(u.nIdx);
-var B = [];
-var C = 0, D = 0, E = 0;
-var F = [0, 0, 0], G = [0, 0, 0];
-for (var H = 0; H < u.membros.length; H++) {
-var I = u.membros[H];
-var J = v[I.g];
-if (!J) continue;
-var K = J.pos.length / 3, L = J.idx.length;
-var M = I.m;
-if (e(M)) {
-for (var N = 0, O = K * 3; N < O; N += 3) {
-y[C + N] = J.pos[N] - x[0]; y[C + N + 1] = J.pos[N + 1] - x[1]; y[C + N + 2] = J.pos[N + 2] - x[2];
-var P = J.nor[N], Q = J.nor[N + 1], R = J.nor[N + 2], S = Math.sqrt(P * P + Q * Q + R * R);
-if (S > 1e-12) { P /= S; Q /= S; R /= S; }
-z[C + N] = P; z[C + N + 1] = Q; z[C + N + 2] = R;
+function q(A, B, C) {
+var D = C || [0, 0, 0];
+var E = new Float32Array(A.nVert * 3);
+var F = new Float32Array(A.nVert * 3);
+var G = new Uint32Array(A.nIdx);
+var H = [];
+var I = 0, J = 0, K = 0;
+var L = [0, 0, 0], M = [0, 0, 0];
+for (var N = 0; N < A.membros.length; N++) {
+var O = A.membros[N];
+var P = B[O.g];
+if (!P) continue;
+var Q = P.pos.length / 3, R = P.idx.length;
+var S = O.m;
+if (e(S)) {
+for (var T = 0, U = Q * 3; T < U; T += 3) {
+E[I + T] = P.pos[T] - D[0]; E[I + T + 1] = P.pos[T + 1] - D[1]; E[I + T + 2] = P.pos[T + 2] - D[2];
+var V = P.nor[T], W = P.nor[T + 1], X = P.nor[T + 2], Y = Math.sqrt(V * V + W * W + X * X);
+if (Y > 1e-12) { V /= Y; W /= Y; X /= Y; }
+F[I + T] = V; F[I + T + 1] = W; F[I + T + 2] = X;
 }
-C += K * 3;
-} else for (var T = 0; T < K; T++) {
-f(M, J.pos[T * 3], J.pos[T * 3 + 1], J.pos[T * 3 + 2], F);
-y[C] = F[0] - x[0]; y[C + 1] = F[1] - x[1]; y[C + 2] = F[2] - x[2];
-g(M, J.nor[T * 3], J.nor[T * 3 + 1], J.nor[T * 3 + 2], G);
-z[C] = G[0]; z[C + 1] = G[1]; z[C + 2] = G[2];
-C += 3;
+I += Q * 3;
+} else for (var Z = 0; Z < Q; Z++) {
+f(S, P.pos[Z * 3], P.pos[Z * 3 + 1], P.pos[Z * 3 + 2], L);
+E[I] = L[0] - D[0]; E[I + 1] = L[1] - D[1]; E[I + 2] = L[2] - D[2];
+g(S, P.nor[Z * 3], P.nor[Z * 3 + 1], P.nor[Z * 3 + 2], M);
+F[I] = M[0]; F[I + 1] = M[1]; F[I + 2] = M[2];
+I += 3;
 }
-for (var U = 0; U < L; U++) A[D + U] = J.idx[U] + E;
-B.push({ e: I.e, iniTri: D / 3, nTri: L / 3, iniVert: E, nVert: K, ref: I.ref });
-D += L; E += K;
+for (var _ = 0; _ < R; _++) G[J + _] = P.idx[_] + K;
+H.push({ e: O.e, iniTri: J / 3, nTri: R / 3, iniVert: K, nVert: Q, ref: O.ref });
+J += R; K += Q;
 }
-return { pos: y, nor: z, idx: A, faixas: B, origem: [x[0], x[1], x[2]], chave: u.chave, cor: u.cor };
+return { pos: E, nor: F, idx: G, faixas: H, origem: [D[0], D[1], D[2]], chave: A.chave, cor: A.cor };
 }
-function l(u, v) {
-if (!u || !u.length) return null;
-var w = b(v), x = 0, y = u.length - 1;
-while (x <= y) {
-var z = (x + y) >> 1, A = u[z];
-if (w < A.iniTri) y = z - 1;
-else if (w >= A.iniTri + A.nTri) x = z + 1;
-else return A.e;
+function r(A, B) {
+if (!A || !A.length) return null;
+var C = b(B), D = 0, E = A.length - 1;
+while (D <= E) {
+var F = (D + E) >> 1, G = A[F];
+if (C < G.iniTri) E = F - 1;
+else if (C >= G.iniTri + G.nTri) D = F + 1;
+else return G.e;
 }
 return null;
 }
-function m(u, v) {
-var w = c(v);
-for (var x = 0; x < (u || []).length; x++) if (u[x].e === w) return u[x];
+function s(A, B) {
+var C = c(B);
+for (var D = 0; D < (A || []).length; D++) if (A[D].e === C) return A[D];
 return null;
 }
-function n(u, v) {
-var w = c(v), x = [];
-for (var y = 0; y < (u || []).length; y++) if (u[y].e === w) x.push(u[y]);
-return x;
+function t(A, B) {
+var C = c(B), D = [];
+for (var E = 0; E < (A || []).length; E++) if (A[E].e === C) D.push(A[E]);
+return D;
 }
-function o(u, v, w, x) {
-var y = w || {};
-var z = true, A = 0;
-for (var B = 0; B < u.length && z; B++) {
-var C = u[B];
-if (y[C.e] || y["#" + B] || C.iniTri * 3 !== A) z = false;
-else A += C.nTri * 3;
+function u(A, B, C, D) {
+var E = C || {};
+var F = true, G = 0;
+for (var H = 0; H < A.length && F; H++) {
+var I = A[H];
+if (E[I.e] || E["#" + H] || I.iniTri * 3 !== G) F = false;
+else G += I.nTri * 3;
 }
-if (z && A === v.length) return { idx: v, nIdx: A };
-var D = x && x !== v && x.length >= v.length ? x : new Uint32Array(v.length);
-var E = 0;
-for (var F = 0; F < u.length; F++) {
-var G = u[F];
-if (y[G.e] || y["#" + F]) continue;
-var H = G.iniTri * 3, I = H + G.nTri * 3;
-for (var J = H; J < I; J++) D[E++] = v[J];
+if (F && G === B.length) return { idx: B, nIdx: G };
+var J = D && D !== B && D.length >= B.length ? D : new Uint32Array(B.length);
+var K = 0;
+for (var L = 0; L < A.length; L++) {
+var M = A[L];
+if (E[M.e] || E["#" + L]) continue;
+var N = M.iniTri * 3, O = N + M.nTri * 3;
+for (var P = N; P < O; P++) J[K++] = B[P];
 }
-return { idx: D, nIdx: E };
+return { idx: J, nIdx: K };
 }
-function p(u, v, w, x) {
-var y = n(v, w), z = 0;
-for (var A = 0; A < y.length; A++) {
-var B = y[A], C = B.iniVert * 3, D = C + B.nVert * 3;
-for (var E = C; E < D; E += 3) { u[E] = x[0]; u[E + 1] = x[1]; u[E + 2] = x[2]; z++; }
+function v(A, B, C, D) {
+var E = t(B, C), F = 0;
+for (var G = 0; G < E.length; G++) {
+var H = E[G], I = H.iniVert * 3, J = I + H.nVert * 3;
+for (var K = I; K < J; K += 3) { A[K] = D[0]; A[K + 1] = D[1]; A[K + 2] = D[2]; F++; }
 }
-return z;
+return F;
 }
-var q = 6;
-function r(u) { return u && u.tex && u.tex.slug ? q : 1; }
-function s(u, v) {
-var w = new Float32Array(v * 3), x = u.cor[0], y = u.cor[1], z = u.cor[2];
-for (var A = 0; A < w.length; A += 3) { w[A] = x; w[A + 1] = y; w[A + 2] = z; }
-return w;
+var w = 6;
+function x(A) { return A && A.tex && A.tex.slug ? w : 1; }
+function y(A, B) {
+var C = new Float32Array(B * 3), D = A.cor[0], E = A.cor[1], F = A.cor[2];
+for (var G = 0; G < C.length; G += 3) { C[G] = D; C[G + 1] = E; C[G + 2] = F; }
+return C;
 }
-var t = {
+var z = {
 chaveMaterial: d,
 planejar: h,
-origemDe: j,
-construir: k,
-elementoNoTriangulo: l,
-faixaDoElemento: m,
-faixasDoElemento: n,
-indicesVisiveis: o,
-pintar: p,
-coresIniciais: s, COR_TETO: q, ganhoDaCor: r,
+fatiar: j, FATIA: i, receitaDe: m, receitaIgual: n,
+origemDe: p,
+construir: q,
+elementoNoTriangulo: r,
+faixaDoElemento: s,
+faixasDoElemento: t,
+indicesVisiveis: u,
+pintar: v,
+coresIniciais: y, COR_TETO: w, ganhoDaCor: x,
 _pontoPorMatriz: f,
 _normalPorMatriz: g
 };
-a.BimAgreg = t;
-if (typeof module !== "undefined" && module.exports) module.exports = t;
+a.BimAgreg = z;
+if (typeof module !== "undefined" && module.exports) module.exports = z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

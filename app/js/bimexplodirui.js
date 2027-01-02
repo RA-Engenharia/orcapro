@@ -1,4 +1,4 @@
-/*RA:11e8997251841a64f862802cdea60ef8:d4b62f31ea2dff1cd758d1b6a4bb8005*/
+/*RA:552d3dbd0f9cab4e1dbcc1973c3d2c05:dd065f598bc5e36164eb1563bcfc768c*/
 (function (a) {
 "use strict";
 var b = 400000;
@@ -155,7 +155,9 @@ bc.updateMatrix(); bc.matrixWorldNeedsUpdate = true;
 }
 });
 S().forEach(function (Vb) {
-if (Vb._agreg) ea(Vb._agreg).forEach(function (Xb) { ga(Xb, Xb.malha.geometry.attributes.position, Xb.faixas, Tb, Ub, "iniVert", "nVert"); });
+if (Vb._agreg) ea(Vb._agreg).forEach(function (Xb) {
+if (Xb._explFc === undefined) { Xb._explFc = Xb.malha.frustumCulled; Xb.malha.frustumCulled = false; }
+ga(Xb, Xb.malha.geometry.attributes.position, Xb.faixas, Tb, Ub, "iniVert", "nVert"); });
 var Wb = j._arestasDoModelo ? j._arestasDoModelo(Vb.mid) : null;
 if (Wb && Wb.ls) ga(Wb, Wb.ls.geometry.attributes.position, Wb.faixas, Tb, Ub, "ini", "n");
 });
@@ -173,7 +175,7 @@ Tb.updateMatrix(); Tb.matrixWorldNeedsUpdate = true;
 });
 r = [];
 S().forEach(function (Tb) {
-if (Tb._agreg) ea(Tb._agreg).forEach(function (Vb) { ha(Vb, Vb.malha.geometry.attributes.position); });
+if (Tb._agreg) ea(Tb._agreg).forEach(function (Vb) { if (Vb._explFc !== undefined) { Vb.malha.frustumCulled = Vb._explFc; delete Vb._explFc; } ha(Vb, Vb.malha.geometry.attributes.position); });
 var Ub = j._arestasDoModelo ? j._arestasDoModelo(Tb.mid) : null;
 if (Ub && Ub.ls) ha(Ub, Ub.ls.geometry.attributes.position);
 });

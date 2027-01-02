@@ -1,4 +1,4 @@
-/*RA:79dee5c1c17504a8c29697deaa7c4f45:901ae231cc02b34b0c26d2db17bee988*/
+/*RA:0b32e04c58bc0ee466f816c3763807c1:b4cff44a9199b9ea6b89e4b65d4826df*/
 (function (a) {
 "use strict";
 function b(oa) { return Array.isArray(oa) ? oa : []; }
@@ -289,7 +289,7 @@ var wa = 0; try { wa = pa && pa.fontesEscritorio ? pa.fontesEscritorio().length 
 function xa(ya) { try { return ya ? ya().length : 0; } catch (za) { return -1; } }
 return [oa ? Object.keys(oa.PECAS).length : 0, qa ? qa.tipos().length : 0, ra ? 1 : 0, xa(sa && sa.todas ? function () { return sa.todas(); } : null), xa(ta && ta.todas ? function () { return ta.todas(); } : null),
 xa(ua && ua.familias ? function () { return ua.familias(); } : null), xa(va && va.todas ? function () { return va.todas(); } : null), wa,
-a.HidTemplates ? 1 : 0, a.FamiliasRA && a.FamiliasRA.lista ? a.FamiliasRA.lista().length : 0].join("|");
+a.HidTemplates ? 1 : 0, a.FamiliasRA && a.FamiliasRA.lista ? (a.FamiliasRA.olharLista || a.FamiliasRA.lista)().length : 0].join("|");
 }
 function W() {
 var oa = V();

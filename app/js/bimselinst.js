@@ -1,4 +1,4 @@
-/*RA:3d6e84142babd2922a229f3416744005:f2db9293f883968e37575feab321e010*/
+/*RA:6219b50ec55ff303a930ba34b31ee488:7ad8765e40fc889e2dec71b519760b6e*/
 (function (a) {
 "use strict";
 function b(y) { return Array.isArray(y) ? y : []; }
@@ -111,51 +111,52 @@ b(D.acima).forEach(function (G) { if (G && G.u) A[G.u] = 1; });
 } catch (G) {}
 return A;
 },
-itens: function (y) {
-var z = r(); if (!z) return [];
-var A = []; try { A = b(z.elementos); } catch (N) { A = []; }
-var B = null; try { B = z.editarEstado().estado; } catch (N) { B = null; }
-var C = {}; b(B && B.caixas).forEach(function (N) { if (N) C[String(N.id)] = N; });
-var D = null; try { var E = a.BimPropsUI, F = E && E.ativo && E.ativo() && E.contextoTela ? E.contextoTela() : null; D = F ? F.res : null; } catch (N) { D = null; }
-var G = a.MetalProntas, H = {};
-try { if (G && G.prontas) G.prontas(B ? B.caixas : []).forEach(function (N) { var O = N.tipo && G.TIPOS ? G.TIPOS[N.tipo] : null; H[N.id] = O ? O.rotulo : "Peça pronta"; }); } catch (N) {}
-var I = a.BimPrecisao, J = this.visiveis(y), K = [], L = {}, M = {};
-b(B && B.instalacoes && B.instalacoes.trechos).forEach(function (N) { if (N && N.id != null) M["edit:" + N.id] = N; });
-A.forEach(function (N) {
-if (!N || !N.uid || L[N.uid]) return; L[N.uid] = 1;
-var O = String(N.uid), P = { uid: O, cat: c(N.tipo).toUpperCase() || null, catNome: i(N.tipo), tipo: null, tipoNome: null, desc: null, pronta: null, prontaNome: null,
-vis: !!J[O], fixo: false, editavel: /^edit:/.test(O), nome: v(N.nome) };
-if (P.editavel) {
-var Q = O.slice(5), R = C[Q], S = D && D.porId ? D.porId[Q] : null;
-try { P.fixo = !!(I && I.fixado && B && I.fixado(B, Q)); } catch ($) { P.fixo = !!(R && R.fixo); }
-if (R && R.tipo === "metal" && R.metal) {
-var T = R.metal, U = T.perfil && (T.perfil.cat || T.perfil.forma);
-if (T.kind === "perfil") { P.tipo = "metal|perfil|" + c(U || T.perfilRotulo); P.tipoNome = c(T.perfilRotulo || U); }
-else if (T.kind === "chapa") { var V = Math.round((+T.t || 0) * 10000) / 10; P.tipo = "metal|chapa|" + V; P.tipoNome = "Chapa #" + String(V).replace(".", ",") + " mm"; }
-else if (T.kind) { P.tipo = "metal|" + T.kind + "|" + c(T.id || T.D); P.tipoNome = v(a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(R) : T.papel); }
-P.desc = c(T.papel) || null;
-P.nome = a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(R) : P.nome;
-} else if (S) {
-if (S.tipoId != null && S.tipoId !== "") { P.tipo = S.categoria + "|" + S.tipoId; P.tipoNome = c(S.tipoNome || S.tipoId); }
-if (S.nomeCategoria) P.catNome = P.catNome === "Sem categoria" ? S.nomeCategoria : P.catNome;
-P.desc = R ? (c(R.descricao || R.nome) || null) : null;
-} else if (R) {
-var W = R.tipoParede && (R.tipoParede.id || R.tipoParede.nome), X = R.perfil && (R.perfil.cat || R.perfil.forma);
-var Y = W || X || (isFinite(+R.espessura) ? "e" + Math.round(+R.espessura * 1000) : "");
-if (Y) { P.tipo = R.tipo + "|" + Y; P.tipoNome = W ? c(R.tipoParede.nome || W) : (X ? c(X) : i(N.tipo) + " " + Math.round(+R.espessura * 100) + " cm"); }
-P.desc = c(R.descricao || R.nome) || null;
+itens: function (y, z) {
+var A = r(); if (!A) return [];
+var B = null; if (z) { B = {}; b(z).forEach(function (P) { B[P] = 1; }); }
+var C = []; try { C = b(A.elementos); } catch (P) { C = []; }
+var D = null; try { D = A.editarEstado().estado; } catch (P) { D = null; }
+var E = {}; b(D && D.caixas).forEach(function (P) { if (P) E[String(P.id)] = P; });
+var F = null; try { var G = a.BimPropsUI, H = G && G.ativo && G.ativo() && G.contextoTela ? G.contextoTela() : null; F = H ? H.res : null; } catch (P) { F = null; }
+var I = a.MetalProntas, J = {};
+try { if (I && I.prontas) I.prontas(D ? D.caixas : []).forEach(function (P) { var Q = P.tipo && I.TIPOS ? I.TIPOS[P.tipo] : null; J[P.id] = Q ? Q.rotulo : "Peça pronta"; }); } catch (P) {}
+var K = a.BimPrecisao, L = this.visiveis(y), M = [], N = {}, O = {};
+b(D && D.instalacoes && D.instalacoes.trechos).forEach(function (P) { if (P && P.id != null) O["edit:" + P.id] = P; });
+C.forEach(function (P) {
+if (!P || !P.uid || (B && !B[P.uid]) || N[P.uid]) return; N[P.uid] = 1;
+var Q = String(P.uid), R = { uid: Q, cat: c(P.tipo).toUpperCase() || null, catNome: i(P.tipo), tipo: null, tipoNome: null, desc: null, pronta: null, prontaNome: null,
+vis: !!L[Q], fixo: false, editavel: /^edit:/.test(Q), nome: v(P.nome) };
+if (R.editavel) {
+var S = Q.slice(5), T = E[S], U = F && F.porId ? F.porId[S] : null;
+try { R.fixo = !!(K && K.fixado && D && K.fixado(D, S)); } catch (ba) { R.fixo = !!(T && T.fixo); }
+if (T && T.tipo === "metal" && T.metal) {
+var V = T.metal, W = V.perfil && (V.perfil.cat || V.perfil.forma);
+if (V.kind === "perfil") { R.tipo = "metal|perfil|" + c(W || V.perfilRotulo); R.tipoNome = c(V.perfilRotulo || W); }
+else if (V.kind === "chapa") { var X = Math.round((+V.t || 0) * 10000) / 10; R.tipo = "metal|chapa|" + X; R.tipoNome = "Chapa #" + String(X).replace(".", ",") + " mm"; }
+else if (V.kind) { R.tipo = "metal|" + V.kind + "|" + c(V.id || V.D); R.tipoNome = v(a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(T) : V.papel); }
+R.desc = c(V.papel) || null;
+R.nome = a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(T) : R.nome;
+} else if (U) {
+if (U.tipoId != null && U.tipoId !== "") { R.tipo = U.categoria + "|" + U.tipoId; R.tipoNome = c(U.tipoNome || U.tipoId); }
+if (U.nomeCategoria) R.catNome = R.catNome === "Sem categoria" ? U.nomeCategoria : R.catNome;
+R.desc = T ? (c(T.descricao || T.nome) || null) : null;
+} else if (T) {
+var Y = T.tipoParede && (T.tipoParede.id || T.tipoParede.nome), Z = T.perfil && (T.perfil.cat || T.perfil.forma);
+var _ = Y || Z || (isFinite(+T.espessura) ? "e" + Math.round(+T.espessura * 1000) : "");
+if (_) { R.tipo = T.tipo + "|" + _; R.tipoNome = Y ? c(T.tipoParede.nome || Y) : (Z ? c(Z) : i(P.tipo) + " " + Math.round(+T.espessura * 100) + " cm"); }
+R.desc = c(T.descricao || T.nome) || null;
 }
-if (R && R.pronta) { P.pronta = "pronta:" + R.pronta; P.prontaNome = H[String(R.pronta)] || "Peça pronta"; }
-else if (R && R.galpao) { P.pronta = "galpao:" + R.galpao; P.prontaNome = "Galpão"; }
+if (T && T.pronta) { R.pronta = "pronta:" + T.pronta; R.prontaNome = J[String(T.pronta)] || "Peça pronta"; }
+else if (T && T.galpao) { R.pronta = "galpao:" + T.galpao; R.prontaNome = "Galpão"; }
 } else {
-if (N.familia) { P.tipo = "ifc|" + P.cat + "|" + N.familia; P.tipoNome = c(N.familia); }
-P.desc = c(N.nomeIfc || N.descricao) || null;
+if (P.familia) { R.tipo = "ifc|" + R.cat + "|" + P.familia; R.tipoNome = c(P.familia); }
+R.desc = c(P.nomeIfc || P.descricao) || null;
 }
-var Z = M[O];
-if (Z && isFinite(+Z.dn) && +Z.dn > 0) { var _ = a.BimInst && a.BimInst.SISTEMAS ? a.BimInst.SISTEMAS[Z.sistema] : null; P.dn = c(Z.sistema) + "|" + (+Z.dn); P.dnNome = (_ ? _.nome : c(Z.sistema)) + " DN " + (+Z.dn); }
-K.push(P);
+var $ = O[Q];
+if ($ && isFinite(+$.dn) && +$.dn > 0) { var aa = a.BimInst && a.BimInst.SISTEMAS ? a.BimInst.SISTEMAS[$.sistema] : null; R.dn = c($.sistema) + "|" + (+$.dn); R.dnNome = (aa ? aa.nome : c($.sistema)) + " DN " + (+$.dn); }
+M.push(R);
 });
-return K;
+return M;
 },
 _porUid: function (y) { var z = {}; b(y).forEach(function (A) { z[A.uid] = A; }); return z; },
 selecao: function () { var y = r(); try { return (y && y.selecao ? y.selecao().uids : []) || []; } catch (z) { return []; } },

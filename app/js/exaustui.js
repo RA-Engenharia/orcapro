@@ -1,4 +1,4 @@
-/*RA:bda202ca3f7141c0def3428b97218f56:847ccdb6c930da2a5d1a1c045cb928fc*/
+/*RA:612b5f2e4885bf92eb3227f30881c338:bec7acb7461257ca43aafe08e58b0d7c*/
 (function (a) {
 "use strict";
 function b(C) { return Array.isArray(C) ? C : []; }
@@ -69,18 +69,19 @@ return H;
 }
 function z() { if (w) return; if (v) clearTimeout(v); v = setTimeout(A, u ? k : 0); }
 function A() {
-v = null; if (!e() || !f() || !a.BIM || !a.IncAcsUI.liberada(i)) return; var C = null; try { C = a.BIM.editarOps(); } catch (O) { return; }
-var D = e().estado(); if (!D) return; var E = b(D.ambientes).some(function (O) { return O && /banh|lavab|wc|sanit|su[ií]te/i.test(c(O.nome)); }), F = E ? f().varrer({ estado: D, avaliarFam: e().avaliar() }) : [];
-var G = y(u, { obra: l(), n: b(C).length, um: x(C) }, F); u = G.mem; if (G.anotou || m().sozinho === false) return;
-if (G.colocar.length) {
-var H = [], I = [], J = [], K = null; G.colocar.forEach(function (O) { var P = f().resolver(p(D, O)); if (P.ok && P.lote) { J = J.concat(P.ops); H.push(P); K = O; } else if (!P.ok) I.push([O, P]); });
-w = true; try { if (J.length && e().aplicar({ op: "lote", id: "exaustor-" + H.map(function (O) { return O.ambiente.id; }).join("-"), origem: "exaustor-auto", pedido: "Exaustor de banheiro sem janela", ops: J }, i)) {
-u.n = b(a.BIM.editarOps()).length; var L = H[0];
-t(H.map(function (O) { return O.ambiente.nome; }).join(", ") + " sem janela para fora: coloquei " + (H.length > 1 ? "os exaustores" : "o exaustor (" + L.equipamento.modelo + ", " + L.caminho.nome + ")") + (L.posicao && L.posicao.forroNovo ? ", com forro para esconder o duto" : "") + ".", [["Ver e ajustar", function () { s(K); }], ["Desfazer", function () { if (a.BIM.desfazer) a.BIM.desfazer(); }], ["Está bom", null]]);
+v = null; if (!e() || !f() || !a.BIM || !a.IncAcsUI.liberada(i)) return; var C = null; try { C = a.BIM.editarOps(); } catch (P) { return; }
+var D = null; try { var E = a.BIM.editarEstado && a.BIM.editarEstado(); D = E && E.estado; } catch (P) { D = null; } if (!D) D = e().estado();
+if (!D) return; var F = b(D.ambientes).some(function (P) { return P && /banh|lavab|wc|sanit|su[ií]te/i.test(c(P.nome)); }), G = F ? f().varrer({ estado: D, avaliarFam: e().avaliar() }) : [];
+var H = y(u, { obra: l(), n: b(C).length, um: x(C) }, G); u = H.mem; if (H.anotou || m().sozinho === false) return;
+if (H.colocar.length) {
+D = e().estado() || D; var I = [], J = [], K = [], L = null; H.colocar.forEach(function (P) { var Q = f().resolver(p(D, P)); if (Q.ok && Q.lote) { K = K.concat(Q.ops); I.push(Q); L = P; } else if (!Q.ok) J.push([P, Q]); });
+w = true; try { if (K.length && e().aplicar({ op: "lote", id: "exaustor-" + I.map(function (P) { return P.ambiente.id; }).join("-"), origem: "exaustor-auto", pedido: "Exaustor de banheiro sem janela", ops: K }, i)) {
+u.n = b(a.BIM.editarOps()).length; var M = I[0];
+t(I.map(function (P) { return P.ambiente.nome; }).join(", ") + " sem janela para fora: coloquei " + (I.length > 1 ? "os exaustores" : "o exaustor (" + M.equipamento.modelo + ", " + M.caminho.nome + ")") + (M.posicao && M.posicao.forroNovo ? ", com forro para esconder o duto" : "") + ".", [["Ver e ajustar", function () { s(L); }], ["Desfazer", function () { if (a.BIM.desfazer) a.BIM.desfazer(); }], ["Está bom", null]]);
 } } finally { w = false; }
-if (!H.length && I.length) t(I[0][1].ambiente.nome + " ficou sem janela para fora e sem exaustor. " + I[0][1].motivo, [["Ver opções", function () { s(I[0][0]); }], ["Agora não", null]]);
+if (!I.length && J.length) t(J[0][1].ambiente.nome + " ficou sem janela para fora e sem exaustor. " + J[0][1].motivo, [["Ver opções", function () { s(J[0][0]); }], ["Agora não", null]]);
 }
-if (G.perguntar.length) { var M = G.perguntar[0], N = F.filter(function (O) { return O.id === M; })[0]; t(N.nome + " agora tem janela que abre para fora. Quer tirar o exaustor?", [["Tirar", function () { var O = f().remover({ estado: e().estado(), ambienteId: M }); if (O) e().aplicar(O, i); }], ["Deixar", null]]); }
+if (H.perguntar.length) { var N = H.perguntar[0], O = G.filter(function (P) { return P.id === N; })[0]; t(O.nome + " agora tem janela que abre para fora. Quer tirar o exaustor?", [["Tirar", function () { var P = f().remover({ estado: e().estado(), ambienteId: N }); if (P) e().aplicar(P, i); }], ["Deixar", null]]); }
 }
 var B = {
 registrar: function (C) {

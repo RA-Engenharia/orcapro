@@ -1,4 +1,4 @@
-/*RA:14e0da8e742793be25e2b40b3aa15e30:0d2b1ac2eb489f5c10a383628939164a*/
+/*RA:ecf61f2b675f0398d1e1c2253acb7a02:41424e3d10d8de86420409e53b154d1f*/
 (function (a) {
 "use strict";
 function b(T, U) { if (a[T]) return a[T]; if (typeof require === "function") { try { return require(U); } catch (V) {} } return null; }
@@ -29,7 +29,7 @@ return o;
 function s(T, U) { var V = c().familias[d(T)], W = V && V.t[d(U)]; return W ? { F: V, e: W } : null; }
 function t(T, U) {
 var V = s(T, U); if (!V) return null;
-var W = V.e, X = { familia: T, tipoFamilia: U, unidade: V.F.u, confere: W.confere || "", estimativa: W.estimativa || "" };
+var W = V.e, X = { familia: T, tipoFamilia: U, unidade: V.F.u, confere: W.confere || "", estimativa: W.estimativa || "", inclui: W.inclui || [], opcional: V.F.o || "" };
 if (W.incluso) { X.tipo = "incluso"; X.codigo = ""; X.motivo = W.incluso; return X; }
 if (W.comp) { X.tipo = "sinapi"; X.codigo = W.comp; X.aplicacao = W.aplicacao || ""; X.outras = W.outras || {}; return X; }
 X.tipo = "propria"; X.codigo = q(T, U, V.F.g); return X;
@@ -47,9 +47,10 @@ return { id: $, nome: W.t[$].n, exato: !ba.length, desenhada: ba.map(function (c
 function w(T, U) {
 var V = c().familias[d(T)], W = U || {};
 return f(V && V.mais).map(function (X) {
-var Y = X.n ? Math.round(e(W[X.n])) : 1; if (X.se && !W[X.se]) Y = 0; if (X.aPartir && e(W[X.aPartir[0]]) < X.aPartir[1] - 1e-9) Y = 0;
-f(X.menosSem).slice(0, Math.max(0, Y)).forEach(function (Z) { if (/^sem /i.test(d(W[Z]))) Y--; });
-return { codigo: X.codigo, quantidade: h(Math.max(0, Y) * (e(X.q) || 1)), papel: X.papel, porque: X.porque || "" };
+var Y = X.n ? Math.round(e(W[X.n])) : 1; if (X.se && !W[X.se]) Y = 0; if (X.trecho) { var Z = e(W[X.trecho[0]]), _ = e(X.trecho[2]), $ = e(X.trecho[3]); Y = Z > _ + 1e-9 && !($ > 0 && Z > $ + 1e-9) ? Math.ceil(Z / X.trecho[1] - 1e-9) : 0; }
+if (X.aPartir && e(W[X.aPartir[0]]) < X.aPartir[1] - 1e-9) Y = 0;
+f(X.menosSem).slice(0, Math.max(0, Y)).forEach(function (aa) { if (/^sem /i.test(d(W[aa]))) Y--; });
+return { codigo: X.codigo, quantidade: h(Math.max(0, Y) * (e(X.q) || 1)), papel: X.papel, de: X.de || "bancada", porque: X.porque || "" };
 }).filter(function (X) { return X.quantidade > 0; });
 }
 function x(T, U) { var V = t(T, U); return V && V.tipo === "sinapi" ? [V.codigo].concat(Object.keys(V.outras).map(function (W) { return V.outras[W]; })) : []; }
@@ -193,7 +194,7 @@ function N(T, U, V) {
 var W = t(T.id, U), X = a.OrcModelo, Y = a.Familia, Z = V || J(), _ = [], $ = [], aa = 0;
 if (W && W.tipo === "incluso") return [["No orçamento", "Não gera linha", W.motivo]];
 if (!Z || !X || !Y) return [["No orçamento", W ? (W.tipo === "sinapi" ? "SINAPI " + W.codigo : "Composição própria da RA, não é SINAPI") : "Pendente", "carregue a base SINAPI para ver o valor"]];
-try { $ = X.doModelo({ instalacoes: { trechos: [], pecas: [] }, familias: [{ id: "ficha", famId: T.id, tipoId: U, x: 0, y: 0, z: 0, inst: {} }] }, function (ba, ca, da) { return Y.avaliar(T, ca, da || {}); }, Z, {}).porComposicao; } catch (ba) { $ = []; }
+try { $ = X.doModelo({ instalacoes: { trechos: [], pecas: [] }, familias: [{ id: "ficha", famId: T.id, tipoId: U, x: 0, y: 0, z: 0, inst: {} }] }, function (ba, ca, da) { return Y.avaliar(T, ca, da || {}); }, Z, { mobiliario: true }).porComposicao; } catch (ba) { $ = []; }
 $.forEach(function (ba) {
 var ca = Z.obter ? Z.obter(ba.codigo) : null, da = /^PROP-/.test(d(ba.codigo)), ea = ba.status === "ok" && !(!da && ca && ca._semPrecoUF);
 if (!ea) { _.push(["No orçamento", "Pendente", f(ba.avisos)[0] || "sem composição com preço para esta peça: cotar"]); aa = NaN; return; }
@@ -203,7 +204,8 @@ if (da && ca) { _.push(["Fonte do preço", ca.fontePreco, ca.referencia || ""]);
 Q(ba.codigo, Z).forEach(function (fa) { _.push(["Já incluído: " + fa.papel, M(fa.quantidade) + " " + fa.unidade.toLowerCase() + " por " + (/^un$/i.test(d(ba.unidade)) ? "peça" : d(ba.unidade).toLowerCase()), fa.descricao]); });
 });
 if (!$.length) _.push(["No orçamento", "Não gera linha", "a peça está marcada como ambientação"]);
-else if (aa === aa) _.push(["Custo direto desta peça", i(aa), "material e mão de obra pela base carregada, sem BDI"]);
+if (W && W.opcional && $.length) _.push(["Entra no total da obra", "Só se você ligar", "grupo " + W.opcional + ", no painel Orçamento do modelo"]);
+if ($.length && aa === aa) _.push(["Custo direto desta peça", i(aa), "material e mão de obra pela base carregada, sem BDI"]);
 return _;
 }
 function O(T) {
@@ -226,7 +228,7 @@ Z.quantidade = h(Z.quantidade + Y.quantidade * e(X.quantidade)); Z.custo = Math.
 }); });
 return W;
 }
-var S = { linha: t, tipoReal: v, mais: w, daFerragem: H, equivale: x, compor: I, obter: K, vida: L, ficha: P, precoDe: z, consumiveis: Q, listaConsumiveis: R, codigos: function () { return Object.keys(r()); }, temFamilia: function (T) { return !!c().familias[d(T)]; }, LUVA: k, ANEL: l, CONSUMIVEL: n };
+var S = { codigoDe: q, linha: t, tipoReal: v, mais: w, daFerragem: H, equivale: x, compor: I, obter: K, vida: L, ficha: P, precoDe: z, consumiveis: Q, listaConsumiveis: R, codigos: function () { return Object.keys(r()); }, temFamilia: function (T) { return !!c().familias[d(T)]; }, LUVA: k, ANEL: l, CONSUMIVEL: n };
 a.FamiliaCusto = S;
 if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

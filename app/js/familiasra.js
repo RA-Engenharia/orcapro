@@ -1,4 +1,4 @@
-/*RA:e0b35e752695a764961de5ff60ecf2dd:80b21ba2aa5d33274a1f0f1a00d9d669*/
+/*RA:cab82c28ebbf32669c7ed3d4ec54a43b:5458e3243874f24c2522f4741c5ee1de*/
 (function (a) {
 "use strict";
 var b = [
@@ -1040,6 +1040,8 @@ legado: function (o) { return k[o] || null; },
 lista: function (o) { return JSON.parse(JSON.stringify(b.filter(function (p) { return c(p, o); }))); },
 listaMenu: function (o) { return JSON.parse(JSON.stringify(b.filter(function (p) { return c(p, o) && !p.oculta; }))); },
 resumo: function (o, p) { for (var q = 0; q < b.length; q++) if (b[q].id === o && c(b[q], p)) return { nome: b[q].nome, categoria: b[q].categoria }; return null; },
+olharLista: function (o, p) { return b.filter(function (q) { return c(q, o) && !(p && q.oculta); }); },
+olhar: function (o, p) { for (var q = 0; q < b.length; q++) if (b[q].id === o && c(b[q], p)) return b[q]; return null; },
 obter: function (o, p) { for (var q = 0; q < b.length; q++) if (b[q].id === o && c(b[q], p)) return JSON.parse(JSON.stringify(b[q])); return null; }
 };
 a.FamiliasRA = n;

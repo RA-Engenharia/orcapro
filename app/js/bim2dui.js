@@ -1,4 +1,4 @@
-/*RA:38572f83e19118475a86c18b484ac9cd:f18878b2b173371396a6c2835be758b9*/
+/*RA:adb9b2d3614f5b38184f4a6ded0f156a:8fda09d352673c16d395a9148f4ce87b*/
 (function (a) {
 "use strict";
 function b() { return a.Desenho2D; }
@@ -828,7 +828,9 @@ this.agendarAntes();
 agendarAntes: function () {
 var i = this._filaObj(); if (!i) return;
 var j = this;
-this._idsAntes().forEach(function (k) { if (!j._cache[k]) i.pedir("antes:" + k, function () { j._antesFundo(k); }, 1, j.QUIETO_FUNDO_MS); });
+i.pedir("antes", function () {
+j._idsAntes().forEach(function (k) { if (!j._cache[k]) i.pedir("antes:" + k, function () { j._antesFundo(k); }, 1, j.QUIETO_FUNDO_MS); });
+}, 1, j.QUIETO_FUNDO_MS);
 },
 _refazerFundo: function (i) {
 var j = this._cache[i]; if (!j || !j.sujo || !j.el || this.visivel(i)) return false;

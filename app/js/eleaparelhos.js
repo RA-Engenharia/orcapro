@@ -1,235 +1,242 @@
-/*RA:8ac73810154a7d1f471d2bf3fc42aff5:5f5bf46cb48fbeac7566b3295fcc1002*/
+/*RA:488412151f78885fb527e4f4bb4e0a95:2541c3e42d96b387c10e1a99f83fc9ac*/
 (function (a) {
 "use strict";
-function b(L, M) { if (a[L]) return a[L]; if (typeof require === "function") { try { return require(M); } catch (N) {} } return null; }
+function b(M, N) { if (a[M]) return a[M]; if (typeof require === "function") { try { return require(N); } catch (O) {} } return null; }
 function c() { return b("EleAparelhosDados", "./eleaparelhosdados.js") || { aparelhos: [], limites: {}, niveis: {} }; }
 function d() { return b("EleRegras", "./eleregras.js"); }
 function e() { return b("EleAuto", "./eleauto.js"); }
-function f(L) { return Array.isArray(L) ? L : []; }
-function g(L, M) { var N = Number(L); return L != null && L !== "" && isFinite(N) ? N : M; }
-function h(L) { return Math.round(L * 10000) / 10000; }
-function i(L) { return (Math.round(L * 100) / 100).toFixed(2).replace(".", ","); }
-function j(L, M) { var N = L[0] - M[0], O = L[1] - M[1]; return Math.sqrt(N * N + O * O); }
-function k(L) { return L === true || L === "true" || L === 1 || L === "1" || L === "sim"; }
-function l(L) { return L == null ? L : JSON.parse(JSON.stringify(L)); }
+function f(M) { return Array.isArray(M) ? M : []; }
+function g(M, N) { var O = Number(M); return M != null && M !== "" && isFinite(O) ? O : N; }
+function h(M) { return Math.round(M * 10000) / 10000; }
+function i(M) { return (Math.round(M * 100) / 100).toFixed(2).replace(".", ","); }
+function j(M, N) { var O = M[0] - N[0], P = M[1] - N[1]; return Math.sqrt(O * O + P * P); }
+function k(M) { return M === true || M === "true" || M === 1 || M === "1" || M === "sim"; }
+function l(M) { return M == null ? M : JSON.parse(JSON.stringify(M)); }
 var m = "orcapro:eleaparelhos:cfg";
 var n = ["auto", "mobiliario", "chuveiroTodos", "luzExterna", "fitaSanca"];
 var o = { auto: true, mobiliario: true, chuveiroTodos: true, luzExterna: true, fitaSanca: true };
 var p = 2;
-function q() { try { var L = JSON.parse(a.localStorage.getItem(m) || "null"); if (L && typeof L === "object") n.forEach(function (M) { if (M === "chuveiroTodos" && L._v !== p) return; if (typeof L[M] === "boolean") o[M] = L[M]; }); } catch (M) {} }
-function r() { try { var L = { _v: p }; n.forEach(function (M) { L[M] = o[M]; }); a.localStorage.setItem(m, JSON.stringify(L)); } catch (M) {} }
+function q() { try { var M = JSON.parse(a.localStorage.getItem(m) || "null"); if (M && typeof M === "object") n.forEach(function (N) { if (N === "chuveiroTodos" && M._v !== p) return; if (typeof M[N] === "boolean") o[N] = M[N]; }); } catch (N) {} }
+function r() { try { var M = { _v: p }; n.forEach(function (N) { M[N] = o[N]; }); a.localStorage.setItem(m, JSON.stringify(M)); } catch (N) {} }
 function s() { return !!o.auto; }
-function t(L, M) { if (n.indexOf(L) >= 0) { o[L] = !!M; r(); } return o[L]; }
-function u(L) { L = L || {}; if (o.mobiliario === false) L.mobiliario = false; L.chuveiroTodos = o.chuveiroTodos !== false; if (o.luzExterna === false) L.luzExterna = false; if (o.fitaSanca === false) L.fitaSanca = false; return L; }
-function v(L, M) {
-var N = M[L.param];
-if (N === undefined) { return L.op === "!="; }
-if (L.op === "==") return typeof L.valor === "boolean" ? k(N) === L.valor : N === L.valor;
-if (L.op === "!=") return typeof L.valor === "boolean" ? k(N) !== L.valor : N !== L.valor;
-if (L.op === ">=") return g(N, 0) >= L.valor;
+function t(M, N) { if (n.indexOf(M) >= 0) { o[M] = !!N; r(); } return o[M]; }
+function u(M) { M = M || {}; if (o.mobiliario === false) M.mobiliario = false; M.chuveiroTodos = o.chuveiroTodos !== false; if (o.luzExterna === false) M.luzExterna = false; if (o.fitaSanca === false) M.fitaSanca = false; return M; }
+function v(M, N) {
+var O = N[M.param];
+if (O === undefined) { return M.op === "!="; }
+if (M.op === "==") return typeof M.valor === "boolean" ? k(O) === M.valor : O === M.valor;
+if (M.op === "!=") return typeof M.valor === "boolean" ? k(O) !== M.valor : O !== M.valor;
+if (M.op === ">=") return g(O, 0) >= M.valor;
 return false;
 }
-function w(L, M, N, O, P, Q) {
-var R = L.casar || {}, S = false;
-if (f(R.fam).indexOf(String(M || "")) >= 0) S = true;
-else if (R.peca && N && R.peca === N) S = true;
-else if (f(R.nomes).length && O && R.nomes.indexOf(String(O).toLowerCase()) >= 0) S = true;
-if (!S) return false;
-return Q || f(R.quando).every(function (T) { return v(T, P); });
+function w(M, N, O, P, Q, R) {
+var S = M.casar || {}, T = false;
+if (f(S.fam).indexOf(String(N || "")) >= 0) T = true;
+else if (S.peca && O && S.peca === O) T = true;
+else if (f(S.nomes).length && P && S.nomes.indexOf(String(P).toLowerCase()) >= 0) T = true;
+if (!T) return false;
+return R || f(S.quando).every(function (U) { return v(U, Q); });
 }
-function x(L, M, N) {
-var O = d(), P = L.potW, Q = null;
-if (P === "btu") { Q = O && O.potenciaAr ? O.potenciaAr(M) : null; P = Q ? Q.W : null; }
-var R = L.tensaoV, S = L.fp, T = P > 0 && R > 0 ? P / (R * (S > 0 ? S : 1)) : null;
-var U = L.forcaDireta ? "direta" : (T == null ? "tomada" : T <= N.correnteT10.valor + 1e-9 ? "tomada" : T <= N.correnteT20.valor + 1e-9 ? "tomada" : "direta");
-var V = U === "direta" ? null : (T == null ? "t20" : T <= N.correnteT10.valor + 1e-9 ? "t10" : "t20");
-var W = L.tipoPonto === "TETO" ? "TETO" : (U === "direta" ? "LD" : "TUE");
-var X = T == null || U === "direta" || T > N.correnteExclusivo.valor + 1e-9;
+function x(M, N, O) {
+var P = d(), Q = M.potW, R = null;
+if (Q === "btu") { R = P && P.potenciaAr ? P.potenciaAr(N) : null; Q = R ? R.W : null; }
+var S = M.tensaoV, T = M.fp, U = Q > 0 && S > 0 ? Q / (S * (T > 0 ? T : 1)) : null;
+var V = M.forcaDireta ? "direta" : (U == null ? "tomada" : U <= O.correnteT10.valor + 1e-9 ? "tomada" : U <= O.correnteT20.valor + 1e-9 ? "tomada" : "direta");
+var W = V === "direta" ? null : (U == null ? "t20" : U <= O.correnteT10.valor + 1e-9 ? "t10" : "t20");
+var X = M.tipoPonto === "TETO" ? "TETO" : (V === "direta" ? "LD" : "TUE");
+var Y = U == null || V === "direta" || U > O.correnteExclusivo.valor + 1e-9;
 return {
-id: L.id, chave: null, sufixo: L.sufixo || "", rotulo: L.rotulo, potW: P, pAr: Q, tensaoV: R, fp: S, ligacao: U, tipoPonto: W, tipoTomadaId: V,
-correnteTomada_A: V === "t10" ? 10 : V === "t20" ? 20 : null, corrente_A: T == null ? null : Math.round(T * 100) / 100, exclusivo: X,
-dr: !!L.dr, altura_m: L.altura_m, posicao: l(L.posicao), circuito: L.circuito, confirmar: L.confirmar || null, noVolume: !!L.noVolume, semParede: !!L.semParede, delegado: L.delegado || null,
-fontes: { potencia: { texto: L.potWFonte, nivel: L.potWNivel }, altura: { texto: L.alturaFonte, nivel: L.alturaNivel }, posicao: L.posicao ? { texto: L.posicao.fonte, nivel: L.posicao.nivel } : null,
-limites: { t10: N.correnteT10, t20: N.correnteT20, exclusivo: N.correnteExclusivo, distMax: N.distMax } }
+id: M.id, chave: null, sufixo: M.sufixo || "", rotulo: M.rotulo, potW: Q, pAr: R, tensaoV: S, fp: T, ligacao: V, tipoPonto: X, tipoTomadaId: W,
+correnteTomada_A: W === "t10" ? 10 : W === "t20" ? 20 : null, corrente_A: U == null ? null : Math.round(U * 100) / 100, exclusivo: Y,
+dr: !!M.dr, altura_m: M.altura_m, posicao: l(M.posicao), circuito: M.circuito, confirmar: M.confirmar || null, noVolume: !!M.noVolume, semParede: !!M.semParede, delegado: M.delegado || null,
+fontes: { potencia: { texto: M.potWFonte, nivel: M.potWNivel }, altura: { texto: M.alturaFonte, nivel: M.alturaNivel }, posicao: M.posicao ? { texto: M.posicao.fonte, nivel: M.posicao.nivel } : null,
+limites: { t10: O.correnteT10, t20: O.correnteT20, exclusivo: O.correnteExclusivo, distMax: O.distMax } }
 };
 }
-function y(L, M, N) {
-L = L || {};
-var O = c(), P = L.famId || L.id, Q = L.mep && L.mep.peca ? L.mep.peca : null, R = {}, S;
-f(L.parametros).forEach(function (ca) { if (ca && ca.nome) R[ca.nome] = ca.valor; });
-if (L.famId && typeof M === "function") { try { var T = M(L.famId, L.tipoId, L.inst || {}); if (T && T.valores) Object.keys(T.valores).forEach(function (ca) { R[ca] = T.valores[ca]; }); if (T && T.mep && T.mep.peca) Q = T.mep.peca; } catch (ca) {} }
-Object.keys(L.inst || {}).forEach(function (ca) { R[ca] = L.inst[ca]; });
-var U = g(R.Capacidade_BTUh, 0), V = [];
-for (S = 0; S < O.aparelhos.length; S++) {
-var W = O.aparelhos[S];
-if (!w(W, P, Q, L.nome, R, N && N.semCondicao)) continue;
-var X = O.aparelhos.filter(function (ca) { return w(ca, P, Q, L.nome, R, N && N.semCondicao); }).length, Y = !W.sufixo;
-var Z = X === 1 ? g(R.Potencia_W, 0) : (Y ? g(L.inst && L.inst.Potencia_W, 0) : 0), _ = X === 1 ? g(R.Tensao_V, 0) : (Y ? g(L.inst && L.inst.Tensao_V, 0) : 0), $ = W, aa = false;
-if ((Z > 0 && Z !== W.potW) || (_ > 0 && _ !== W.tensaoV)) { $ = l(W); if (Z > 0 && Z !== W.potW) $.potW = Z; if (_ > 0 && _ !== W.tensaoV) $.tensaoV = _; aa = true; }
-var ba = x($, U, O.limites); ba.placa = aa; ba.quando = l(W.casar.quando || []); ba.chave = (L.id && L.famId ? String(L.id) : "") + (W.sufixo ? "-" + W.sufixo : "");
-V.push(ba);
+function y(M, N, O) {
+M = M || {};
+var P = c(), Q = M.famId || M.id, R = M.mep && M.mep.peca ? M.mep.peca : null, S = {}, T;
+f(M.parametros).forEach(function (da) { if (da && da.nome) S[da.nome] = da.valor; });
+if (M.famId && typeof N === "function") { try { var U = N(M.famId, M.tipoId, M.inst || {}); if (U && U.valores) Object.keys(U.valores).forEach(function (da) { S[da] = U.valores[da]; }); if (U && U.mep && U.mep.peca) R = U.mep.peca; } catch (da) {} }
+Object.keys(M.inst || {}).forEach(function (da) { S[da] = M.inst[da]; });
+var V = g(S.Capacidade_BTUh, 0), W = [];
+for (T = 0; T < P.aparelhos.length; T++) {
+var X = P.aparelhos[T];
+if (!w(X, Q, R, M.nome, S, O && O.semCondicao)) continue;
+var Y = P.aparelhos.filter(function (da) { return w(da, Q, R, M.nome, S, O && O.semCondicao); }).length, Z = !X.sufixo;
+var _ = Y === 1 ? g(S.Potencia_W, 0) : (Z ? g(M.inst && M.inst.Potencia_W, 0) : 0), $ = Y === 1 ? g(S.Tensao_V, 0) : (Z ? g(M.inst && M.inst.Tensao_V, 0) : 0), aa = X, ba = false;
+if ((_ > 0 && _ !== X.potW) || ($ > 0 && $ !== X.tensaoV)) { aa = l(X); if (_ > 0 && _ !== X.potW) aa.potW = _; if ($ > 0 && $ !== X.tensaoV) aa.tensaoV = $; ba = true; }
+var ca = x(aa, V, P.limites); ca.placa = ba; ca.quando = l(X.casar.quando || []); ca.chave = (M.id && M.famId ? String(M.id) : "") + (X.sufixo ? "-" + X.sufixo : "");
+W.push(ca);
 }
-return V;
+return W;
 }
-function z(L) { return L.tipoPonto === "LD" ? "LD (ligação direta)" : L.tipoPonto === "TETO" ? "Ponto no teto" : "TUE " + L.correnteTomada_A + " A"; }
-function A(L) {
-return f(L).map(function (M) {
-if (!M || !M.id) return M;
-var N = y({ id: M.id, mep: M.mep, nome: M.nome, parametros: M.parametros }, null, { semCondicao: true }).filter(function (V) { return !V.delegado; });
-if (!N.length) return M;
-var O = l(M), P = N[0], Q = {};
-O.parametros = f(O.parametros); O.conectores = f(O.conectores);
-var R = c().aparelhos.filter(function (V) { return V.id === P.id; })[0];
-if (R) f(O.tipos).forEach(function (V) {
-var W = V && (V.valores || V.v), X = g(W && W.Potencia_W, 0), Y = g(W && W.Tensao_V, 0);
-if (!W || !(X > 0 && Y > 0) || !/^TUE/i.test(String(W.Tipo_ponto || ""))) return;
-var Z = l(R); Z.potW = X; Z.tensaoV = Y;
-if (x(Z, 0, c().limites).tipoPonto === "LD") W.Tipo_ponto = "LD";
+function z(M) { return M.tipoPonto === "LD" ? "LD (ligação direta)" : M.tipoPonto === "TETO" ? "Ponto no teto" : "TUE " + M.correnteTomada_A + " A"; }
+function A(M) {
+return f(M).map(function (N) {
+if (!N || !N.id) return N;
+var O = y({ id: N.id, mep: N.mep, nome: N.nome, parametros: N.parametros }, null, { semCondicao: true }).filter(function (W) { return !W.delegado; });
+if (!O.length) return N;
+var P = l(N), Q = O[0], R = {};
+P.parametros = f(P.parametros); P.conectores = f(P.conectores);
+var S = c().aparelhos.filter(function (W) { return W.id === Q.id; })[0];
+if (S) f(P.tipos).forEach(function (W) {
+var X = W && (W.valores || W.v), Y = g(X && X.Potencia_W, 0), Z = g(X && X.Tensao_V, 0);
+if (!X || !(Y > 0 && Z > 0) || !/^TUE/i.test(String(X.Tipo_ponto || ""))) return;
+var _ = l(S); _.potW = Y; _.tensaoV = Z;
+if (x(_, 0, c().limites).tipoPonto === "LD") X.Tipo_ponto = "LD";
 });
-O.parametros.forEach(function (V) { Q[V.nome] = 1; });
-function S(V, W, X, Y) { if (!Q[V]) O.parametros.push({ nome: V, tipoDado: W, escopo: "instancia", valor: X, grupo: "Elétrica", descricao: Y }); }
-S("Potencia_W", "numero", P.potW || 0, "Potência típica (W) — " + (P.fontes.potencia.texto || "") + " [nível " + P.fontes.potencia.nivel + "]; a placa do aparelho manda");
-S("Tensao_V", "numero", P.tensaoV, "Tensão (V)");
-S("Tipo_ponto", "texto", z(P), "Ponto que o aparelho pede (TUE 10/20 A ou ligação direta)");
-if (!O.conectores.some(function (V) { return V && V.sistema === "eletrica"; })) {
-var T = P.posicao && (P.posicao.ref === "atras" || P.posicao.ref === "sob_bancada") && P.altura_m != null ? String(P.altura_m) : "0";
-var U = f(P.quando).filter(function (V) { return V.op === "==" && V.valor === true && Q[V.param]; }).map(function (V) { return V.param; })[0];
-O.conectores.push({ id: "el", visivel: U || undefined, nome: "Alimentação elétrica (" + z(P) + ")", sistema: "eletrica", dn: 25, x: String(P.posicao ? P.posicao.lateral_m || 0 : 0), y: T, z: "0", papel: "entrada", dir: { x: 0, y: 0, z: -1 }, origemPos: "catalogo",
+P.parametros.forEach(function (W) { R[W.nome] = 1; });
+function T(W, X, Y, Z) { if (!R[W]) P.parametros.push({ nome: W, tipoDado: X, escopo: "instancia", valor: Y, grupo: "Elétrica", descricao: Z }); }
+T("Potencia_W", "numero", Q.potW || 0, "Potência típica (W) — " + (Q.fontes.potencia.texto || "") + " [nível " + Q.fontes.potencia.nivel + "]; a placa do aparelho manda");
+T("Tensao_V", "numero", Q.tensaoV, "Tensão (V)");
+T("Tipo_ponto", "texto", z(Q), "Ponto que o aparelho pede (TUE 10/20 A ou ligação direta)");
+if (!P.conectores.some(function (W) { return W && W.sistema === "eletrica"; })) {
+var U = Q.posicao && (Q.posicao.ref === "atras" || Q.posicao.ref === "sob_bancada") && Q.altura_m != null ? String(Q.altura_m) : "0";
+var V = f(Q.quando).filter(function (W) { return W.op === "==" && W.valor === true && R[W.param]; }).map(function (W) { return W.param; })[0];
+P.conectores.push({ id: "el", visivel: V || undefined, nome: "Alimentação elétrica (" + z(Q) + ")", sistema: "eletrica", dn: 25, x: String(Q.posicao ? Q.posicao.lateral_m || 0 : 0), y: U, z: "0", papel: "entrada", dir: { x: 0, y: 0, z: -1 }, origemPos: "catalogo",
 aConferir: "ponto de ligação elétrica do aparelho (eleaparelhos.js, 06/11/2026): posição de projeto, a conferir no manual do modelo" });
 }
-return O;
-});
-}
-function B(L, M) { return L.pontos.filter(function (N) { return N.id === M; }).concat(L.caixas.filter(function (N) { return N.id === M; })); }
-function C(L, M) {
-M = M || {};
-var N = d(), O = e(), P = { ok: true, ops: [], itens: [], avisos: [], pendencias: [] };
-if (!N || !O || !M.estado) return { ok: false, motivo: "sem o estado do modelo", ops: [], itens: [], avisos: [], pendencias: [] };
-var Q = N.criterios(M.criterios), R = c(), S = O.leitura(M.estado, M.avaliarFam), T = g(R.limites.distMax && R.limites.distMax.valor, Q.distTue.valor);
-var U = String(L.id);
-var V = f(M.estado.familias).filter(function (Y) { return Y && String(Y.id) === U; })[0] || L;
-var W = y({ id: U, famId: V.famId, tipoId: V.tipoId, inst: V.inst || L.inst }, M.avaliarFam);
-var X = f(M.estado.familias).filter(function (Y) { return Y && Y.famId === V.famId; }).length;
-if (!W.length) return { ok: true, ops: [], itens: [], avisos: [], pendencias: [], semRegra: true };
-W.forEach(function (Y) {
-if (Y.delegado) { P.avisos.push(Y.rotulo + ": o ponto vem da Ligação da iluminação (" + Y.delegado + "): ponto de luz no teto + interruptor."); return; }
-var Z = S.aparelhos.filter(function (sa) { return sa.chave === Y.chave; })[0];
-if (!Z) { P.pendencias.push({ aparelho: U, texto: Y.rotulo + " (" + U + "): fora de um ambiente delimitado — lance o ambiente e religue, ou lance o ponto à mão." }); return; }
-var _ = S.ambientes.filter(function (sa) { return sa.id === Z.amb; })[0];
-if (!_) { P.pendencias.push({ aparelho: U, texto: Y.rotulo + " (" + U + "): fora de um ambiente delimitado — lance o ambiente e religue." }); return; }
-if (Y.semParede) { P.pendencias.push({ aparelho: U, texto: Y.rotulo + " (" + U + ") fica no meio do ambiente — o ponto vem pelo piso: lance à mão." }); return; }
-var $ = "elee-" + Y.chave, aa = Y.altura_m, ba = { tom: { ligacao: Y.ligacao, tipoId: Y.tipoTomadaId } };
-var ca = B(S, $), da = ca.filter(function (sa) { return j(sa.p, Z.p) <= T + 1e-6; })[0];
-if (da) { P.itens.push({ aparelho: U, existente: da.id, acao: "ja-existe" }); return; }
-var ea = S.pontos.concat(S.caixas).filter(function (sa) { return !sa.auto && sa.pav === Z.pav && j(sa.p, Z.p) <= T + 1e-6 && O.serveTue(ba, sa); })[0];
-if (ea) { P.itens.push({ aparelho: U, existente: ea.id, acao: "ja-existe" }); return; }
-var fa = O.candidatos(S, M.estado, M.avaliarFam, _, Q).map(function (sa) { sa.pav = _.pav; return sa; })
-.filter(function (sa) { return j(sa.P, Z.p) <= T + 1e-6; }).sort(function (sa, ta) { return j(sa.P, Z.p) - j(ta.P, Z.p); });
-var ga = null, ha = null;
-for (var ia = 0; ia < fa.length && !ga; ia++) { var ja = O.verificar(S, Q, fa[ia], aa, { exceto: U, semBox: Y.noVolume }); if (!ja) ga = fa[ia]; else if (!ha) ha = ja; }
-if (!ga) { P.pendencias.push({ aparelho: U, texto: "\"" + _.nome + "\": não achei parede livre a ≤ " + i(T) + " m de " + Y.rotulo + " (" + U + ")" + (ha ? " — " + ha : "") + ". Lance o ponto à mão." }); return; }
-ca.forEach(function (sa) { P.ops.push({ op: "apagar", id: sa.id }); });
-if (B(S, $ + "-cx").length) P.ops.push({ op: "apagar", id: $ + "-cx" });
-var ka = ga.P, la = ga.dir, ma = [ka[0] + la[0] * 0.005, ka[1] + la[1] * 0.005], na = [ka[0] - la[0] * 0.025, ka[1] - la[1] * 0.025], oa = _.base;
-var pa = "aparelho " + Y.rotulo.toLowerCase(), qa = X > 1 ? Y.circuito + "-" + U : Y.circuito;
-if (Y.ligacao !== "direta") P.ops.push({ op: "familia", id: $, famId: "ra-tomada", tipoId: Y.tipoTomadaId, x: h(ma[0]), y: h(oa), z: h(ma[1]), rotY: ga.rotY, inst: { Altura_montagem: h(aa), Circuito: qa, Origem: pa, Lig: "apar-" + U }, lig: "apar-" + U });
-P.ops.push({ op: "peca", id: Y.ligacao === "direta" ? $ : $ + "-cx", peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: h(na[0]), y: h(oa + aa), z: h(na[1]), rotY: ga.rotY, alturaPiso: h(aa), lig: "apar-" + U, circuito: qa, origem: pa, comentarios: "Origem: " + pa + "; Circuito: " + qa });
-var ra = "ponto criado: " + (Y.ligacao === "direta" ? "ligação direta (caixa 4×2)" : "TUE " + Y.correnteTomada_A + " A") + " a " + i(aa) + " m";
-P.itens.push({ aparelho: U, id: $, acao: ca.length ? "movido" : "criado", tipo: Y.tipoPonto, tomada: Y.tipoTomadaId, altura: h(aa), circuito: qa, origem: pa, exclusivo: Y.exclusivo, dr: Y.dr, potW: Y.potW, tensaoV: Y.tensaoV, corrente_A: Y.corrente_A, aviso: ra, ambiente: _.id });
-if (Y.exclusivo) P.itens[P.itens.length - 1].exclusivoMotivo = Y.corrente_A != null && Y.ligacao !== "direta" ? "I = " + i(Y.corrente_A) + " A > " + R.limites.correnteExclusivo.valor + " A (NBR 5410 9.5.3.1)" : "ligação direta / potência pela placa";
-if (Y.confirmar) P.pendencias.push({ aparelho: U, texto: Y.confirmar + " (" + $ + ")." });
-if (!(Y.potW > 0)) P.pendencias.push({ aparelho: U, texto: Y.rotulo + " (" + U + ") sem potência conhecida — informe a da placa." });
-});
 return P;
-}
-function D(L, M) {
-var N = e(), O = N.leitura(L, M), P = c(), Q = P.aparelhos.map(function (U) { return U.sufixo; }).filter(Boolean);
-var R = {}; f(L && L.familias).forEach(function (U) { if (U && U.id != null) R[String(U.id)] = 1; });
-var S = {}, T = [];
-O.pontos.concat(O.caixas).forEach(function (U) {
-var V = /^elee-(.+?)(-cx)?$/.exec(String(U.id)); if (!V) return;
-var W = V[1], X = W;
-Q.forEach(function (Z) { if (W.slice(-Z.length - 1) === "-" + Z) X = W.slice(0, -Z.length - 1); });
-if (R[W] || R[X] || S[V[1]]) return;
-S[V[1]] = 1;
-var Y = ["elee-" + W, "elee-" + W + "-cx"].filter(function (Z) { return B(O, Z).length; });
-T.push({ aparelho: X, id: "elee-" + W, ids: Y, ops: Y.map(function (Z) { return { op: "apagar", id: Z }; }), texto: "O aparelho " + X + " não existe mais: apagar o ponto " + Y.join(" e ") + "?" });
 });
-return T;
+}
+function B(M, N) { return M.pontos.filter(function (O) { return O.id === N; }).concat(M.caixas.filter(function (O) { return O.id === N; })); }
+function C(M, N) {
+N = N || {};
+var O = d(), P = e(), Q = { ok: true, ops: [], itens: [], avisos: [], pendencias: [] };
+if (!O || !P || !N.estado) return { ok: false, motivo: "sem o estado do modelo", ops: [], itens: [], avisos: [], pendencias: [] };
+var R = O.criterios(N.criterios), S = c(), T = P.leitura(N.estado, N.avaliarFam), U = g(S.limites.distMax && S.limites.distMax.valor, R.distTue.valor);
+var V = String(M.id);
+var W = f(N.estado.familias).filter(function (Z) { return Z && String(Z.id) === V; })[0] || M;
+var X = y({ id: V, famId: W.famId, tipoId: W.tipoId, inst: W.inst || M.inst }, N.avaliarFam);
+var Y = f(N.estado.familias).filter(function (Z) { return Z && Z.famId === W.famId; }).length;
+if (!X.length) return { ok: true, ops: [], itens: [], avisos: [], pendencias: [], semRegra: true };
+X.forEach(function (Z) {
+if (Z.delegado) { Q.avisos.push(Z.rotulo + ": o ponto vem da Ligação da iluminação (" + Z.delegado + "): ponto de luz no teto + interruptor."); return; }
+var _ = T.aparelhos.filter(function (ta) { return ta.chave === Z.chave; })[0];
+if (!_) { Q.pendencias.push({ aparelho: V, texto: Z.rotulo + " (" + V + "): fora de um ambiente delimitado — lance o ambiente e religue, ou lance o ponto à mão." }); return; }
+var $ = T.ambientes.filter(function (ta) { return ta.id === _.amb; })[0];
+if (!$) { Q.pendencias.push({ aparelho: V, texto: Z.rotulo + " (" + V + "): fora de um ambiente delimitado — lance o ambiente e religue." }); return; }
+if (Z.semParede) { Q.pendencias.push({ aparelho: V, texto: Z.rotulo + " (" + V + ") fica no meio do ambiente — o ponto vem pelo piso: lance à mão." }); return; }
+var aa = "elee-" + Z.chave, ba = Z.altura_m, ca = { tom: { ligacao: Z.ligacao, tipoId: Z.tipoTomadaId } };
+var da = B(T, aa), ea = da.filter(function (ta) { return j(ta.p, _.p) <= U + 1e-6; })[0];
+if (ea) { Q.itens.push({ aparelho: V, existente: ea.id, acao: "ja-existe" }); return; }
+var fa = T.pontos.concat(T.caixas).filter(function (ta) { return !ta.auto && ta.pav === _.pav && j(ta.p, _.p) <= U + 1e-6 && P.serveTue(ca, ta); })[0];
+if (fa) { Q.itens.push({ aparelho: V, existente: fa.id, acao: "ja-existe" }); return; }
+var ga = P.candidatos(T, N.estado, N.avaliarFam, $, R).map(function (ta) { ta.pav = $.pav; return ta; })
+.filter(function (ta) { return j(ta.P, _.p) <= U + 1e-6; }).sort(function (ta, ua) { return j(ta.P, _.p) - j(ua.P, _.p); });
+var ha = null, ia = null;
+for (var ja = 0; ja < ga.length && !ha; ja++) { var ka = P.verificar(T, R, ga[ja], ba, { exceto: V, semBox: Z.noVolume }); if (!ka) ha = ga[ja]; else if (!ia) ia = ka; }
+if (!ha) { Q.pendencias.push({ aparelho: V, texto: "\"" + $.nome + "\": não achei parede livre a ≤ " + i(U) + " m de " + Z.rotulo + " (" + V + ")" + (ia ? " — " + ia : "") + ". Lance o ponto à mão." }); return; }
+da.forEach(function (ta) { Q.ops.push({ op: "apagar", id: ta.id }); });
+if (B(T, aa + "-cx").length) Q.ops.push({ op: "apagar", id: aa + "-cx" });
+var la = ha.P, ma = ha.dir, na = [la[0] + ma[0] * 0.005, la[1] + ma[1] * 0.005], oa = [la[0] - ma[0] * 0.025, la[1] - ma[1] * 0.025], pa = $.base;
+var qa = "aparelho " + Z.rotulo.toLowerCase(), ra = Y > 1 ? Z.circuito + "-" + V : Z.circuito;
+if (Z.ligacao !== "direta") Q.ops.push({ op: "familia", id: aa, famId: "ra-tomada", tipoId: Z.tipoTomadaId, x: h(na[0]), y: h(pa), z: h(na[1]), rotY: ha.rotY, inst: { Altura_montagem: h(ba), Circuito: ra, Origem: qa, Lig: "apar-" + V }, lig: "apar-" + V });
+Q.ops.push({ op: "peca", id: Z.ligacao === "direta" ? aa : aa + "-cx", peca: "caixa_4x2", sistema: "eletrica", material: "pvc", x: h(oa[0]), y: h(pa + ba), z: h(oa[1]), rotY: ha.rotY, alturaPiso: h(ba), lig: "apar-" + V, circuito: ra, origem: qa, comentarios: "Origem: " + qa + "; Circuito: " + ra });
+var sa = "ponto criado: " + (Z.ligacao === "direta" ? "ligação direta (caixa 4×2)" : "TUE " + Z.correnteTomada_A + " A") + " a " + i(ba) + " m";
+Q.itens.push({ aparelho: V, id: aa, acao: da.length ? "movido" : "criado", tipo: Z.tipoPonto, tomada: Z.tipoTomadaId, altura: h(ba), circuito: ra, origem: qa, exclusivo: Z.exclusivo, dr: Z.dr, potW: Z.potW, tensaoV: Z.tensaoV, corrente_A: Z.corrente_A, aviso: sa, ambiente: $.id });
+if (Z.exclusivo) Q.itens[Q.itens.length - 1].exclusivoMotivo = Z.corrente_A != null && Z.ligacao !== "direta" ? "I = " + i(Z.corrente_A) + " A > " + S.limites.correnteExclusivo.valor + " A (NBR 5410 9.5.3.1)" : "ligação direta / potência pela placa";
+if (Z.confirmar) Q.pendencias.push({ aparelho: V, texto: Z.confirmar + " (" + aa + ")." });
+if (!(Z.potW > 0)) Q.pendencias.push({ aparelho: V, texto: Z.rotulo + " (" + V + ") sem potência conhecida — informe a da placa." });
+});
+return Q;
+}
+function D(M, N) {
+var O = e(), P = O.leitura(M, N), Q = c(), R = Q.aparelhos.map(function (V) { return V.sufixo; }).filter(Boolean);
+var S = {}; f(M && M.familias).forEach(function (V) { if (V && V.id != null) S[String(V.id)] = 1; });
+var T = {}, U = [];
+P.pontos.concat(P.caixas).forEach(function (V) {
+var W = /^elee-(.+?)(-cx)?$/.exec(String(V.id)); if (!W) return;
+var X = W[1], Y = X;
+R.forEach(function (_) { if (X.slice(-_.length - 1) === "-" + _) Y = X.slice(0, -_.length - 1); });
+if (S[X] || S[Y] || T[W[1]]) return;
+T[W[1]] = 1;
+var Z = ["elee-" + X, "elee-" + X + "-cx"].filter(function (_) { return B(P, _).length; });
+U.push({ aparelho: Y, id: "elee-" + X, ids: Z, ops: Z.map(function (_) { return { op: "apagar", id: _ }; }), texto: "O aparelho " + Y + " não existe mais: apagar o ponto " + Z.join(" e ") + "?" });
+});
+return U;
 }
 var E = null;
-function F(L, M, N) {
+function F(M, N, O) {
 E = null;
-if (!o.auto || !L || !L.famId) return null;
-var O = y({ id: L.id, famId: L.famId, tipoId: L.tipoId, inst: L.inst }, N).filter(function (T) { return !T.delegado; });
-if (!O.length) return null;
-var P = b("BimEdit", "./bimedit.js"); if (!P) return null;
-var Q = P.aplicar(l(f(M)).concat([l(L)]));
-var R = C(L, { estado: Q, avaliarFam: N });
-E = R;
-if (!R.ok || !R.ops.length) return null;
-var S = R.itens.filter(function (T) { return T.aviso; }).map(function (T) { return T.aviso; }).join("; ");
-return { op: "lote", id: "apar-" + Date.now().toString(36), origem: "aparelho", pedido: "Aparelho com o ponto elétrico (" + S + ")", ops: [L].concat(R.ops) };
-}
-function G(L, M, N) {
-if (!o.auto || !L) return null;
-var O = L.op === "lote" ? f(L.ops) : [L], P = [];
-O.forEach(function (V) { if (V && V.op === "mover" && V.id != null && P.indexOf(String(V.id)) < 0) P.push(String(V.id)); });
+if (!o.auto || !M || !M.famId) return null;
+var P = y({ id: M.id, famId: M.famId, tipoId: M.tipoId, inst: M.inst }, O).filter(function (U) { return !U.delegado; });
 if (!P.length) return null;
 var Q = b("BimEdit", "./bimedit.js"); if (!Q) return null;
-var R = l(f(M)), S;
-try { S = Q.aplicar(R.concat([l(L)])); } catch (V) { return null; }
-var T = [];
-P.forEach(function (V) {
-var W = f(S.familias).filter(function (Y) { return Y && String(Y.id) === V; })[0];
-if (!W || !y({ id: V, famId: W.famId, tipoId: W.tipoId, inst: W.inst }, N).filter(function (Y) { return !Y.delegado; }).length) return;
-var X = C({ id: V, inst: W.inst }, { estado: S, avaliarFam: N });
-if (X && X.ok) X.ops.forEach(function (Y) { T.push(Y); });
+var R = Q.aplicar(l(f(N)).concat([l(M)]));
+var S = C(M, { estado: R, avaliarFam: O });
+E = S;
+if (!S.ok || !S.ops.length) return null;
+var T = S.itens.filter(function (U) { return U.aviso; }).map(function (U) { return U.aviso; }).join("; ");
+return { op: "lote", id: "apar-" + Date.now().toString(36), origem: "aparelho", pedido: "Aparelho com o ponto elétrico (" + T + ")", ops: [M].concat(S.ops) };
+}
+function G(M, N, O, P) {
+if (!M || !Array.isArray(M.familias)) return false;
+if (N.some(function (Q) { return !Q || Q.op === "lote" || (Q.op !== "mover" && Q.id != null && O.indexOf(String(Q.id)) >= 0); })) return false;
+return !M.familias.some(function (Q) {
+return Q && O.indexOf(String(Q.id)) >= 0 && y({ id: String(Q.id), famId: Q.famId, tipoId: Q.tipoId, inst: Q.inst }, P).some(function (R) { return !R.delegado; });
 });
-if (!T.length) return null;
-var U = L.op === "lote" ? l(L) : { op: "lote", id: "aparmv-" + Date.now().toString(36), origem: "aparelho", pedido: "Aparelho movido: o ponto elétrico vai junto", ops: [l(L)] };
-U.ops = U.ops.concat(T);
-return Q.sanear([U])[0] || null;
 }
-function H(L, M) {
-var N = L && L.instalacoes; if (!N) return false;
-var O = {}, P = {};
-[N.trechos, N.pecas, N.acessorios].forEach(function (Q) { f(Q).forEach(function (R) { if (R && R.id != null) O[String(R.id)] = 1; }); });
-f(L.familias).forEach(function (Q) { if (Q && Q.id != null) P[String(Q.id)] = 1; });
-return f(M).every(function (Q) { return Q && Q.op === "apagar" && Q.id != null && O[String(Q.id)] && !P[String(Q.id)]; });
-}
-function I(L, M, N, O) {
-var P = b("BimEdit", "./bimedit.js"); if (!P || !f(M).length) return null;
-if (O && O.estado) O = O.estado;
-if (O && !Array.isArray(O.familias)) O = null;
-if (O && H(O, M)) return null;
-var Q = {}, R = l(f(L)), S, T;
-try {
-if (O) {
-T = P.aplicar(l(f(L)).concat(l(M)));
-var U = {}; f(T.familias).forEach(function (Y) { if (Y && Y.id != null) U[String(Y.id)] = 1; });
-if (f(O.familias).every(function (Y) { return !Y || Y.id == null || U[String(Y.id)]; })) return null;
-}
-S = P.aplicar(R); D(S, N).forEach(function (Y) { Q[Y.id] = 1; });
-if (!T) T = P.aplicar(l(f(L)).concat(l(M)));
-} catch (Y) { return null; }
-var V = D(T, N).filter(function (Y) { return !Q[Y.id]; });
+function H(M, N, O, P) {
+if (!o.auto || !M) return null;
+var Q = M.op === "lote" ? f(M.ops) : [M], R = [];
+Q.forEach(function (X) { if (X && X.op === "mover" && X.id != null && R.indexOf(String(X.id)) < 0) R.push(String(X.id)); });
+if (!R.length || G(P, Q, R, O)) return null;
+var S = b("BimEdit", "./bimedit.js"); if (!S) return null;
+var T = l(f(N)), U;
+try { U = S.aplicar(T.concat([l(M)])); } catch (X) { return null; }
+var V = [];
+R.forEach(function (X) {
+var Y = f(U.familias).filter(function (_) { return _ && String(_.id) === X; })[0];
+if (!Y || !y({ id: X, famId: Y.famId, tipoId: Y.tipoId, inst: Y.inst }, O).filter(function (_) { return !_.delegado; }).length) return;
+var Z = C({ id: X, inst: Y.inst }, { estado: U, avaliarFam: O });
+if (Z && Z.ok) Z.ops.forEach(function (_) { V.push(_); });
+});
 if (!V.length) return null;
-var W = V.map(function (Y) {
-var Z = f(S.familias).filter(function ($) { return $ && Y.ids.indexOf(String($.id)) >= 0 && $.famId === "ra-tomada"; })[0], _ = Z && /^t(\d+)$/.exec(String(Z.tipoId || ""));
-return { aparelho: Y.aparelho, ids: Y.ids, descricao: _ ? "TUE " + _[1] + " A" : (Z ? "tomada" : "ligação direta") };
-});
-var X = []; V.forEach(function (Y) { Y.ops.forEach(function (Z) { X.push(Z); }); });
-return { ops: X, itens: W, texto: "Apagar também o ponto (" + W.map(function (Y) { return Y.descricao; }).join(", ") + ")?" };
+var W = M.op === "lote" ? l(M) : { op: "lote", id: "aparmv-" + Date.now().toString(36), origem: "aparelho", pedido: "Aparelho movido: o ponto elétrico vai junto", ops: [l(M)] };
+W.ops = W.ops.concat(V);
+return S.sanear([W])[0] || null;
 }
-function J() {
-var L = E; if (!L) return "";
-var M = L.itens.filter(function (N) { return N.aviso; }).map(function (N) { return N.aviso; });
-if (M.length) return " — " + M.join("; ") + " (Ctrl+Z desfaz tudo)";
-return L.pendencias.length ? " — sem ponto: " + L.pendencias[0].texto : "";
+function I(M, N) {
+var O = M && M.instalacoes; if (!O) return false;
+var P = {}, Q = {};
+[O.trechos, O.pecas, O.acessorios].forEach(function (R) { f(R).forEach(function (S) { if (S && S.id != null) P[String(S.id)] = 1; }); });
+f(M.familias).forEach(function (R) { if (R && R.id != null) Q[String(R.id)] = 1; });
+return f(N).every(function (R) { return R && R.op === "apagar" && R.id != null && P[String(R.id)] && !Q[String(R.id)]; });
+}
+function J(M, N, O, P) {
+var Q = b("BimEdit", "./bimedit.js"); if (!Q || !f(N).length) return null;
+if (P && P.estado) P = P.estado;
+if (P && !Array.isArray(P.familias)) P = null;
+if (P && I(P, N)) return null;
+var R = {}, S = l(f(M)), T, U;
+try {
+if (P) {
+U = Q.aplicar(l(f(M)).concat(l(N)));
+var V = {}; f(U.familias).forEach(function (Z) { if (Z && Z.id != null) V[String(Z.id)] = 1; });
+if (f(P.familias).every(function (Z) { return !Z || Z.id == null || V[String(Z.id)]; })) return null;
+}
+T = Q.aplicar(S); D(T, O).forEach(function (Z) { R[Z.id] = 1; });
+if (!U) U = Q.aplicar(l(f(M)).concat(l(N)));
+} catch (Z) { return null; }
+var W = D(U, O).filter(function (Z) { return !R[Z.id]; });
+if (!W.length) return null;
+var X = W.map(function (Z) {
+var _ = f(T.familias).filter(function (aa) { return aa && Z.ids.indexOf(String(aa.id)) >= 0 && aa.famId === "ra-tomada"; })[0], $ = _ && /^t(\d+)$/.exec(String(_.tipoId || ""));
+return { aparelho: Z.aparelho, ids: Z.ids, descricao: $ ? "TUE " + $[1] + " A" : (_ ? "tomada" : "ligação direta") };
+});
+var Y = []; W.forEach(function (Z) { Z.ops.forEach(function (_) { Y.push(_); }); });
+return { ops: Y, itens: X, texto: "Apagar também o ponto (" + X.map(function (Z) { return Z.descricao; }).join(", ") + ")?" };
+}
+function K() {
+var M = E; if (!M) return "";
+var N = M.itens.filter(function (O) { return O.aviso; }).map(function (O) { return O.aviso; });
+if (N.length) return " — " + N.join("; ") + " (Ctrl+Z desfaz tudo)";
+return M.pendencias.length ? " — sem ponto: " + M.pendencias[0].texto : "";
 }
 q();
-var K = { paraFamilia: y, aumentar: A, pontoPara: C, orfaos: D, aoApagar: I, aoMover: G, aoColocar: F, rotuloColocar: J, ligado: s, definir: t, noCriterio: u, cfg: o, dados: c };
-a.EleAparelhos = K;
-if (typeof module !== "undefined" && module.exports) module.exports = K;
+var L = { paraFamilia: y, aumentar: A, pontoPara: C, orfaos: D, aoApagar: J, aoMover: H, aoColocar: F, rotuloColocar: K, ligado: s, definir: t, noCriterio: u, cfg: o, dados: c };
+a.EleAparelhos = L;
+if (typeof module !== "undefined" && module.exports) module.exports = L;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

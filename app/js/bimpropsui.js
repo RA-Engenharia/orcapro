@@ -1,4 +1,4 @@
-/*RA:7ed9b12ab83fbd7a7e05199611406dec:88fdf3b3542811cd8917467b71a9b67d*/
+/*RA:be3814dfb8c30c2035a5f6e0bfabfdda:b54ec2791f0104bda01fe474fcf46e24*/
 (function (a) {
 "use strict";
 function b(v) { return Array.isArray(v) ? v : []; }
@@ -648,7 +648,7 @@ esquecerContexto: function () { this._ctxTarefa = null; },
 _contextoTelaNovo: function (v, w, x) {
 try { if (w && w._famConfig) w._famConfig(); } catch (H) {}
 var y = a.FamiliaUI, z = h(), A = a.AlvTipos, B = a.BimArqUI;
-function C(H) { try { return y && y.obter ? y.obter(H) : null; } catch (I) { return null; } }
+function C(H) { try { return y && y.olhar ? y.olhar(H) : y && y.obter ? y.obter(H) : null; } catch (I) { return null; } }
 var D = {
 avaliarFam: function (H, I, J) { return v.familiaAvaliar ? v.familiaAvaliar(H, I, J) : null; },
 categoriaFam: function (H) { var I = C(H); return I ? I.categoria : null; },

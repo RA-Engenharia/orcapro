@@ -1,28 +1,28 @@
-/*RA:f8d2470ad91a848d89894f293e78b0b4:823ced2a0f8143747c1bcfb255f7c8f7*/
+/*RA:7b9deff5667fe569ecda5ded01de63fc:d371103d1be090d8f1264c79c8f48ee8*/
 (function (a) {
 "use strict";
 var b = 6.283185307, c = 13;
-function d(ka, la, ma) { return [ka, la, ma]; }
-function e(ka, la, ma) { return [ka[0] + la[0] * ma, ka[1] + la[1] * ma, ka[2] + la[2] * ma]; }
-function f(ka, la) { return [ka[0] * la, ka[1] * la, ka[2] * la]; }
-function g(ka, la) { return ka[0] * la[0] + ka[1] * la[1] + ka[2] * la[2]; }
-function h(ka, la) { return [ka[1] * la[2] - ka[2] * la[1], ka[2] * la[0] - ka[0] * la[2], ka[0] * la[1] - ka[1] * la[0]]; }
-function i(ka) { var la = Math.sqrt(g(ka, ka)) || 1; return [ka[0] / la, ka[1] / la, ka[2] / la]; }
-function j(ka, la, ma) { var na = Math.cos(ma), oa = Math.sin(ma), pa = g(ka, la) * (1 - na), qa = h(la, ka); return [ka[0] * na + qa[0] * oa + la[0] * pa, ka[1] * na + qa[1] * oa + la[1] * pa, ka[2] * na + qa[2] * oa + la[2] * pa]; }
-function k(ka, la) { var ma = ka[0] - la[0], na = ka[1] - la[1], oa = ka[2] - la[2]; return Math.sqrt(ma * ma + na * na + oa * oa); }
-function l(ka) { ka = Math.max(1, ka | 0); return function () { ka = (ka * 16807) % 2147483647; return ka / 2147483647; }; }
-function m(ka) {
-var la = ka.length - 1;
-function ma(sa) {
-if (la < 2) return e(ka[0], [ka[1][0] - ka[0][0], ka[1][1] - ka[0][1], ka[1][2] - ka[0][2]], sa);
-var ta = sa * la, ua = Math.min(la - 1, Math.max(0, Math.floor(ta))), va = ta - ua, wa = ka[ua], xa = ka[ua + 1], ya = ua ? ka[ua - 1] : e(f(wa, 2), xa, -1), za = ua < la - 1 ? ka[ua + 2] : e(f(xa, 2), wa, -1);
-var Aa = Math.sqrt(k(ya, wa)), Ba = Math.sqrt(k(wa, xa)), Ca = Math.sqrt(k(xa, za)), Da = [0, 0, 0], Ea; if (Ba < 1e-4) Ba = 1; if (Aa < 1e-4) Aa = Ba; if (Ca < 1e-4) Ca = Ba;
-for (Ea = 0; Ea < 3; Ea++) { var Fa = ((wa[Ea] - ya[Ea]) / Aa - (xa[Ea] - ya[Ea]) / (Aa + Ba) + (xa[Ea] - wa[Ea]) / Ba) * Ba, Ga = ((xa[Ea] - wa[Ea]) / Ba - (za[Ea] - wa[Ea]) / (Ba + Ca) + (za[Ea] - xa[Ea]) / Ca) * Ba, Ha = -3 * wa[Ea] + 3 * xa[Ea] - 2 * Fa - Ga, Ia = 2 * wa[Ea] - 2 * xa[Ea] + Fa + Ga; Da[Ea] = wa[Ea] + Fa * va + Ha * va * va + Ia * va * va * va; }
-return Da;
+function d(ta, ua, va) { return [ta, ua, va]; }
+function e(ta, ua, va) { return [ta[0] + ua[0] * va, ta[1] + ua[1] * va, ta[2] + ua[2] * va]; }
+function f(ta, ua) { return [ta[0] * ua, ta[1] * ua, ta[2] * ua]; }
+function g(ta, ua) { return ta[0] * ua[0] + ta[1] * ua[1] + ta[2] * ua[2]; }
+function h(ta, ua) { return [ta[1] * ua[2] - ta[2] * ua[1], ta[2] * ua[0] - ta[0] * ua[2], ta[0] * ua[1] - ta[1] * ua[0]]; }
+function i(ta) { var ua = Math.sqrt(g(ta, ta)) || 1; return [ta[0] / ua, ta[1] / ua, ta[2] / ua]; }
+function j(ta, ua, va) { var wa = Math.cos(va), xa = Math.sin(va), ya = g(ta, ua) * (1 - wa), za = h(ua, ta); return [ta[0] * wa + za[0] * xa + ua[0] * ya, ta[1] * wa + za[1] * xa + ua[1] * ya, ta[2] * wa + za[2] * xa + ua[2] * ya]; }
+function k(ta, ua) { var va = ta[0] - ua[0], wa = ta[1] - ua[1], xa = ta[2] - ua[2]; return Math.sqrt(va * va + wa * wa + xa * xa); }
+function l(ta) { ta = Math.max(1, ta | 0); return function () { var ua = ta / 127773 | 0; ta = 16807 * (ta - ua * 127773) - 2836 * ua; if (ta <= 0) ta += 2147483647; return ta / 2147483647; }; }
+function m(ta) {
+var ua = ta.length - 1;
+function va(Ba) {
+if (ua < 2) return e(ta[0], [ta[1][0] - ta[0][0], ta[1][1] - ta[0][1], ta[1][2] - ta[0][2]], Ba);
+var Ca = Ba * ua, Da = Math.min(ua - 1, Math.max(0, Math.floor(Ca))), Ea = Ca - Da, Fa = ta[Da], Ga = ta[Da + 1], Ha = Da ? ta[Da - 1] : e(f(Fa, 2), Ga, -1), Ia = Da < ua - 1 ? ta[Da + 2] : e(f(Ga, 2), Fa, -1);
+var Ja = Math.sqrt(k(Ha, Fa)), Ka = Math.sqrt(k(Fa, Ga)), La = Math.sqrt(k(Ga, Ia)), Ma = [0, 0, 0], Na; if (Ka < 1e-4) Ka = 1; if (Ja < 1e-4) Ja = Ka; if (La < 1e-4) La = Ka;
+for (Na = 0; Na < 3; Na++) { var Oa = ((Fa[Na] - Ha[Na]) / Ja - (Ga[Na] - Ha[Na]) / (Ja + Ka) + (Ga[Na] - Fa[Na]) / Ka) * Ka, Pa = ((Ga[Na] - Fa[Na]) / Ka - (Ia[Na] - Fa[Na]) / (Ka + La) + (Ia[Na] - Ga[Na]) / La) * Ka, Qa = -3 * Fa[Na] + 3 * Ga[Na] - 2 * Oa - Pa, Ra = 2 * Fa[Na] - 2 * Ga[Na] + Oa + Pa; Ma[Na] = Fa[Na] + Oa * Ea + Qa * Ea * Ea + Ra * Ea * Ea * Ea; }
+return Ma;
 }
-function na(sa) { var ta = ma(Math.max(0, sa - 1e-4)), ua = ma(Math.min(1, sa + 1e-4)); return i(e(ua, ta, -1)); }
-var oa = 0, pa, qa = ka[0], ra; for (pa = 1; pa <= la * 4; pa++) { ra = ma(pa / (la * 4)); oa += k(qa, ra); qa = ra; }
-return { ponto: ma, rumo: na, comp: oa };
+function wa(Ba) { var Ca = va(Math.max(0, Ba - 1e-4)), Da = va(Math.min(1, Ba + 1e-4)); return i(e(Da, Ca, -1)); }
+var xa = 0, ya, za = ta[0], Aa; for (ya = 1; ya <= ua * 4; ya++) { Aa = va(ya / (ua * 4)); xa += k(za, Aa); za = Aa; }
+return { ponto: va, rumo: wa, comp: xa };
 }
 var n = {
 "jabuticabeira": {
@@ -60,294 +60,300 @@ fruto: { tipo: "bola", cachos: 330, por: 13, r: 0.0145 }, flor: { tipo: "pompom"
 "dianela": {"pasta": "dianela", "H": 0.55, "raio": 0.5, "meioCopa": 0.5, "altoCopa": 0.55, "u": 0.5, "sementes": [980, 1957, 2934, 3911, 4888], "caules": 1, "palmeira": {"hastes": 16, "base": 0.18, "tomba": 0.3, "folhas": 10, "posto": 1, "solto": 1.2, "comp": [0.38, 0.6], "abre": [0.04, 0.7], "torce": 0.7}, "lamina": {"dobra": 0.6, "cai": 0.38, "linhas": [8, 4, 2]}, "folha": [0.38, 0.21999999999999997, 1], "larga": 0.075, "raiz": 0, "tras": [0.9, 1, 0.35], "rug": 0.42, "brilho": 0.5, "rasante": 0.2, "casca": [0.5, 0.47, 0.42], "passoCasca": 0.3, "cascaDe": "jeriva", "media": [0.476, 0.547, 0.17], "cor": [0.04, 0.065, 0.08], "terra": 0.3},
 "capim-do-texas": {"pasta": "moreia", "H": 1, "raio": 0.75, "meioCopa": 0.5, "altoCopa": 0.55, "u": 0.5, "sementes": [980, 1957, 2934, 3911, 4888], "caules": 1, "palmeira": {"hastes": 42, "base": 0.16, "tomba": 0.5, "folhas": 22, "muitas": 1, "comp": [0.55, 0.9], "abre": [0.03, 0.6], "torce": 0.9, "talo": {"n": 0.8, "abre": [0.05, 0.45], "comp": 0.95, "arco": 0.3, "r": 0.0013, "cor": [0.2, 0.2, 0.09]}}, "lamina": {"dobra": 0.4, "cai": 0.72, "linhas": [9, 5, 3]}, "folha": [0.55, 0.35, 1], "larga": 0.016, "raiz": 0, "tras": [0.9, 1, 0.3], "rug": 0.42, "brilho": 0.5, "rasante": 0.2, "casca": [0.5, 0.47, 0.42], "passoCasca": 0.3, "cascaDe": "jeriva", "media": [0.41, 0.513, 0.094], "cor": [0.03, 0.045, 0.06], "flor": {"arranjo": "pluma", "petalas": 1, "por": 95, "comp": 0.24, "r": 0.034, "petala": {"pasta": "capim-pluma", "tras": [0.4, 0.36, 0.34], "rug": 0.6, "brilho": 0.3, "rasante": 0.1, "larga": 1.1, "cor": [0.34, 0.42, 0.43]}}, "terra": 0.38}
 };
-function o(ka) { return !!n[ka]; }
+function o(ta) { return !!n[ta]; }
 var p = {}, q = [];
-function r(ka, la) { la = Math.round(+la || 7) - 7; var ma = ka.sementes.length; return { semente: ka.sementes[((la % ma) + ma) % ma], giro: la ? (Math.abs(la) * 2.399963) % b : 0 }; }
-function s(ka, la) {
-la = la || {}; var ma = n[ka]; if (!ma) return null; var na = la.sementeCrua ? { semente: la.sementeCrua, giro: 0 } : r(ma, la.semente), oa = (la.altura || ma.H) / ma.H, pa = [ka, na.semente, Math.round(oa * 1000), Math.round(na.giro * 1000)].join("|");
-if (p[pa]) return p[pa];
-var qa = w(ma, na.semente), ra = Math.cos(na.giro), sa = Math.sin(na.giro), ta = Math.pow(oa, 0.45), ua = qa.folhas, va, wa, xa, ya;
-function za(Aa, Ba) { var Ca = Aa[0] * Ba, Da = Aa[2] * Ba; Aa[1] *= Ba; Aa[0] = Ca * ra + Da * sa; Aa[2] = -Ca * sa + Da * ra; }
-qa.galhos.forEach(function (Aa) { var Ba = []; Aa.P = Aa.P.map(function (Ca) { Ca = Ca.slice(); za(Ca, oa); return Ca; }); Aa.r0 *= oa; Aa.r1 *= oa; if (Aa.rp) Aa.rp *= oa; return Ba; });
-for (va = 0; va < ua.length; va += c) { for (wa = 0; wa < 9; wa += 3) { xa = ua[va + wa] * (wa ? 1 : oa); ya = ua[va + wa + 2] * (wa ? 1 : oa); ua[va + wa] = xa * ra + ya * sa; ua[va + wa + 2] = -xa * sa + ya * ra; } ua[va + 1] *= oa; ua[va + 9] *= ta; }
-qa.galhos.forEach(function (Aa, Ba) { Aa.i = Ba; }); qa.pontas.forEach(function (Aa) { var Ba = Aa.slice(0, 3), Ca = Aa.slice(3, 6); za(Ba, oa); za(Ca, 1); for (var Da = 0; Da < 3; Da++) { Aa[Da] = Ba[Da]; Aa[Da + 3] = Ca[Da]; } }); qa.id = ka; qa.E = ma; qa.k = oa; qa.altura = ma.H * oa; qa.n = ua.length / c; p[pa] = qa; q.push(pa); if (q.length > 6) delete p[q.shift()];
-return qa;
+function r(ta, ua) { ua = Math.round(+ua || 7) - 7; var va = ta.sementes.length; return { semente: ta.sementes[((ua % va) + va) % va], giro: ua ? (Math.abs(ua) * 2.399963) % b : 0 }; }
+var s = {}, t = [];
+function u(ta, ua, va) {
+var wa = ta + "|" + va, xa = s[wa]; if (!xa) { xa = s[wa] = A(ua, va); t.push(wa); if (t.length > 3) delete s[t.shift()]; }
+var ya = {}, za; for (za in xa) ya[za] = xa[za]; ya.folhas = xa.folhas.slice(); ya.pontas = xa.pontas.map(function (Aa) { return Aa.slice(); }); ya.galhos = xa.galhos.map(function (Aa) { var Ba = {}, Ca; for (Ca in Aa) Ba[Ca] = Aa[Ca]; return Ba; }); return ya;
 }
-function t(ka, la) {
-var ma = l(la), na = ka.palmeira, oa = ka.H, pa = [], qa = [], ra = [], sa = [0, 1, 0], ta, ua, va; function wa(Pa, Qa) { return Pa + (Qa - Pa) * ma(); }
-for (ta = 0; ta < na.hastes; ta++) {
-var xa = na.hastes === 1, ya = ta * 2.399963 + wa(-0.4, 0.4), za = xa ? 0 : Math.sqrt((ta + 0.4) / na.hastes), Aa = [Math.cos(ya), 0, Math.sin(ya)], Ba = f(Aa, xa ? 0 : na.base * za), Ca = (na.tomba || 0) * za + wa(-0.05, 0.05), Da = i([Aa[0] * Math.sin(Ca), Math.cos(Ca), Aa[2] * Math.sin(Ca)]), Ea = wa(na.menor || 0.85, 1.08), Fa = na.caule, Ga = 0, Ha = Da;
-if (Fa) { Ga = Fa.h * (xa ? 1 : wa(Fa.varia || 0.55, 1)); var Ia = [], Ja = e(Ba, sa, -0.04), Ka = 5; for (ua = 0; ua <= Ka; ua++) { Ia.push(Ja); Ha = i(e(Ha, sa, Fa.ergue || 0.06)); Ja = e(Ja, Ha, (Ga + 0.04) / Ka); } pa.push({ P: Ia, r0: Fa.r[0] * Ea, r1: Fa.r[1] * Ea, n: 1, pm: { cor: Fa.cor, pe: Fa.pe || 0.2, bojo: 0 } }); Ba = Ia[Ka]; }
-var La = (na.posto ? na.posto * ya : 0) + wa(-0.3, 0.3), Ma = Math.max(2, Math.round(na.folhas * (xa ? 1 : wa(0.8, 1.15))));
-for (va = 0; va < Ma; va++) Oa(Ba, Ha, va / (Ma - 1), va, La, Ea, Ga);
-if (na.talo) for (ua = 0; ua < na.talo.n; ua++) if (ua < 1 || ma() < na.talo.n % 1 + 0.5) Na(Ba, Ha, Ea);
+function v(ta, ua) {
+ua = ua || {}; var va = n[ta]; if (!va) return null; var wa = ua.sementeCrua ? { semente: ua.sementeCrua, giro: 0 } : r(va, ua.semente), xa = (ua.altura || va.H) / va.H, ya = [ta, wa.semente, Math.round(xa * 1000), Math.round(wa.giro * 1000)].join("|");
+if (p[ya]) return p[ya];
+var za = ua.sementeCrua ? A(va, wa.semente) : u(ta, va, wa.semente), Aa = Math.cos(wa.giro), Ba = Math.sin(wa.giro), Ca = Math.pow(xa, 0.45), Da = za.folhas, Ea, Fa, Ga, Ha;
+function Ia(Ja, Ka) { var La = Ja[0] * Ka, Ma = Ja[2] * Ka; Ja[1] *= Ka; Ja[0] = La * Aa + Ma * Ba; Ja[2] = -La * Ba + Ma * Aa; }
+za.galhos.forEach(function (Ja) { var Ka = []; Ja.P = Ja.P.map(function (La) { La = La.slice(); Ia(La, xa); return La; }); Ja.r0 *= xa; Ja.r1 *= xa; if (Ja.rp) Ja.rp *= xa; return Ka; });
+for (Ea = 0; Ea < Da.length; Ea += c) { for (Fa = 0; Fa < 9; Fa += 3) { Ga = Da[Ea + Fa] * (Fa ? 1 : xa); Ha = Da[Ea + Fa + 2] * (Fa ? 1 : xa); Da[Ea + Fa] = Ga * Aa + Ha * Ba; Da[Ea + Fa + 2] = -Ga * Ba + Ha * Aa; } Da[Ea + 1] *= xa; Da[Ea + 9] *= Ca; }
+za.galhos.forEach(function (Ja, Ka) { Ja.i = Ka; }); za.pontas.forEach(function (Ja) { var Ka = Ja.slice(0, 3), La = Ja.slice(3, 6); Ia(Ka, xa); Ia(La, 1); for (var Ma = 0; Ma < 3; Ma++) { Ja[Ma] = Ka[Ma]; Ja[Ma + 3] = La[Ma]; } }); za.id = ta; za.E = va; za.k = xa; za.altura = va.H * xa; za.n = Da.length / c; p[ya] = za; q.push(ya); if (q.length > 6) delete p[q.shift()];
+return za;
 }
-function Na(Pa, Qa, Ra) { var Sa = na.talo, Ta = wa(Sa.abre[0], Sa.abre[1]), Ua = wa(0, 6.283), Va = [Math.cos(Ua), 0, Math.sin(Ua)], Wa = Sa.comp * Ra * wa(0.85, 1.12), Xa = [], Ya = 7, Za, _a; for (Za = 0; Za <= Ya; Za++) { var $a = Ta + (Sa.arco || 0) * Math.pow(Za / Ya, 2); _a = i(e(f(sa, Math.cos($a)), Va, Math.sin($a))); Xa.push(Pa); Pa = e(Pa, _a, Wa / Ya); } pa.push({ P: Xa, r0: Sa.r, r1: Sa.r * 0.7, n: 8, pm: { cor: Sa.cor, pe: 0.2, fino: 1 } });
-if (Sa.bico) { var ab = i(e(f(_a, Sa.bico.segue || 0.25), e(Va, sa, 0.12), 1)), bb = Xa[Ya], cb = e(bb, ab, Sa.bico.comp); pa.push({ P: [e(bb, ab, -0.008), e(e(bb, ab, Sa.bico.comp * 0.45), sa, 0.004), cb], r0: Sa.bico.r, r1: 0.0008, n: 8, pm: { cor: Sa.bico.cor, fino: 1, bojo: 0.5 } }); _a = ab; }
-ra.push([Xa[Ya][0], Xa[Ya][1], Xa[Ya][2], _a[0], _a[1], _a[2], 1, ma()]); }
-function Oa(Pa, Qa, Ra, Sa, Ta, Ua, Va) {
-var Wa = na.posto ? Ta + (Sa % 2 ? 3.14159 : 0) + wa(-0.5, 0.5) * (na.solto || 0.3) : Sa * 2.399963 + wa(-0.3, 0.3), Xa = j(i(h([1, 0, 0.013], Qa)), Qa, Wa), Ya = na.abre[0] + (na.abre[1] - na.abre[0]) * Math.pow(Ra, na.pot || 0.9) + wa(-0.07, 0.07), Za = 0.62 + 0.38 * Math.min(1, Ra * 3.2), _a = wa(na.comp[0], na.comp[1]) * Ua * Za, $a = na.cabo ? wa(na.cabo[0], na.cabo[1]) * Ua * Za : 0, ab = 7, bb = [], cb = Qa, db, eb;
-Pa = e(e(Pa, Qa, -(na.desce || 0) * Ra * (Va || 0)), Xa, (na.caule ? na.caule.r[1] * 0.6 : 0.004)); eb = Ya;
-if ($a) { for (db = 0; db <= ab; db++) { eb = Ya + na.arco * Math.pow(db / ab, 1.7) * (0.4 + 0.8 * Ra); cb = i(e(f(Qa, Math.cos(eb)), Xa, Math.sin(eb))); bb.push(Pa); if (db < ab) Pa = e(Pa, cb, $a / ab); } pa.push({ P: bb, r0: na.haste[0] * Ua, r1: na.haste[1] * Ua, n: 8, pm: { cor: na.corHaste, pe: na.bainha || 0.5, fino: 1 } }); }
-eb += (na.vira || 0) * (0.35 + 0.65 * Ra) + wa(-0.12, 0.12); var fb = i(e(f(Qa, Math.cos(eb)), Xa, Math.sin(eb))), gb = i(e(Qa, fb, -g(Qa, fb))); if (!$a) { fb = i(e(f(Qa, Math.cos(Ya)), Xa, Math.sin(Ya))); gb = i(e(f(Qa, 1), Xa, -2.2)); gb = i(e(gb, fb, -g(gb, fb))); }
-if (g(gb, gb) < 0.5) gb = f(Xa, -1); gb = j(gb, fb, wa(-1, 1) * (na.torce || 0.2)); var hb = h(gb, fb); fb = i(e(fb, hb, wa(-0.1, 0.1))); gb = i(e(gb, fb, -g(gb, fb)));
-var ib = e(Pa, fb, -_a * (na.junta || 0) + ($a ? -0.004 : 0)), jb = ma() * 8 | 0; if (na.novaCor) jb = (jb & 6) | (Ra + wa(-0.15, 0.15) < na.novaCor ? 0 : 1);
-qa.push([ib[0], ib[1], ib[2], fb[0], fb[1], fb[2], gb[0], gb[1], gb[2], _a, jb, ma(), 1 + (na.amarela ? Math.pow(Math.max(0, Ra - 0.6) / 0.4, 2) * wa(0, 1) : 0)]);
+function w(ta, ua) {
+var va = l(ua), wa = ta.palmeira, xa = ta.H, ya = [], za = [], Aa = [], Ba = [0, 1, 0], Ca, Da, Ea; function Fa(Ya, Za) { return Ya + (Za - Ya) * va(); }
+for (Ca = 0; Ca < wa.hastes; Ca++) {
+var Ga = wa.hastes === 1, Ha = Ca * 2.399963 + Fa(-0.4, 0.4), Ia = Ga ? 0 : Math.sqrt((Ca + 0.4) / wa.hastes), Ja = [Math.cos(Ha), 0, Math.sin(Ha)], Ka = f(Ja, Ga ? 0 : wa.base * Ia), La = (wa.tomba || 0) * Ia + Fa(-0.05, 0.05), Ma = i([Ja[0] * Math.sin(La), Math.cos(La), Ja[2] * Math.sin(La)]), Na = Fa(wa.menor || 0.85, 1.08), Oa = wa.caule, Pa = 0, Qa = Ma;
+if (Oa) { Pa = Oa.h * (Ga ? 1 : Fa(Oa.varia || 0.55, 1)); var Ra = [], Sa = e(Ka, Ba, -0.04), Ta = 5; for (Da = 0; Da <= Ta; Da++) { Ra.push(Sa); Qa = i(e(Qa, Ba, Oa.ergue || 0.06)); Sa = e(Sa, Qa, (Pa + 0.04) / Ta); } ya.push({ P: Ra, r0: Oa.r[0] * Na, r1: Oa.r[1] * Na, n: 1, pm: { cor: Oa.cor, pe: Oa.pe || 0.2, bojo: 0 } }); Ka = Ra[Ta]; }
+var Ua = (wa.posto ? wa.posto * Ha : 0) + Fa(-0.3, 0.3), Va = Math.max(2, Math.round(wa.folhas * (Ga ? 1 : Fa(0.8, 1.15))));
+for (Ea = 0; Ea < Va; Ea++) Xa(Ka, Qa, Ea / (Va - 1), Ea, Ua, Na, Pa);
+if (wa.talo) for (Da = 0; Da < wa.talo.n; Da++) if (Da < 1 || va() < wa.talo.n % 1 + 0.5) Wa(Ka, Qa, Na);
 }
-return v(pa, qa, ra);
+function Wa(Ya, Za, _a) { var $a = wa.talo, ab = Fa($a.abre[0], $a.abre[1]), bb = Fa(0, 6.283), cb = [Math.cos(bb), 0, Math.sin(bb)], db = $a.comp * _a * Fa(0.85, 1.12), eb = [], fb = 7, gb, hb; for (gb = 0; gb <= fb; gb++) { var ib = ab + ($a.arco || 0) * Math.pow(gb / fb, 2); hb = i(e(f(Ba, Math.cos(ib)), cb, Math.sin(ib))); eb.push(Ya); Ya = e(Ya, hb, db / fb); } ya.push({ P: eb, r0: $a.r, r1: $a.r * 0.7, n: 8, pm: { cor: $a.cor, pe: 0.2, fino: 1 } });
+if ($a.bico) { var jb = i(e(f(hb, $a.bico.segue || 0.25), e(cb, Ba, 0.12), 1)), kb = eb[fb], lb = e(kb, jb, $a.bico.comp); ya.push({ P: [e(kb, jb, -0.008), e(e(kb, jb, $a.bico.comp * 0.45), Ba, 0.004), lb], r0: $a.bico.r, r1: 0.0008, n: 8, pm: { cor: $a.bico.cor, fino: 1, bojo: 0.5 } }); hb = jb; }
+Aa.push([eb[fb][0], eb[fb][1], eb[fb][2], hb[0], hb[1], hb[2], 1, va()]); }
+function Xa(Ya, Za, _a, $a, ab, bb, cb) {
+var db = wa.posto ? ab + ($a % 2 ? 3.14159 : 0) + Fa(-0.5, 0.5) * (wa.solto || 0.3) : $a * 2.399963 + Fa(-0.3, 0.3), eb = j(i(h([1, 0, 0.013], Za)), Za, db), fb = wa.abre[0] + (wa.abre[1] - wa.abre[0]) * Math.pow(_a, wa.pot || 0.9) + Fa(-0.07, 0.07), gb = 0.62 + 0.38 * Math.min(1, _a * 3.2), hb = Fa(wa.comp[0], wa.comp[1]) * bb * gb, ib = wa.cabo ? Fa(wa.cabo[0], wa.cabo[1]) * bb * gb : 0, jb = 7, kb = [], lb = Za, mb, nb;
+Ya = e(e(Ya, Za, -(wa.desce || 0) * _a * (cb || 0)), eb, (wa.caule ? wa.caule.r[1] * 0.6 : 0.004)); nb = fb;
+if (ib) { for (mb = 0; mb <= jb; mb++) { nb = fb + wa.arco * Math.pow(mb / jb, 1.7) * (0.4 + 0.8 * _a); lb = i(e(f(Za, Math.cos(nb)), eb, Math.sin(nb))); kb.push(Ya); if (mb < jb) Ya = e(Ya, lb, ib / jb); } ya.push({ P: kb, r0: wa.haste[0] * bb, r1: wa.haste[1] * bb, n: 8, pm: { cor: wa.corHaste, pe: wa.bainha || 0.5, fino: 1 } }); }
+nb += (wa.vira || 0) * (0.35 + 0.65 * _a) + Fa(-0.12, 0.12); var ob = i(e(f(Za, Math.cos(nb)), eb, Math.sin(nb))), pb = i(e(Za, ob, -g(Za, ob))); if (!ib) { ob = i(e(f(Za, Math.cos(fb)), eb, Math.sin(fb))); pb = i(e(f(Za, 1), eb, -2.2)); pb = i(e(pb, ob, -g(pb, ob))); }
+if (g(pb, pb) < 0.5) pb = f(eb, -1); pb = j(pb, ob, Fa(-1, 1) * (wa.torce || 0.2)); var qb = h(pb, ob); ob = i(e(ob, qb, Fa(-0.1, 0.1))); pb = i(e(pb, ob, -g(pb, ob)));
+var rb = e(Ya, ob, -hb * (wa.junta || 0) + (ib ? -0.004 : 0)), sb = va() * 8 | 0; if (wa.novaCor) sb = (sb & 6) | (_a + Fa(-0.15, 0.15) < wa.novaCor ? 0 : 1);
+za.push([rb[0], rb[1], rb[2], ob[0], ob[1], ob[2], pb[0], pb[1], pb[2], hb, sb, va(), 1 + (wa.amarela ? Math.pow(Math.max(0, _a - 0.6) / 0.4, 2) * Fa(0, 1) : 0)]);
 }
-function u(ka, la) {
-var ma = l(la), na = ka.palmeira, oa = ka.H, pa = [], qa = [], ra = [0, 1, 0], sa, ta, ua;
-function va(ab, bb) { return ab + (bb - ab) * ma(); }
-for (sa = 0; sa < ka.caules; sa++) {
-var wa = ka.caules === 1, xa = sa * 2.399963 + va(-0.3, 0.3), ya = wa ? 0 : Math.sqrt((sa + 0.3) / ka.caules), za = wa ? 0 : na.inclina[0] + (na.inclina[1] - na.inclina[0]) * ya + va(-0.05, 0.05), Aa = [Math.cos(xa), 0, Math.sin(xa)], Ba = f(Aa, wa ? 0 : na.base * ya), Ca = oa * va(na.alto[0], na.alto[1]) * (wa ? 1 : 1.12 - 0.3 * ya), Da = [], Ea = i([Aa[0] * Math.sin(za), Math.cos(za), Aa[2] * Math.sin(za)]), Fa = Ea, Ga = Ba, Ha = 6, Ia = wa ? 1 : 0.72 + 0.28 * Ca / (oa * na.alto[1]);
-Ga = e(Ga, ra, -0.05); for (ta = 0; ta <= Ha; ta++) { Da.push(Ga); Fa = i([Fa[0] * 0.94 + va(-0.02, 0.02), Fa[1], Fa[2] * 0.94 + va(-0.02, 0.02)]); Ga = e(Ga, Fa, Ca / Ha); }
-pa.push({ P: Da, r0: na.r[0] * Ia, r1: na.r[1] * Ia, n: 1, pm: { pe: na.pe == null ? 0.3 : na.pe, bojo: na.bojo || 0 } });
-var Ja = Da[Ha], Ka = na.palmito, La = Ka ? Ka.comp * Ia : 0, Ma = e(Ja, Fa, La * 0.96); if (Ka) pa.push({ P: [e(Ja, Fa, -0.01), e(Ja, Fa, La * 0.35), e(Ja, Fa, La * 0.7), e(Ja, Fa, La)], r0: Ka.r * Ia, r1: Ka.r * Ia * 0.5, n: 2, pm: { cor: Ka.cor, bojo: 0.16 } });
-var Na = na.saia, Oa; if (Na) for (Oa = 0; Oa < Na.n; Oa++) { var Pa = Na.de + (1 - Na.de) * (Oa + 0.5) / Na.n, Qa = Pa * Ha, Ra = Math.min(Ha - 1, Qa | 0), Sa = e(f(Da[Ra], 1 - Qa + Ra), Da[Ra + 1], Qa - Ra), Ta = j(i(h([1, 0, 0.01], Fa)), Fa, Oa * 2.399963 + va(-0.15, 0.15)), Ua = Na.ang[0] + (Na.ang[1] - Na.ang[0]) * Pa + va(-0.12, 0.12), Va = i(e(f(Fa, Math.sin(Ua)), Ta, Math.cos(Ua))), Wa = Na.comp * va(0.75, 1.15) * Ia, Xa = (na.r[0] + (na.r[1] - na.r[0]) * Pa) * Ia, Ya = e(Sa, Ta, Xa * 0.7), Za = va(0.7, 1.3);
-pa.push({ P: [Ya, e(e(Ya, Va, Wa * 0.55), Ta, Wa * 0.06), e(Ya, Va, Wa)], r0: Na.r * Ia, r1: Na.r * 0.5 * Ia, n: 2, pm: { cor: [Na.cor[0] * Za, Na.cor[1] * Za, Na.cor[2] * Za], fino: 1 } }); }
-for (ua = 0; ua < na.folhas; ua++) (na.leque ? $a : _a)(Ma, Fa, ua / Math.max(1, na.folhas - 1), xa + ua * (na.disticha ? 3.14159 : 2.399963) + va(-0.25, 0.25), Ia, La);
+return z(ya, za, Aa);
 }
-function _a(ab, bb, cb, db, eb, fb) {
-var gb = cb < 0.02 && na.lanca !== 0, hb = na.comp * eb * va(0.92, 1.08) * (gb ? 0.7 : 0.82 + 0.18 * Math.sin(Math.min(1, cb * 1.6) * 1.5708)), ib = gb ? 0.04 : na.abre[0] + (na.abre[1] - na.abre[0]) * Math.pow(cb, 0.8) + va(-0.08, 0.08), jb = j(i(h(Math.abs(bb[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], bb)), bb, db), kb = 12, lb = [], mb = [], nb = e(e(ab, bb, -fb * 0.38 * cb), jb, -0.004), ob, pb, qb, rb = na.arco * (gb ? 0.08 : 0.55 + 0.6 * cb) * va(0.85, 1.15), sb = va(-0.25, 0.25), tb = na.amarela ? Math.pow(Math.max(0, cb - 0.35) / 0.65, 1.6) * va(0.1, 1) : 0;
-for (ob = 0; ob <= kb; ob++) { pb = ob / kb; qb = ib + rb * Math.pow(pb, 1.5); var ub = i(e(f(bb, Math.cos(qb)), jb, Math.sin(qb))); lb.push(nb); mb.push(ub); nb = e(nb, ub, hb / kb); }
-pa.push({ P: lb, r0: na.haste[0] * eb, r1: na.haste[1] * eb, n: 8, pm: { cor: na.corHaste, pe: 1.3, fino: 1 } });
-var vb = m(lb), wb = i(h(jb, bb)), xb = Math.round(na.pares * (gb ? 0.6 : 1)), yb = na.cabo;
-for (ob = 0; ob < xb; ob++) for (var zb = -1; zb < 2; zb += 2) {
-var Ab = (ob + 0.5 + zb * 0.18) / xb, Bb = yb + (1 - yb) * Ab, Cb = vb.rumo(Bb), Db = vb.ponto(Bb), Eb = j(wb, Cb, sb * Ab), Fb = i(h(Eb, Cb)); if (g(Fb, bb) < 0 && cb < 0.6) Fb = f(Fb, -1);
-var Gb = na.solta || 0.1, Hb = gb ? 0.07 : na.avanca[0] + (na.avanca[1] - na.avanca[0]) * Ab + va(-0.7, 0.7) * Gb, Ib = (gb ? 0.02 : na.eleva * (1 - 0.35 * Ab)) + va(-Gb, Gb) + (na.pluma ? na.pluma * (((ob * 7) % 5) / 2 - 1) : 0), Jb = i(e(e(f(Cb, Math.cos(Hb)), Eb, zb * Math.sin(Hb) * Math.cos(Ib)), Fb, Math.sin(Hb) * Math.sin(Ib)));
-var Kb = i(e(Fb, Jb, -g(Fb, Jb))), Lb = (na.pina[0] + na.pina[1] * ma()) * eb * (0.42 + 0.58 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.16 + Ab * 0.8)), 0.75)) * (gb ? 0.8 : 1);
-Kb = i(e(Kb, Eb, -zb * 0.25)); Kb = i(e(Kb, Jb, -g(Kb, Jb)));
-qa.push([Db[0], Db[1], Db[2], Jb[0], Jb[1], Jb[2], Kb[0], Kb[1], Kb[2], Lb, ma() * 8 | 0, ma(), 1 + tb * (0.55 + 0.45 * Ab)]);
+function x(ta, ua) {
+var va = l(ua), wa = ta.palmeira, xa = ta.H, ya = [], za = [], Aa = [0, 1, 0], Ba, Ca, Da;
+function Ea(jb, kb) { return jb + (kb - jb) * va(); }
+for (Ba = 0; Ba < ta.caules; Ba++) {
+var Fa = ta.caules === 1, Ga = Ba * 2.399963 + Ea(-0.3, 0.3), Ha = Fa ? 0 : Math.sqrt((Ba + 0.3) / ta.caules), Ia = Fa ? 0 : wa.inclina[0] + (wa.inclina[1] - wa.inclina[0]) * Ha + Ea(-0.05, 0.05), Ja = [Math.cos(Ga), 0, Math.sin(Ga)], Ka = f(Ja, Fa ? 0 : wa.base * Ha), La = xa * Ea(wa.alto[0], wa.alto[1]) * (Fa ? 1 : 1.12 - 0.3 * Ha), Ma = [], Na = i([Ja[0] * Math.sin(Ia), Math.cos(Ia), Ja[2] * Math.sin(Ia)]), Oa = Na, Pa = Ka, Qa = 6, Ra = Fa ? 1 : 0.72 + 0.28 * La / (xa * wa.alto[1]);
+Pa = e(Pa, Aa, -0.05); for (Ca = 0; Ca <= Qa; Ca++) { Ma.push(Pa); Oa = i([Oa[0] * 0.94 + Ea(-0.02, 0.02), Oa[1], Oa[2] * 0.94 + Ea(-0.02, 0.02)]); Pa = e(Pa, Oa, La / Qa); }
+ya.push({ P: Ma, r0: wa.r[0] * Ra, r1: wa.r[1] * Ra, n: 1, pm: { pe: wa.pe == null ? 0.3 : wa.pe, bojo: wa.bojo || 0 } });
+var Sa = Ma[Qa], Ta = wa.palmito, Ua = Ta ? Ta.comp * Ra : 0, Va = e(Sa, Oa, Ua * 0.96); if (Ta) ya.push({ P: [e(Sa, Oa, -0.01), e(Sa, Oa, Ua * 0.35), e(Sa, Oa, Ua * 0.7), e(Sa, Oa, Ua)], r0: Ta.r * Ra, r1: Ta.r * Ra * 0.5, n: 2, pm: { cor: Ta.cor, bojo: 0.16 } });
+var Wa = wa.saia, Xa; if (Wa) for (Xa = 0; Xa < Wa.n; Xa++) { var Ya = Wa.de + (1 - Wa.de) * (Xa + 0.5) / Wa.n, Za = Ya * Qa, _a = Math.min(Qa - 1, Za | 0), $a = e(f(Ma[_a], 1 - Za + _a), Ma[_a + 1], Za - _a), ab = j(i(h([1, 0, 0.01], Oa)), Oa, Xa * 2.399963 + Ea(-0.15, 0.15)), bb = Wa.ang[0] + (Wa.ang[1] - Wa.ang[0]) * Ya + Ea(-0.12, 0.12), cb = i(e(f(Oa, Math.sin(bb)), ab, Math.cos(bb))), db = Wa.comp * Ea(0.75, 1.15) * Ra, eb = (wa.r[0] + (wa.r[1] - wa.r[0]) * Ya) * Ra, fb = e($a, ab, eb * 0.7), gb = Ea(0.7, 1.3);
+ya.push({ P: [fb, e(e(fb, cb, db * 0.55), ab, db * 0.06), e(fb, cb, db)], r0: Wa.r * Ra, r1: Wa.r * 0.5 * Ra, n: 2, pm: { cor: [Wa.cor[0] * gb, Wa.cor[1] * gb, Wa.cor[2] * gb], fino: 1 } }); }
+for (Da = 0; Da < wa.folhas; Da++) (wa.leque ? ib : hb)(Va, Oa, Da / Math.max(1, wa.folhas - 1), Ga + Da * (wa.disticha ? 3.14159 : 2.399963) + Ea(-0.25, 0.25), Ra, Ua);
 }
-}
-function $a(ab, bb, cb, db, eb, fb) {
-var gb = na.leque, hb = na.comp * eb * va(0.9, 1.08), ib = cb < 0.03, jb = gb.abre * (ib ? 0.35 : cb < 0.12 ? 0.75 : 1), kb = na.abre[0] + (na.abre[1] - na.abre[0]) * Math.pow(cb, 0.85) + va(-0.1, 0.1), lb = j(i(h([1, 0, 0.013], bb)), bb, db), mb = hb * na.cabo * va(0.85, 1.15), nb = 6, ob = [], pb, qb, rb, sb, tb = na.amarela ? Math.pow(Math.max(0, cb - 0.5) / 0.5, 2) * va(0, 1) : 0;
-if (gb.solta) ab = e(ab, bb, -gb.solta * cb); pb = e(ab, lb, -0.004);
-for (qb = 0; qb <= nb; qb++) { rb = qb / nb; var ub = kb + na.arco * rb * rb; sb = i(e(f(bb, Math.cos(ub)), lb, Math.sin(ub))); ob.push(pb); pb = e(pb, sb, mb / nb); }
-pa.push({ P: ob, r0: na.haste[0] * eb, r1: na.haste[1] * eb, n: 8, pm: { cor: na.corHaste, pe: 0.8, fino: 1 } });
-var vb = ob[nb], wb = i(h(lb, bb)), xb = hb - mb, yb = na.pares, zb = va(-0.35, 0.35), Ab; wb = j(wb, sb, zb); Ab = i(h(wb, sb)); if (g(Ab, bb) < 0 && cb < 0.6) Ab = f(Ab, -1);
-var Bb = gb.pende * (0.4 + 0.8 * cb), Cb = i(e(e(sb, Ab, -gb.quebra || 0), ra, -0.15 * cb)); Ab = i(e(Ab, Cb, -g(Ab, Cb)));
-for (qb = 0; qb < yb; qb++) { var Db = (qb + 0.5) / yb * 2 - 1, Eb = Db * jb / 2 + va(-0.012, 0.012), Fb = Math.cos(Eb), Gb = gb.copo * Math.abs(Math.sin(Eb / 2)), Hb = i(e(e(f(Cb, Fb), wb, Math.sin(Eb)), Ab, Gb + (qb % 2 ? 0.015 : -0.015) - Bb * 0.12)), Ib = i(e(Ab, Hb, -g(Ab, Hb))), Jb = xb * (1 - gb.curto * Math.pow(Math.abs(Db), 1.6)) * va(0.95, 1.05);
-qa.push([vb[0], vb[1], vb[2], Hb[0], Hb[1], Hb[2], Ib[0], Ib[1], Ib[2], Jb, ma() * 8 | 0, ma(), 1 + tb]); }
-}
-return v(pa, qa, []);
-}
-function v(ka, la, ma) {
-var na = l(991), oa = new Float32Array(la.length * c), pa, qa, ra; for (pa = la.length - 1; pa > 0; pa--) { qa = na() * (pa + 1) | 0; ra = la[pa]; la[pa] = la[qa]; la[qa] = ra; }
-for (pa = 0; pa < la.length; pa++) oa.set(la[pa], pa * c); return { galhos: ka, folhas: oa, pontas: ma };
-}
-function w(ka, la) {
-if (ka.palmeira) return ka.palmeira.hastes ? t(ka, la) : u(ka, la);
-var ma = l(la), na = ka.H, oa = ka.raio, pa = na * (ka.meioCopa || 0.6), qa = na * (ka.altoCopa || 0.41), ra = [0, 1, 0], sa = [], ta = [], ua = [], va, wa, xa = ka.u || 1, ya = ka.quina || 2, za = ka.tronco || {}, Aa = ka.ramo || [0.16, 0.3, 0.12, 0.24], Ba = ka.filo || "oposta", Ca = ka.peso == null ? 1 : ka.peso, Da = ka.vazio || [0.36, 2.6], Ea = ka.solto == null ? 0.45 : ka.solto, Fa = ka.cai || [0.05, 0.5], Ga = ka.abreFolha || [0.55, 0.9], Ha = ka.poda || 0;
-var Ia = l(la + 17);
-function Ja(hb, ib) { return hb + (ib - hb) * ma(); }
-function Ka(hb) { var ib = (hb[1] - pa) / qa, jb = Math.sqrt(hb[0] * hb[0] + hb[2] * hb[2]) / oa; if (ib < 0) ib *= 0.95; return ya === 2 ? Math.sqrt(ib * ib + jb * jb) : Math.pow(Math.pow(Math.abs(ib), ya) + Math.pow(jb, ya), 1 / ya); }
-function La(hb, ib) { return j(i(h(Math.abs(hb[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], hb)), hb, ib); }
-function Ma(hb, ib) { return i(e(hb, ib, -1)); }
-function Na(hb, ib, jb, kb, lb, mb) {
-if (mb) hb = e(hb, ib, -mb * 0.8);
-var nb = lb < 2 ? 8 : lb < 4 ? 7 : 5, ob = [hb], pb = hb, qb = ib, rb, sb = lb < 1 ? 0.2 : lb < 2 ? 0.27 : 0.36; sb *= ka.torto || 1;
-for (rb = 0; rb < nb; rb++) { qb = i([qb[0] + Ja(-sb, sb), qb[1] + Ja(-sb, sb) * 0.6 + (lb < 2 ? 0.05 : lb > 3 ? -0.015 : 0.03) * (ka.sobe == null ? 1 : lb > 1 ? ka.sobe : 1), qb[2] + Ja(-sb, sb)]); if ((lb > 1 && rb > 1 || Ha && rb > 0) && Ka(pb) > 1.02) break; pb = e(pb, qb, jb / nb); ob.push(pb); }
-var tb = kb * (lb > 4 ? 0.55 : 0.72), ub = Ka(pb); sa.push({ P: ob, r0: kb, r1: tb, n: lb, rp: mb });
-if (lb >= 5 || tb < 0.0032 * xa || (ub > 0.9 && lb > 1)) { Oa(ob, qb, tb); return; }
-var vb = lb === 0 ? 3 : (ma() < 0.35 ? 3 : 2), wb = Ja(0, 6.28);
-for (rb = 0; rb < vb; rb++) { var xb = (lb === 0 ? Ja(0.14, 0.36) : rb === 0 ? Ja(0.1, 0.3) : Ja(0.4, 0.72)) * (ka.abre || 1), yb = e(f(qb, Math.cos(xb)), La(qb, wb + rb * 6.283 / vb + Ja(-0.4, 0.4)), Math.sin(xb)), zb = [pb[0], 0, pb[2]]; if (Math.sqrt(g(zb, zb)) > 0.01) yb = e(yb, i(zb), lb < 3 ? 0.1 : 0.14);
-Na(pb, i(yb), jb * Ja(0.66, 0.88), tb * (rb === 0 ? 0.93 : vb === 2 ? Ja(0.62, 0.8) : Ja(0.52, 0.7)), lb + 1, tb); }
-if (lb >= 2 || ka.vestido) for (rb = ka.vestido ? 0 : 1; rb < ob.length - 1; rb++) if (ma() < (ka.vestido || (lb < 4 ? 0.5 : 0.3)) * Math.min(1, Math.max(0, (Ka(ob[rb]) - 0.3) * 3))) { var Ab = Ma(ob[rb + 1], ob[rb]), Bb = i(e(f(Ab, 0.5), La(Ab, Ja(0, 6.28)), 0.85)); if (lb >= 4) Oa([ob[rb]], Bb, 0.0026 * xa); else Na(ob[rb], Bb, jb * Ja(0.4, 0.6), Math.min(kb * 0.4, 0.009 * xa), Math.max(lb + 2, 4)); }
-}
-function Oa(hb, ib) {
-var jb = hb[hb.length - 1], kb = (ka.brotos || 5) + (ma() * 3 | 0), lb;
-for (lb = 0; lb < kb; lb++) { var mb = lb / kb * 6.28 + Ja(-0.5, 0.5), nb = e(f(ib, lb ? 0.55 : 1), La(ib, mb), lb ? 0.9 : 0.15); nb[1] += 0.12; Pa(jb, i(nb), Ja(Aa[0], Aa[1]), 0.0019 * xa, 0); }
-for (lb = 1; lb < hb.length - 1; lb++) { var ob = Ma(hb[lb + 1], hb[lb]); Pa(hb[lb], i(e(f(ob, 0.6), La(ob, Ja(0, 6.28)), 0.85)), Ja(Aa[2], Aa[3]), 0.0017 * xa, 0); }
-}
-function Pa(hb, ib, jb, kb, lb) {
-var mb = Ka(hb); if (ma() > (mb - Da[0]) * Da[1]) return;
-var nb = Math.max(3, Math.round(jb / ka.passo)), ob = [hb], pb = hb, qb = ib, rb, sb, tb, ub = h(qb, ra); ub = g(ub, ub) < 1e-3 ? [1, 0, 0] : i(ub);
-for (rb = 1; rb <= nb; rb++) { qb = i([qb[0] + Ja(-0.09, 0.09), qb[1] - (0.05 + 0.03 * rb / nb) * Ca, qb[2] + Ja(-0.09, 0.09)]); pb = e(pb, qb, jb / nb); ob.push(pb); if (rb < 2 && ma() < 0.5) continue;
-if (Ba !== "oposta") { Qa(pb, qb, ub, rb, nb); continue; }
-tb = h(qb, ra); tb = g(tb, tb) < 1e-3 ? ub : i(tb); tb = j(tb, qb, rb % 2 ? Ja(0.1, 0.55) : -Ja(0.1, 0.55));
-for (sb = -1; sb < 2; sb += 2) if (ma() < 0.95) Ta(pb, qb, tb, sb, rb === nb ? 1 : 0); }
-if (Ba === "oposta") Ta(pb, qb, ub, 0, 1); else if (Ba !== "palmada" && Ba !== "pinada") Ra(pb, qb, ub);
-ua.push([pb[0], pb[1], pb[2], qb[0], qb[1], qb[2], mb, Ia()]);
-if (!lb && jb > 0.17 * (ka.ramo ? Aa[1] / 0.3 : 1)) for (rb = 0; rb < 2; rb++) { wa = ob[1 + (ma() * (nb - 1) | 0)]; Pa(wa, i(e(f(qb, 0.6), ub, (rb ? 1 : -1) * 0.8)), jb * 0.55, kb * 0.8, 1); }
-if (!Ha || Ka(ob[nb]) < Ha + 0.05) sa.push({ P: [ob[0], ob[nb >> 1], ob[nb]], r0: kb, r1: Math.min(0.0009, kb), n: 9 });
-}
-function Qa(hb, ib, jb, kb, lb) {
-var mb, nb, ob, pb; function qb(Db) { return j(jb, ib, Db); } var rb = kb === lb;
-if (Ba === "cruzada") { mb = qb(kb % 2 * 1.571 + Ja(-0.35, 0.35)); for (nb = -1; nb < 2; nb += 2) if (ma() < 0.95) Ta(hb, ib, mb, nb, rb); return; }
-if (Ba === "alterna") { Ta(hb, ib, qb((kb % 2 ? 0 : 3.1416) + Ja(-0.6, 0.6)), 1, rb); return; }
-if (Ba === "espiral") { Ta(hb, ib, qb(kb * 2.4 + Ja(-0.2, 0.2)), 1, rb); return; }
-var sb = ka.composta, tb, ub, vb, wb, xb; if (Ba === "palmada") { mb = qb(kb % 2 * 1.571 + Ja(-0.35, 0.35)); for (nb = -1; nb < 2; nb += 2) { tb = sb.cabo * Ja(0.7, 1.2); ub = i([ib[0] * 0.75 + mb[0] * nb * 0.8, ib[1] * 0.75 + mb[1] * nb * 0.8 + 0.12, ib[2] * 0.75 + mb[2] * nb * 0.8]); xb = e(hb, ub, tb); sa.push({ P: [hb, e(e(hb, ub, tb * 0.5), ra, tb * 0.05), xb], r0: 0.0013 * xa, r1: 0.0009 * xa, n: 9 });
-ub = i([ub[0], ub[1] - 0.45, ub[2]]); vb = h(ub, ra); vb = g(vb, vb) < 1e-3 ? jb : i(vb); var yb = i(h(vb, ub)), zb = Ja(0.8, 1.15); for (pb = -2; pb <= 2; pb++) { wb = j(ub, yb, pb * 0.62); Sa(xb, i([wb[0], wb[1] - 0.05 * Math.abs(pb), wb[2]]), yb, ka.folha[0] * zb * [1, 0.86, 0.58][Math.abs(pb)] + ka.folha[1] * ma() * 0.4); } } return; }
-ub = qb((kb % 2 ? 0 : 3.1416) + Ja(-0.5, 0.5)); ub = i([ib[0] * 0.5 + ub[0], ib[1] * 0.5 + ub[1] - 0.05, ib[2] * 0.5 + ub[2]]); tb = sb.cabo * Ja(0.8, 1.15); vb = h(ub, ra); vb = g(vb, vb) < 1e-3 ? jb : i(vb); var Ab = i(h(vb, ub)), Bb = [hb], Cb = sb.pares * 2; for (pb = 1; pb <= Cb; pb++) { xb = e(e(hb, ub, tb * pb / Cb), ra, -tb * 0.16 * pb * pb / Cb / Cb); Bb.push(xb); wb = i(e(f(ub, 0.45), vb, pb % 2 ? 1 : -1)); Sa(xb, wb, i(e(Ab, vb, Ja(-0.3, 0.3))), (ka.folha[0] + ka.folha[1] * ma()) * (0.6 + 0.4 * pb / Cb)); } Sa(Bb[Cb], ub, Ab, ka.folha[0] * 1.25 + ka.folha[1] * ma()); if (!Ha || Ka(Bb[Cb]) < Ha + 0.05) sa.push({ P: [Bb[0], Bb[Cb >> 1], Bb[Cb]], r0: 0.0009 * xa, r1: 0.0006 * xa, n: 9 });
-}
-function Ra(hb, ib, jb) { var kb, lb = ka.roseta == null ? 3 : ka.roseta; for (kb = 0; kb < lb; kb++) { var mb = j(jb, ib, kb * 2.4 + 0.4), nb = i(e(f(ib, 1), mb, 0.55)); Sa(hb, nb, i(e(ib, mb, -0.6)), (ka.folha[0] + ka.folha[1] * ma()) * (0.5 + 0.2 * ma()), 1); } }
-function Sa(hb, ib, jb, kb, lb) { if (Ha && Ka(hb) > Ha + 0.05 * Ia()) return; jb = i(e(jb, ib, -g(jb, ib))); jb = i([jb[0] + Ja(-0.5, 0.5) * Ea, jb[1] + Ja(-0.3, 0.3) * Ea, jb[2] + Ja(-0.5, 0.5) * Ea]); jb = i(e(jb, ib, -g(jb, ib))); ta.push([hb[0], hb[1], hb[2], ib[0], ib[1], ib[2], jb[0], jb[1], jb[2], kb, lb ? 5 + (ma() * 3 | 0) : ma() * 8 | 0, ma(), Ka(hb)]); }
-function Ta(hb, ib, jb, kb, lb) {
-if (Ha && Ka(hb) > Ha + 0.05 * Ia()) return;
-var mb = e(f(ib, kb ? Ga[0] : 1), jb, kb * Ga[1]), nb, ob; mb[1] -= Ja(Fa[0], Fa[1]); mb = i(mb); nb = e(ra, mb, -mb[1]); nb[0] += Ja(-Ea, Ea); nb[2] += Ja(-Ea, Ea); nb = i(e(nb, mb, -g(nb, mb))); ob = e(hb, mb, 0.003);
-ta.push([ob[0], ob[1], ob[2], mb[0], mb[1], mb[2], nb[0], nb[1], nb[2], (ka.folha[0] + ka.folha[1] * Math.pow(ma(), ka.folha[2])) * (lb ? 0.75 : 1), ma() < 0.72 ? 5 + (ma() * 3 | 0) : ma() * 5 | 0, ma(), Ka(hb)]);
-}
-var Ua = za.inclina || [0.18, 0.5], Va = za.comp || [0.25, 0.32], Wa = za.raio || [0.045, 0.072], Xa = za.base == null ? 0.07 : za.base, Ya = ka.raizComp || xa;
-for (va = 0; va < ka.caules; va++) { var Za = va / ka.caules * 6.283 + Ja(-0.35, 0.35), _a = va === 0 ? 0.06 : ka.vestido ? Ua[0] + (Ua[1] - Ua[0]) * Math.pow(va * 0.618 % 1, 0.7) + Ja(-0.08, 0.08) : Ja(Ua[0], Ua[1]), $a = [Math.cos(Za) * Math.sin(_a), Math.cos(_a), Math.sin(Za) * Math.sin(_a)]; Na([Math.cos(Za) * Xa, -0.06 * xa, Math.sin(Za) * Xa], $a, na * Ja(Va[0], Va[1]), Ja(Wa[0], Wa[1]), 0); }
-if (ka.fecha) ab(ka.fecha);
-function ab(hb) {
-var ib = (Aa[0] + Aa[1]) * 0.5, jb = ib * 0.8, kb, lb, mb, nb, ob; function pb(Cb, Db, Eb) { return Math.floor(Cb / jb) + "," + Math.floor(Db / jb) + "," + Math.floor(Eb / jb); }
-for (kb = 0; kb < 3; kb++) {
-var qb = {}, rb = [], sb = Math.round(4 * Math.PI * oa * (oa + 2 * qa) / 3 / (jb * jb)), tb = [], ub, vb, wb, xb, yb, zb;
-for (lb = 0; lb < ta.length; lb++) { ub = pb(ta[lb][0], ta[lb][1], ta[lb][2]); qb[ub] = (qb[ub] || 0) + 1; }
-for (lb = 0; lb < sb; lb++) { wb = 1 - 2 * (lb + 0.5) / sb; xb = Math.sqrt(1 - wb * wb); vb = [Math.cos(lb * 2.399963) * xb * oa, wb * qa, Math.sin(lb * 2.399963) * xb * oa]; yb = hb / Ka([vb[0], vb[1] + pa, vb[2]]); vb = [vb[0] * yb, vb[1] * yb + pa, vb[2] * yb]; if (vb[1] < na * 0.06 || !ka.vestido && vb[1] < pa - qa * 0.6) continue;
-zb = 0; for (mb = -1; mb < 2; mb++) for (nb = -1; nb < 2; nb++) for (ob = -1; ob < 2; ob++) zb += qb[pb(vb[0] + mb * jb, vb[1] + nb * jb, vb[2] + ob * jb)] || 0; tb.push(zb); rb.push([vb, zb]); }
-tb.sort(function (Cb, Db) { return Cb - Db; }); var Ab = tb[tb.length * 0.6 | 0] * 0.5, Bb = []; sa.forEach(function (Cb) { if (Cb.n < 9 && Cb.n !== 1.5) Cb.P.forEach(function (Db) { if (Ka(Db) < hb) Bb.push([Db, Cb.r1]); }); });
-rb.forEach(function (Cb) { if (Cb[1] >= Ab) return; var Db = Cb[0], Eb = null, Fb = 1e9; Bb.forEach(function (Ob) { var Pb = [Db[0] - Ob[0][0], Db[1] - Ob[0][1], Db[2] - Ob[0][2]], Qb = g(Pb, Pb) * (Pb[1] < 0 ? 2 : 1); if (Qb < Fb) { Fb = Qb; Eb = Ob; } });
-if (!Eb) return; var Gb = Eb[0], Hb = Math.sqrt(Fb), Ib = Ma(Db, Gb), Jb = [Gb], Kb, Lb = Math.max(2, Math.round(Hb / ib) + 1); for (Kb = 1; Kb <= Lb; Kb++) { var Mb = e(Gb, Ib, Hb * Kb / Lb); Jb.push([Mb[0] + Ja(-0.12, 0.12) * ib, Mb[1] + (0.12 * Hb) * Math.sin(Kb / Lb * 3.14), Mb[2] + Ja(-0.12, 0.12) * ib]); } var Nb = Math.min(Eb[1], 0.0034 * xa); sa.push({ P: Jb, r0: Nb, r1: Nb * 0.6, n: 5, rp: Eb[1] }); Oa(Jb, Ib, Nb * 0.6); });
+function hb(jb, kb, lb, mb, nb, ob) {
+var pb = lb < 0.02 && wa.lanca !== 0, qb = wa.comp * nb * Ea(0.92, 1.08) * (pb ? 0.7 : 0.82 + 0.18 * Math.sin(Math.min(1, lb * 1.6) * 1.5708)), rb = pb ? 0.04 : wa.abre[0] + (wa.abre[1] - wa.abre[0]) * Math.pow(lb, 0.8) + Ea(-0.08, 0.08), sb = j(i(h(Math.abs(kb[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], kb)), kb, mb), tb = 12, ub = [], vb = [], wb = e(e(jb, kb, -ob * 0.38 * lb), sb, -0.004), xb, yb, zb, Ab = wa.arco * (pb ? 0.08 : 0.55 + 0.6 * lb) * Ea(0.85, 1.15), Bb = Ea(-0.25, 0.25), Cb = wa.amarela ? Math.pow(Math.max(0, lb - 0.35) / 0.65, 1.6) * Ea(0.1, 1) : 0;
+for (xb = 0; xb <= tb; xb++) { yb = xb / tb; zb = rb + Ab * Math.pow(yb, 1.5); var Db = i(e(f(kb, Math.cos(zb)), sb, Math.sin(zb))); ub.push(wb); vb.push(Db); wb = e(wb, Db, qb / tb); }
+ya.push({ P: ub, r0: wa.haste[0] * nb, r1: wa.haste[1] * nb, n: 8, pm: { cor: wa.corHaste, pe: 1.3, fino: 1 } });
+var Eb = m(ub), Fb = i(h(sb, kb)), Gb = Math.round(wa.pares * (pb ? 0.6 : 1)), Hb = wa.cabo;
+for (xb = 0; xb < Gb; xb++) for (var Ib = -1; Ib < 2; Ib += 2) {
+var Jb = (xb + 0.5 + Ib * 0.18) / Gb, Kb = Hb + (1 - Hb) * Jb, Lb = Eb.rumo(Kb), Mb = Eb.ponto(Kb), Nb = j(Fb, Lb, Bb * Jb), Ob = i(h(Nb, Lb)); if (g(Ob, kb) < 0 && lb < 0.6) Ob = f(Ob, -1);
+var Pb = wa.solta || 0.1, Qb = pb ? 0.07 : wa.avanca[0] + (wa.avanca[1] - wa.avanca[0]) * Jb + Ea(-0.7, 0.7) * Pb, Rb = (pb ? 0.02 : wa.eleva * (1 - 0.35 * Jb)) + Ea(-Pb, Pb) + (wa.pluma ? wa.pluma * (((xb * 7) % 5) / 2 - 1) : 0), Sb = i(e(e(f(Lb, Math.cos(Qb)), Nb, Ib * Math.sin(Qb) * Math.cos(Rb)), Ob, Math.sin(Qb) * Math.sin(Rb)));
+var Tb = i(e(Ob, Sb, -g(Ob, Sb))), Ub = (wa.pina[0] + wa.pina[1] * va()) * nb * (0.42 + 0.58 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.16 + Jb * 0.8)), 0.75)) * (pb ? 0.8 : 1);
+Tb = i(e(Tb, Nb, -Ib * 0.25)); Tb = i(e(Tb, Sb, -g(Tb, Sb)));
+za.push([Mb[0], Mb[1], Mb[2], Sb[0], Sb[1], Sb[2], Tb[0], Tb[1], Tb[2], Ub, va() * 8 | 0, va(), 1 + Cb * (0.55 + 0.45 * Jb)]);
 }
 }
-for (va = 0; va < ka.raiz; va++) { var bb = va / ka.raiz * 6.283 + Ja(-0.28, 0.28), cb = Ja(0.4, 0.95), db = []; for (wa = 0; wa <= 7; wa++) { var eb = wa / 7, fb = 0.03 + cb * eb, gb = bb + 0.5 * Math.sin(eb * 3.4 + va * 2) * eb; db.push(d(Math.cos(gb) * fb * Ya, (0.115 * Math.pow(1 - eb, 3) + 0.022 - 0.045 * eb - 0.012 * Math.sin(eb * 9 + va) * eb) * Ya, Math.sin(gb) * fb * Ya)); } sa.push({ P: db, r0: Ja(0.05, 0.072) * Ya, r1: 0.008 * Ya, n: 1.5 }); }
-return v(sa, ta, ua);
+function ib(jb, kb, lb, mb, nb, ob) {
+var pb = wa.leque, qb = wa.comp * nb * Ea(0.9, 1.08), rb = lb < 0.03, sb = pb.abre * (rb ? 0.35 : lb < 0.12 ? 0.75 : 1), tb = wa.abre[0] + (wa.abre[1] - wa.abre[0]) * Math.pow(lb, 0.85) + Ea(-0.1, 0.1), ub = j(i(h([1, 0, 0.013], kb)), kb, mb), vb = qb * wa.cabo * Ea(0.85, 1.15), wb = 6, xb = [], yb, zb, Ab, Bb, Cb = wa.amarela ? Math.pow(Math.max(0, lb - 0.5) / 0.5, 2) * Ea(0, 1) : 0;
+if (pb.solta) jb = e(jb, kb, -pb.solta * lb); yb = e(jb, ub, -0.004);
+for (zb = 0; zb <= wb; zb++) { Ab = zb / wb; var Db = tb + wa.arco * Ab * Ab; Bb = i(e(f(kb, Math.cos(Db)), ub, Math.sin(Db))); xb.push(yb); yb = e(yb, Bb, vb / wb); }
+ya.push({ P: xb, r0: wa.haste[0] * nb, r1: wa.haste[1] * nb, n: 8, pm: { cor: wa.corHaste, pe: 0.8, fino: 1 } });
+var Eb = xb[wb], Fb = i(h(ub, kb)), Gb = qb - vb, Hb = wa.pares, Ib = Ea(-0.35, 0.35), Jb; Fb = j(Fb, Bb, Ib); Jb = i(h(Fb, Bb)); if (g(Jb, kb) < 0 && lb < 0.6) Jb = f(Jb, -1);
+var Kb = pb.pende * (0.4 + 0.8 * lb), Lb = i(e(e(Bb, Jb, -pb.quebra || 0), Aa, -0.15 * lb)); Jb = i(e(Jb, Lb, -g(Jb, Lb)));
+for (zb = 0; zb < Hb; zb++) { var Mb = (zb + 0.5) / Hb * 2 - 1, Nb = Mb * sb / 2 + Ea(-0.012, 0.012), Ob = Math.cos(Nb), Pb = pb.copo * Math.abs(Math.sin(Nb / 2)), Qb = i(e(e(f(Lb, Ob), Fb, Math.sin(Nb)), Jb, Pb + (zb % 2 ? 0.015 : -0.015) - Kb * 0.12)), Rb = i(e(Jb, Qb, -g(Jb, Qb))), Sb = Gb * (1 - pb.curto * Math.pow(Math.abs(Mb), 1.6)) * Ea(0.95, 1.05);
+za.push([Eb[0], Eb[1], Eb[2], Qb[0], Qb[1], Qb[2], Rb[0], Rb[1], Rb[2], Sb, va() * 8 | 0, va(), 1 + Cb]); }
 }
-function x(ka, la, ma, na) { var oa = Math.max(0, ma) / ka.altura, pa = Math.sqrt(la * la + na * na) / (ka.E.raio * ka.k); return Math.min(1.2, oa * oa * (0.45 + 0.55 * pa)); }
-var y = (function () { var ka = [[0, 1, 0, 1.5]], la, ma; for (la = 0; la < 5; la++) { ma = la * b / 5; ka.push([Math.cos(ma) * 0.64, 0.77, Math.sin(ma) * 0.64, 1.3]); } for (la = 0; la < 7; la++) { ma = la * b / 7 + 0.4; ka.push([Math.cos(ma) * 0.95, 0.3, Math.sin(ma) * 0.95, 0.9]); } for (la = 0; la < 5; la++) { ma = la * b / 5 + 0.2; ka.push([Math.cos(ma) * 0.94, -0.34, Math.sin(ma) * 0.94, 0.35]); } return ka; })();
-function z(ka) {
-if (ka._g) return ka._g; var la = ka.folhas, ma = ka.n, na = [1e9, 1e9, 1e9], oa = [-1e9, -1e9, -1e9], pa, qa, ra, sa, ta; for (pa = 0; pa < ma; pa++) for (qa = 0; qa < 3; qa++) { sa = la[pa * c + qa]; if (sa < na[qa]) na[qa] = sa; if (sa > oa[qa]) oa[qa] = sa; }
-var ua = Math.max(oa[0] - na[0], oa[1] - na[1], oa[2] - na[2], 0.05) / 34, va = [0, 1, 2].map(function (Ga) { na[Ga] -= ua * 1.5; return Math.ceil((oa[Ga] - na[Ga]) / ua) + 2; }), wa = new Float32Array(va[0] * va[1] * va[2]), xa = new Float32Array(wa.length), ya = 0.5 * ka.E.larga * 0.55 / (ua * ua);
-for (pa = 0; pa < ma; pa++) { ra = pa * c; wa[((la[ra] - na[0]) / ua | 0) + va[0] * (((la[ra + 1] - na[1]) / ua | 0) + va[1] * ((la[ra + 2] - na[2]) / ua | 0))] += la[ra + 9] * la[ra + 9] * ya; }
-for (ra = 0; ra < va[2]; ra++) for (qa = 0; qa < va[1]; qa++) for (pa = 0; pa < va[0]; pa++) { var za = 0, Aa = 0; for (ta = 0; ta < y.length; ta++) { var Ba = y[ta], Ca = pa + 0.5 + Ba[0] * 0.8, Da = qa + 0.5 + Ba[1] * 0.8, Ea = ra + 0.5 + Ba[2] * 0.8, Fa = 0; while (Ca >= 0 && Da >= 0 && Ea >= 0 && Ca < va[0] && Da < va[1] && Ea < va[2] && Fa < 5) { Fa += wa[(Ca | 0) + va[0] * ((Da | 0) + va[1] * (Ea | 0))]; Ca += Ba[0]; Da += Ba[1]; Ea += Ba[2]; } za += Ba[3] * Math.exp(-Fa); Aa += Ba[3]; } xa[pa + va[0] * (qa + va[1] * ra)] = Math.sqrt(za / Aa);
+return z(ya, za, []);
 }
-return ka._g = { mn: na, lado: ua, n: va, C: xa };
+function y() { return { length: 0, d: new Float64Array(c * 4096), push: function (ta) { var ua = this.length * c, va, wa; if (ua + c > this.d.length) { wa = new Float64Array(this.d.length * 2); wa.set(this.d); this.d = wa; } for (va = 0; va < c; va++) this.d[ua + va] = ta[va]; this.length++; } }; }
+function z(ta, ua, va) {
+var wa = ua.length, xa = ua.d, ya = l(991), za = new Float32Array(wa * c), Aa = new Int32Array(wa), Ba, Ca, Da, Ea; for (Ba = 0; Ba < wa; Ba++) Aa[Ba] = Ba; for (Ba = wa - 1; Ba > 0; Ba--) { Da = ya() * (Ba + 1) | 0; Ea = Aa[Ba]; Aa[Ba] = Aa[Da]; Aa[Da] = Ea; }
+for (Ba = 0; Ba < wa; Ba++) { Da = xa ? Aa[Ba] * c : 0; Ea = xa || ua[Aa[Ba]]; for (Ca = 0; Ca < c; Ca++) za[Ba * c + Ca] = Ea[Da + Ca]; } return { galhos: ta, folhas: za, pontas: va };
 }
-function A(ka, la, ma, na) {
-var oa = z(ka), pa = oa.n, qa = (la - oa.mn[0]) / oa.lado - 0.5, ra = (ma - oa.mn[1]) / oa.lado - 0.5, sa = (na - oa.mn[2]) / oa.lado - 0.5, ta, ua, va, wa = 0; qa = Math.max(0, Math.min(pa[0] - 1.001, qa)); ra = Math.max(0, Math.min(pa[1] - 1.001, ra)); sa = Math.max(0, Math.min(pa[2] - 1.001, sa)); var xa = qa | 0, ya = ra | 0, za = sa | 0; qa -= xa; ra -= ya; sa -= za;
-for (va = 0; va < 2; va++) for (ua = 0; ua < 2; ua++) for (ta = 0; ta < 2; ta++) wa += (ta ? qa : 1 - qa) * (ua ? ra : 1 - ra) * (va ? sa : 1 - sa) * oa.C[xa + ta + pa[0] * (ya + ua + pa[1] * (za + va))]; return wa;
+function A(ta, ua) {
+if (ta.palmeira) return ta.palmeira.hastes ? w(ta, ua) : x(ta, ua);
+var va = l(ua), wa = ta.H, xa = ta.raio, ya = wa * (ta.meioCopa || 0.6), za = wa * (ta.altoCopa || 0.41), Aa = [0, 1, 0], Ba = [], Ca = y(), Da = [], Ea, Fa, Ga = ta.u || 1, Ha = ta.quina || 2, Ia = ta.tronco || {}, Ja = ta.ramo || [0.16, 0.3, 0.12, 0.24], Ka = ta.filo || "oposta", La = ta.peso == null ? 1 : ta.peso, Ma = ta.vazio || [0.36, 2.6], Na = ta.solto == null ? 0.45 : ta.solto, Oa = ta.cai || [0.05, 0.5], Pa = ta.abreFolha || [0.55, 0.9], Qa = ta.poda || 0;
+var Ra = l(ua + 17);
+function Sa(qb, rb) { return qb + (rb - qb) * va(); }
+function Ta(qb) { var rb = (qb[1] - ya) / za, sb = Math.sqrt(qb[0] * qb[0] + qb[2] * qb[2]) / xa; if (rb < 0) rb *= 0.95; return Ha === 2 ? Math.sqrt(rb * rb + sb * sb) : Math.pow(Math.pow(Math.abs(rb), Ha) + Math.pow(sb, Ha), 1 / Ha); }
+function Ua(qb, rb) { return j(i(h(Math.abs(qb[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], qb)), qb, rb); }
+function Va(qb, rb) { return i(e(qb, rb, -1)); }
+function Wa(qb, rb, sb, tb, ub, vb) {
+if (vb) qb = e(qb, rb, -vb * 0.8);
+var wb = ub < 2 ? 8 : ub < 4 ? 7 : 5, xb = [qb], yb = qb, zb = rb, Ab, Bb = ub < 1 ? 0.2 : ub < 2 ? 0.27 : 0.36; Bb *= ta.torto || 1;
+for (Ab = 0; Ab < wb; Ab++) { zb = i([zb[0] + Sa(-Bb, Bb), zb[1] + Sa(-Bb, Bb) * 0.6 + (ub < 2 ? 0.05 : ub > 3 ? -0.015 : 0.03) * (ta.sobe == null ? 1 : ub > 1 ? ta.sobe : 1), zb[2] + Sa(-Bb, Bb)]); if ((ub > 1 && Ab > 1 || Qa && Ab > 0) && Ta(yb) > 1.02) break; yb = e(yb, zb, sb / wb); xb.push(yb); }
+var Cb = tb * (ub > 4 ? 0.55 : 0.72), Db = Ta(yb); Ba.push({ P: xb, r0: tb, r1: Cb, n: ub, rp: vb });
+if (ub >= 5 || Cb < 0.0032 * Ga || (Db > 0.9 && ub > 1)) { Xa(xb, zb, Cb); return; }
+var Eb = ub === 0 ? 3 : (va() < 0.35 ? 3 : 2), Fb = Sa(0, 6.28);
+for (Ab = 0; Ab < Eb; Ab++) { var Gb = (ub === 0 ? Sa(0.14, 0.36) : Ab === 0 ? Sa(0.1, 0.3) : Sa(0.4, 0.72)) * (ta.abre || 1), Hb = e(f(zb, Math.cos(Gb)), Ua(zb, Fb + Ab * 6.283 / Eb + Sa(-0.4, 0.4)), Math.sin(Gb)), Ib = [yb[0], 0, yb[2]]; if (Math.sqrt(g(Ib, Ib)) > 0.01) Hb = e(Hb, i(Ib), ub < 3 ? 0.1 : 0.14);
+Wa(yb, i(Hb), sb * Sa(0.66, 0.88), Cb * (Ab === 0 ? 0.93 : Eb === 2 ? Sa(0.62, 0.8) : Sa(0.52, 0.7)), ub + 1, Cb); }
+if (ub >= 2 || ta.vestido) for (Ab = ta.vestido ? 0 : 1; Ab < xb.length - 1; Ab++) if (va() < (ta.vestido || (ub < 4 ? 0.5 : 0.3)) * Math.min(1, Math.max(0, (Ta(xb[Ab]) - 0.3) * 3))) { var Jb = Va(xb[Ab + 1], xb[Ab]), Kb = i(e(f(Jb, 0.5), Ua(Jb, Sa(0, 6.28)), 0.85)); if (ub >= 4) Xa([xb[Ab]], Kb, 0.0026 * Ga); else Wa(xb[Ab], Kb, sb * Sa(0.4, 0.6), Math.min(tb * 0.4, 0.009 * Ga), Math.max(ub + 2, 4)); }
 }
-function B(ka, la, ma, na) { var oa = ka.k; return Math.min(0.6, Math.max(0, (ma / oa - 0.31 * ka.E.H) * 0.55)) * Math.max(0, 1 - Math.sqrt(la * la + na * na) / (ka.E.raio * oa * 1.02)); }
-function C(ka, la, ma) { var na = ka.r0 + (ka.r1 - ka.r0) * la, oa = ka.pm; if (oa) return na * (1 + (oa.pe || 0) * Math.exp(-la * ma / (ka.r0 * (oa.fino ? 9 : 3))) + (oa.bojo || 0) * Math.pow(Math.sin(Math.PI * Math.min(1, la * 1.15)), 2)); if (ka.n === 0) na *= 1 + 0.55 * Math.exp(-la * 7); if (ka.rp) na += (ka.rp * 0.93 - ka.r0) * Math.exp(-la * ma / (ka.rp * 2.6)); return na; }
-function D(ka, la, ma, na, oa) {
-var pa = 1; if (ka.pm) return ka.pm.cor ? 1 : 1 + 0.02 * Math.sin(na * 2 + la + ma * 5); if (ka.n === 0) pa *= 1 + Math.exp(-ma * oa * 4.5) * (0.55 + 0.88 * Math.pow(0.5 + 0.5 * Math.sin(na * 3 + la * 1.9), 2));
-if (ka.n < 3) pa *= 1 + Math.min(1, ma * 6) * Math.min(1, (1 - ma) * 6) * (0.07 * Math.sin(na * 3 + la * 2 + ma * 2.2) + 0.05 * Math.sin(na * 2 - ma * 6 + la) + 0.03 * Math.sin(ma * 23 + na * 2 + la)); return pa;
+function Xa(qb, rb) {
+var sb = qb[qb.length - 1], tb = (ta.brotos || 5) + (va() * 3 | 0), ub;
+for (ub = 0; ub < tb; ub++) { var vb = ub / tb * 6.28 + Sa(-0.5, 0.5), wb = e(f(rb, ub ? 0.55 : 1), Ua(rb, vb), ub ? 0.9 : 0.15); wb[1] += 0.12; Ya(sb, i(wb), Sa(Ja[0], Ja[1]), 0.0019 * Ga, 0); }
+for (ub = 1; ub < qb.length - 1; ub++) { var xb = Va(qb[ub + 1], qb[ub]); Ya(qb[ub], i(e(f(xb, 0.6), Ua(xb, Sa(0, 6.28)), 0.85)), Sa(Ja[2], Ja[3]), 0.0017 * Ga, 0); }
 }
-function E(ka, la, ma, na) {
-var oa = la._c || (la._c = m(la.P)), pa, qa = 40, ra = null, sa, ta = oa.comp; if (!la._r) { la._r = []; for (pa = 0; pa <= qa; pa++) { sa = oa.rumo(pa / qa); if (!ra) ra = Math.abs(sa[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; ra = i(e(ra, sa, -g(ra, sa))); la._r.push(ra); } }
-ma = Math.max(0, Math.min(1, ma)); sa = oa.rumo(ma); ra = la._r[Math.round(ma * qa)]; ra = i(e(ra, sa, -g(ra, sa))); var ua = e(f(ra, Math.cos(na)), h(sa, ra), Math.sin(na)), va = C(la, ma, ta) * D(la, la.i, ma, na, ta / ka.k); return { p: e(oa.ponto(ma), ua, va), n: ua, r: va, d: sa };
+function Ya(qb, rb, sb, tb, ub) {
+var vb = Ta(qb); if (va() > (vb - Ma[0]) * Ma[1]) return;
+var wb = Math.max(3, Math.round(sb / ta.passo)), xb = [qb], yb = qb, zb = rb, Ab, Bb, Cb, Db = h(zb, Aa); Db = g(Db, Db) < 1e-3 ? [1, 0, 0] : i(Db);
+for (Ab = 1; Ab <= wb; Ab++) { zb = i([zb[0] + Sa(-0.09, 0.09), zb[1] - (0.05 + 0.03 * Ab / wb) * La, zb[2] + Sa(-0.09, 0.09)]); yb = e(yb, zb, sb / wb); xb.push(yb); if (Ab < 2 && va() < 0.5) continue;
+if (Ka !== "oposta") { Za(yb, zb, Db, Ab, wb); continue; }
+Cb = h(zb, Aa); Cb = g(Cb, Cb) < 1e-3 ? Db : i(Cb); Cb = j(Cb, zb, Ab % 2 ? Sa(0.1, 0.55) : -Sa(0.1, 0.55));
+for (Bb = -1; Bb < 2; Bb += 2) if (va() < 0.95) ab(yb, zb, Cb, Bb, Ab === wb ? 1 : 0); }
+if (Ka === "oposta") ab(yb, zb, Db, 0, 1); else if (Ka !== "palmada" && Ka !== "pinada") _a(yb, zb, Db);
+Da.push([yb[0], yb[1], yb[2], zb[0], zb[1], zb[2], vb, Ra()]);
+if (!ub && sb > 0.17 * (ta.ramo ? Ja[1] / 0.3 : 1)) for (Ab = 0; Ab < 2; Ab++) { Fa = xb[1 + (va() * (wb - 1) | 0)]; Ya(Fa, i(e(f(zb, 0.6), Db, (Ab ? 1 : -1) * 0.8)), sb * 0.55, tb * 0.8, 1); }
+if (!Qa || Ta(xb[wb]) < Qa + 0.05) Ba.push({ P: [xb[0], xb[wb >> 1], xb[wb]], r0: tb, r1: Math.min(0.0009, tb), n: 9 });
 }
-function F(ka, la) {
-var ma = la || 0, na = ka.galhos, oa = ka.k, pa = [], qa = [], ra = [], sa = [], ta = [], ua = [], va = ka.E.palmeira ? [] : null, wa = ka.E.passoCasca || 0.34; if (ma) na = na.filter(function (xa) { return xa.pm || (ma === 1 ? xa.r0 > 0.0035 * oa : xa.r0 > 0.011 * oa); });
-na.forEach(function (xa) {
-var ya = xa.i;
-var za = m(xa.P), Aa = za.comp, Ba = xa.n, Ca = Ba < 2 ? 40 : Ba < 4 ? 10 : Ba < 9 ? 5 : 2, Da = Ba < 1 ? 28 : Ba < 2 ? 20 : Ba < 3 ? 12 : Ba < 5 ? 7 : Ba < 9 ? 5 : 3, Ea = null, Fa, Ga, Ha = pa.length / 3, Ia, Ja = ya % 7 / 7, Ka = xa.pm && xa.pm.cor, La = Math.max(1, Math.round(6.283 * xa.r0 / wa * 2)) / 2;
-if (xa.pm) { Ca = Ba > 7 ? 12 : Ba < 2 ? 18 : 8; Da = Ba > 7 ? 6 : Ba < 2 ? 24 : 16; }
-if (ma) { Ca = Math.max(2, Math.round(Math.min(22, Ca) / (ma * 2))); Da = Math.max(3, Math.round(Da / (ma * 1.9))); } Ia = ma || Ba > 4 ? 0 : 3; if (xa.pm && Ba > 7 && ma) Ca = ma > 1 ? 4 : 7;
-for (Fa = 0; Fa <= Ca + Ia; Fa++) {
-var Ma = Math.max(0, Fa - Ca) / 3, Na = Math.min(1, Fa / Ca), Oa = za.ponto(Na), Pa = za.rumo(Na), Qa, Ra = 0;
-Qa = C(xa, Na, Aa);
-if (Ma) { Ra = Qa * 1.5; Oa = e(Oa, Pa, Qa * 1.05 * Math.sin(Ma * 1.5708)); Qa *= Math.max(0.02, Math.cos(Ma * 1.5708)); }
-if (!Ea) Ea = Math.abs(Pa[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; Ea = i(e(Ea, Pa, -g(Ea, Pa))); var Sa = h(Pa, Ea);
-for (Ga = 0; Ga <= Da; Ga++) {
-var Ta = Ga / Da * b, Ua = e(f(Ea, Math.cos(Ta)), Sa, Math.sin(Ta)), Va = Qa, Wa, Xa;
-Va *= D(xa, ya, Na, Ta, Aa / oa);
-Wa = e(Oa, Ua, Va); Xa = Ma ? e(f(Ua, Math.cos(Ma * 1.45)), Pa, Math.sin(Ma * 1.45)) : Ua; pa.push(Wa[0], Wa[1], Wa[2]); qa.push(Xa[0], Xa[1], Xa[2]);
-ra.push(Ga / Da * La + ya * 0.37, (Na * Aa + Ma * Ra) / wa + ya * 0.61); ta.push(1 - A(ka, Wa[0], Wa[1], Wa[2])); ua.push(x(ka, Wa[0], Wa[1], Wa[2]), Ja, 0); if (va) { if (Ka) va.push(Ka[0], Ka[1], Ka[2], 1); else va.push(0, 0, 0, 0); }
+function Za(qb, rb, sb, tb, ub) {
+var vb, wb, xb, yb; function zb(Mb) { return j(sb, rb, Mb); } var Ab = tb === ub;
+if (Ka === "cruzada") { vb = zb(tb % 2 * 1.571 + Sa(-0.35, 0.35)); for (wb = -1; wb < 2; wb += 2) if (va() < 0.95) ab(qb, rb, vb, wb, Ab); return; }
+if (Ka === "alterna") { ab(qb, rb, zb((tb % 2 ? 0 : 3.1416) + Sa(-0.6, 0.6)), 1, Ab); return; }
+if (Ka === "espiral") { ab(qb, rb, zb(tb * 2.4 + Sa(-0.2, 0.2)), 1, Ab); return; }
+var Bb = ta.composta, Cb, Db, Eb, Fb, Gb; if (Ka === "palmada") { vb = zb(tb % 2 * 1.571 + Sa(-0.35, 0.35)); for (wb = -1; wb < 2; wb += 2) { Cb = Bb.cabo * Sa(0.7, 1.2); Db = i([rb[0] * 0.75 + vb[0] * wb * 0.8, rb[1] * 0.75 + vb[1] * wb * 0.8 + 0.12, rb[2] * 0.75 + vb[2] * wb * 0.8]); Gb = e(qb, Db, Cb); Ba.push({ P: [qb, e(e(qb, Db, Cb * 0.5), Aa, Cb * 0.05), Gb], r0: 0.0013 * Ga, r1: 0.0009 * Ga, n: 9 });
+Db = i([Db[0], Db[1] - 0.45, Db[2]]); Eb = h(Db, Aa); Eb = g(Eb, Eb) < 1e-3 ? sb : i(Eb); var Hb = i(h(Eb, Db)), Ib = Sa(0.8, 1.15); for (yb = -2; yb <= 2; yb++) { Fb = j(Db, Hb, yb * 0.62); $a(Gb, i([Fb[0], Fb[1] - 0.05 * Math.abs(yb), Fb[2]]), Hb, ta.folha[0] * Ib * [1, 0.86, 0.58][Math.abs(yb)] + ta.folha[1] * va() * 0.4); } } return; }
+Db = zb((tb % 2 ? 0 : 3.1416) + Sa(-0.5, 0.5)); Db = i([rb[0] * 0.5 + Db[0], rb[1] * 0.5 + Db[1] - 0.05, rb[2] * 0.5 + Db[2]]); Cb = Bb.cabo * Sa(0.8, 1.15); Eb = h(Db, Aa); Eb = g(Eb, Eb) < 1e-3 ? sb : i(Eb); var Jb = i(h(Eb, Db)), Kb = [qb], Lb = Bb.pares * 2; for (yb = 1; yb <= Lb; yb++) { Gb = e(e(qb, Db, Cb * yb / Lb), Aa, -Cb * 0.16 * yb * yb / Lb / Lb); Kb.push(Gb); Fb = i(e(f(Db, 0.45), Eb, yb % 2 ? 1 : -1)); $a(Gb, Fb, i(e(Jb, Eb, Sa(-0.3, 0.3))), (ta.folha[0] + ta.folha[1] * va()) * (0.6 + 0.4 * yb / Lb)); } $a(Kb[Lb], Db, Jb, ta.folha[0] * 1.25 + ta.folha[1] * va()); if (!Qa || Ta(Kb[Lb]) < Qa + 0.05) Ba.push({ P: [Kb[0], Kb[Lb >> 1], Kb[Lb]], r0: 0.0009 * Ga, r1: 0.0006 * Ga, n: 9 });
+}
+function _a(qb, rb, sb) { var tb, ub = ta.roseta == null ? 3 : ta.roseta; for (tb = 0; tb < ub; tb++) { var vb = j(sb, rb, tb * 2.4 + 0.4), wb = i(e(f(rb, 1), vb, 0.55)); $a(qb, wb, i(e(rb, vb, -0.6)), (ta.folha[0] + ta.folha[1] * va()) * (0.5 + 0.2 * va()), 1); } }
+function $a(qb, rb, sb, tb, ub) { if (Qa && Ta(qb) > Qa + 0.05 * Ra()) return; sb = i(e(sb, rb, -g(sb, rb))); sb = i([sb[0] + Sa(-0.5, 0.5) * Na, sb[1] + Sa(-0.3, 0.3) * Na, sb[2] + Sa(-0.5, 0.5) * Na]); sb = i(e(sb, rb, -g(sb, rb))); Ca.push([qb[0], qb[1], qb[2], rb[0], rb[1], rb[2], sb[0], sb[1], sb[2], tb, ub ? 5 + (va() * 3 | 0) : va() * 8 | 0, va(), Ta(qb)]); }
+function ab(qb, rb, sb, tb, ub) {
+if (Qa && Ta(qb) > Qa + 0.05 * Ra()) return;
+var vb = e(f(rb, tb ? Pa[0] : 1), sb, tb * Pa[1]), wb, xb; vb[1] -= Sa(Oa[0], Oa[1]); vb = i(vb); wb = e(Aa, vb, -vb[1]); wb[0] += Sa(-Na, Na); wb[2] += Sa(-Na, Na); wb = i(e(wb, vb, -g(wb, vb))); xb = e(qb, vb, 0.003);
+Ca.push([xb[0], xb[1], xb[2], vb[0], vb[1], vb[2], wb[0], wb[1], wb[2], (ta.folha[0] + ta.folha[1] * Math.pow(va(), ta.folha[2])) * (ub ? 0.75 : 1), va() < 0.72 ? 5 + (va() * 3 | 0) : va() * 5 | 0, va(), Ta(qb)]);
+}
+var bb = Ia.inclina || [0.18, 0.5], cb = Ia.comp || [0.25, 0.32], db = Ia.raio || [0.045, 0.072], eb = Ia.base == null ? 0.07 : Ia.base, fb = ta.raizComp || Ga;
+for (Ea = 0; Ea < ta.caules; Ea++) { var gb = Ea / ta.caules * 6.283 + Sa(-0.35, 0.35), hb = Ea === 0 ? 0.06 : ta.vestido ? bb[0] + (bb[1] - bb[0]) * Math.pow(Ea * 0.618 % 1, 0.7) + Sa(-0.08, 0.08) : Sa(bb[0], bb[1]), ib = [Math.cos(gb) * Math.sin(hb), Math.cos(hb), Math.sin(gb) * Math.sin(hb)]; Wa([Math.cos(gb) * eb, -0.06 * Ga, Math.sin(gb) * eb], ib, wa * Sa(cb[0], cb[1]), Sa(db[0], db[1]), 0); }
+if (ta.fecha) jb(ta.fecha);
+function jb(qb) {
+var rb = (Ja[0] + Ja[1]) * 0.5, sb = rb * 0.8, tb, ub, vb, wb, xb; function yb(Lb, Mb, Nb) { return (Math.floor(Lb / sb) + 512) * 1048576 + (Math.floor(Mb / sb) + 512) * 1024 + Math.floor(Nb / sb) + 512; }
+for (tb = 0; tb < 3; tb++) {
+var zb = new Map(), Ab = [], Bb = Math.round(4 * Math.PI * xa * (xa + 2 * za) / 3 / (sb * sb)), Cb = [], Db, Eb, Fb, Gb, Hb, Ib;
+for (ub = 0; ub < Ca.length; ub++) { Db = yb(Ca.d[ub * c], Ca.d[ub * c + 1], Ca.d[ub * c + 2]); zb.set(Db, (zb.get(Db) || 0) + 1); }
+for (ub = 0; ub < Bb; ub++) { Fb = 1 - 2 * (ub + 0.5) / Bb; Gb = Math.sqrt(1 - Fb * Fb); Eb = [Math.cos(ub * 2.399963) * Gb * xa, Fb * za, Math.sin(ub * 2.399963) * Gb * xa]; Hb = qb / Ta([Eb[0], Eb[1] + ya, Eb[2]]); Eb = [Eb[0] * Hb, Eb[1] * Hb + ya, Eb[2] * Hb]; if (Eb[1] < wa * 0.06 || !ta.vestido && Eb[1] < ya - za * 0.6) continue;
+Ib = 0; for (vb = -1; vb < 2; vb++) for (wb = -1; wb < 2; wb++) for (xb = -1; xb < 2; xb++) Ib += zb.get(yb(Eb[0] + vb * sb, Eb[1] + wb * sb, Eb[2] + xb * sb)) || 0; Cb.push(Ib); Ab.push([Eb, Ib]); }
+Cb.sort(function (Lb, Mb) { return Lb - Mb; }); var Jb = Cb[Cb.length * 0.6 | 0] * 0.5, Kb = []; Ba.forEach(function (Lb) { if (Lb.n < 9 && Lb.n !== 1.5) Lb.P.forEach(function (Mb) { if (Ta(Mb) < qb) Kb.push([Mb, Lb.r1]); }); });
+Ab.forEach(function (Lb) { if (Lb[1] >= Jb) return; var Mb = Lb[0], Nb = null, Ob = 1e9; for (var Pb = 0; Pb < Kb.length; Pb++) { var Qb = Kb[Pb][0], Rb = Mb[0] - Qb[0], Sb = Mb[1] - Qb[1], Tb = Mb[2] - Qb[2], Ub = (Rb * Rb + Sb * Sb + Tb * Tb) * (Sb < 0 ? 2 : 1); if (Ub < Ob) { Ob = Ub; Nb = Kb[Pb]; } }
+if (!Nb) return; var Vb = Nb[0], Wb = Math.sqrt(Ob), Xb = Va(Mb, Vb), Yb = [Vb], Zb, _b = Math.max(2, Math.round(Wb / rb) + 1); for (Zb = 1; Zb <= _b; Zb++) { var $b = e(Vb, Xb, Wb * Zb / _b); Yb.push([$b[0] + Sa(-0.12, 0.12) * rb, $b[1] + (0.12 * Wb) * Math.sin(Zb / _b * 3.14), $b[2] + Sa(-0.12, 0.12) * rb]); } var ac = Math.min(Nb[1], 0.0034 * Ga); Ba.push({ P: Yb, r0: ac, r1: ac * 0.6, n: 5, rp: Nb[1] }); Xa(Yb, Xb, ac * 0.6); });
 }
 }
-for (Fa = 0; Fa < Ca + Ia; Fa++) for (Ga = 0; Ga < Da; Ga++) { var Ya = Ha + Fa * (Da + 1) + Ga, Za = Ya + Da + 1; sa.push(Ya, Ya + 1, Za, Ya + 1, Za + 1, Za); }
+for (Ea = 0; Ea < ta.raiz; Ea++) { var kb = Ea / ta.raiz * 6.283 + Sa(-0.28, 0.28), lb = Sa(0.4, 0.95), mb = []; for (Fa = 0; Fa <= 7; Fa++) { var nb = Fa / 7, ob = 0.03 + lb * nb, pb = kb + 0.5 * Math.sin(nb * 3.4 + Ea * 2) * nb; mb.push(d(Math.cos(pb) * ob * fb, (0.115 * Math.pow(1 - nb, 3) + 0.022 - 0.045 * nb - 0.012 * Math.sin(nb * 9 + Ea) * nb) * fb, Math.sin(pb) * ob * fb)); } Ba.push({ P: mb, r0: Sa(0.05, 0.072) * fb, r1: 0.008 * fb, n: 1.5 }); }
+return z(Ba, Ca, Da);
+}
+function B(ta, ua, va, wa) { var xa = Math.max(0, va) / ta.altura, ya = Math.sqrt(ua * ua + wa * wa) / (ta.E.raio * ta.k); return Math.min(1.2, xa * xa * (0.45 + 0.55 * ya)); }
+var C = (function () { var ta = [[0, 1, 0, 1.5]], ua, va; for (ua = 0; ua < 5; ua++) { va = ua * b / 5; ta.push([Math.cos(va) * 0.64, 0.77, Math.sin(va) * 0.64, 1.3]); } for (ua = 0; ua < 7; ua++) { va = ua * b / 7 + 0.4; ta.push([Math.cos(va) * 0.95, 0.3, Math.sin(va) * 0.95, 0.9]); } for (ua = 0; ua < 5; ua++) { va = ua * b / 5 + 0.2; ta.push([Math.cos(va) * 0.94, -0.34, Math.sin(va) * 0.94, 0.35]); } return ta; })();
+function D(ta) {
+if (ta._g) return ta._g; var ua = ta.folhas, va = ta.n, wa = [1e9, 1e9, 1e9], xa = [-1e9, -1e9, -1e9], ya, za, Aa, Ba, Ca; for (ya = 0; ya < va; ya++) for (za = 0; za < 3; za++) { Ba = ua[ya * c + za]; if (Ba < wa[za]) wa[za] = Ba; if (Ba > xa[za]) xa[za] = Ba; }
+var Da = Math.max(xa[0] - wa[0], xa[1] - wa[1], xa[2] - wa[2], 0.05) / 34, Ea = [0, 1, 2].map(function (Pa) { wa[Pa] -= Da * 1.5; return Math.ceil((xa[Pa] - wa[Pa]) / Da) + 2; }), Fa = new Float32Array(Ea[0] * Ea[1] * Ea[2]), Ga = new Float32Array(Fa.length), Ha = 0.5 * ta.E.larga * 0.55 / (Da * Da);
+for (ya = 0; ya < va; ya++) { Aa = ya * c; Fa[((ua[Aa] - wa[0]) / Da | 0) + Ea[0] * (((ua[Aa + 1] - wa[1]) / Da | 0) + Ea[1] * ((ua[Aa + 2] - wa[2]) / Da | 0))] += ua[Aa + 9] * ua[Aa + 9] * Ha; }
+for (Aa = 0; Aa < Ea[2]; Aa++) for (za = 0; za < Ea[1]; za++) for (ya = 0; ya < Ea[0]; ya++) { var Ia = 0, Ja = 0; for (Ca = 0; Ca < C.length; Ca++) { var Ka = C[Ca], La = ya + 0.5 + Ka[0] * 0.8, Ma = za + 0.5 + Ka[1] * 0.8, Na = Aa + 0.5 + Ka[2] * 0.8, Oa = 0; while (La >= 0 && Ma >= 0 && Na >= 0 && La < Ea[0] && Ma < Ea[1] && Na < Ea[2] && Oa < 5) { Oa += Fa[(La | 0) + Ea[0] * ((Ma | 0) + Ea[1] * (Na | 0))]; La += Ka[0]; Ma += Ka[1]; Na += Ka[2]; } Ia += Ka[3] * Math.exp(-Oa); Ja += Ka[3]; } Ga[ya + Ea[0] * (za + Ea[1] * Aa)] = Math.sqrt(Ia / Ja);
+}
+return ta._g = { mn: wa, lado: Da, n: Ea, C: Ga };
+}
+function E(ta, ua, va, wa) {
+var xa = D(ta), ya = xa.n, za = (ua - xa.mn[0]) / xa.lado - 0.5, Aa = (va - xa.mn[1]) / xa.lado - 0.5, Ba = (wa - xa.mn[2]) / xa.lado - 0.5, Ca, Da, Ea, Fa = 0; za = Math.max(0, Math.min(ya[0] - 1.001, za)); Aa = Math.max(0, Math.min(ya[1] - 1.001, Aa)); Ba = Math.max(0, Math.min(ya[2] - 1.001, Ba)); var Ga = za | 0, Ha = Aa | 0, Ia = Ba | 0; za -= Ga; Aa -= Ha; Ba -= Ia;
+for (Ea = 0; Ea < 2; Ea++) for (Da = 0; Da < 2; Da++) for (Ca = 0; Ca < 2; Ca++) Fa += (Ca ? za : 1 - za) * (Da ? Aa : 1 - Aa) * (Ea ? Ba : 1 - Ba) * xa.C[Ga + Ca + ya[0] * (Ha + Da + ya[1] * (Ia + Ea))]; return Fa;
+}
+function F(ta, ua, va, wa) { var xa = ta.k; return Math.min(0.6, Math.max(0, (va / xa - 0.31 * ta.E.H) * 0.55)) * Math.max(0, 1 - Math.sqrt(ua * ua + wa * wa) / (ta.E.raio * xa * 1.02)); }
+function G(ta, ua, va) { var wa = ta.r0 + (ta.r1 - ta.r0) * ua, xa = ta.pm; if (xa) return wa * (1 + (xa.pe || 0) * Math.exp(-ua * va / (ta.r0 * (xa.fino ? 9 : 3))) + (xa.bojo || 0) * Math.pow(Math.sin(Math.PI * Math.min(1, ua * 1.15)), 2)); if (ta.n === 0) wa *= 1 + 0.55 * Math.exp(-ua * 7); if (ta.rp) wa += (ta.rp * 0.93 - ta.r0) * Math.exp(-ua * va / (ta.rp * 2.6)); return wa; }
+function H(ta, ua, va, wa, xa) {
+var ya = 1; if (ta.pm) return ta.pm.cor ? 1 : 1 + 0.02 * Math.sin(wa * 2 + ua + va * 5); if (ta.n === 0) ya *= 1 + Math.exp(-va * xa * 4.5) * (0.55 + 0.88 * Math.pow(0.5 + 0.5 * Math.sin(wa * 3 + ua * 1.9), 2));
+if (ta.n < 3) ya *= 1 + Math.min(1, va * 6) * Math.min(1, (1 - va) * 6) * (0.07 * Math.sin(wa * 3 + ua * 2 + va * 2.2) + 0.05 * Math.sin(wa * 2 - va * 6 + ua) + 0.03 * Math.sin(va * 23 + wa * 2 + ua)); return ya;
+}
+function I(ta, ua, va, wa) {
+var xa = ua._c || (ua._c = m(ua.P)), ya, za = 40, Aa = null, Ba, Ca = xa.comp; if (!ua._r) { ua._r = []; for (ya = 0; ya <= za; ya++) { Ba = xa.rumo(ya / za); if (!Aa) Aa = Math.abs(Ba[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; Aa = i(e(Aa, Ba, -g(Aa, Ba))); ua._r.push(Aa); } }
+va = Math.max(0, Math.min(1, va)); Ba = xa.rumo(va); Aa = ua._r[Math.round(va * za)]; Aa = i(e(Aa, Ba, -g(Aa, Ba))); var Da = e(f(Aa, Math.cos(wa)), h(Ba, Aa), Math.sin(wa)), Ea = G(ua, va, Ca) * H(ua, ua.i, va, wa, Ca / ta.k); return { p: e(xa.ponto(va), Da, Ea), n: Da, r: Ea, d: Ba };
+}
+function J(ta, ua) {
+var va = ua || 0, wa = ta.galhos, xa = ta.k, ya = [], za = [], Aa = [], Ba = [], Ca = [], Da = [], Ea = ta.E.palmeira ? [] : null, Fa = ta.E.passoCasca || 0.34; if (va) wa = wa.filter(function (Ga) { return Ga.pm || (va === 1 ? Ga.r0 > 0.0035 * xa : Ga.r0 > 0.011 * xa); });
+wa.forEach(function (Ga) {
+var Ha = Ga.i;
+var Ia = m(Ga.P), Ja = Ia.comp, Ka = Ga.n, La = Ka < 2 ? 40 : Ka < 4 ? 10 : Ka < 9 ? 5 : 2, Ma = Ka < 1 ? 28 : Ka < 2 ? 20 : Ka < 3 ? 12 : Ka < 5 ? 7 : Ka < 9 ? 5 : 3, Na = null, Oa, Pa, Qa = ya.length / 3, Ra, Sa = Ha % 7 / 7, Ta = Ga.pm && Ga.pm.cor, Ua = Math.max(1, Math.round(6.283 * Ga.r0 / Fa * 2)) / 2;
+if (Ga.pm) { La = Ka > 7 ? 12 : Ka < 2 ? 18 : 8; Ma = Ka > 7 ? 6 : Ka < 2 ? 24 : 16; }
+if (va) { La = Math.max(2, Math.round(Math.min(22, La) / (va * 2))); Ma = Math.max(3, Math.round(Ma / (va * 1.9))); } Ra = va || Ka > 4 ? 0 : 3; if (Ga.pm && Ka > 7 && va) La = va > 1 ? 4 : 7;
+for (Oa = 0; Oa <= La + Ra; Oa++) {
+var Va = Math.max(0, Oa - La) / 3, Wa = Math.min(1, Oa / La), Xa = Ia.ponto(Wa), Ya = Ia.rumo(Wa), Za, _a = 0;
+Za = G(Ga, Wa, Ja);
+if (Va) { _a = Za * 1.5; Xa = e(Xa, Ya, Za * 1.05 * Math.sin(Va * 1.5708)); Za *= Math.max(0.02, Math.cos(Va * 1.5708)); }
+if (!Na) Na = Math.abs(Ya[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; Na = i(e(Na, Ya, -g(Na, Ya))); var $a = h(Ya, Na);
+for (Pa = 0; Pa <= Ma; Pa++) {
+var ab = Pa / Ma * b, bb = e(f(Na, Math.cos(ab)), $a, Math.sin(ab)), cb = Za, db, eb;
+cb *= H(Ga, Ha, Wa, ab, Ja / xa);
+db = e(Xa, bb, cb); eb = Va ? e(f(bb, Math.cos(Va * 1.45)), Ya, Math.sin(Va * 1.45)) : bb; ya.push(db[0], db[1], db[2]); za.push(eb[0], eb[1], eb[2]);
+Aa.push(Pa / Ma * Ua + Ha * 0.37, (Wa * Ja + Va * _a) / Fa + Ha * 0.61); Ca.push(1 - E(ta, db[0], db[1], db[2])); Da.push(B(ta, db[0], db[1], db[2]), Sa, 0); if (Ea) { if (Ta) Ea.push(Ta[0], Ta[1], Ta[2], 1); else Ea.push(0, 0, 0, 0); }
+}
+}
+for (Oa = 0; Oa < La + Ra; Oa++) for (Pa = 0; Pa < Ma; Pa++) { var fb = Qa + Oa * (Ma + 1) + Pa, gb = fb + Ma + 1; Ba.push(fb, fb + 1, gb, fb + 1, gb + 1, gb); }
 });
-return { v: pa, n: qa, uv: ra, f: sa, esc: ta, ve: ua, ha: va };
+return { v: ya, n: za, uv: Aa, f: Ba, esc: Ca, ve: Da, ha: Ea };
 }
-function G(ka, la, ma) {
-var na = [], oa = [], pa = [], qa = [], ra, sa, ta = 0.02; function ua(za, Aa) { var Ba = Aa * Aa * ma; return 0.1 * Math.abs(za) - 0.12 * Aa * Aa + Ba * (0.1 * Math.sin(za * 9.5 + Aa * 4) + 0.075 * Math.sin(za * 17 - Aa * 11 + 1) + 0.06 * Math.sin(Aa * 19 + za * 5)); }
-for (ra = 0; ra <= ka; ra++) for (sa = 0; sa <= la; sa++) { var va = ra / ka, wa = sa / la * 2 - 1, xa = i([-(ua(wa + ta, va) - ua(wa - ta, va)) / (ta * 0.5), 1, -(ua(wa, va + ta) - ua(wa, va - ta)) / (2 * ta)]); na.push(wa * 0.25, ua(wa, va), va); oa.push(xa[0], xa[1], xa[2]); pa.push(0.5 + wa * 0.49, 0.03 + va * 0.955); }
-for (ra = 0; ra < ka; ra++) for (sa = 0; sa < la; sa++) { var ya = ra * (la + 1) + sa; qa.push(ya, ya + la + 1, ya + 1, ya + 1, ya + la + 1, ya + la + 2); } return { v: na, n: oa, uv: pa, f: qa };
+function K(ta, ua, va) {
+var wa = [], xa = [], ya = [], za = [], Aa, Ba, Ca = 0.02; function Da(Ia, Ja) { var Ka = Ja * Ja * va; return 0.1 * Math.abs(Ia) - 0.12 * Ja * Ja + Ka * (0.1 * Math.sin(Ia * 9.5 + Ja * 4) + 0.075 * Math.sin(Ia * 17 - Ja * 11 + 1) + 0.06 * Math.sin(Ja * 19 + Ia * 5)); }
+for (Aa = 0; Aa <= ta; Aa++) for (Ba = 0; Ba <= ua; Ba++) { var Ea = Aa / ta, Fa = Ba / ua * 2 - 1, Ga = i([-(Da(Fa + Ca, Ea) - Da(Fa - Ca, Ea)) / (Ca * 0.5), 1, -(Da(Fa, Ea + Ca) - Da(Fa, Ea - Ca)) / (2 * Ca)]); wa.push(Fa * 0.25, Da(Fa, Ea), Ea); xa.push(Ga[0], Ga[1], Ga[2]); ya.push(0.5 + Fa * 0.49, 0.03 + Ea * 0.955); }
+for (Aa = 0; Aa < ta; Aa++) for (Ba = 0; Ba < ua; Ba++) { var Ha = Aa * (ua + 1) + Ba; za.push(Ha, Ha + ua + 1, Ha + 1, Ha + 1, Ha + ua + 1, Ha + ua + 2); } return { v: wa, n: xa, uv: ya, f: za };
 }
-function H(ka, la) {
-var ma = la.lamina, na = ma.linhas[ka], oa = ma.lados ? (ka ? 1 : ma.lados) : 1, pa = [], qa = [], ra = [], sa = [], ta, ua, va = ma.dobra * la.larga, wa = ka ? 0 : ma.onda || 0, xa = oa * 2 + 1;
-for (ta = 0; ta <= na; ta++) for (ua = -oa; ua <= oa; ua++) { var ya = ta / na, za = ua / oa, Aa = i([-za * va, 1, 2 * ma.cai * ya]), Ba = wa * za * za * Math.sin(ya * 15 + za * 2.1); pa.push(za * 0.25, Math.abs(za) * 0.25 * va - ma.cai * ya * ya + Ba, ya * (1 - ma.cai * ma.cai * 0.5 * ya * ya)); qa.push(Aa[0] - (wa ? Ba * 4 * za : 0), Aa[1], Aa[2] - wa * za * za * 9 * Math.cos(ya * 15 + za * 2.1)); ra.push(0.5 + za * 0.49, 0.03 + ya * 0.955); }
-for (ta = 0; ta < na; ta++) for (ua = 0; ua < oa * 2; ua++) { var Ca = ta * xa + ua; sa.push(Ca, Ca + xa, Ca + 1, Ca + 1, Ca + xa, Ca + xa + 1); } return { v: pa, n: qa, uv: ra, f: sa };
+function L(ta, ua) {
+var va = ua.lamina, wa = va.linhas[ta], xa = va.lados ? (ta ? 1 : va.lados) : 1, ya = [], za = [], Aa = [], Ba = [], Ca, Da, Ea = va.dobra * ua.larga, Fa = ta ? 0 : va.onda || 0, Ga = xa * 2 + 1;
+for (Ca = 0; Ca <= wa; Ca++) for (Da = -xa; Da <= xa; Da++) { var Ha = Ca / wa, Ia = Da / xa, Ja = i([-Ia * Ea, 1, 2 * va.cai * Ha]), Ka = Fa * Ia * Ia * Math.sin(Ha * 15 + Ia * 2.1); ya.push(Ia * 0.25, Math.abs(Ia) * 0.25 * Ea - va.cai * Ha * Ha + Ka, Ha * (1 - va.cai * va.cai * 0.5 * Ha * Ha)); za.push(Ja[0] - (Fa ? Ka * 4 * Ia : 0), Ja[1], Ja[2] - Fa * Ia * Ia * 9 * Math.cos(Ha * 15 + Ia * 2.1)); Aa.push(0.5 + Ia * 0.49, 0.03 + Ha * 0.955); }
+for (Ca = 0; Ca < wa; Ca++) for (Da = 0; Da < xa * 2; Da++) { var La = Ca * Ga + Da; Ba.push(La, La + Ga, La + 1, La + 1, La + Ga, La + Ga + 1); } return { v: ya, n: za, uv: Aa, f: Ba };
 }
-function I(ka, la, ma, na) {
-if (ma && ma.lamina) return H(na, ma);
-if (la) return G(ka > 1 ? 5 : 2, ka > 1 ? 4 : 2, la);
-var oa = [], pa = [], qa = [], ra = [], sa, ta; for (sa = 0; sa <= ka; sa++) for (ta = -1; ta < 2; ta++) { var ua = sa / ka, va = i([-ta * 0.27, 1, 0.32 * ua]); oa.push(ta * 0.25, Math.abs(ta) * 0.07 - 0.16 * ua * ua + 0.02 * Math.sin(ua * 9 + ta), ua); pa.push(va[0], va[1], va[2]); qa.push(0.5 + ta * 0.49, 0.03 + ua * 0.955); }
-for (sa = 0; sa < ka; sa++) for (ta = 0; ta < 2; ta++) { var wa = sa * 3 + ta; ra.push(wa, wa + 3, wa + 1, wa + 1, wa + 3, wa + 4); } return { v: oa, n: pa, uv: qa, f: ra };
+function M(ta, ua, va, wa) {
+if (va && va.lamina) return L(wa, va);
+if (ua) return K(ta > 1 ? 5 : 2, ta > 1 ? 4 : 2, ua);
+var xa = [], ya = [], za = [], Aa = [], Ba, Ca; for (Ba = 0; Ba <= ta; Ba++) for (Ca = -1; Ca < 2; Ca++) { var Da = Ba / ta, Ea = i([-Ca * 0.27, 1, 0.32 * Da]); xa.push(Ca * 0.25, Math.abs(Ca) * 0.07 - 0.16 * Da * Da + 0.02 * Math.sin(Da * 9 + Ca), Da); ya.push(Ea[0], Ea[1], Ea[2]); za.push(0.5 + Ca * 0.49, 0.03 + Da * 0.955); }
+for (Ba = 0; Ba < ta; Ba++) for (Ca = 0; Ca < 2; Ca++) { var Fa = Ba * 3 + Ca; Aa.push(Fa, Fa + 3, Fa + 1, Fa + 1, Fa + 3, Fa + 4); } return { v: xa, n: ya, uv: za, f: Aa };
 }
-function J(ka, la) {
-var ma = ka ? 2 : 6, na = la.lobos * ma, oa = ka ? [[0, 0.1, 0], [1.35, 0.38, 0], [1.72, 1, 1]] : [[0, 0.1, 0], [1.3, 0.37, 0], [1.7, 0.7, 0.4], [1.7, 1.06, 1]], pa = [], qa = [], ra = [], sa = [], ta, ua, va = [], wa = la.comp / 1.7;
-oa.forEach(function (Ea, Fa) { va.push([]); for (ua = 0; ua <= na; ua++) { var Ga = ua / na * b, Ha = Math.pow(Math.abs(Math.cos(Ga * la.lobos / 2)), 0.3), Ia = Math.floor(Ga * la.lobos / b + 0.5), Ja = Ea[2], Ka = Ea[1] * (1 - Ja * la.corte * (1 - Ha)) * (1 + Ja * 0.1 * Math.sin(Ia * 2.6)), La = Ea[0] * wa + Ja * (0.13 * Math.sin(Ga * la.lobos * 2 + Ia) + 0.14 * Math.sin(Ia * 4.1 + 1) - 0.1 * (1 - Ha)); va[Fa].push([Math.cos(Ga) * Ka, La, Math.sin(Ga) * Ka]); } });
-for (ta = 0; ta < oa.length; ta++) for (ua = 0; ua <= na; ua++) { var xa = va[ta][ua], ya = e(va[ta][(ua + 1) % na], va[ta][(ua + na - 1) % na], -1), za = e(va[Math.min(oa.length - 1, ta + 1)][ua], va[Math.max(0, ta - 1)][ua], -1), Aa = i(h(za, ya)), Ba = (ua / ma + 0.5) % 1; if (Aa[1] < 0) Aa = f(Aa, -1); pa.push(xa[0], xa[1], xa[2]); qa.push(Aa[0], Aa[1], Aa[2]); ra.push(0.3 + 0.4 * Math.abs(Ba * 2 - 1), 0.42 + 0.36 * ta / (oa.length - 1)); }
-for (ta = 0; ta < oa.length - 1; ta++) for (ua = 0; ua < na; ua++) { var Ca = ta * (na + 1) + ua, Da = Ca + na + 1; sa.push(Ca, Ca + 1, Da, Ca + 1, Da + 1, Da); } return { v: pa, n: qa, uv: ra, f: sa };
+function N(ta, ua) {
+var va = ta ? 2 : 6, wa = ua.lobos * va, xa = ta ? [[0, 0.1, 0], [1.35, 0.38, 0], [1.72, 1, 1]] : [[0, 0.1, 0], [1.3, 0.37, 0], [1.7, 0.7, 0.4], [1.7, 1.06, 1]], ya = [], za = [], Aa = [], Ba = [], Ca, Da, Ea = [], Fa = ua.comp / 1.7;
+xa.forEach(function (Na, Oa) { Ea.push([]); for (Da = 0; Da <= wa; Da++) { var Pa = Da / wa * b, Qa = Math.pow(Math.abs(Math.cos(Pa * ua.lobos / 2)), 0.3), Ra = Math.floor(Pa * ua.lobos / b + 0.5), Sa = Na[2], Ta = Na[1] * (1 - Sa * ua.corte * (1 - Qa)) * (1 + Sa * 0.1 * Math.sin(Ra * 2.6)), Ua = Na[0] * Fa + Sa * (0.13 * Math.sin(Pa * ua.lobos * 2 + Ra) + 0.14 * Math.sin(Ra * 4.1 + 1) - 0.1 * (1 - Qa)); Ea[Oa].push([Math.cos(Pa) * Ta, Ua, Math.sin(Pa) * Ta]); } });
+for (Ca = 0; Ca < xa.length; Ca++) for (Da = 0; Da <= wa; Da++) { var Ga = Ea[Ca][Da], Ha = e(Ea[Ca][(Da + 1) % wa], Ea[Ca][(Da + wa - 1) % wa], -1), Ia = e(Ea[Math.min(xa.length - 1, Ca + 1)][Da], Ea[Math.max(0, Ca - 1)][Da], -1), Ja = i(h(Ia, Ha)), Ka = (Da / va + 0.5) % 1; if (Ja[1] < 0) Ja = f(Ja, -1); ya.push(Ga[0], Ga[1], Ga[2]); za.push(Ja[0], Ja[1], Ja[2]); Aa.push(0.3 + 0.4 * Math.abs(Ka * 2 - 1), 0.42 + 0.36 * Ca / (xa.length - 1)); }
+for (Ca = 0; Ca < xa.length - 1; Ca++) for (Da = 0; Da < wa; Da++) { var La = Ca * (wa + 1) + Da, Ma = La + wa + 1; Ba.push(La, La + 1, Ma, La + 1, Ma + 1, Ma); } return { v: ya, n: za, uv: Aa, f: Ba };
 }
-var K = [1, 1, 1], L = [1, 0.66, 0.4], M = [1, 1.35, 1.9], N = [1, 0.34, 0.1], O = [1, 1.62, 2.75], P = [2, 1, 1];
-function Q(ka, la, ma) {
-var na = ma && ka.E.palmeira && ka.E.palmeira.hastes, oa = na && ka.E.flor.arranjo === "pluma";
-var pa = ma ? ma.E : ka.E, qa = ma ? ma.F : ka.folhas, ra = Math.max(1, Math.round((ma ? ma.n : ka.n) * (oa ? [1, 0.75, 0.55] : na ? K : pa.lamina ? pa.palmeira.hastes && !pa.palmeira.muitas ? K : L : N)[la])), sa = new Float32Array(ra * 16), ta = new Float32Array(ra), ua = new Float32Array(ra * 3), va = new Float32Array(ra), wa, xa, ya = (oa ? [1, 1.15, 1.3] : na ? K : pa.lamina ? pa.palmeira.hastes && !pa.palmeira.muitas ? K : M : O)[la], za = pa.palmeira && pa.palmeira.amarela, Aa = za ? new Float32Array(ra * 3) : null;
-for (wa = 0; wa < ra; wa++) { xa = wa * c; var Ba = qa[xa + 9] * ya, Ca = [qa[xa + 3], qa[xa + 4], qa[xa + 5]], Da = [qa[xa + 6], qa[xa + 7], qa[xa + 8]], Ea = h(Da, Ca), Fa = wa * 16, Ga = Ba * pa.larga; if (pa.lamina) { Ba /= ya; if (la) Ga *= 1.05; }
-sa[Fa] = Ea[0] * Ga; sa[Fa + 1] = Ea[1] * Ga; sa[Fa + 2] = Ea[2] * Ga; sa[Fa + 4] = Da[0] * Ba; sa[Fa + 5] = Da[1] * Ba; sa[Fa + 6] = Da[2] * Ba; sa[Fa + 8] = Ca[0] * Ba; sa[Fa + 9] = Ca[1] * Ba; sa[Fa + 10] = Ca[2] * Ba; sa[Fa + 12] = qa[xa]; sa[Fa + 13] = qa[xa + 1]; sa[Fa + 14] = qa[xa + 2]; sa[Fa + 15] = 1;
-ta[wa] = Math.max(0, Math.min(1, 1 - A(ka, qa[xa], qa[xa + 1], qa[xa + 2]))); ua[wa * 3] = x(ka, qa[xa], qa[xa + 1], qa[xa + 2]); ua[wa * 3 + 1] = qa[xa + 11]; ua[wa * 3 + 2] = Ba * 0.3; va[wa] = qa[xa + 10];
-if (za) { var Ha = qa[xa + 12] - 1, Ia; for (Ia = 0; Ia < 3; Ia++) Aa[wa * 3 + Ia] = (0.9 + 0.2 * (qa[xa + 11] * 7.31 % 1)) * (1 + (za[Ia] - 1) * Ha); } }
-return { n: ra, cor: Aa, matriz: sa, escuro: ta, vento: ua, desenho: va, linhas: P[la] };
+var O = [1, 1, 1], P = [1, 0.66, 0.4], Q = [1, 1.35, 1.9], R = [1, 0.34, 0.1], S = [1, 1.62, 2.75], T = [2, 1, 1];
+function U(ta, ua, va) {
+var wa = va && ta.E.palmeira && ta.E.palmeira.hastes, xa = wa && ta.E.flor.arranjo === "pluma";
+var ya = va ? va.E : ta.E, za = va ? va.F : ta.folhas, Aa = Math.max(1, Math.round((va ? va.n : ta.n) * (xa ? [1, 0.75, 0.55] : wa ? O : ya.lamina ? ya.palmeira.hastes && !ya.palmeira.muitas ? O : P : R)[ua])), Ba = new Float32Array(Aa * 16), Ca = new Float32Array(Aa), Da = new Float32Array(Aa * 3), Ea = new Float32Array(Aa), Fa, Ga, Ha = (xa ? [1, 1.15, 1.3] : wa ? O : ya.lamina ? ya.palmeira.hastes && !ya.palmeira.muitas ? O : Q : S)[ua], Ia = ya.palmeira && ya.palmeira.amarela, Ja = Ia ? new Float32Array(Aa * 3) : null;
+for (Fa = 0; Fa < Aa; Fa++) { Ga = Fa * c; var Ka = za[Ga + 9] * Ha, La = [za[Ga + 3], za[Ga + 4], za[Ga + 5]], Ma = [za[Ga + 6], za[Ga + 7], za[Ga + 8]], Na = h(Ma, La), Oa = Fa * 16, Pa = Ka * ya.larga; if (ya.lamina) { Ka /= Ha; if (ua) Pa *= 1.05; }
+Ba[Oa] = Na[0] * Pa; Ba[Oa + 1] = Na[1] * Pa; Ba[Oa + 2] = Na[2] * Pa; Ba[Oa + 4] = Ma[0] * Ka; Ba[Oa + 5] = Ma[1] * Ka; Ba[Oa + 6] = Ma[2] * Ka; Ba[Oa + 8] = La[0] * Ka; Ba[Oa + 9] = La[1] * Ka; Ba[Oa + 10] = La[2] * Ka; Ba[Oa + 12] = za[Ga]; Ba[Oa + 13] = za[Ga + 1]; Ba[Oa + 14] = za[Ga + 2]; Ba[Oa + 15] = 1;
+Ca[Fa] = Math.max(0, Math.min(1, 1 - E(ta, za[Ga], za[Ga + 1], za[Ga + 2]))); Da[Fa * 3] = B(ta, za[Ga], za[Ga + 1], za[Ga + 2]); Da[Fa * 3 + 1] = za[Ga + 11]; Da[Fa * 3 + 2] = Ka * 0.3; Ea[Fa] = za[Ga + 10];
+if (Ia) { var Qa = za[Ga + 12] - 1, Ra; for (Ra = 0; Ra < 3; Ra++) Ja[Fa * 3 + Ra] = (0.9 + 0.2 * (za[Ga + 11] * 7.31 % 1)) * (1 + (Ia[Ra] - 1) * Qa); } }
+return { n: Aa, cor: Ja, matriz: Ba, escuro: Ca, vento: Da, desenho: Ea, linhas: T[ua] };
 }
-function R(ka) { return ka._c || (ka._c = m(ka.P)); }
-function S(ka, la) {
-var ma = l(77), na = [], oa = ka.k, pa = ka.galhos.filter(function (Da) { return Da.n < 4 && Da.n !== 1.5 && Da.r0 > 0.012 * oa; }), qa, ra;
-for (qa = 0; qa < la.cachos; qa++) { var sa = pa[(ma() * pa.length) | 0]; if (sa.n > 1 && ma() < 0.35) continue; var ta = 0.12 + 0.85 * ma(), ua = sa.r0 + (sa.r1 - sa.r0) * ta, va = ma() * 6.28, wa = 1 + (ma() * la.por | 0), xa = R(sa).comp;
-for (ra = 0; ra < wa; ra++) { var ya = la.r * (0.72 + 0.42 * ma()), za = va + (ma() - 0.5) * Math.sqrt(wa) * 1.5 * ya / ua, Aa = E(ka, sa, ta + (ma() - 0.5) * Math.sqrt(wa) * 1.9 * ya / xa, za); na.push({ p: e(Aa.p, Aa.n, ya * 0.86), n: Aa.n, s: ya, k: ma() }); } }
-for (ra = na.length - 1; ra > 0; ra--) { var Ba = ma() * (ra + 1) | 0, Ca = na[ra]; na[ra] = na[Ba]; na[Ba] = Ca; } return na;
+function V(ta) { return ta._c || (ta._c = m(ta.P)); }
+function W(ta, ua) {
+var va = l(77), wa = [], xa = ta.k, ya = ta.galhos.filter(function (Ma) { return Ma.n < 4 && Ma.n !== 1.5 && Ma.r0 > 0.012 * xa; }), za, Aa;
+for (za = 0; za < ua.cachos; za++) { var Ba = ya[(va() * ya.length) | 0]; if (Ba.n > 1 && va() < 0.35) continue; var Ca = 0.12 + 0.85 * va(), Da = Ba.r0 + (Ba.r1 - Ba.r0) * Ca, Ea = va() * 6.28, Fa = 1 + (va() * ua.por | 0), Ga = V(Ba).comp;
+for (Aa = 0; Aa < Fa; Aa++) { var Ha = ua.r * (0.72 + 0.42 * va()), Ia = Ea + (va() - 0.5) * Math.sqrt(Fa) * 1.5 * Ha / Da, Ja = I(ta, Ba, Ca + (va() - 0.5) * Math.sqrt(Fa) * 1.9 * Ha / Ga, Ia); wa.push({ p: e(Ja.p, Ja.n, Ha * 0.86), n: Ja.n, s: Ha, k: va() }); } }
+for (Aa = wa.length - 1; Aa > 0; Aa--) { var Ka = va() * (Aa + 1) | 0, La = wa[Aa]; wa[Aa] = wa[Ka]; wa[Ka] = La; } return wa;
 }
-function T(ka) {
-var la = [], ma = [], na = [], oa = [], pa = l(5), qa, ra, sa, ta, ua = ka ? 20 : 66, va = ka ? 2.1 : 1.15, wa = ka ? [0, 1] : [0, 0.4, 0.75, 1];
-function xa(eb, fb, gb) { la.push(eb[0], eb[1], eb[2]); ma.push(fb[0], fb[1], fb[2]); oa.push(gb[0], gb[1], gb[2]); return la.length / 3 - 1; }
-var ya = ka ? 6 : 10, za = [[0.02, 0.03, [0.5, 0.56, 0.16]], [0.13, 0.05, [0.6, 0.66, 0.24]], [0.19, 0.15, [0.86, 0.88, 0.55]], [0.16, -0.1, [0.42, 0.55, 0.16]]];
-for (qa = 0; qa < za.length; qa++) for (ra = 0; ra < ya; ra++) { var Aa = ra / ya * b, Ba = qa === 3 ? 1 : -0.5; xa([Math.cos(Aa) * za[qa][0], za[qa][1], Math.sin(Aa) * za[qa][0]], i([Math.cos(Aa) * Ba, 0.8, Math.sin(Aa) * Ba]), za[qa][2]); }
-for (qa = 0; qa < za.length - 1; qa++) for (ra = 0; ra < ya; ra++) { sa = (ra + 1) % ya; na.push(qa * ya + ra, qa * ya + sa, qa * ya + ya + ra, qa * ya + sa, qa * ya + ya + sa, qa * ya + ya + ra); }
-ta = xa([0, 0.03, 0], [0, 1, 0], [0.5, 0.56, 0.16]); for (ra = 0; ra < ya; ra++) na.push(ta, (ra + 1) % ya, ra);
-for (ta = 0; ta < 4; ta++) { var Ca = ta * b / 4 + 0.3 * (pa() - 0.5), Da = Math.cos(Ca), Ea = Math.sin(Ca), Fa = ka ? 2 : 5, Ga = la.length / 3, Ha = 0.2 + 0.4 * pa(), Ia = 0.34 + 0.09 * pa();
-for (qa = 0; qa <= Fa; qa++) for (ra = -1; ra <= 1; ra++) { var Ja = qa / Fa, Ka = 0.255 * Math.pow(Math.sin(Math.PI * Math.min(0.955, 0.16 + Ja * 0.795)), 0.42), La = 0.15 + Ia * Ja, Ma = 0.1 + 0.1 * Math.sin(Ja * 2.4) - Ha * Ja * Ja + Math.abs(ra) * 0.07, Na = ra * Ka, Oa = 0.9 + 0.1 * Ja; xa([Da * La - Ea * Na, Ma, Ea * La + Da * Na], i([Da * (0.25 - Ja * 0.2) + Ea * ra * 0.3, 1, Ea * (0.25 - Ja * 0.2) - Da * ra * 0.3]), [0.95 * Oa, 0.97 * Oa, 0.9 * Oa]); }
-for (qa = 0; qa < Fa; qa++) for (ra = 0; ra < 2; ra++) { sa = Ga + qa * 3 + ra; na.push(sa, sa + 1, sa + 3, sa + 1, sa + 4, sa + 3); } }
-for (qa = 0; qa <= ua; qa++) { var Pa = qa === ua, Qa = Pa ? 0.5 : 0.25 + 1.4 * Math.pow(pa(), 0.7), Ra = pa() * b, Sa = [Math.sin(Qa) * Math.cos(Ra), Math.cos(Qa), Math.sin(Qa) * Math.sin(Ra)], Ta = Pa ? 1.15 : 0.66 + 0.3 * pa(), Ua = [Math.cos(Ra) * 0.17, 0.13, Math.sin(Ra) * 0.17], Va = j(i(h([Sa[2], 0.3, -Sa[0]], Sa)), Sa, pa() * 3.1), Wa = (pa() - 0.4) * 0.5, Xa = la.length / 3, Ya = Pa ? [0.72, 0.82, 0.42] : [0.98, 0.98, 0.93], Za, _a;
-for (ra = 0; ra < wa.length; ra++) { _a = wa[ra]; Za = e(e(Ua, Sa, Ta * _a), Va, Wa * Math.sin(_a * 3.1)); Za[1] += 0.14 * Math.sin(_a * 2.2) - 0.2 * _a * _a; var $a = h(Sa, Va), ab = (Pa ? 0.02 : 0.015) * va * (1 - 0.35 * _a), bb = i([Sa[0] * 0.4, 1, Sa[2] * 0.4]); xa(e(Za, $a, ab), bb, Ya); xa(e(Za, $a, -ab), bb, Ya); }
-for (ra = 0; ra < wa.length - 1; ra++) { sa = Xa + ra * 2; na.push(sa, sa + 1, sa + 2, sa + 1, sa + 3, sa + 2); }
-var cb = (Pa ? 0.02 : 0.043) * (ka ? 1.6 : 1), db = la.length / 3; if (ka && qa % 2) continue;
-[[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].forEach(function (eb) { xa([Za[0] + eb[0] * cb, Za[1] + eb[1] * cb * 0.85, Za[2] + eb[2] * cb * 1.1], eb, Pa ? Ya : [0.95, 0.89, 0.72]); });
-[[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (eb) { na.push(db + eb[0], db + eb[1], db + eb[2]); }); }
-return { v: la, n: ma, cor: oa, f: na };
+function X(ta) {
+var ua = [], va = [], wa = [], xa = [], ya = l(5), za, Aa, Ba, Ca, Da = ta ? 20 : 66, Ea = ta ? 2.1 : 1.15, Fa = ta ? [0, 1] : [0, 0.4, 0.75, 1];
+function Ga(nb, ob, pb) { ua.push(nb[0], nb[1], nb[2]); va.push(ob[0], ob[1], ob[2]); xa.push(pb[0], pb[1], pb[2]); return ua.length / 3 - 1; }
+var Ha = ta ? 6 : 10, Ia = [[0.02, 0.03, [0.5, 0.56, 0.16]], [0.13, 0.05, [0.6, 0.66, 0.24]], [0.19, 0.15, [0.86, 0.88, 0.55]], [0.16, -0.1, [0.42, 0.55, 0.16]]];
+for (za = 0; za < Ia.length; za++) for (Aa = 0; Aa < Ha; Aa++) { var Ja = Aa / Ha * b, Ka = za === 3 ? 1 : -0.5; Ga([Math.cos(Ja) * Ia[za][0], Ia[za][1], Math.sin(Ja) * Ia[za][0]], i([Math.cos(Ja) * Ka, 0.8, Math.sin(Ja) * Ka]), Ia[za][2]); }
+for (za = 0; za < Ia.length - 1; za++) for (Aa = 0; Aa < Ha; Aa++) { Ba = (Aa + 1) % Ha; wa.push(za * Ha + Aa, za * Ha + Ba, za * Ha + Ha + Aa, za * Ha + Ba, za * Ha + Ha + Ba, za * Ha + Ha + Aa); }
+Ca = Ga([0, 0.03, 0], [0, 1, 0], [0.5, 0.56, 0.16]); for (Aa = 0; Aa < Ha; Aa++) wa.push(Ca, (Aa + 1) % Ha, Aa);
+for (Ca = 0; Ca < 4; Ca++) { var La = Ca * b / 4 + 0.3 * (ya() - 0.5), Ma = Math.cos(La), Na = Math.sin(La), Oa = ta ? 2 : 5, Pa = ua.length / 3, Qa = 0.2 + 0.4 * ya(), Ra = 0.34 + 0.09 * ya();
+for (za = 0; za <= Oa; za++) for (Aa = -1; Aa <= 1; Aa++) { var Sa = za / Oa, Ta = 0.255 * Math.pow(Math.sin(Math.PI * Math.min(0.955, 0.16 + Sa * 0.795)), 0.42), Ua = 0.15 + Ra * Sa, Va = 0.1 + 0.1 * Math.sin(Sa * 2.4) - Qa * Sa * Sa + Math.abs(Aa) * 0.07, Wa = Aa * Ta, Xa = 0.9 + 0.1 * Sa; Ga([Ma * Ua - Na * Wa, Va, Na * Ua + Ma * Wa], i([Ma * (0.25 - Sa * 0.2) + Na * Aa * 0.3, 1, Na * (0.25 - Sa * 0.2) - Ma * Aa * 0.3]), [0.95 * Xa, 0.97 * Xa, 0.9 * Xa]); }
+for (za = 0; za < Oa; za++) for (Aa = 0; Aa < 2; Aa++) { Ba = Pa + za * 3 + Aa; wa.push(Ba, Ba + 1, Ba + 3, Ba + 1, Ba + 4, Ba + 3); } }
+for (za = 0; za <= Da; za++) { var Ya = za === Da, Za = Ya ? 0.5 : 0.25 + 1.4 * Math.pow(ya(), 0.7), _a = ya() * b, $a = [Math.sin(Za) * Math.cos(_a), Math.cos(Za), Math.sin(Za) * Math.sin(_a)], ab = Ya ? 1.15 : 0.66 + 0.3 * ya(), bb = [Math.cos(_a) * 0.17, 0.13, Math.sin(_a) * 0.17], cb = j(i(h([$a[2], 0.3, -$a[0]], $a)), $a, ya() * 3.1), db = (ya() - 0.4) * 0.5, eb = ua.length / 3, fb = Ya ? [0.72, 0.82, 0.42] : [0.98, 0.98, 0.93], gb, hb;
+for (Aa = 0; Aa < Fa.length; Aa++) { hb = Fa[Aa]; gb = e(e(bb, $a, ab * hb), cb, db * Math.sin(hb * 3.1)); gb[1] += 0.14 * Math.sin(hb * 2.2) - 0.2 * hb * hb; var ib = h($a, cb), jb = (Ya ? 0.02 : 0.015) * Ea * (1 - 0.35 * hb), kb = i([$a[0] * 0.4, 1, $a[2] * 0.4]); Ga(e(gb, ib, jb), kb, fb); Ga(e(gb, ib, -jb), kb, fb); }
+for (Aa = 0; Aa < Fa.length - 1; Aa++) { Ba = eb + Aa * 2; wa.push(Ba, Ba + 1, Ba + 2, Ba + 1, Ba + 3, Ba + 2); }
+var lb = (Ya ? 0.02 : 0.043) * (ta ? 1.6 : 1), mb = ua.length / 3; if (ta && za % 2) continue;
+[[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].forEach(function (nb) { Ga([gb[0] + nb[0] * lb, gb[1] + nb[1] * lb * 0.85, gb[2] + nb[2] * lb * 1.1], nb, Ya ? fb : [0.95, 0.89, 0.72]); });
+[[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (nb) { wa.push(mb + nb[0], mb + nb[1], mb + nb[2]); }); }
+return { v: ua, n: va, cor: xa, f: wa };
 }
-function U(ka) {
-var la = [], ma = [], na = [], oa = [], pa = ka ? 6 : 11, qa = ka ? [[0.3, -3], [0.3, -0.9], [1, 0], [0.55, 0.85], [0.01, 1.05]] : [[0.3, -3], [0.24, -1.9], [0.34, -1], [0.72, -0.7], [0.97, -0.2], [0.97, 0.25], [0.74, 0.72], [0.38, 0.98], [0.01, 1.06]], ra, sa, ta;
-qa.forEach(function (ua, va) { for (sa = 0; sa < pa; sa++) { var wa = sa / pa * b, xa = ua[1] < -0.95 ? 0 : ua[1], ya = i([Math.cos(wa) * Math.max(0.1, ua[0]), xa, Math.sin(wa) * Math.max(0.1, ua[0])]), za = ua[1] < -0.95, Aa = ua[1] > 0.6 ? 1.15 : 1; la.push(Math.cos(wa) * ua[0], ua[1], Math.sin(wa) * ua[0]); ma.push(ya[0], ya[1], ya[2]); na.push(za ? 0.2 : 0.46 * Aa, za ? 0.33 : 0.58 * Aa, za ? 0.08 : 0.25 * Aa); } });
-for (ra = 0; ra < qa.length - 1; ra++) for (sa = 0; sa < pa; sa++) { ta = (sa + 1) % pa; oa.push(ra * pa + sa, ra * pa + pa + sa, ra * pa + ta, ra * pa + ta, ra * pa + pa + sa, ra * pa + pa + ta); }
-return { v: la, n: ma, cor: na, f: oa };
+function Y(ta) {
+var ua = [], va = [], wa = [], xa = [], ya = ta ? 6 : 11, za = ta ? [[0.3, -3], [0.3, -0.9], [1, 0], [0.55, 0.85], [0.01, 1.05]] : [[0.3, -3], [0.24, -1.9], [0.34, -1], [0.72, -0.7], [0.97, -0.2], [0.97, 0.25], [0.74, 0.72], [0.38, 0.98], [0.01, 1.06]], Aa, Ba, Ca;
+za.forEach(function (Da, Ea) { for (Ba = 0; Ba < ya; Ba++) { var Fa = Ba / ya * b, Ga = Da[1] < -0.95 ? 0 : Da[1], Ha = i([Math.cos(Fa) * Math.max(0.1, Da[0]), Ga, Math.sin(Fa) * Math.max(0.1, Da[0])]), Ia = Da[1] < -0.95, Ja = Da[1] > 0.6 ? 1.15 : 1; ua.push(Math.cos(Fa) * Da[0], Da[1], Math.sin(Fa) * Da[0]); va.push(Ha[0], Ha[1], Ha[2]); wa.push(Ia ? 0.2 : 0.46 * Ja, Ia ? 0.33 : 0.58 * Ja, Ia ? 0.08 : 0.25 * Ja); } });
+for (Aa = 0; Aa < za.length - 1; Aa++) for (Ba = 0; Ba < ya; Ba++) { Ca = (Ba + 1) % ya; xa.push(Aa * ya + Ba, Aa * ya + ya + Ba, Aa * ya + Ca, Aa * ya + Ca, Aa * ya + ya + Ba, Aa * ya + ya + Ca); }
+return { v: ua, n: va, cor: wa, f: xa };
 }
-function V(ka, la) {
-var ma = l(79), na = [], oa = [], pa = ka.k, qa = ka.galhos.filter(function (Na) { return Na.n < 4 && Na.n !== 1.5 && Na.r0 > 0.012 * pa; }), ra, sa, ta = [], ua = 0;
-qa.forEach(function (Na) { var Oa = R(Na); ua += Oa.comp * (Na.n < 2 ? 1.5 : 1); ta.push(ua); });
-function va(Na, Oa) { return i([Na[0] + (ma() - 0.5) * Oa, Na[1] + (ma() - 0.5) * Oa, Na[2] + (ma() - 0.5) * Oa]); }
-for (ra = 0; ra < la.cachos; ra++) { var wa = ma() * ua, xa = 0; while (ta[xa] < wa) xa++; var ya = qa[xa], za = R(ya).comp, Aa = 0.06 + 0.9 * ma(), Ba = ma() * b, Ca = E(ka, ya, Aa, Ba).r, Da = ma() < 0.14 ? 0 : 1 + (Math.pow(ma(), 1.3) * la.por | 0), Ea = ma() < 0.35 ? 0 : 1 + (ma() * 2.6 | 0), Fa;
-for (sa = 0; sa < Da; sa++) { var Ga = la.r * 1.0 * Math.sqrt(sa), Ha = sa * 2.4 + Ba, Ia = la.r * (0.85 + 0.3 * ma()), Ja = E(ka, ya, Aa + Math.sin(Ha) * Ga / za, Ba + Math.cos(Ha) * Ga / Ca), Ka = 0.55 * Ga / (Ga + la.r), La = va(e(e(Ja.n, h(Ja.d, Ja.n), Math.cos(Ha) * Ka), Ja.d, Math.sin(Ha) * Ka), 0.35); na.push({ p: e(Ja.p, La, Ia * (0.12 + 0.3 * ma())), n: La, s: Ia, k: ma() }); }
-for (Fa = 0; Fa < Ea; Fa++) { Ha = ma() * b; Ga = la.r * (0.5 + 0.9 * Math.sqrt(Da)); Ja = E(ka, ya, Aa + Math.sin(Ha) * Ga / za, Ba + Math.cos(Ha) * Ga / Ca); var Ma = 3 + (ma() * 5 | 0); for (sa = 0; sa < Ma; sa++) { Ia = la.r * (0.17 + 0.09 * ma()); La = va(Ja.n, 1.9); if (g(La, Ja.n) < 0.25) La = i(e(La, Ja.n, 0.6)); oa.push({ p: e(Ja.p, La, Ia * (2.4 + 1.1 * ma())), n: La, s: Ia, k: ma() }); } } }
-[na, oa].forEach(function (Na) { for (var Oa = Na.length - 1; Oa > 0; Oa--) { var Pa = ma() * (Oa + 1) | 0, Qa = Na[Oa]; Na[Oa] = Na[Pa]; Na[Pa] = Qa; } }); return { flores: na, botoes: oa };
+function Z(ta, ua) {
+var va = l(79), wa = [], xa = [], ya = ta.k, za = ta.galhos.filter(function (Wa) { return Wa.n < 4 && Wa.n !== 1.5 && Wa.r0 > 0.012 * ya; }), Aa, Ba, Ca = [], Da = 0;
+za.forEach(function (Wa) { var Xa = V(Wa); Da += Xa.comp * (Wa.n < 2 ? 1.5 : 1); Ca.push(Da); });
+function Ea(Wa, Xa) { return i([Wa[0] + (va() - 0.5) * Xa, Wa[1] + (va() - 0.5) * Xa, Wa[2] + (va() - 0.5) * Xa]); }
+for (Aa = 0; Aa < ua.cachos; Aa++) { var Fa = va() * Da, Ga = 0; while (Ca[Ga] < Fa) Ga++; var Ha = za[Ga], Ia = V(Ha).comp, Ja = 0.06 + 0.9 * va(), Ka = va() * b, La = I(ta, Ha, Ja, Ka).r, Ma = va() < 0.14 ? 0 : 1 + (Math.pow(va(), 1.3) * ua.por | 0), Na = va() < 0.35 ? 0 : 1 + (va() * 2.6 | 0), Oa;
+for (Ba = 0; Ba < Ma; Ba++) { var Pa = ua.r * 1.0 * Math.sqrt(Ba), Qa = Ba * 2.4 + Ka, Ra = ua.r * (0.85 + 0.3 * va()), Sa = I(ta, Ha, Ja + Math.sin(Qa) * Pa / Ia, Ka + Math.cos(Qa) * Pa / La), Ta = 0.55 * Pa / (Pa + ua.r), Ua = Ea(e(e(Sa.n, h(Sa.d, Sa.n), Math.cos(Qa) * Ta), Sa.d, Math.sin(Qa) * Ta), 0.35); wa.push({ p: e(Sa.p, Ua, Ra * (0.12 + 0.3 * va())), n: Ua, s: Ra, k: va() }); }
+for (Oa = 0; Oa < Na; Oa++) { Qa = va() * b; Pa = ua.r * (0.5 + 0.9 * Math.sqrt(Ma)); Sa = I(ta, Ha, Ja + Math.sin(Qa) * Pa / Ia, Ka + Math.cos(Qa) * Pa / La); var Va = 3 + (va() * 5 | 0); for (Ba = 0; Ba < Va; Ba++) { Ra = ua.r * (0.17 + 0.09 * va()); Ua = Ea(Sa.n, 1.9); if (g(Ua, Sa.n) < 0.25) Ua = i(e(Ua, Sa.n, 0.6)); xa.push({ p: e(Sa.p, Ua, Ra * (2.4 + 1.1 * va())), n: Ua, s: Ra, k: va() }); } } }
+[wa, xa].forEach(function (Wa) { for (var Xa = Wa.length - 1; Xa > 0; Xa--) { var Ya = va() * (Xa + 1) | 0, Za = Wa[Xa]; Wa[Xa] = Wa[Ya]; Wa[Ya] = Za; } }); return { flores: wa, botoes: xa };
 }
-function W(ka, la) {
-if (ka._pet) return ka._pet; var ma = l(83), na = [], oa = [], pa = [], qa = Math.pow(ka.k, 0.45), ra, sa = [0, 1, 0], ta, ua;
-ra = ka.pontas.filter(function (Ca) { return Ca[6] > (la.beira || 0.75) && Ca[1] > ka.altura * (la.piso || 0.1); }).sort(function (Ca, Da) { return Ca[7] - Da[7]; }); ra = ra.slice(0, Math.min(la.max || 1e9, Math.round(ra.length * (la.parte || 1))));
-function va(Ca, Da) { return j(i(h(Math.abs(Ca[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], Ca)), Ca, Da); }
-function wa(Ca, Da) { return i([Ca[0] + (ma() - 0.5) * Da, Ca[1] + (ma() - 0.5) * Da, Ca[2] + (ma() - 0.5) * Da]); }
-function xa(Ca, Da, Ea, Fa, Ga) { if (la.corola) { var Ha = va(Da, ma() * b); na.push(Ca[0], Ca[1], Ca[2], Ha[0], Ha[1], Ha[2], Da[0], Da[1], Da[2], Ea * (0.8 + 0.35 * ma()), ma() * 8 | 0, ma(), 1); oa.push({ p: Ca, n: Da, s: Ea, k: ma() }); return; } var Ia = ma() * b, Ja = la.petalas, Ka = (la.tubo || 0) * Ea, La = e(Ca, Da, Ka), Ma = (la.abre == null ? 0.2 : la.abre) + (ma() - 0.5) * (la.varia || 0.25); for (var Na = 0; Na < Ja; Na++) { var Oa = va(Da, Ia + Na * b / Ja + (ma() - 0.5) * 0.25), Pa = i(e(f(Oa, Math.cos(Ma)), Da, Math.sin(Ma))), Qa = i(e(f(Da, Math.cos(Ma)), Oa, -Math.sin(Ma))), Ra = la.nasce ? e(La, Oa, la.nasce * Ea) : La; if (la.enruga) { Qa = wa(Qa, la.enruga); Qa = i(e(Qa, Pa, -g(Qa, Pa))); } na.push(Ra[0], Ra[1], Ra[2], Pa[0], Pa[1], Pa[2], Qa[0], Qa[1], Qa[2], Ea * (0.88 + 0.24 * ma()) * (Ga && Na % 2 ? 0.85 : 1), Ga ? (ma() * 4 | 0) * 2 + Na % 2 : ma() * 8 | 0, ma(), 1); } if (la.peca) oa.push({ p: Ca, n: Da, s: Ea, k: ma() }); }
-ra.forEach(function (Ca) {
-var Da = [Ca[0], Ca[1], Ca[2]], Ea = [Ca[3], Ca[4], Ca[5]], Fa = Math.max(1, Math.round(la.por * (0.6 + 0.8 * ma()))), Ga, Ha, Ia, Ja, Ka; Ia = la.arranjo;
-if (Ia === "trio") { for (ta = 0; ta < Fa; ta++) { Ga = wa(i(e(Ea, sa, 0.5)), 1.7); xa(e(e(Da, Ea, -0.09 * qa * ma()), Ga, 0.02 * qa), Ga, la.r * qa); } return; }
-if (Ia === "umbela" || Ia === "globo") { Ea = i(e(Ea, sa, Ia === "umbela" ? 1.2 : 0.6)); for (ta = 0; ta < Fa; ta++) { Ja = Math.sqrt((ta + 0.5) / Fa) * (Ia === "umbela" ? 1.25 : 1.75); Ga = e(f(Ea, Math.cos(Ja)), va(Ea, ta * 2.4), Math.sin(Ja)); Ga = wa(i(Ga), la.solto || 0.22); xa(e(Da, Ga, (la.cabo || 0) * qa), Ga, la.r * qa); } return; }
-if (Ia === "panicula") { Ea = i(e(Ea, sa, 0.9)); Ka = la.comp * qa * (0.75 + 0.5 * ma()); for (ta = 0; ta < Fa; ta++) { Ja = (ta + ma()) / Fa; Ha = va(Ea, ta * 2.4 + ma()); Ga = i(e(f(Ha, 1), Ea, 0.25 + 0.5 * Ja)); var La = (0.075 * (1 - Ja * 0.72)) * qa * (0.6 + 0.5 * ma()), Ma = e(e(Da, Ea, Ka * Ja), Ga, La); if (Ja > 0.84 || ma() < 0.12) pa.push({ p: Ma, n: Ga, s: 0.0026 * qa, k: ma() }); else xa(Ma, wa(Ga, 0.8), la.r * qa); } return; }
-if (Ia === "uma") { xa(Da, wa(i(e(Ea, sa, 0.8)), 0.9), la.r * qa, null, 1); return; }
-if (Ia === "espata") { Ha = va(Ea, Ca[7] * b); Ga = i(e(Ea, Ha, 0.55)); Ja = i(e(Ha, Ga, -g(Ha, Ga))); na.push(Da[0], Da[1], Da[2], Ga[0], Ga[1], Ga[2], -Ja[0], -Ja[1], -Ja[2], la.r * qa * (0.85 + 0.3 * ma()), ma() * 8 | 0, ma(), 1); oa.push({ p: Da, n: i(e(Ea, Ha, -0.12)), s: la.r * qa, k: ma() }); return; }
-if (Ia === "ave") { Ha = i(h(Ea, sa)); for (ta = 0; ta < 6; ta++) { Ja = (ta / 5 - 0.5) * 1.5; Ka = ta % 2 ? 1 : -1; Ga = i(e(e(f(sa, Math.cos(Ja)), Ea, Math.sin(Ja) + 0.12), Ha, Ka * (0.14 + 0.1 * ma()))); var Na = i(e(f(Ha, Ka), Ga, -Ka * g(Ha, Ga))); Ma = e(Da, Ea, (0.012 + ta * 0.011) * qa); na.push(Ma[0], Ma[1], Ma[2], Ga[0], Ga[1], Ga[2], Na[0], Na[1], Na[2], la.r * qa * (0.8 + 0.3 * ma()), ma() * 8 | 0, ma(), 1); } oa.push({ p: e(Da, Ea, 0.03 * qa), n: i(e(f(Ea, 1), sa, 0.55)), s: la.r * qa, k: ma() }); return; }
-if (Ia === "pluma") { Ka = la.comp * qa * (0.8 + 0.4 * ma()); var Oa = Da, Pa = Ea; for (ta = 0; ta < Fa; ta++) { Ja = ta / Fa; if (ta) Oa = e(Oa, Pa, Ka / Fa); Pa = i([Pa[0] * 1.004 + Ea[0] * 0.006, Pa[1] - 0.006, Pa[2] * 1.004 + Ea[2] * 0.006]); Ha = va(Pa, ta * 2.4 + ma()); Ga = i(e(f(Pa, 0.75), Ha, 0.8)); Na = i(e(Pa, Ga, -g(Pa, Ga))); Na = j(Na, Ga, ma() * 1.5 - 0.75); na.push(Oa[0], Oa[1], Oa[2], Ga[0], Ga[1], Ga[2], Na[0], Na[1], Na[2], la.r * qa * (0.75 + 0.4 * ma()) * (1.1 - 0.45 * Ja), ma() * 8 | 0, ma(), 1); } return; }
-for (ta = 0; ta < Fa; ta++) { Ga = wa(i(e(Ea, sa, 0.7)), 1.3); xa(e(e(Da, Ea, -0.05 * qa * ma()), Ga, (la.cabo || 0.015) * qa), Ga, la.r * qa); if (ma() < 0.5) { Ga = wa(Ga, 1); pa.push({ p: e(Da, Ga, 0.009 * qa), n: Ga, s: 0.0019 * qa, k: ma() }); } }
+function _(ta, ua) {
+if (ta._pet) return ta._pet; var va = l(83), wa = [], xa = [], ya = [], za = Math.pow(ta.k, 0.45), Aa, Ba = [0, 1, 0], Ca, Da;
+Aa = ta.pontas.filter(function (La) { return La[6] > (ua.beira || 0.75) && La[1] > ta.altura * (ua.piso || 0.1); }).sort(function (La, Ma) { return La[7] - Ma[7]; }); Aa = Aa.slice(0, Math.min(ua.max || 1e9, Math.round(Aa.length * (ua.parte || 1))));
+function Ea(La, Ma) { return j(i(h(Math.abs(La[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], La)), La, Ma); }
+function Fa(La, Ma) { return i([La[0] + (va() - 0.5) * Ma, La[1] + (va() - 0.5) * Ma, La[2] + (va() - 0.5) * Ma]); }
+function Ga(La, Ma, Na, Oa, Pa) { if (ua.corola) { var Qa = Ea(Ma, va() * b); wa.push(La[0], La[1], La[2], Qa[0], Qa[1], Qa[2], Ma[0], Ma[1], Ma[2], Na * (0.8 + 0.35 * va()), va() * 8 | 0, va(), 1); xa.push({ p: La, n: Ma, s: Na, k: va() }); return; } var Ra = va() * b, Sa = ua.petalas, Ta = (ua.tubo || 0) * Na, Ua = e(La, Ma, Ta), Va = (ua.abre == null ? 0.2 : ua.abre) + (va() - 0.5) * (ua.varia || 0.25); for (var Wa = 0; Wa < Sa; Wa++) { var Xa = Ea(Ma, Ra + Wa * b / Sa + (va() - 0.5) * 0.25), Ya = i(e(f(Xa, Math.cos(Va)), Ma, Math.sin(Va))), Za = i(e(f(Ma, Math.cos(Va)), Xa, -Math.sin(Va))), _a = ua.nasce ? e(Ua, Xa, ua.nasce * Na) : Ua; if (ua.enruga) { Za = Fa(Za, ua.enruga); Za = i(e(Za, Ya, -g(Za, Ya))); } wa.push(_a[0], _a[1], _a[2], Ya[0], Ya[1], Ya[2], Za[0], Za[1], Za[2], Na * (0.88 + 0.24 * va()) * (Pa && Wa % 2 ? 0.85 : 1), Pa ? (va() * 4 | 0) * 2 + Wa % 2 : va() * 8 | 0, va(), 1); } if (ua.peca) xa.push({ p: La, n: Ma, s: Na, k: va() }); }
+Aa.forEach(function (La) {
+var Ma = [La[0], La[1], La[2]], Na = [La[3], La[4], La[5]], Oa = Math.max(1, Math.round(ua.por * (0.6 + 0.8 * va()))), Pa, Qa, Ra, Sa, Ta; Ra = ua.arranjo;
+if (Ra === "trio") { for (Ca = 0; Ca < Oa; Ca++) { Pa = Fa(i(e(Na, Ba, 0.5)), 1.7); Ga(e(e(Ma, Na, -0.09 * za * va()), Pa, 0.02 * za), Pa, ua.r * za); } return; }
+if (Ra === "umbela" || Ra === "globo") { Na = i(e(Na, Ba, Ra === "umbela" ? 1.2 : 0.6)); for (Ca = 0; Ca < Oa; Ca++) { Sa = Math.sqrt((Ca + 0.5) / Oa) * (Ra === "umbela" ? 1.25 : 1.75); Pa = e(f(Na, Math.cos(Sa)), Ea(Na, Ca * 2.4), Math.sin(Sa)); Pa = Fa(i(Pa), ua.solto || 0.22); Ga(e(Ma, Pa, (ua.cabo || 0) * za), Pa, ua.r * za); } return; }
+if (Ra === "panicula") { Na = i(e(Na, Ba, 0.9)); Ta = ua.comp * za * (0.75 + 0.5 * va()); for (Ca = 0; Ca < Oa; Ca++) { Sa = (Ca + va()) / Oa; Qa = Ea(Na, Ca * 2.4 + va()); Pa = i(e(f(Qa, 1), Na, 0.25 + 0.5 * Sa)); var Ua = (0.075 * (1 - Sa * 0.72)) * za * (0.6 + 0.5 * va()), Va = e(e(Ma, Na, Ta * Sa), Pa, Ua); if (Sa > 0.84 || va() < 0.12) ya.push({ p: Va, n: Pa, s: 0.0026 * za, k: va() }); else Ga(Va, Fa(Pa, 0.8), ua.r * za); } return; }
+if (Ra === "uma") { Ga(Ma, Fa(i(e(Na, Ba, 0.8)), 0.9), ua.r * za, null, 1); return; }
+if (Ra === "espata") { Qa = Ea(Na, La[7] * b); Pa = i(e(Na, Qa, 0.55)); Sa = i(e(Qa, Pa, -g(Qa, Pa))); wa.push(Ma[0], Ma[1], Ma[2], Pa[0], Pa[1], Pa[2], -Sa[0], -Sa[1], -Sa[2], ua.r * za * (0.85 + 0.3 * va()), va() * 8 | 0, va(), 1); xa.push({ p: Ma, n: i(e(Na, Qa, -0.12)), s: ua.r * za, k: va() }); return; }
+if (Ra === "ave") { Qa = i(h(Na, Ba)); for (Ca = 0; Ca < 6; Ca++) { Sa = (Ca / 5 - 0.5) * 1.5; Ta = Ca % 2 ? 1 : -1; Pa = i(e(e(f(Ba, Math.cos(Sa)), Na, Math.sin(Sa) + 0.12), Qa, Ta * (0.14 + 0.1 * va()))); var Wa = i(e(f(Qa, Ta), Pa, -Ta * g(Qa, Pa))); Va = e(Ma, Na, (0.012 + Ca * 0.011) * za); wa.push(Va[0], Va[1], Va[2], Pa[0], Pa[1], Pa[2], Wa[0], Wa[1], Wa[2], ua.r * za * (0.8 + 0.3 * va()), va() * 8 | 0, va(), 1); } xa.push({ p: e(Ma, Na, 0.03 * za), n: i(e(f(Na, 1), Ba, 0.55)), s: ua.r * za, k: va() }); return; }
+if (Ra === "pluma") { Ta = ua.comp * za * (0.8 + 0.4 * va()); var Xa = Ma, Ya = Na; for (Ca = 0; Ca < Oa; Ca++) { Sa = Ca / Oa; if (Ca) Xa = e(Xa, Ya, Ta / Oa); Ya = i([Ya[0] * 1.004 + Na[0] * 0.006, Ya[1] - 0.006, Ya[2] * 1.004 + Na[2] * 0.006]); Qa = Ea(Ya, Ca * 2.4 + va()); Pa = i(e(f(Ya, 0.75), Qa, 0.8)); Wa = i(e(Ya, Pa, -g(Ya, Pa))); Wa = j(Wa, Pa, va() * 1.5 - 0.75); wa.push(Xa[0], Xa[1], Xa[2], Pa[0], Pa[1], Pa[2], Wa[0], Wa[1], Wa[2], ua.r * za * (0.75 + 0.4 * va()) * (1.1 - 0.45 * Sa), va() * 8 | 0, va(), 1); } return; }
+for (Ca = 0; Ca < Oa; Ca++) { Pa = Fa(i(e(Na, Ba, 0.7)), 1.3); Ga(e(e(Ma, Na, -0.05 * za * va()), Pa, (ua.cabo || 0.015) * za), Pa, ua.r * za); if (va() < 0.5) { Pa = Fa(Pa, 1); ya.push({ p: e(Ma, Pa, 0.009 * za), n: Pa, s: 0.0019 * za, k: va() }); } }
 });
-var ya = na.length / c, za = []; for (ta = 0; ta < ya; ta++) za.push(ta); for (ta = ya - 1; ta > 0; ta--) { ua = ma() * (ta + 1) | 0; var Aa = za[ta]; za[ta] = za[ua]; za[ua] = Aa; }
-var Ba = new Float32Array(na.length); za.forEach(function (Ca, Da) { for (var Ea = 0; Ea < c; Ea++) Ba[Da * c + Ea] = na[Ca * c + Ea]; }); [oa, pa].forEach(function (Ca) { for (var Da = Ca.length - 1; Da > 0; Da--) { var Ea = ma() * (Da + 1) | 0, Fa = Ca[Da]; Ca[Da] = Ca[Ea]; Ca[Ea] = Fa; } });
-return ka._pet = { E: la.petala, F: Ba, n: ya, pecas: oa, botoes: pa };
+var Ha = wa.length / c, Ia = []; for (Ca = 0; Ca < Ha; Ca++) Ia.push(Ca); for (Ca = Ha - 1; Ca > 0; Ca--) { Da = va() * (Ca + 1) | 0; var Ja = Ia[Ca]; Ia[Ca] = Ia[Da]; Ia[Da] = Ja; }
+var Ka = new Float32Array(wa.length); Ia.forEach(function (La, Ma) { for (var Na = 0; Na < c; Na++) Ka[Ma * c + Na] = wa[La * c + Na]; }); [xa, ya].forEach(function (La) { for (var Ma = La.length - 1; Ma > 0; Ma--) { var Na = va() * (Ma + 1) | 0, Oa = La[Ma]; La[Ma] = La[Na]; La[Na] = Oa; } });
+return ta._pet = { E: ua.petala, F: Ka, n: Ha, pecas: xa, botoes: ya };
 }
-var X = {
+var $ = {
 moreia: { tubos: 1, comp: 0.3, r0: 0.05, r1: 0.06, boca: 0.16, cor: [0.55, 0.6, 0.35], fim: [0.9, 0.88, 0.66], fios: 3, fio: 0.3, abre: 0.9, corFio: [0.92, 0.9, 0.7], ponta: 0.05 },
 lirio: { tubos: 1, comp: 0.52, r0: 0.05, r1: 0.055, boca: 0.045, cor: [0.55, 0.6, 0.3], fim: [0.86, 0.82, 0.58] },
 estrelitzia: { tubos: 1, comp: 0.95, r0: 0.03, r1: 0.045, boca: 0.02, cor: [0.02, 0.03, 0.25], fim: [0.03, 0.05, 0.5] },
@@ -358,55 +364,71 @@ ipe: { tubos: 1, comp: 1.35, r0: 0.12, r1: 0.36, boca: 0.42, cor: [0.62, 0.42, 0
 murta: { tubos: 1, comp: 0.3, r0: 0.07, r1: 0.1, boca: 0.13, cor: [0.3, 0.45, 0.15], fim: [0.75, 0.8, 0.55], fios: 10, fio: 0.42, abre: 0.4, corFio: [0.92, 0.94, 0.86], ponta: 0.045, corPonta: [0.9, 0.75, 0.2] },
 pitanga: { tubos: 1, comp: 0.25, r0: 0.08, r1: 0.14, boca: 0.18, cor: [0.3, 0.42, 0.15], fim: [0.7, 0.76, 0.5], fios: 44, fio: 0.75, abre: 0.95, corFio: [0.95, 0.95, 0.9], ponta: 0.04, corPonta: [0.93, 0.85, 0.55] }
 };
-function Y(ka, la) {
-var ma = X[ka], na = [], oa = [], pa = [], qa = [], ra = l(9), sa = la ? 5 : 9, ta, ua, va, wa, xa, ya = Math.round((ma.fios || 0) * (la ? 0.4 : 1)), za = ma.comp;
-function Aa(Na, Oa, Pa) { na.push(Na[0], Na[1], Na[2]); Oa = i(Oa); oa.push(Oa[0], Oa[1], Oa[2]); pa.push(Pa[0], Pa[1], Pa[2]); return na.length / 3 - 1; }
-for (ta = 0; ta < ma.tubos; ta++) { var Ba = ma.tubos > 1 ? [Math.cos(ta * 2.09), 0, Math.sin(ta * 2.09)] : [0, 0, 0], Ca = ma.afasta || 0, Da = [[0, ma.r0], [0.55, (ma.r0 * 0.4 + ma.r1 * 0.6)], [0.94, ma.r1], [1, ma.boca], [0.9, ma.r1 * 0.55]]; xa = na.length / 3; Da.forEach(function (Na, Oa) { for (va = 0; va < sa; va++) { var Pa = va / sa * b, Qa = Na[0]; Aa([Ba[0] * Ca * (0.4 + Qa) + Math.cos(Pa) * Na[1], za * Qa, Ba[2] * Ca * (0.4 + Qa) + Math.sin(Pa) * Na[1]], [Math.cos(Pa), Oa > 2 ? 1 : 0.15, Math.sin(Pa)], [0, 1, 2].map(function (Ra) { var Sa = Oa > 3 ? 0.55 : 1, Ta = Math.max(0, Qa * 1.6 - 0.6); return (ma.cor[Ra] + (ma.fim[Ra] - ma.cor[Ra]) * Ta) * Sa; })); } });
-for (ua = 0; ua < Da.length - 1; ua++) for (va = 0; va < sa; va++) { wa = (va + 1) % sa; qa.push(xa + ua * sa + va, xa + ua * sa + sa + va, xa + ua * sa + wa, xa + ua * sa + wa, xa + ua * sa + sa + va, xa + ua * sa + sa + wa); } }
-var Ea = za + (ma.base || 0), Fa = la ? [0, 1] : [0, 0.5, 1]; for (ua = 0; ua < ya; ua++) { var Ga = ma.abre * (0.35 + 0.65 * Math.sqrt(ra())), Ha = ua * 2.4 + ra(), Ia = [Math.sin(Ga) * Math.cos(Ha), Math.cos(Ga), Math.sin(Ga) * Math.sin(Ha)], Ja = i(h([Ia[2], 0.3, -Ia[0]], Ia)), Ka = ma.fio * (0.75 + 0.4 * ra()), La = 0.012 * (la ? 2 : 1), Ma; xa = na.length / 3; Fa.forEach(function (Na) { Ma = [Ia[0] * Ka * Na + 0.03 * Math.cos(Ha), Ea + Ia[1] * Ka * Na - 0.12 * Ka * Na * Na, Ia[2] * Ka * Na + 0.03 * Math.sin(Ha)]; Aa(e(Ma, Ja, La), [Ia[0] * 0.4, 1, Ia[2] * 0.4], ma.corFio); Aa(e(Ma, Ja, -La), [Ia[0] * 0.4, 1, Ia[2] * 0.4], ma.corFio); }); for (va = 0; va < Fa.length - 1; va++) { wa = xa + va * 2; qa.push(wa, wa + 1, wa + 2, wa + 1, wa + 3, wa + 2); }
-xa = na.length / 3; [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].forEach(function (Na) { Aa(e(Ma, Na, ma.ponta), Na, ma.corPonta || ma.corFio); }); [[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (Na) { qa.push(xa + Na[0], xa + Na[1], xa + Na[2]); }); }
-return { v: na, n: oa, cor: pa, f: qa };
+function aa(ta, ua) {
+var va = $[ta], wa = [], xa = [], ya = [], za = [], Aa = l(9), Ba = ua ? 5 : 9, Ca, Da, Ea, Fa, Ga, Ha = Math.round((va.fios || 0) * (ua ? 0.4 : 1)), Ia = va.comp;
+function Ja(Wa, Xa, Ya) { wa.push(Wa[0], Wa[1], Wa[2]); Xa = i(Xa); xa.push(Xa[0], Xa[1], Xa[2]); ya.push(Ya[0], Ya[1], Ya[2]); return wa.length / 3 - 1; }
+for (Ca = 0; Ca < va.tubos; Ca++) { var Ka = va.tubos > 1 ? [Math.cos(Ca * 2.09), 0, Math.sin(Ca * 2.09)] : [0, 0, 0], La = va.afasta || 0, Ma = [[0, va.r0], [0.55, (va.r0 * 0.4 + va.r1 * 0.6)], [0.94, va.r1], [1, va.boca], [0.9, va.r1 * 0.55]]; Ga = wa.length / 3; Ma.forEach(function (Wa, Xa) { for (Ea = 0; Ea < Ba; Ea++) { var Ya = Ea / Ba * b, Za = Wa[0]; Ja([Ka[0] * La * (0.4 + Za) + Math.cos(Ya) * Wa[1], Ia * Za, Ka[2] * La * (0.4 + Za) + Math.sin(Ya) * Wa[1]], [Math.cos(Ya), Xa > 2 ? 1 : 0.15, Math.sin(Ya)], [0, 1, 2].map(function (_a) { var $a = Xa > 3 ? 0.55 : 1, ab = Math.max(0, Za * 1.6 - 0.6); return (va.cor[_a] + (va.fim[_a] - va.cor[_a]) * ab) * $a; })); } });
+for (Da = 0; Da < Ma.length - 1; Da++) for (Ea = 0; Ea < Ba; Ea++) { Fa = (Ea + 1) % Ba; za.push(Ga + Da * Ba + Ea, Ga + Da * Ba + Ba + Ea, Ga + Da * Ba + Fa, Ga + Da * Ba + Fa, Ga + Da * Ba + Ba + Ea, Ga + Da * Ba + Ba + Fa); } }
+var Na = Ia + (va.base || 0), Oa = ua ? [0, 1] : [0, 0.5, 1]; for (Da = 0; Da < Ha; Da++) { var Pa = va.abre * (0.35 + 0.65 * Math.sqrt(Aa())), Qa = Da * 2.4 + Aa(), Ra = [Math.sin(Pa) * Math.cos(Qa), Math.cos(Pa), Math.sin(Pa) * Math.sin(Qa)], Sa = i(h([Ra[2], 0.3, -Ra[0]], Ra)), Ta = va.fio * (0.75 + 0.4 * Aa()), Ua = 0.012 * (ua ? 2 : 1), Va; Ga = wa.length / 3; Oa.forEach(function (Wa) { Va = [Ra[0] * Ta * Wa + 0.03 * Math.cos(Qa), Na + Ra[1] * Ta * Wa - 0.12 * Ta * Wa * Wa, Ra[2] * Ta * Wa + 0.03 * Math.sin(Qa)]; Ja(e(Va, Sa, Ua), [Ra[0] * 0.4, 1, Ra[2] * 0.4], va.corFio); Ja(e(Va, Sa, -Ua), [Ra[0] * 0.4, 1, Ra[2] * 0.4], va.corFio); }); for (Ea = 0; Ea < Oa.length - 1; Ea++) { Fa = Ga + Ea * 2; za.push(Fa, Fa + 1, Fa + 2, Fa + 1, Fa + 3, Fa + 2); }
+Ga = wa.length / 3; [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].forEach(function (Wa) { Ja(e(Va, Wa, va.ponta), Wa, va.corPonta || va.corFio); }); [[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (Wa) { za.push(Ga + Wa[0], Ga + Wa[1], Ga + Wa[2]); }); }
+return { v: wa, n: xa, cor: ya, f: za };
 }
-function Z(ka, la) {
-var ma = l(89), na = [], oa = Math.pow(ka.k, 0.45), pa = ka.pontas.filter(function (ta) { return ta[6] > (la.beira || 0.6); }).sort(function (ta, ua) { return ua[7] - ta[7]; }).slice(0, la.cachos), qa;
-pa.forEach(function (ta) { var ua = 1 + (ma() * la.por | 0), va = [ta[3], ta[4], ta[5]], wa = [ta[0], ta[1], ta[2]], xa, ya; if (la.tipo === "cordao") { ya = i([va[0], va[1] * 0.3 - 0.35, va[2]]); ua = Math.round(la.por * (0.6 + 0.6 * ma())); for (qa = 0; qa < ua; qa++) { var za = (qa + 1) / ua; xa = la.r * oa * (1.1 - 0.45 * za); var Aa = j(i(h(ya, Math.abs(ya[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), ya, qa * 2.4); na.push({ p: e(e(e(wa, ya, la.comp * oa * za), [0, -1, 0], la.comp * oa * 0.5 * za * za), Aa, xa * 1.15), n: f(Aa, -1), s: xa, k: ma() }); } return; }
-for (qa = 0; qa < ua; qa++) { xa = la.r * oa * (0.8 + 0.3 * ma()); var Ba = ma() * b, Ca = [Math.cos(Ba), 0, Math.sin(Ba)], Da = e(wa, va, -0.07 * oa * ma()), Ea = i([(ma() - 0.5) * 0.5, 1, (ma() - 0.5) * 0.5]); na.push({ p: e(e(Da, Ca, xa * 1.1 * ma()), Ea, -xa * (1 + (la.cabo || 1.5))), n: Ea, s: xa, k: ma() }); } });
-for (qa = na.length - 1; qa > 0; qa--) { var ra = ma() * (qa + 1) | 0, sa = na[qa]; na[qa] = na[ra]; na[ra] = sa; } return na;
+function ba(ta, ua) {
+var va = l(89), wa = [], xa = Math.pow(ta.k, 0.45), ya = ta.pontas.filter(function (Ca) { return Ca[6] > (ua.beira || 0.6); }).sort(function (Ca, Da) { return Da[7] - Ca[7]; }).slice(0, ua.cachos), za;
+ya.forEach(function (Ca) { var Da = 1 + (va() * ua.por | 0), Ea = [Ca[3], Ca[4], Ca[5]], Fa = [Ca[0], Ca[1], Ca[2]], Ga, Ha; if (ua.tipo === "cordao") { Ha = i([Ea[0], Ea[1] * 0.3 - 0.35, Ea[2]]); Da = Math.round(ua.por * (0.6 + 0.6 * va())); for (za = 0; za < Da; za++) { var Ia = (za + 1) / Da; Ga = ua.r * xa * (1.1 - 0.45 * Ia); var Ja = j(i(h(Ha, Math.abs(Ha[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), Ha, za * 2.4); wa.push({ p: e(e(e(Fa, Ha, ua.comp * xa * Ia), [0, -1, 0], ua.comp * xa * 0.5 * Ia * Ia), Ja, Ga * 1.15), n: f(Ja, -1), s: Ga, k: va() }); } return; }
+for (za = 0; za < Da; za++) { Ga = ua.r * xa * (0.8 + 0.3 * va()); var Ka = va() * b, La = [Math.cos(Ka), 0, Math.sin(Ka)], Ma = e(Fa, Ea, -0.07 * xa * va()), Na = i([(va() - 0.5) * 0.5, 1, (va() - 0.5) * 0.5]); wa.push({ p: e(e(Ma, La, Ga * 1.1 * va()), Na, -Ga * (1 + (ua.cabo || 1.5))), n: Na, s: Ga, k: va() }); } });
+for (za = wa.length - 1; za > 0; za--) { var Aa = va() * (za + 1) | 0, Ba = wa[za]; wa[za] = wa[Aa]; wa[Aa] = Ba; } return wa;
 }
-function _(ka, la) {
-var ma = [], na = [], oa = [], pa = ka ? 8 : la.gomos ? 32 : 18, qa = ka ? 5 : 12, ra, sa, ta = la.alto || 1, ua = la.gomos || 0; for (ra = 0; ra <= qa; ra++) for (sa = 0; sa < pa; sa++) { var va = ra / qa * Math.PI, wa = sa / pa * b, xa = Math.sin(va), ya = 1 - (ua ? 0.13 * (0.5 - 0.5 * Math.cos(wa * ua)) * Math.pow(xa, 0.6) : 0), za = Math.cos(va) * ta, Aa = ua ? -0.065 * ua * Math.sin(wa * ua) : 0; if (ua) za *= 1 - 0.12 * Math.exp(-xa * xa * 9); ma.push(Math.cos(wa) * xa * ya, za, Math.sin(wa) * xa * ya); var Ba = i([Math.cos(wa) * xa - Math.sin(wa) * Aa * xa * -1, Math.cos(va) / ta, Math.sin(wa) * xa + Math.cos(wa) * Aa * xa * -1]); na.push(Ba[0], Ba[1], Ba[2]); }
-for (ra = 0; ra < qa; ra++) for (sa = 0; sa < pa; sa++) { var Ca = (sa + 1) % pa, Da = ra * pa; oa.push(Da + sa, Da + Ca, Da + pa + sa, Da + Ca, Da + pa + Ca, Da + pa + sa); }
-if (la.cabo) { var Ea = ma.length / 3, Fa = 0.07; [[ta * 0.9, Fa], [ta + la.cabo, Fa * 0.8]].forEach(function (Ga) { for (sa = 0; sa < 4; sa++) { var Ha = sa * b / 4; ma.push(Math.cos(Ha) * Ga[1], Ga[0], Math.sin(Ha) * Ga[1]); na.push(Math.cos(Ha), 0, Math.sin(Ha)); } }); for (sa = 0; sa < 4; sa++) { Ca = (sa + 1) % 4; oa.push(Ea + sa, Ea + 4 + sa, Ea + Ca, Ea + Ca, Ea + 4 + sa, Ea + 4 + Ca); } }
-return { v: ma, n: na, f: oa };
+function ca(ta, ua) {
+var va = [], wa = [], xa = [], ya = ta ? 8 : ua.gomos ? 32 : 18, za = ta ? 5 : 12, Aa, Ba, Ca = ua.alto || 1, Da = ua.gomos || 0; for (Aa = 0; Aa <= za; Aa++) for (Ba = 0; Ba < ya; Ba++) { var Ea = Aa / za * Math.PI, Fa = Ba / ya * b, Ga = Math.sin(Ea), Ha = 1 - (Da ? 0.13 * (0.5 - 0.5 * Math.cos(Fa * Da)) * Math.pow(Ga, 0.6) : 0), Ia = Math.cos(Ea) * Ca, Ja = Da ? -0.065 * Da * Math.sin(Fa * Da) : 0; if (Da) Ia *= 1 - 0.12 * Math.exp(-Ga * Ga * 9); va.push(Math.cos(Fa) * Ga * Ha, Ia, Math.sin(Fa) * Ga * Ha); var Ka = i([Math.cos(Fa) * Ga - Math.sin(Fa) * Ja * Ga * -1, Math.cos(Ea) / Ca, Math.sin(Fa) * Ga + Math.cos(Fa) * Ja * Ga * -1]); wa.push(Ka[0], Ka[1], Ka[2]); }
+for (Aa = 0; Aa < za; Aa++) for (Ba = 0; Ba < ya; Ba++) { var La = (Ba + 1) % ya, Ma = Aa * ya; xa.push(Ma + Ba, Ma + La, Ma + ya + Ba, Ma + La, Ma + ya + La, Ma + ya + Ba); }
+if (ua.cabo) { var Na = va.length / 3, Oa = 0.07; [[Ca * 0.9, Oa], [Ca + ua.cabo, Oa * 0.8]].forEach(function (Pa) { for (Ba = 0; Ba < 4; Ba++) { var Qa = Ba * b / 4; va.push(Math.cos(Qa) * Pa[1], Pa[0], Math.sin(Qa) * Pa[1]); wa.push(Math.cos(Qa), 0, Math.sin(Qa)); } }); for (Ba = 0; Ba < 4; Ba++) { La = (Ba + 1) % 4; xa.push(Na + Ba, Na + 4 + Ba, Na + La, Na + La, Na + 4 + Ba, Na + 4 + La); } }
+return { v: va, n: wa, f: xa };
 }
-function $(ka, la) { return la.tipo === "bola" ? S(ka, la) : Z(ka, la); }
-function aa(ka, la) {
-var ma = [], na = [], oa = [], pa = la ? 28 : 72, qa = la ? 5 : 16, ra = (ka.E.terra || 1.15 * (ka.E.u || 1)) * ka.k, sa, ta; for (sa = 0; sa <= qa; sa++) for (ta = 0; ta <= pa; ta++) { var ua = ta / pa * b, va = sa / qa, wa = 1.15 * va * (1 + 0.1 * Math.sin(ua * 3 + 1) + 0.07 * Math.sin(ua * 7) + 0.035 * Math.sin(ua * 17 + 2)), xa = 0.018 + 0.05 * Math.exp(-wa * wa * 9) + 0.008 * Math.sin(wa * 31 + ua * 5) * va - 0.03 * Math.max(0, va - 0.9) * 10; wa *= ra / 1.15; ma.push(Math.cos(ua) * wa, xa * Math.min(1, ra), Math.sin(ua) * wa); na.push(Math.cos(ua) * wa / 0.9, Math.sin(ua) * wa / 0.9); }
-for (sa = 0; sa < qa; sa++) for (ta = 0; ta < pa; ta++) { var ya = sa * (pa + 1) + ta, za = ya + pa + 1; oa.push(ya, ya + 1, za, ya + 1, za + 1, za); } return { v: ma, uv: na, f: oa };
+function da(ta, ua) { return ua.tipo === "bola" ? W(ta, ua) : ba(ta, ua); }
+function ea(ta, ua) {
+var va = [], wa = [], xa = [], ya = ua ? 28 : 72, za = ua ? 5 : 16, Aa = (ta.E.terra || 1.15 * (ta.E.u || 1)) * ta.k, Ba, Ca; for (Ba = 0; Ba <= za; Ba++) for (Ca = 0; Ca <= ya; Ca++) { var Da = Ca / ya * b, Ea = Ba / za, Fa = 1.15 * Ea * (1 + 0.1 * Math.sin(Da * 3 + 1) + 0.07 * Math.sin(Da * 7) + 0.035 * Math.sin(Da * 17 + 2)), Ga = 0.018 + 0.05 * Math.exp(-Fa * Fa * 9) + 0.008 * Math.sin(Fa * 31 + Da * 5) * Ea - 0.03 * Math.max(0, Ea - 0.9) * 10; Fa *= Aa / 1.15; va.push(Math.cos(Da) * Fa, Ga * Math.min(1, Aa), Math.sin(Da) * Fa); wa.push(Math.cos(Da) * Fa / 0.9, Math.sin(Da) * Fa / 0.9); }
+for (Ba = 0; Ba < za; Ba++) for (Ca = 0; Ca < ya; Ca++) { var Ha = Ba * (ya + 1) + Ca, Ia = Ha + ya + 1; xa.push(Ha, Ha + 1, Ia, Ha + 1, Ia + 1, Ia); } return { v: va, uv: wa, f: xa };
 }
-function ba() { return { v: [], n: [], uv: [], f: [], esc: [], ve: [] }; }
-function ca(ka, la, ma, na, oa, pa, qa) { ka.v.push(ma[0], ma[1], ma[2]); ka.n.push(na[0], na[1], na[2]); ka.uv.push(oa, pa); ka.esc.push(B(la, ma[0], ma[1], ma[2])); ka.ve.push(x(la, ma[0], ma[1], ma[2]), qa, 0); return ka.v.length / 3 - 1; }
-function da(ka, la, ma, na, oa, pa, qa) {
-var ra = ma.length, sa, ta, ua = null, va = [], wa, xa, ya; for (sa = 0; sa < ra; sa++) { ya = i(e(ma[Math.min(ra - 1, sa + 1)], ma[Math.max(0, sa - 1)], -1)); if (!ua) ua = Math.abs(ya[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; ua = i(e(ua, ya, -g(ua, ya))); var za = h(ya, ua), Aa = na + (oa - na) * sa / (ra - 1), Ba = []; for (ta = 0; ta < pa; ta++) { var Ca = ta / pa * b, Da = e(f(ua, Math.cos(Ca)), za, Math.sin(Ca)); Ba.push(ca(ka, la, e(ma[sa], Da, Aa), Da, ta / pa, sa, qa)); } va.push(Ba); if (!sa) wa = ca(ka, la, ma[0], f(ya, -1), 0, 0, qa); xa = null; }
-xa = ca(ka, la, ma[ra - 1], ya, 0, ra, qa);
-for (ta = 0; ta < pa; ta++) { var Ea = (ta + 1) % pa; for (sa = 0; sa < ra - 1; sa++) ka.f.push(va[sa][ta], va[sa][Ea], va[sa + 1][ta], va[sa][Ea], va[sa + 1][Ea], va[sa + 1][ta]); ka.f.push(wa, va[0][Ea], va[0][ta], xa, va[ra - 1][ta], va[ra - 1][Ea]); }
+function fa() { return { v: [], n: [], uv: [], f: [], esc: [], ve: [] }; }
+function ga(ta, ua, va, wa, xa, ya, za) { ta.v.push(va[0], va[1], va[2]); ta.n.push(wa[0], wa[1], wa[2]); ta.uv.push(xa, ya); ta.esc.push(F(ua, va[0], va[1], va[2])); ta.ve.push(B(ua, va[0], va[1], va[2]), za, 0); return ta.v.length / 3 - 1; }
+function ha(ta, ua, va, wa, xa, ya, za) {
+var Aa = va.length, Ba, Ca, Da = null, Ea = [], Fa, Ga, Ha; for (Ba = 0; Ba < Aa; Ba++) { Ha = i(e(va[Math.min(Aa - 1, Ba + 1)], va[Math.max(0, Ba - 1)], -1)); if (!Da) Da = Math.abs(Ha[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0]; Da = i(e(Da, Ha, -g(Da, Ha))); var Ia = h(Ha, Da), Ja = wa + (xa - wa) * Ba / (Aa - 1), Ka = []; for (Ca = 0; Ca < ya; Ca++) { var La = Ca / ya * b, Ma = e(f(Da, Math.cos(La)), Ia, Math.sin(La)); Ka.push(ga(ta, ua, e(va[Ba], Ma, Ja), Ma, Ca / ya, Ba, za)); } Ea.push(Ka); if (!Ba) Fa = ga(ta, ua, va[0], f(Ha, -1), 0, 0, za); Ga = null; }
+Ga = ga(ta, ua, va[Aa - 1], Ha, 0, Aa, za);
+for (Ca = 0; Ca < ya; Ca++) { var Na = (Ca + 1) % ya; for (Ba = 0; Ba < Aa - 1; Ba++) ta.f.push(Ea[Ba][Ca], Ea[Ba][Na], Ea[Ba + 1][Ca], Ea[Ba][Na], Ea[Ba + 1][Na], Ea[Ba + 1][Ca]); ta.f.push(Fa, Ea[0][Na], Ea[0][Ca], Ga, Ea[Aa - 1][Ca], Ea[Aa - 1][Na]); }
 }
-function ea(ka, la, ma, na, oa, pa, qa, ra) { var sa = h(oa, na), ta = e(ma, na, pa * 0.45), ua = [ma, e(ta, sa, qa * 0.5), e(ta, sa, -qa * 0.5), e(e(ma, na, pa), oa, -pa * 0.06)]; ua[0] = e(ma, oa, pa * 0.05); var va = [[0.5, 0], [1, 0.45], [0, 0.45], [0.5, 1]], wa = [oa, f(oa, -1)].map(function (xa) { return ua.map(function (ya, za) { return ca(ka, la, ya, xa, va[za][0], va[za][1], ra); }); });
-[[0, 1, 2], [1, 3, 2], [0, 3, 1], [0, 2, 3]].forEach(function (xa) { var ya = h(e(ua[xa[1]], ua[xa[0]], -1), e(ua[xa[2]], ua[xa[0]], -1)), za = wa[g(ya, oa) >= 0 ? 0 : 1]; ka.f.push(za[xa[0]], za[xa[1]], za[xa[2]]); }); }
-function fa(ka, la, ma, na, oa) { var pa = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]], qa = pa.map(function (ra) { return ca(ka, la, e(ma, ra, na), ra, 0.5, 0.5, oa); }); [[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (ra) { ka.f.push(qa[ra[0]], qa[ra[1]], qa[ra[2]]); }); }
-function ga(ka, la) { var ma = []; for (var na = 0; na < ka.n; na += la.petalas) { var oa = na * c; ma.push({ p: [ka.F[oa], ka.F[oa + 1], ka.F[oa + 2]], s: ka.F[oa + 9] * 0.9, k: ka.F[oa + 11] }); } return ma; }
-var ha = { folha: 7600, tronco: 3200, outro: 1000 };
-function ia(ka, la, ma) {
-var na = s(ka, ma), oa = ba(), pa, qa; if (!na) return null; var ra = ma && ma.densidade != null ? ma.densidade : 1;
-if (la === "tronco") {
-var sa = na.galhos.slice().sort(function (Ea, Fa) { return Fa.r0 - Ea.r0; }), ta = 0; for (pa = 0; pa < sa.length && ta < ha.tronco; pa++) { var ua = sa[pa], va = m(ua.P), wa = ua.n < 3 ? 5 : ua.pm ? 4 : 2, xa = [], ya = ua.n < 3 ? 6 : 4; for (qa = 0; qa <= wa; qa++) xa.push(va.ponto(qa / wa)); da(oa, na, xa, Math.max(ua.r0, 0.004), Math.max(ua.r1, 0.003), ya, pa % 7 / 7); ta += ya * (wa * 2 + 2); }
-} else if (la === "folha") {
-var za = ha.folha / 4, Aa = Math.round(Math.min(na.n, za) * Math.max(0, Math.min(1, ra))), Ba = Math.pow(na.n / za, 0.5) * 0.42, Ca = na.folhas; if (Ba < 1) Ba = 1;
-for (pa = 0; pa < Aa; pa++) { qa = pa * c; if (na.E.lamina) { ea(oa, na, [Ca[qa], Ca[qa + 1], Ca[qa + 2]], [Ca[qa + 3], Ca[qa + 4], Ca[qa + 5]], [Ca[qa + 6], Ca[qa + 7], Ca[qa + 8]], Ca[qa + 9], Ca[qa + 9] * na.E.larga * 0.55 * Math.max(1, na.n / Aa), Ca[qa + 11]); continue; } ea(oa, na, [Ca[qa], Ca[qa + 1], Ca[qa + 2]], [Ca[qa + 3], Ca[qa + 4], Ca[qa + 5]], [Ca[qa + 6], Ca[qa + 7], Ca[qa + 8]], Ca[qa + 9] * Ba, Ca[qa + 9] * Ba * na.E.larga * 0.45, Ca[qa + 11]); }
-} else { var Da = na.E[la]; if (!Da) return oa; (Da.tipo === "pompom" ? V(na, Da).flores : Da.arranjo ? ga(W(na, Da), Da) : $(na, Da)).slice(0, Math.round(ha.outro / 8 * Math.min(1, ra))).forEach(function (Ea) { fa(oa, na, Ea.p, Ea.s * 1.5, Ea.k); }); }
-return oa;
+function ia(ta, ua, va, wa, xa, ya, za, Aa) { var Ba = h(xa, wa), Ca = e(va, wa, ya * 0.45), Da = [va, e(Ca, Ba, za * 0.5), e(Ca, Ba, -za * 0.5), e(e(va, wa, ya), xa, -ya * 0.06)]; Da[0] = e(va, xa, ya * 0.05); var Ea = [[0.5, 0], [1, 0.45], [0, 0.45], [0.5, 1]], Fa = [xa, f(xa, -1)].map(function (Ga) { return Da.map(function (Ha, Ia) { return ga(ta, ua, Ha, Ga, Ea[Ia][0], Ea[Ia][1], Aa); }); });
+[[0, 1, 2], [1, 3, 2], [0, 3, 1], [0, 2, 3]].forEach(function (Ga) { var Ha = h(e(Da[Ga[1]], Da[Ga[0]], -1), e(Da[Ga[2]], Da[Ga[0]], -1)), Ia = Fa[g(Ha, xa) >= 0 ? 0 : 1]; ta.f.push(Ia[Ga[0]], Ia[Ga[1]], Ia[Ga[2]]); }); }
+function ja(ta, ua, va, wa, xa) { var ya = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]], za = ya.map(function (Aa) { return ga(ta, ua, e(va, Aa, wa), Aa, 0.5, 0.5, xa); }); [[1, 2, 0], [1, 3, 2], [1, 5, 3], [1, 0, 5], [4, 0, 2], [4, 2, 3], [4, 3, 5], [4, 5, 0]].forEach(function (Aa) { ta.f.push(za[Aa[0]], za[Aa[1]], za[Aa[2]]); }); }
+function ka(ta, ua) { var va = []; for (var wa = 0; wa < ta.n; wa += ua.petalas) { var xa = wa * c; va.push({ p: [ta.F[xa], ta.F[xa + 1], ta.F[xa + 2]], s: ta.F[xa + 9] * 0.9, k: ta.F[xa + 11] }); } return va; }
+var la = { folha: 7600, tronco: 3200, outro: 1000 };
+var ma = {}, na = [];
+function oa(ta, ua, va) {
+va = va || {}; if (va.sementeCrua) return pa(ta, ua, va); var wa = [ta, ua, va.altura || 0, Math.round(+va.semente || 7), va.densidade == null ? 1 : va.densidade].join("|"), xa = ma[wa], ya, za;
+if (!xa) { xa = ma[wa] = pa(ta, ua, va); na.push(wa); if (na.length > 160) delete ma[na.shift()]; }
+if (!xa) return null; ya = {}; for (za in xa) ya[za] = xa[za] && xa[za].slice ? xa[za].slice() : xa[za]; return ya;
 }
-var ja = { VERSAO: 1, ESPECIES: n, CAMPOS: c, tem: o, gerar: s, lenho: F, folha: I, folhas: Q, noTronco: S, frutos: $, petalas: W, peca: Y, corola: J, baga: _, pompom: T, botao: U, florada: V, terra: aa, ceu: A, leve: ia, curva: m, qualSemente: r };
-a.PlantaFoto = ja;
-if (typeof module !== "undefined" && module.exports) module.exports = ja;
+function pa(ta, ua, va) {
+var wa = v(ta, va), xa = fa(), ya, za; if (!wa) return null; var Aa = va && va.densidade != null ? va.densidade : 1;
+if (ua === "tronco") {
+var Ba = wa.galhos.slice().sort(function (Na, Oa) { return Oa.r0 - Na.r0; }), Ca = 0; for (ya = 0; ya < Ba.length && Ca < la.tronco; ya++) { var Da = Ba[ya], Ea = m(Da.P), Fa = Da.n < 3 ? 5 : Da.pm ? 4 : 2, Ga = [], Ha = Da.n < 3 ? 6 : 4; for (za = 0; za <= Fa; za++) Ga.push(Ea.ponto(za / Fa)); ha(xa, wa, Ga, Math.max(Da.r0, 0.004), Math.max(Da.r1, 0.003), Ha, ya % 7 / 7); Ca += Ha * (Fa * 2 + 2); }
+} else if (ua === "folha") {
+var Ia = la.folha / 4, Ja = Math.round(Math.min(wa.n, Ia) * Math.max(0, Math.min(1, Aa))), Ka = Math.pow(wa.n / Ia, 0.5) * 0.42, La = wa.folhas; if (Ka < 1) Ka = 1;
+for (ya = 0; ya < Ja; ya++) { za = ya * c; if (wa.E.lamina) { ia(xa, wa, [La[za], La[za + 1], La[za + 2]], [La[za + 3], La[za + 4], La[za + 5]], [La[za + 6], La[za + 7], La[za + 8]], La[za + 9], La[za + 9] * wa.E.larga * 0.55 * Math.max(1, wa.n / Ja), La[za + 11]); continue; } ia(xa, wa, [La[za], La[za + 1], La[za + 2]], [La[za + 3], La[za + 4], La[za + 5]], [La[za + 6], La[za + 7], La[za + 8]], La[za + 9] * Ka, La[za + 9] * Ka * wa.E.larga * 0.45, La[za + 11]); }
+} else { var Ma = wa.E[ua]; if (!Ma) return xa; (Ma.tipo === "pompom" ? Z(wa, Ma).flores : Ma.arranjo ? ka(_(wa, Ma), Ma) : da(wa, Ma)).slice(0, Math.round(la.outro / 8 * Math.min(1, Aa))).forEach(function (Na) { ja(xa, wa, Na.p, Na.s * 1.5, Na.k); }); }
+return xa;
+}
+function qa(ta, ua, va, wa) {
+var xa = v(ta, ua), ya = xa.E, za = ya[va], Aa = { A: { id: ta, k: xa.k, altura: xa.altura, n: xa.n }, juntos: [] };
+if (va === "tronco") { Aa.lenho = ra(J(xa, wa)); Aa.terra = ra(ea(xa, wa)); }
+else if (va === "folha") { Aa.folhas = U(xa, wa); Aa.molde = ra(M(Aa.folhas.linhas, 0, ya, wa)); }
+else if (va === "flor" && za && za.arranjo) { var Ba = _(xa, za); Aa.folhas = U(xa, wa, Ba); Aa.molde = ra(za.corola ? N(wa, za.corola) : M(wa ? 1 : 3, za.crespo));
+if (wa < 2) [[za.peca && aa(za.peca, wa), Ba.pecas], [Y(wa), Ba.botoes]].forEach(function (Da) { if (Da[0] && Da[1].length) Aa.juntos.push([ra(Da[0]), Da[1]]); }); }
+else if (za && wa < 2) { if (za.tipo === "pompom") { var Ca = Z(xa, za); Aa.lista = Ca.flores; Aa.molde = ra(X(wa)); Aa.juntos.push([ra(Y(wa)), Ca.botoes]); } else { Aa.lista = da(xa, za); Aa.molde = za.tipo === "bola" ? null : ra(ca(wa, za)); } }
+return Aa;
+}
+function ra(ta) { var ua = {}, va; for (va in ta) ua[va] = ta[va] && ta[va].length != null && !ta[va].BYTES_PER_ELEMENT ? va === "f" ? new (ta.v.length / 3 > 65534 ? Uint32Array : Uint16Array)(ta[va]) : new Float32Array(ta[va]) : ta[va]; return ua; }
+var sa = { VERSAO: 1, pacote: qa, ESPECIES: n, CAMPOS: c, tem: o, gerar: v, lenho: J, folha: M, folhas: U, noTronco: W, frutos: da, petalas: _, peca: aa, corola: N, baga: ca, pompom: X, botao: Y, florada: Z, terra: ea, ceu: E, leve: oa, curva: m, qualSemente: r };
+a.PlantaFoto = sa;
+if (typeof module !== "undefined" && module.exports) module.exports = sa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

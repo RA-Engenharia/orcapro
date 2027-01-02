@@ -1,4 +1,4 @@
-/*RA:c69b12b9e145ef9b6b59321bab6c2d7a:79eb5ee4feed340e23362363d0007101*/
+/*RA:feec46fe5bd50f92593c6a67e47fa6fa:2acc690413da4a2f1a8c197a71606953*/
 (function (a) {
 "use strict";
 var b = "http://127.0.0.1:8892";
@@ -248,6 +248,7 @@ return (ia[ja] = fa.json.images.push(ma) - 1);
 return {};
 }
 function G($, aa, ba, ca, da) {
+if (a.PanoMat && a.PanoMat.garantir) a.PanoMat.garantir();
 var ea = B($, ba, ca, da && da.luzes, da && da.mapas, da && da.portas);
 if (da && da.aceita && !da.aceita(ea)) return Promise.resolve(null);
 return new Promise(function (fa, ga) {

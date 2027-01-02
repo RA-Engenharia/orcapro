@@ -1,28 +1,28 @@
-/*RA:32fbba1d3491225e6419380386d35abf:94b2aad9cb4b05a7f066150d00f66d19*/
+/*RA:82a38cfb0d16945f5e19a5755a78023c:63ea00c7c2ae147fe096aa93da2e8fe4*/
 (function (a) {
 "use strict";
-function b(la, ma) {
-if (a[la]) return a[la];
-if (typeof require === "function") { try { return require(ma); } catch (na) {} }
+function b(na, oa) {
+if (a[na]) return a[na];
+if (typeof require === "function") { try { return require(oa); } catch (pa) {} }
 return null;
 }
 function c() { return b("EleCatalogoDados", "./elecatalogodados.js"); }
 function d() { return b("HidGeo", "./biminstgeo.js"); }
-function e(la, ma) { var na = Number(la); return isFinite(na) ? na : ma; }
+function e(na, oa) { var pa = Number(na); return isFinite(pa) ? pa : oa; }
 var f = 0.001;
-function g(la, ma) { return [la[0] + ma[0], la[1] + ma[1], la[2] + ma[2]]; }
-function h(la, ma) { return [la[0] - ma[0], la[1] - ma[1], la[2] - ma[2]]; }
-function i(la, ma) { return [la[0] * ma, la[1] * ma, la[2] * ma]; }
-function j(la, ma) { return la[0] * ma[0] + la[1] * ma[1] + la[2] * ma[2]; }
-function k(la, ma) { return [la[1] * ma[2] - la[2] * ma[1], la[2] * ma[0] - la[0] * ma[2], la[0] * ma[1] - la[1] * ma[0]]; }
-function l(la) { return Math.sqrt(j(la, la)); }
-function m(la) { var ma = l(la); return ma > 1e-12 ? [la[0] / ma, la[1] / ma, la[2] / ma] : [0, 0, 0]; }
-function n(la) { return Array.isArray(la) ? la : [e(la.x, 0), e(la.y, 0), e(la.z, 0)]; }
-function o(la) { var ma = Math.abs(la[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; return m(k(ma, la)); }
-function p(la, ma, na) { var oa = Math.cos(na), pa = Math.sin(na); return g(g(i(la, oa), i(k(ma, la), pa)), i(ma, j(ma, la) * (1 - oa))); }
+function g(na, oa) { return [na[0] + oa[0], na[1] + oa[1], na[2] + oa[2]]; }
+function h(na, oa) { return [na[0] - oa[0], na[1] - oa[1], na[2] - oa[2]]; }
+function i(na, oa) { return [na[0] * oa, na[1] * oa, na[2] * oa]; }
+function j(na, oa) { return na[0] * oa[0] + na[1] * oa[1] + na[2] * oa[2]; }
+function k(na, oa) { return [na[1] * oa[2] - na[2] * oa[1], na[2] * oa[0] - na[0] * oa[2], na[0] * oa[1] - na[1] * oa[0]]; }
+function l(na) { return Math.sqrt(j(na, na)); }
+function m(na) { var oa = l(na); return oa > 1e-12 ? [na[0] / oa, na[1] / oa, na[2] / oa] : [0, 0, 0]; }
+function n(na) { return Array.isArray(na) ? na : [e(na.x, 0), e(na.y, 0), e(na.z, 0)]; }
+function o(na) { var oa = Math.abs(na[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; return m(k(oa, na)); }
+function p(na, oa, pa) { var qa = Math.cos(pa), ra = Math.sin(pa); return g(g(i(na, qa), i(k(oa, na), ra)), i(oa, j(oa, na) * (1 - qa))); }
 function q() { this.pos = []; this.nrm = []; this.idx = []; this.cascas = []; }
-q.prototype.v = function (la, ma) { this.pos.push(la[0], la[1], la[2]); this.nrm.push(ma[0], ma[1], ma[2]); return this.pos.length / 3 - 1; };
-q.prototype.t = function (la, ma, na) { this.idx.push(la, ma, na); };
+q.prototype.v = function (na, oa) { this.pos.push(na[0], na[1], na[2]); this.nrm.push(oa[0], oa[1], oa[2]); return this.pos.length / 3 - 1; };
+q.prototype.t = function (na, oa, pa) { this.idx.push(na, oa, pa); };
 q.prototype.abrir = function () { this._i0 = this.idx.length; };
 q.prototype.fechar = function () { if (this.idx.length > this._i0) this.cascas.push([this._i0, this.idx.length]); };
 q.prototype.tri = function () { return this.idx.length / 3; };
@@ -43,503 +43,518 @@ var v = { teto: 200000, usado: 0, cortados: 0 };
 var w = { teto: 120000, usado: 0 };
 function x() { v.usado = 0; v.cortados = 0; w.usado = 0; }
 var y = [0, 0.04, 0.14, 0.38, 0.80, 0.955, 1, 0.955, 0.80, 0.38, 0.14, 0.04];
-function z(la) { la = (la - Math.floor(la)) * 12; var ma = Math.floor(la), na = y[ma % 12], oa = y[(ma + 1) % 12]; return na + (oa - na) * (la - ma); }
+function z(na) { na = (na - Math.floor(na)) * 12; var oa = Math.floor(na), pa = y[oa % 12], qa = y[(oa + 1) % 12]; return pa + (qa - pa) * (na - oa); }
 var A = { perto: 10, longe: 8 };
-function B(la) { var ma = c(); return ma ? ma.item(la) : null; }
-function C(la, ma) {
-var na = r[la]; if (!na) return null;
-ma = e(ma, 25);
-var oa = na.ids ? na.ids[ma] : na.prefixo + ma, pa = oa ? B(oa) : null, qa = pa ? pa.cotas : {}, ra = pa && pa.cotas_nivel ? pa.cotas_nivel : {}, sa = pa && pa.fonte ? pa.fonte.nivel : "sem-fonte-conferir";
-var ta = { material: la, dn: ma, tipo: na.tipo, id: pa ? oa : null, niveis: {}, fonte: pa ? pa.fonte : null, aConferir: !pa || sa === "sem-fonte-conferir" };
-function ua(za) { return ra[za] || sa; }
-if (na.tipo === "corrugado") {
-ta.de = e(qa.diametro_externo_mm, ma); ta.di = e(qa.diametro_interno_mm, ma * 0.78); ta.e = e(qa.espessura_mm, (ta.de - ta.di) / 2);
-ta.passo = e(qa.passo_ondulacao_mm, 0.2 * ma); ta.altura = s * (ta.de - ta.di) / 2;
-ta.niveis = { de: ua("diametro_externo_mm"), di: ua("diametro_interno_mm"), passo: ua("passo_ondulacao_mm"), altura: "sem-fonte-conferir" };
-if (!pa) ta.aConferir = true;
-} else if (na.tipo === "helice") {
-ta.de = e(qa.diametro_externo_mm, ma * 1.1); ta.di = e(qa.diametro_interno_mm, 0.82 * ta.de); ta.e = e(qa.espessura_mm, 1.2); ta.passo = e(qa.passo_ondulacao_mm, 0.202 * ta.de);
-ta.altura = Math.max(1, (ta.de - ta.di) / 2 - ta.e); ta.raio = e(qa.raio_curva_mm, 8 * ta.de);
-ta.niveis = { de: ua("diametro_externo_mm"), di: ua("diametro_interno_mm"), passo: ua("passo_ondulacao_mm"), e: ua("espessura_mm"), raio: ua("raio_curva_mm") };
-var va = B(na.terminal + ma); if (va) ta.terminal = { d: va.cotas.diametro_interno_mm, D: va.cotas.diametro_externo_mm, D1: va.cotas.diametro_aba_mm, L: va.cotas.comprimento_mm, nivel: va.fonte.nivel, id: va.id };
-if (!pa) ta.aConferir = true;
-} else if (na.tipo === "espiral") {
-ta.de = e(qa.diametro_externo_mm, ma + 1); ta.passo = e(qa.passo_espiral_mm, 7); ta.di = ta.de - 4; ta.e = 2; ta.altura = u / f;
-ta.niveis = { de: ua("diametro_externo_mm"), passo: ua("passo_espiral_mm"), di: "sem-fonte-conferir" }; ta.aConferir = true;
+function B(na) { var oa = c(); return oa ? oa.item(na) : null; }
+function C(na, oa) {
+var pa = r[na]; if (!pa) return null;
+oa = e(oa, 25);
+var qa = pa.ids ? pa.ids[oa] : pa.prefixo + oa, ra = qa ? B(qa) : null, sa = ra ? ra.cotas : {}, ta = ra && ra.cotas_nivel ? ra.cotas_nivel : {}, ua = ra && ra.fonte ? ra.fonte.nivel : "sem-fonte-conferir";
+var va = { material: na, dn: oa, tipo: pa.tipo, id: ra ? qa : null, niveis: {}, fonte: ra ? ra.fonte : null, aConferir: !ra || ua === "sem-fonte-conferir" };
+function wa(Ba) { return ta[Ba] || ua; }
+if (pa.tipo === "corrugado") {
+va.de = e(sa.diametro_externo_mm, oa); va.di = e(sa.diametro_interno_mm, oa * 0.78); va.e = e(sa.espessura_mm, (va.de - va.di) / 2);
+va.passo = e(sa.passo_ondulacao_mm, 0.2 * oa); va.altura = s * (va.de - va.di) / 2;
+va.niveis = { de: wa("diametro_externo_mm"), di: wa("diametro_interno_mm"), passo: wa("passo_ondulacao_mm"), altura: "sem-fonte-conferir" };
+if (!ra) va.aConferir = true;
+} else if (pa.tipo === "helice") {
+va.de = e(sa.diametro_externo_mm, oa * 1.1); va.di = e(sa.diametro_interno_mm, 0.82 * va.de); va.e = e(sa.espessura_mm, 1.2); va.passo = e(sa.passo_ondulacao_mm, 0.202 * va.de);
+va.altura = Math.max(1, (va.de - va.di) / 2 - va.e); va.raio = e(sa.raio_curva_mm, 8 * va.de);
+va.niveis = { de: wa("diametro_externo_mm"), di: wa("diametro_interno_mm"), passo: wa("passo_ondulacao_mm"), e: wa("espessura_mm"), raio: wa("raio_curva_mm") };
+var xa = B(pa.terminal + oa); if (xa) va.terminal = { d: xa.cotas.diametro_interno_mm, D: xa.cotas.diametro_externo_mm, D1: xa.cotas.diametro_aba_mm, L: xa.cotas.comprimento_mm, nivel: xa.fonte.nivel, id: xa.id };
+if (!ra) va.aConferir = true;
+} else if (pa.tipo === "espiral") {
+va.de = e(sa.diametro_externo_mm, oa + 1); va.passo = e(sa.passo_espiral_mm, 7); va.di = va.de - 4; va.e = 2; va.altura = u / f;
+va.niveis = { de: wa("diametro_externo_mm"), passo: wa("passo_espiral_mm"), di: "sem-fonte-conferir" }; va.aConferir = true;
 } else {
-ta.de = e(qa.diametro_externo_mm != null ? qa.diametro_externo_mm : qa.diametro_externo_medio_mm, ma); ta.e = e(qa.espessura_mm, 0.08 * ta.de); ta.di = ta.de - 2 * ta.e;
-ta.barra = e(qa.comprimento_barra_mm, 3000); ta.niveis = { de: ua("diametro_externo_mm"), e: ua("espessura_mm"), barra: ua("comprimento_barra_mm") };
-var wa = na.luva ? B(na.luva + ma) : null;
-if (wa) ta.luva = { L: wa.cotas.comprimento_mm, od: wa.cotas.diametro_externo_mm, nivel: (wa.cotas_nivel && wa.cotas_nivel.diametro_externo_mm) || wa.fonte.nivel, id: wa.id };
-else ta.luva = { L: 2 * (0.5 * ta.de + 6), od: 1.22 * ta.de + 3, nivel: "sem-fonte-conferir", id: null };
-var xa = na.curva ? B(na.curva + ma) : null;
-if (xa) ta.curva = { A: xa.cotas.dim_A_mm, R: xa.cotas.raio_eixo_mm, nivel: xa.fonte.nivel, id: xa.id };
-var ya = na.bucha ? B(na.bucha + ma) : null;
-ta.bucha = ya ? { rosca: ya.cotas.diametro_rosca_mm, altura: ya.cotas.altura_bucha_mm, arruela: ya.cotas.espessura_arruela_mm, nivel: ya.fonte.nivel, id: ya.id }
-: { rosca: ta.de, altura: 10, arruela: 3, nivel: "sem-fonte-conferir", id: null };
+va.de = e(sa.diametro_externo_mm != null ? sa.diametro_externo_mm : sa.diametro_externo_medio_mm, oa); va.e = e(sa.espessura_mm, 0.08 * va.de); va.di = va.de - 2 * va.e;
+va.barra = e(sa.comprimento_barra_mm, 3000); va.niveis = { de: wa("diametro_externo_mm"), e: wa("espessura_mm"), barra: wa("comprimento_barra_mm") };
+var ya = pa.luva ? B(pa.luva + oa) : null;
+if (ya) va.luva = { L: ya.cotas.comprimento_mm, od: ya.cotas.diametro_externo_mm, nivel: (ya.cotas_nivel && ya.cotas_nivel.diametro_externo_mm) || ya.fonte.nivel, id: ya.id };
+else va.luva = { L: 2 * (0.5 * va.de + 6), od: 1.22 * va.de + 3, nivel: "sem-fonte-conferir", id: null };
+var za = pa.curva ? B(pa.curva + oa) : null;
+if (za) va.curva = { A: za.cotas.dim_A_mm, R: za.cotas.raio_eixo_mm, nivel: za.fonte.nivel, id: za.id };
+var Aa = pa.bucha ? B(pa.bucha + oa) : null;
+va.bucha = Aa ? { rosca: Aa.cotas.diametro_rosca_mm, altura: Aa.cotas.altura_bucha_mm, arruela: Aa.cotas.espessura_arruela_mm, nivel: Aa.fonte.nivel, id: Aa.id }
+: { rosca: va.de, altura: 10, arruela: 3, nivel: "sem-fonte-conferir", id: null };
 }
-return ta;
+return va;
 }
-function D(la, ma, na, oa) {
-var pa = m(h(ma, la)), qa = l(h(ma, la)), ra = 0;
-function sa(Da, Ea) {
-var Fa = i(Da.dleg, -1), Ga = g(Da.C, i(Da.dleg, Da.tl)), Ha = m(g(Da.dleg, Da.dn)), Ia = g(Da.C, i(Ha, Da.Rb / Math.cos(Da.del / 2)));
-var Ja = m(h(Ga, Ia)), Ka = Da.del / 2, La = Da.Rb * Ka;
-function Ma(Oa) { return g(Ia, i(g(i(Ja, Math.cos(Oa)), i(Fa, Math.sin(Oa))), Da.Rb)); }
-function Na(Oa) { var Pa = g(i(Ja, -Math.sin(Oa)), i(Fa, Math.cos(Oa))); return Ea ? i(Pa, -1) : Pa; }
-return { La: La, ponto: Ma, tang: Na, meia: Ka };
+function D(na, oa, pa, qa) {
+var ra = m(h(oa, na)), sa = l(h(oa, na)), ta = 0;
+function ua(Fa, Ga) {
+var Ha = i(Fa.dleg, -1), Ia = g(Fa.C, i(Fa.dleg, Fa.tl)), Ja = m(g(Fa.dleg, Fa.dn)), Ka = g(Fa.C, i(Ja, Fa.Rb / Math.cos(Fa.del / 2)));
+var La = m(h(Ia, Ka)), Ma = Fa.del / 2, Na = Fa.Rb * Ma;
+function Oa(Qa) { return g(Ka, i(g(i(La, Math.cos(Qa)), i(Ha, Math.sin(Qa))), Fa.Rb)); }
+function Pa(Qa) { var Ra = g(i(La, -Math.sin(Qa)), i(Ha, Math.cos(Qa))); return Ga ? i(Ra, -1) : Ra; }
+return { La: Na, ponto: Oa, tang: Pa, meia: Ma };
 }
-var ta = na ? sa(na, true) : null, ua = oa ? sa(oa, false) : null;
-var va = na ? na.tl : 0, wa = oa ? oa.tl : 0, xa = Math.max(1e-6, qa - va - wa);
-var ya = [];
-if (ta) ya.push({ k: "arco", a: ta, entrando: true, L: ta.La });
-ya.push({ k: "reta", L: xa, p0: g(la, i(pa, va)) });
-if (ua) ya.push({ k: "arco", a: ua, entrando: false, L: ua.La });
-ya.forEach(function (Da) {
-Da.s0 = ra; Da.s1 = ra + Da.L; ra = Da.s1;
-if (Da.k === "reta") { Da.t0 = pa; Da.t1 = pa; Da.eixo = null; Da.ang = 0; }
-else {
-Da.t0 = Da.a.tang(Da.entrando ? Da.a.meia : 0); Da.t1 = Da.a.tang(Da.entrando ? 0 : Da.a.meia);
-var Ea = k(Da.t0, Da.t1), Fa = Math.max(-1, Math.min(1, j(Da.t0, Da.t1)));
-Da.ang = Math.acos(Fa); Da.eixo = l(Ea) > 1e-9 ? m(Ea) : o(Da.t0);
-}
-});
-var za = o(ya[0].t0);
-ya.forEach(function (Da) {
-Da.u0 = za;
-if (Da.k === "arco" && Da.ang > 1e-9) za = p(Da.u0, Da.eixo, Da.ang);
-});
-var Aa = ra, Ba = [0];
-ya.forEach(function (Da) {
-if (Da.k === "arco") { var Ea = Math.max(2, Math.ceil(Da.ang / (Math.PI / 18))); for (var Fa = 1; Fa < Ea; Fa++) Ba.push(Da.s0 + Da.L * Fa / Ea); }
-Ba.push(Da.s1);
-});
-function Ca(Da) {
-if (Da < 0) Da = 0; if (Da > Aa) Da = Aa;
-var Ea = ya[ya.length - 1], Fa;
-for (Fa = 0; Fa < ya.length; Fa++) if (Da <= ya[Fa].s1 + 1e-12) { Ea = ya[Fa]; break; }
-var Ga = Ea.L > 1e-12 ? (Da - Ea.s0) / Ea.L : 0, Ha, Ia, Ja;
-if (Ea.k === "reta") { Ha = g(Ea.p0, i(pa, Da - Ea.s0)); Ia = pa; Ja = Ea.u0; }
-else {
-var Ka = Ea.entrando ? Ea.a.meia * (1 - Ga) : Ea.a.meia * Ga;
-Ha = Ea.a.ponto(Ka); Ia = m(Ea.a.tang(Ka)); Ja = Ea.ang > 1e-9 ? p(Ea.u0, Ea.eixo, Ea.ang * Ga) : Ea.u0;
-}
-return { p: Ha, t: Ia, u: Ja, v: k(Ia, Ja) };
-}
-return { L: Aa, marcas: Ba, em: Ca, inicio: Ca(0).p, fim: Ca(Aa).p, curvas: (na ? 1 : 0) + (oa ? 1 : 0), d: pa, retaL: xa, c1: na, c2: oa };
-}
-function E(la, ma, na, oa, pa, qa) {
-la.abrir();
-var ra = {};
-function sa(ya) { var za = String(ya); return ra[za] || (ra[za] = ma.em(ya)); }
-var ta = [], ua = [], va;
-for (va = 0; va < pa; va++) { ta.push(Math.cos(2 * Math.PI * va / pa)); ua.push(Math.sin(2 * Math.PI * va / pa)); }
-function wa(ya, za, Aa) { var Ba = g(i(ya.u, ta[Aa]), i(ya.v, ua[Aa])); return { p: g(ya.p, i(Ba, za)), rad: Ba }; }
-function xa(ya, za) {
-var Aa, Ba;
-for (Aa = 0; Aa < ya.length - 1; Aa++) {
-var Ca = ya[Aa], Da = ya[Aa + 1], Ea = Da[0] - Ca[0], Fa = Da[1] - Ca[1], Ga = Math.sqrt(Ea * Ea + Fa * Fa);
-if (Ga < 1e-12) continue;
-var Ha = -Fa / Ga, Ia = Ea / Ga, Ja = sa(Ca[0]), Ka = sa(Da[0]), La = [], Ma = [];
-for (Ba = 0; Ba < pa; Ba++) {
-var Na = wa(Ja, Ca[1], Ba), Oa = wa(Ka, Da[1], Ba);
-var Pa = g(i(Na.rad, Ia), i(Ja.t, Ha)), Qa = g(i(Oa.rad, Ia), i(Ka.t, Ha));
-if (za) { Pa = i(Pa, -1); Qa = i(Qa, -1); }
-La.push(la.v(Na.p, Pa)); Ma.push(la.v(Oa.p, Qa));
-}
-for (Ba = 0; Ba < pa; Ba++) {
-var Ra = (Ba + 1) % pa;
-if (!za) { la.t(La[Ba], La[Ra], Ma[Ba]); la.t(La[Ra], Ma[Ra], Ma[Ba]); }
-else { la.t(La[Ba], Ma[Ba], La[Ra]); la.t(La[Ra], Ma[Ba], Ma[Ra]); }
-}
-}
-}
-xa(na, false); xa(oa, true);
-[[na[0], oa[0], -1], [na[na.length - 1], oa[oa.length - 1], +1]].forEach(function (ya) {
-var za = sa(ya[0][0]), Aa = [], Ba = [], Ca, Da = i(za.t, ya[2]);
-for (Ca = 0; Ca < pa; Ca++) { Aa.push(la.v(wa(za, ya[0][1], Ca).p, Da)); Ba.push(la.v(wa(za, ya[1][1], Ca).p, Da)); }
-for (Ca = 0; Ca < pa; Ca++) {
-var Ea = (Ca + 1) % pa;
-if (ya[2] < 0) { la.t(Aa[Ca], Ba[Ca], Aa[Ea]); la.t(Aa[Ea], Ba[Ca], Ba[Ea]); } else { la.t(Aa[Ca], Aa[Ea], Ba[Ca]); la.t(Aa[Ea], Ba[Ea], Ba[Ca]); }
-}
-});
-la.fechar();
-}
-function F(la, ma, na, oa, pa, qa, ra, sa) {
-la.abrir();
-var ta = Math.max(2, Math.ceil(na / (qa / 4))), ua, va, wa = [], xa = [];
-for (va = 0; va < sa; va++) { wa.push(Math.cos(2 * Math.PI * va / sa)); xa.push(Math.sin(2 * Math.PI * va / sa)); }
-function ya(Za, _a) { var $a = (Za + qa * _a / (2 * Math.PI)) / qa; return oa - ra * (0.5 - 0.5 * Math.cos(2 * Math.PI * $a)); }
-function za(Za, _a) { var $a = (Za + qa * _a / (2 * Math.PI)) / qa; return -ra * 0.5 * Math.sin(2 * Math.PI * $a) * 2 * Math.PI / qa; }
+var va = pa ? ua(pa, true) : null, wa = qa ? ua(qa, false) : null;
+var xa = pa ? pa.tl : 0, ya = qa ? qa.tl : 0, za = Math.max(1e-6, sa - xa - ya);
 var Aa = [];
-for (ua = 0; ua <= ta; ua++) {
-var Ba = ua === ta ? na : na * ua / ta, Ca = ma.em(Ba), Da = [];
-for (va = 0; va < sa; va++) {
-var Ea = 2 * Math.PI * va / sa, Fa = g(i(Ca.u, wa[va]), i(Ca.v, xa[va])), Ga = g(i(Ca.u, -xa[va]), i(Ca.v, wa[va])), Ha = ya(Ba, Ea), Ia = za(Ba, Ea), Ja = Ia * qa / (2 * Math.PI);
-var Ka = m(g(g(Fa, i(Ca.t, -Ia)), i(Ga, -Ja / Ha)));
-Da.push(la.v(g(Ca.p, i(Fa, Ha)), Ka));
+if (va) Aa.push({ k: "arco", a: va, entrando: true, L: va.La });
+Aa.push({ k: "reta", L: za, p0: g(na, i(ra, xa)) });
+if (wa) Aa.push({ k: "arco", a: wa, entrando: false, L: wa.La });
+Aa.forEach(function (Fa) {
+Fa.s0 = ta; Fa.s1 = ta + Fa.L; ta = Fa.s1;
+if (Fa.k === "reta") { Fa.t0 = ra; Fa.t1 = ra; Fa.eixo = null; Fa.ang = 0; }
+else {
+Fa.t0 = Fa.a.tang(Fa.entrando ? Fa.a.meia : 0); Fa.t1 = Fa.a.tang(Fa.entrando ? 0 : Fa.a.meia);
+var Ga = k(Fa.t0, Fa.t1), Ha = Math.max(-1, Math.min(1, j(Fa.t0, Fa.t1)));
+Fa.ang = Math.acos(Ha); Fa.eixo = l(Ga) > 1e-9 ? m(Ga) : o(Fa.t0);
 }
-Aa.push(Da);
+});
+var Ba = o(Aa[0].t0);
+Aa.forEach(function (Fa) {
+Fa.u0 = Ba;
+if (Fa.k === "arco" && Fa.ang > 1e-9) Ba = p(Fa.u0, Fa.eixo, Fa.ang);
+});
+var Ca = ta, Da = [0];
+Aa.forEach(function (Fa) {
+if (Fa.k === "arco") { var Ga = Math.max(2, Math.ceil(Fa.ang / (Math.PI / 18))); for (var Ha = 1; Ha < Ga; Ha++) Da.push(Fa.s0 + Fa.L * Ha / Ga); }
+Da.push(Fa.s1);
+});
+function Ea(Fa) {
+if (Fa < 0) Fa = 0; if (Fa > Ca) Fa = Ca;
+var Ga = Aa[Aa.length - 1], Ha;
+for (Ha = 0; Ha < Aa.length; Ha++) if (Fa <= Aa[Ha].s1 + 1e-12) { Ga = Aa[Ha]; break; }
+var Ia = Ga.L > 1e-12 ? (Fa - Ga.s0) / Ga.L : 0, Ja, Ka, La;
+if (Ga.k === "reta") { Ja = g(Ga.p0, i(ra, Fa - Ga.s0)); Ka = ra; La = Ga.u0; }
+else {
+var Ma = Ga.entrando ? Ga.a.meia * (1 - Ia) : Ga.a.meia * Ia;
+Ja = Ga.a.ponto(Ma); Ka = m(Ga.a.tang(Ma)); La = Ga.ang > 1e-9 ? p(Ga.u0, Ga.eixo, Ga.ang * Ia) : Ga.u0;
 }
-for (ua = 0; ua < ta; ua++) for (va = 0; va < sa; va++) { var La = (va + 1) % sa; la.t(Aa[ua][va], Aa[ua][La], Aa[ua + 1][va]); la.t(Aa[ua][La], Aa[ua + 1][La], Aa[ua + 1][va]); }
-var Ma = ma.em(0), Na = ma.em(na), Oa = [], Pa = [], Qa = [], Ra = [];
-for (va = 0; va < sa; va++) {
-var Sa = g(i(Ma.u, wa[va]), i(Ma.v, xa[va])), Ta = g(i(Na.u, wa[va]), i(Na.v, xa[va]));
-Qa.push(la.v(g(Ma.p, i(Sa, ya(0, 2 * Math.PI * va / sa))), i(Ma.t, -1))); Oa.push(la.v(g(Ma.p, i(Sa, pa)), i(Ma.t, -1)));
-Ra.push(la.v(g(Na.p, i(Ta, ya(na, 2 * Math.PI * va / sa))), Na.t)); Pa.push(la.v(g(Na.p, i(Ta, pa)), Na.t));
+return { p: Ja, t: Ka, u: La, v: k(Ka, La) };
 }
-var Ua = [], Va = [];
-for (va = 0; va < sa; va++) {
-var Wa = g(i(Ma.u, wa[va]), i(Ma.v, xa[va])), Xa = g(i(Na.u, wa[va]), i(Na.v, xa[va]));
-Ua.push(la.v(g(Ma.p, i(Wa, pa)), i(Wa, -1))); Va.push(la.v(g(Na.p, i(Xa, pa)), i(Xa, -1)));
+return { L: Ca, marcas: Da, em: Ea, inicio: Ea(0).p, fim: Ea(Ca).p, curvas: (pa ? 1 : 0) + (qa ? 1 : 0), d: ra, retaL: za, c1: pa, c2: qa };
 }
-for (va = 0; va < sa; va++) {
-var Ya = (va + 1) % sa;
-la.t(Qa[va], Oa[va], Qa[Ya]); la.t(Qa[Ya], Oa[va], Oa[Ya]); la.t(Ra[va], Ra[Ya], Pa[va]); la.t(Ra[Ya], Pa[Ya], Pa[va]);
-la.t(Ua[va], Va[va], Ua[Ya]); la.t(Ua[Ya], Va[va], Va[Ya]);
+function E(na, oa, pa, qa, ra, sa) {
+na.abrir();
+var ta = {};
+function ua(Aa) { var Ba = String(Aa); return ta[Ba] || (ta[Ba] = oa.em(Aa)); }
+var va = [], wa = [], xa;
+for (xa = 0; xa < ra; xa++) { va.push(Math.cos(2 * Math.PI * xa / ra)); wa.push(Math.sin(2 * Math.PI * xa / ra)); }
+function ya(Aa, Ba, Ca) { var Da = g(i(Aa.u, va[Ca]), i(Aa.v, wa[Ca])); return { p: g(Aa.p, i(Da, Ba)), rad: Da }; }
+function za(Aa, Ba) {
+var Ca, Da;
+for (Ca = 0; Ca < Aa.length - 1; Ca++) {
+var Ea = Aa[Ca], Fa = Aa[Ca + 1], Ga = Fa[0] - Ea[0], Ha = Fa[1] - Ea[1], Ia = Math.sqrt(Ga * Ga + Ha * Ha);
+if (Ia < 1e-12) continue;
+var Ja = -Ha / Ia, Ka = Ga / Ia, La = ua(Ea[0]), Ma = ua(Fa[0]), Na = [], Oa = [];
+for (Da = 0; Da < ra; Da++) {
+var Pa = ya(La, Ea[1], Da), Qa = ya(Ma, Fa[1], Da);
+var Ra = g(i(Pa.rad, Ka), i(La.t, Ja)), Sa = g(i(Qa.rad, Ka), i(Ma.t, Ja));
+if (Ba) { Ra = i(Ra, -1); Sa = i(Sa, -1); }
+Na.push(na.v(Pa.p, Ra)); Oa.push(na.v(Qa.p, Sa));
 }
-la.fechar();
-}
-function G(la, ma, na, oa) {
-la.abrir();
-var pa = oa.segs, qa = oa.passo, ra = [], sa = [], ta, ua = !ma.curvas, va = ma.em(0), wa = va.t;
-for (ta = 0; ta < pa; ta++) { ra.push(Math.cos(2 * Math.PI * ta / pa)); sa.push(Math.sin(2 * Math.PI * ta / pa)); }
-function xa(Ga) { return ua ? { p: g(va.p, i(wa, Ga)), t: wa, u: va.u, v: va.v } : ma.em(Ga); }
-function ya(Ga, Ha) { return oa.ro - oa.h * z(Ga / qa + Ha / pa); }
-function za(Ga, Ha) { return ya(Ga, Ha) - oa.e; }
-function Aa(Ga, Ha, Ia, Ja, Ka) {
-var La = xa(Ga), Ma = Ha % pa, Na = g(i(La.u, ra[Ma]), i(La.v, sa[Ma])), Oa = g(i(La.u, -sa[Ma]), i(La.v, ra[Ma])), Pa = Ia(Ga, Ha);
-var Qa = qa / 24, Ra = Ka ? 0 : (Ia(Ga + Qa, Ha) - Ia(Ga - Qa, Ha)) / (2 * Qa), Sa = m(g(g(Na, i(La.t, -Ra)), i(Oa, -Ra * qa / (2 * Math.PI * Pa))));
-return la.v(g(La.p, i(Na, Pa)), Ja ? i(Sa, -1) : Sa);
-}
-function Ba(Ga, Ha, Ia, Ja) { if (Ja) la.t(Ga, Ia, Ha); else la.t(Ga, Ha, Ia); }
-function Ca(Ga, Ha, Ia, Ja, Ka) {
-var La = qa / Ka, Ma = Math.floor(Ga / La), Na = Math.ceil((Ha + qa) / La), Oa, Pa = null, Qa = null;
-for (Oa = Ma; Oa <= Na; Oa++) {
-var Ra = [], Sa = [];
-for (ta = 0; ta <= pa; ta++) { var Ta = Math.max(Ga, Math.min(Ha, Oa * La - qa * ta / pa)); Sa.push(Ta); Ra.push(Pa && Qa[ta] === Ta ? Pa[ta] : Aa(Ta, ta, Ia, Ja)); }
-if (Pa) for (ta = 0; ta < pa; ta++) {
-if (Pa[ta] !== Ra[ta]) Ba(Pa[ta], Pa[ta + 1], Ra[ta], Ja);
-if (Pa[ta + 1] !== Ra[ta + 1]) Ba(Pa[ta + 1], Ra[ta + 1], Ra[ta], Ja);
-}
-Pa = Ra; Qa = Sa;
+for (Da = 0; Da < ra; Da++) {
+var Ta = (Da + 1) % ra;
+if (!Ba) { na.t(Na[Da], Na[Ta], Oa[Da]); na.t(Na[Ta], Oa[Ta], Oa[Da]); }
+else { na.t(Na[Da], Oa[Da], Na[Ta]); na.t(Na[Ta], Oa[Da], Oa[Ta]); }
 }
 }
-function Da(Ga, Ha) {
-var Ia = null;
-Ga.forEach(function (Ja) {
-var Ka = []; for (ta = 0; ta < pa; ta++) Ka.push(Aa(Ja[0], ta, Ja[1], Ha, true));
-if (Ia) for (ta = 0; ta < pa; ta++) { var La = (ta + 1) % pa; Ba(Ia[ta], Ia[La], Ka[ta], Ha); Ba(Ia[La], Ka[La], Ka[ta], Ha); }
-Ia = Ka;
+}
+za(pa, false); za(qa, true);
+[[pa[0], qa[0], -1], [pa[pa.length - 1], qa[qa.length - 1], +1]].forEach(function (Aa) {
+var Ba = ua(Aa[0][0]), Ca = [], Da = [], Ea, Fa = i(Ba.t, Aa[2]);
+for (Ea = 0; Ea < ra; Ea++) { Ca.push(na.v(ya(Ba, Aa[0][1], Ea).p, Fa)); Da.push(na.v(ya(Ba, Aa[1][1], Ea).p, Fa)); }
+for (Ea = 0; Ea < ra; Ea++) {
+var Ga = (Ea + 1) % ra;
+if (Aa[2] < 0) { na.t(Ca[Ea], Da[Ea], Ca[Ga]); na.t(Ca[Ga], Da[Ea], Da[Ga]); } else { na.t(Ca[Ea], Ca[Ga], Da[Ea]); na.t(Ca[Ga], Da[Ga], Da[Ea]); }
+}
+});
+na.fechar();
+}
+function F(na, oa, pa, qa, ra, sa, ta, ua) {
+na.abrir();
+var va = Math.max(2, Math.ceil(pa / (sa / 4))), wa, xa, ya = [], za = [];
+for (xa = 0; xa < ua; xa++) { ya.push(Math.cos(2 * Math.PI * xa / ua)); za.push(Math.sin(2 * Math.PI * xa / ua)); }
+function Aa($a, ab) { var bb = ($a + sa * ab / (2 * Math.PI)) / sa; return qa - ta * (0.5 - 0.5 * Math.cos(2 * Math.PI * bb)); }
+function Ba($a, ab) { var bb = ($a + sa * ab / (2 * Math.PI)) / sa; return -ta * 0.5 * Math.sin(2 * Math.PI * bb) * 2 * Math.PI / sa; }
+var Ca = [];
+for (wa = 0; wa <= va; wa++) {
+var Da = wa === va ? pa : pa * wa / va, Ea = oa.em(Da), Fa = [];
+for (xa = 0; xa < ua; xa++) {
+var Ga = 2 * Math.PI * xa / ua, Ha = g(i(Ea.u, ya[xa]), i(Ea.v, za[xa])), Ia = g(i(Ea.u, -za[xa]), i(Ea.v, ya[xa])), Ja = Aa(Da, Ga), Ka = Ba(Da, Ga), La = Ka * sa / (2 * Math.PI);
+var Ma = m(g(g(Ha, i(Ea.t, -Ka)), i(Ia, -La / Ja)));
+Fa.push(na.v(g(Ea.p, i(Ha, Ja)), Ma));
+}
+Ca.push(Fa);
+}
+for (wa = 0; wa < va; wa++) for (xa = 0; xa < ua; xa++) { var Na = (xa + 1) % ua; na.t(Ca[wa][xa], Ca[wa][Na], Ca[wa + 1][xa]); na.t(Ca[wa][Na], Ca[wa + 1][Na], Ca[wa + 1][xa]); }
+var Oa = oa.em(0), Pa = oa.em(pa), Qa = [], Ra = [], Sa = [], Ta = [];
+for (xa = 0; xa < ua; xa++) {
+var Ua = g(i(Oa.u, ya[xa]), i(Oa.v, za[xa])), Va = g(i(Pa.u, ya[xa]), i(Pa.v, za[xa]));
+Sa.push(na.v(g(Oa.p, i(Ua, Aa(0, 2 * Math.PI * xa / ua))), i(Oa.t, -1))); Qa.push(na.v(g(Oa.p, i(Ua, ra)), i(Oa.t, -1)));
+Ta.push(na.v(g(Pa.p, i(Va, Aa(pa, 2 * Math.PI * xa / ua))), Pa.t)); Ra.push(na.v(g(Pa.p, i(Va, ra)), Pa.t));
+}
+var Wa = [], Xa = [];
+for (xa = 0; xa < ua; xa++) {
+var Ya = g(i(Oa.u, ya[xa]), i(Oa.v, za[xa])), Za = g(i(Pa.u, ya[xa]), i(Pa.v, za[xa]));
+Wa.push(na.v(g(Oa.p, i(Ya, ra)), i(Ya, -1))); Xa.push(na.v(g(Pa.p, i(Za, ra)), i(Za, -1)));
+}
+for (xa = 0; xa < ua; xa++) {
+var _a = (xa + 1) % ua;
+na.t(Sa[xa], Qa[xa], Sa[_a]); na.t(Sa[_a], Qa[xa], Qa[_a]); na.t(Ta[xa], Ta[_a], Ra[xa]); na.t(Ta[_a], Ra[_a], Ra[xa]);
+na.t(Wa[xa], Xa[xa], Wa[_a]); na.t(Wa[_a], Xa[xa], Xa[_a]);
+}
+na.fechar();
+}
+function G(na, oa, pa, qa) {
+na.abrir();
+var ra = qa.segs, sa = qa.passo, ta = [], ua = [], va, wa = !oa.curvas, xa = oa.em(0), ya = xa.t;
+for (va = 0; va < ra; va++) { ta.push(Math.cos(2 * Math.PI * va / ra)); ua.push(Math.sin(2 * Math.PI * va / ra)); }
+function za(Ia) { return wa ? { p: g(xa.p, i(ya, Ia)), t: ya, u: xa.u, v: xa.v } : oa.em(Ia); }
+function Aa(Ia, Ja) { return qa.ro - qa.h * z(Ia / sa + Ja / ra); }
+function Ba(Ia, Ja) { return Aa(Ia, Ja) - qa.e; }
+function Ca(Ia, Ja, Ka, La, Ma) {
+var Na = za(Ia), Oa = Ja % ra, Pa = g(i(Na.u, ta[Oa]), i(Na.v, ua[Oa])), Qa = g(i(Na.u, -ua[Oa]), i(Na.v, ta[Oa])), Ra = Ka(Ia, Ja);
+var Sa = sa / 24, Ta = Ma ? 0 : (Ka(Ia + Sa, Ja) - Ka(Ia - Sa, Ja)) / (2 * Sa), Ua = m(g(g(Pa, i(Na.t, -Ta)), i(Qa, -Ta * sa / (2 * Math.PI * Ra))));
+return na.v(g(Na.p, i(Pa, Ra)), La ? i(Ua, -1) : Ua);
+}
+function Da(Ia, Ja, Ka, La) { if (La) na.t(Ia, Ka, Ja); else na.t(Ia, Ja, Ka); }
+function Ea(Ia, Ja, Ka, La, Ma) {
+var Na = sa / Ma, Oa = Math.floor(Ia / Na), Pa = Math.ceil((Ja + sa) / Na), Qa, Ra = null, Sa = null;
+for (Qa = Oa; Qa <= Pa; Qa++) {
+var Ta = [], Ua = [];
+for (va = 0; va <= ra; va++) { var Va = Math.max(Ia, Math.min(Ja, Qa * Na - sa * va / ra)); Ua.push(Va); Ta.push(Ra && Sa[va] === Va ? Ra[va] : Ca(Va, va, Ka, La)); }
+if (Ra) for (va = 0; va < ra; va++) {
+if (Ra[va] !== Ta[va]) Da(Ra[va], Ra[va + 1], Ta[va], La);
+if (Ra[va + 1] !== Ta[va + 1]) Da(Ra[va + 1], Ta[va + 1], Ta[va], La);
+}
+Ra = Ta; Sa = Ua;
+}
+}
+function Fa(Ia, Ja) {
+var Ka = null;
+Ia.forEach(function (La) {
+var Ma = []; for (va = 0; va < ra; va++) Ma.push(Ca(La[0], va, La[1], Ja, true));
+if (Ka) for (va = 0; va < ra; va++) { var Na = (va + 1) % ra; Da(Ka[va], Ka[Na], Ma[va], Ja); Da(Ka[Na], Ma[Na], Ma[va], Ja); }
+Ka = Ma;
 });
 }
-function Ea(Ga, Ha, Ia, Ja, Ka) {
-if (2 * Ia + 3 * qa >= na) { Ca(0, na, Ga, Ja, Ka); return; }
-var La = Ia, Ma = na - Ia, Na = function () { return Ha; };
-if (Ia > 0) Ca(0, La, Ga, Ja, Ka);
-var Oa = Ia > 0 ? [[La, Ga], [La + qa, Na]] : [[0, Na]];
-ma.marcas.forEach(function (Pa) { if (Pa > La + qa + 1e-6 && Pa < Ma - qa - 1e-6) Oa.push([Pa, Na]); });
-if (Ia > 0) Oa.push([Ma - qa, Na], [Ma, Ga]); else Oa.push([na, Na]);
-Da(Oa, Ja);
-if (Ia > 0) Ca(Ma, na, Ga, Ja, Ka);
+function Ga(Ia, Ja, Ka, La, Ma) {
+if (2 * Ka + 3 * sa >= pa) { Ea(0, pa, Ia, La, Ma); return; }
+var Na = Ka, Oa = pa - Ka, Pa = function () { return Ja; };
+if (Ka > 0) Ea(0, Na, Ia, La, Ma);
+var Qa = Ka > 0 ? [[Na, Ia], [Na + sa, Pa]] : [[0, Pa]];
+oa.marcas.forEach(function (Ra) { if (Ra > Na + sa + 1e-6 && Ra < Oa - sa - 1e-6) Qa.push([Ra, Pa]); });
+if (Ka > 0) Qa.push([Oa - sa, Pa], [Oa, Ia]); else Qa.push([pa, Pa]);
+Fa(Qa, La);
+if (Ka > 0) Ea(Oa, pa, Ia, La, Ma);
 }
-var Fa = oa.ro - 0.35 * oa.h;
-Ea(ya, Fa, oa.jan, false, oa.nr); Ea(za, oa.ri, oa.janInt, true, oa.nr);
-[[0, -1], [na, 1]].forEach(function (Ga) {
-var Ha = xa(Ga[0]), Ia = [], Ja = [], Ka = i(Ha.t, Ga[1]);
-for (ta = 0; ta < pa; ta++) {
-var La = g(i(Ha.u, ra[ta]), i(Ha.v, sa[ta])), Ma = 2 * oa.jan + 3 * qa >= na || oa.jan > 0, Na = 2 * oa.janInt + 3 * qa >= na || oa.janInt > 0;
-Ia.push(la.v(g(Ha.p, i(La, Ma ? ya(Ga[0], ta) : Fa)), Ka)); Ja.push(la.v(g(Ha.p, i(La, Na ? za(Ga[0], ta) : oa.ri)), Ka));
+var Ha = qa.ro - 0.35 * qa.h;
+Ga(Aa, Ha, qa.jan, false, qa.nr); Ga(Ba, qa.ri, qa.janInt, true, qa.nr);
+[[0, -1], [pa, 1]].forEach(function (Ia) {
+var Ja = za(Ia[0]), Ka = [], La = [], Ma = i(Ja.t, Ia[1]);
+for (va = 0; va < ra; va++) {
+var Na = g(i(Ja.u, ta[va]), i(Ja.v, ua[va])), Oa = 2 * qa.jan + 3 * sa >= pa || qa.jan > 0, Pa = 2 * qa.janInt + 3 * sa >= pa || qa.janInt > 0;
+Ka.push(na.v(g(Ja.p, i(Na, Oa ? Aa(Ia[0], va) : Ha)), Ma)); La.push(na.v(g(Ja.p, i(Na, Pa ? Ba(Ia[0], va) : qa.ri)), Ma));
 }
-for (ta = 0; ta < pa; ta++) { var Oa = (ta + 1) % pa; if (Ga[1] < 0) { la.t(Ia[ta], Ja[ta], Ia[Oa]); la.t(Ia[Oa], Ja[ta], Ja[Oa]); } else { la.t(Ia[ta], Ia[Oa], Ja[ta]); la.t(Ia[Oa], Ja[Oa], Ja[ta]); } }
+for (va = 0; va < ra; va++) { var Qa = (va + 1) % ra; if (Ia[1] < 0) { na.t(Ka[va], La[va], Ka[Qa]); na.t(Ka[Qa], La[va], La[Qa]); } else { na.t(Ka[va], Ka[Qa], La[va]); na.t(Ka[Qa], La[Qa], La[va]); } }
 });
-la.fechar();
+na.fechar();
 }
-function H(la, ma) {
-var na = w.teto - w.usado, oa = la / ma, pa = Math.min(oa, 0.5 / ma);
-var qa = (oa + pa) * 14 * 4 * 2, ra = (oa + pa) * 22 * 4 * 2, sa = oa * 9 * 3 * 2 + pa * 54, ta = Math.min(oa, 1.2 / ma) * 112 + pa * 112;
-if (ra <= Math.min(na, 16000)) return { q: "A", segs: 22, nr: 4, jan: la, janInt: 0.25 };
-if (qa <= Math.min(na, 30000)) return { q: "A", segs: 14, nr: 4, jan: la, janInt: 0.25 };
-if (sa <= na) return { q: "B", segs: 9, nr: 3, jan: la, janInt: 0.25 };
-if (ta <= na) return { q: "C", segs: 14, nr: 4, jan: 0.6, janInt: 0.25 };
+function H(na, oa) {
+var pa = w.teto - w.usado, qa = na / oa, ra = Math.min(qa, 0.5 / oa);
+var sa = (qa + ra) * 14 * 4 * 2, ta = (qa + ra) * 22 * 4 * 2, ua = qa * 9 * 3 * 2 + ra * 54, va = Math.min(qa, 1.2 / oa) * 112 + ra * 112;
+if (ta <= Math.min(pa, 16000)) return { q: "A", segs: 22, nr: 4, jan: na, janInt: 0.25 };
+if (sa <= Math.min(pa, 30000)) return { q: "A", segs: 14, nr: 4, jan: na, janInt: 0.25 };
+if (ua <= pa) return { q: "B", segs: 9, nr: 3, jan: na, janInt: 0.25 };
+if (va <= pa) return { q: "C", segs: 14, nr: 4, jan: 0.6, janInt: 0.25 };
 return null;
 }
-function I(la, ma, na, oa, pa) {
-var qa = o(na), ra = k(na, qa), sa = 0.35 * oa, ta = 0.14 * pa, ua = 0.44 * pa, va = 0.545 * pa;
-[1, -1].forEach(function (wa) {
-la.abrir();
-var xa = [], ya; for (ya = 0; ya < 8; ya++) xa.push(g(g(g(ma, i(na, (ya & 1 ? 1 : -1) * sa)), i(ra, (ya & 2 ? 1 : -1) * ta)), i(qa, wa * (ya & 4 ? va : ua))));
-[[0, 1, 3, 2, 0], [4, 5, 7, 6, 1], [0, 1, 5, 4, 2], [2, 3, 7, 6, 3], [0, 2, 6, 4, 4], [1, 3, 7, 5, 5]].forEach(function (za) {
-var Aa = m(k(h(xa[za[1]], xa[za[0]]), h(xa[za[3]], xa[za[0]]))), Ba = i(g(xa[za[0]], xa[za[2]]), 0.5), Ca = h(Ba, g(ma, i(qa, wa * (ua + va) / 2)));
-var Da = j(Aa, Ca) > 0 ? [0, 1, 2, 3] : [0, 3, 2, 1]; if (j(Aa, Ca) < 0) Aa = i(Aa, -1);
-var Ea = Da.map(function (Fa) { return la.v(xa[za[Fa]], Aa); }); la.t(Ea[0], Ea[1], Ea[2]); la.t(Ea[0], Ea[2], Ea[3]);
+function I(na, oa, pa, qa, ra) {
+var sa = o(pa), ta = k(pa, sa), ua = 0.35 * qa, va = 0.14 * ra, wa = 0.44 * ra, xa = 0.545 * ra;
+[1, -1].forEach(function (ya) {
+na.abrir();
+var za = [], Aa; for (Aa = 0; Aa < 8; Aa++) za.push(g(g(g(oa, i(pa, (Aa & 1 ? 1 : -1) * ua)), i(ta, (Aa & 2 ? 1 : -1) * va)), i(sa, ya * (Aa & 4 ? xa : wa))));
+[[0, 1, 3, 2, 0], [4, 5, 7, 6, 1], [0, 1, 5, 4, 2], [2, 3, 7, 6, 3], [0, 2, 6, 4, 4], [1, 3, 7, 5, 5]].forEach(function (Ba) {
+var Ca = m(k(h(za[Ba[1]], za[Ba[0]]), h(za[Ba[3]], za[Ba[0]]))), Da = i(g(za[Ba[0]], za[Ba[2]]), 0.5), Ea = h(Da, g(oa, i(sa, ya * (wa + xa) / 2)));
+var Fa = j(Ca, Ea) > 0 ? [0, 1, 2, 3] : [0, 3, 2, 1]; if (j(Ca, Ea) < 0) Ca = i(Ca, -1);
+var Ga = Fa.map(function (Ha) { return na.v(za[Ba[Ha]], Ca); }); na.t(Ga[0], Ga[1], Ga[2]); na.t(Ga[0], Ga[2], Ga[3]);
 });
-la.fechar();
+na.fechar();
 });
 }
 var J = { R: null, porId: null, grade: null, caixas: [] };
-function K(la) { return Math.floor(la[0] / 0.05) + "," + Math.floor(la[1] / 0.05) + "," + Math.floor(la[2] / 0.05); }
-function L(la, ma) {
-var na = [];
-if (!la || typeof ma !== "function") return na;
-N(la.familias).forEach(function (oa) {
-var pa = !!oa && oa.famId === "ele-padrao-entrada";
-if (!oa || (!pa && String(oa.famId || "").indexOf("ele-caixa") !== 0)) return;
-var qa = null; try { qa = ma(oa.famId, oa.tipoId, oa.inst || {}); } catch (ya) { qa = null; }
-var ra = qa && qa.caixa; if (!ra) return;
-if (pa) { var sa = qa.valores || {}; if (!(e(sa.Caixa_passagem, 0) > 0)) return; ra = { x0: e(sa.Saida_X, 0) - 0.23, x1: e(sa.Saida_X, 0) + 0.23, y0: -0.47, y1: 0, z0: -e(sa.Recuo, 0.7) - 0.23, z1: -e(sa.Recuo, 0.7) + 0.23 }; }
-var ta = (ra.x0 + ra.x1) / 2, ua = (ra.z0 + ra.z1) / 2, va = e(oa.rotY, 0), wa = Math.cos(va), xa = Math.sin(va);
-na.push({ id: oa.id, c: [e(oa.x, 0) + ta * wa + ua * xa, e(oa.y, 0) + (ra.y0 + ra.y1) / 2, e(oa.z, 0) - ta * xa + ua * wa], meia: Math.max(ra.x1 - ra.x0, ra.z1 - ra.z0, ra.y1 - ra.y0) / 2,
-parede: pa ? 0.03 : oa.famId === "ele-caixa-enterrada" && qa.valores ? e(qa.valores.Parede, 0) : 0 });
+function K(na) { return Math.floor(na[0] / 0.05) + "," + Math.floor(na[1] / 0.05) + "," + Math.floor(na[2] / 0.05); }
+function L(na, oa) {
+var pa = [];
+if (!na || typeof oa !== "function") return pa;
+N(na.familias).forEach(function (qa) {
+var ra = !!qa && qa.famId === "ele-padrao-entrada";
+if (!qa || (!ra && String(qa.famId || "").indexOf("ele-caixa") !== 0)) return;
+var sa = null; try { sa = oa(qa.famId, qa.tipoId, qa.inst || {}); } catch (Aa) { sa = null; }
+var ta = sa && sa.caixa; if (!ta) return;
+if (ra) { var ua = sa.valores || {}; if (!(e(ua.Caixa_passagem, 0) > 0)) return; ta = { x0: e(ua.Saida_X, 0) - 0.23, x1: e(ua.Saida_X, 0) + 0.23, y0: -0.47, y1: 0, z0: -e(ua.Recuo, 0.7) - 0.23, z1: -e(ua.Recuo, 0.7) + 0.23 }; }
+var va = (ta.x0 + ta.x1) / 2, wa = (ta.z0 + ta.z1) / 2, xa = e(qa.rotY, 0), ya = Math.cos(xa), za = Math.sin(xa);
+pa.push({ id: qa.id, c: [e(qa.x, 0) + va * ya + wa * za, e(qa.y, 0) + (ta.y0 + ta.y1) / 2, e(qa.z, 0) - va * za + wa * ya], meia: Math.max(ta.x1 - ta.x0, ta.z1 - ta.z0, ta.y1 - ta.y0) / 2,
+parede: ra ? 0.03 : qa.famId === "ele-caixa-enterrada" && sa.valores ? e(sa.valores.Parede, 0) : 0 });
 });
-return na;
+return pa;
 }
-function M(la, ma, na) {
-J.R = la || null; J.porId = null; J.grade = null; x();
-try { J.caixas = L(ma, na); } catch (oa) { J.caixas = []; }
+function M(na, oa, pa) {
+J.R = na || null; J.porId = null; J.grade = null; J.cx = null; x();
+try { J.caixas = L(oa, pa); } catch (qa) { J.caixas = []; }
 }
-function N(la) { return Array.isArray(la) ? la : []; }
+function N(na) { return Array.isArray(na) ? na : []; }
 function O() {
 if (J.grade || !J.R) return;
 J.porId = {}; J.grade = {};
-var la = a.BimInst; try { J.curvas = la && la.curvasDe ? la.curvasDe(J.R.trechos, J.R.pecas) : {}; } catch (ma) { J.curvas = {}; }
-(J.R.trechos || []).forEach(function (ma) {
-J.porId[ma.id] = ma;
-[n(ma.p1), n(ma.p2)].forEach(function (na, oa) { var pa = K(na); (J.grade[pa] = J.grade[pa] || []).push({ t: ma, lado: oa }); });
+var na = a.BimInst; try { J.curvas = na && na.curvasDe ? na.curvasDe(J.R.trechos, J.R.pecas) : {}; } catch (oa) { J.curvas = {}; }
+(J.R.trechos || []).forEach(function (oa) {
+J.porId[oa.id] = oa;
+[n(oa.p1), n(oa.p2)].forEach(function (pa, qa) { var ra = K(pa); (J.grade[ra] = J.grade[ra] || []).push({ t: oa, lado: qa }); });
 });
 }
-function P(la, ma) {
+function P(na, oa) {
 O(); if (!J.grade) return [];
-var na = [], oa, pa, qa, ra = Math.floor(la[0] / 0.05), sa = Math.floor(la[1] / 0.05), ta = Math.floor(la[2] / 0.05);
-for (oa = -1; oa <= 1; oa++) for (pa = -1; pa <= 1; pa++) for (qa = -1; qa <= 1; qa++) {
-var ua = J.grade[(ra + oa) + "," + (sa + pa) + "," + (ta + qa)]; if (!ua) continue;
-ua.forEach(function (va) {
-if (va.t === ma || va.t.id === (ma && ma.id)) return;
-var wa = n(va.lado ? va.t.p2 : va.t.p1); if (l(h(wa, la)) <= 0.02) na.push(va);
+var pa = [], qa, ra, sa, ta = Math.floor(na[0] / 0.05), ua = Math.floor(na[1] / 0.05), va = Math.floor(na[2] / 0.05);
+for (qa = -1; qa <= 1; qa++) for (ra = -1; ra <= 1; ra++) for (sa = -1; sa <= 1; sa++) {
+var wa = J.grade[(ta + qa) + "," + (ua + ra) + "," + (va + sa)]; if (!wa) continue;
+wa.forEach(function (xa) {
+if (xa.t === oa || xa.t.id === (oa && oa.id)) return;
+var ya = n(xa.lado ? xa.t.p2 : xa.t.p1); if (l(h(ya, na)) <= 0.02) pa.push(xa);
 });
 }
-return na;
+return pa;
 }
-function Q(la) {
+function Q(na) {
 O(); if (!J.porId) return false;
-var ma = J.porId[la.id]; if (!ma) return false;
-return l(h(n(ma.p1), n(la.p1))) < 1e-4 && l(h(n(ma.p2), n(la.p2))) < 1e-4;
+var oa = J.porId[na.id]; if (!oa) return false;
+return l(h(n(oa.p1), n(na.p1))) < 1e-4 && l(h(n(oa.p2), n(na.p2))) < 1e-4;
 }
-function R(la) {
-for (var ma = 0; ma < J.caixas.length; ma++) {
-var na = J.caixas[ma], oa = na.meia + 0.03;
-if (Math.abs(la[0] - na.c[0]) <= oa && Math.abs(la[1] - na.c[1]) <= oa && Math.abs(la[2] - na.c[2]) <= oa) return { id: na.id, familia: true, parede: na.parede };
+function R(na, oa) {
+var pa = {}; na.forEach(function (qa, ra) {
+var sa = oa(qa); if (!sa) return;
+for (var ta = Math.floor(sa[0] - sa[2]); ta <= Math.floor(sa[0] + sa[2]); ta++) for (var ua = Math.floor(sa[1] - sa[2]); ua <= Math.floor(sa[1] + sa[2]); ua++) (pa[ta + "," + ua] = pa[ta + "," + ua] || []).push(na[ra]);
+});
+return pa;
+}
+function S() {
+var na = J.R && J.R.pecas || [], oa = J.cx;
+if (!oa || oa.a !== J.caixas || oa.b !== na || oa.n !== na.length) oa = J.cx = { a: J.caixas, b: na, n: na.length,
+fam: R(J.caixas, function (pa) { return [pa.c[0], pa.c[2], pa.meia + 0.031]; }),
+pec: R(na, function (pa) { return pa && String(pa.peca || "").indexOf("caixa") === 0 ? [e(pa.x, 0), e(pa.z, 0), e((pa.hub || {}).r, 0.08) + 0.031] : null; }) };
+return oa;
+}
+function T(na) {
+var oa = Math.floor(na[0]) + "," + Math.floor(na[2]), pa = S(), qa = pa.fam[oa] || [];
+for (var ra = 0; ra < qa.length; ra++) {
+var sa = qa[ra], ta = sa.meia + 0.03;
+if (Math.abs(na[0] - sa.c[0]) <= ta && Math.abs(na[1] - sa.c[1]) <= ta && Math.abs(na[2] - sa.c[2]) <= ta) return { id: sa.id, familia: true, parede: sa.parede };
 }
 if (!J.R) return null;
-var pa = J.R.pecas || [], qa;
-for (qa = 0; qa < pa.length; qa++) {
-var ra = pa[qa]; if (!ra || String(ra.peca || "").indexOf("caixa") !== 0) continue;
-var sa = ra.hub || {}, ta = e(sa.r, 0.08) + 0.03, ua = e(sa.yBot, e(ra.y, 0) - 0.06) - 0.05, va = e(sa.yTop, e(ra.y, 0) + 0.06) + 0.05;
-if (Math.abs(e(ra.x, 0) - la[0]) <= ta && Math.abs(e(ra.z, 0) - la[2]) <= ta && la[1] >= ua && la[1] <= va) return ra;
+var ua = pa.pec[oa] || [], va;
+for (va = 0; va < ua.length; va++) {
+var wa = ua[va]; if (!wa || String(wa.peca || "").indexOf("caixa") !== 0) continue;
+var xa = wa.hub || {}, ya = e(xa.r, 0.08) + 0.03, za = e(xa.yBot, e(wa.y, 0) - 0.06) - 0.05, Aa = e(xa.yTop, e(wa.y, 0) + 0.06) + 0.05;
+if (Math.abs(e(wa.x, 0) - na[0]) <= ya && Math.abs(e(wa.z, 0) - na[2]) <= ya && na[1] >= za && na[1] <= Aa) return wa;
 }
 return null;
 }
-var S = { elet_corrugado: 1, elet_corrugado_ref: 1, elet_flexivel_metalico: 1, elet_pead: 1 };
-function T(la, ma, na, oa, pa, qa) {
-if (e(la.curvaDN, 0) > 0) {
-O(); var ra = (J.curvas || {})[la.id], sa = ra && ra[ma ? "p2" : "p1"], ta = sa && J.porId[sa.viz];
-if (ta) { var ua = n(sa.vizLado ? ta.p1 : ta.p2), va = n(sa.vizLado ? ta.p2 : ta.p1); return { C: na, dleg: ma ? i(oa, -1) : oa, dn: m(h(ua, va)), Rb: sa.R, tl: sa.tl, del: sa.del }; }
+var U = { elet_corrugado: 1, elet_corrugado_ref: 1, elet_flexivel_metalico: 1, elet_pead: 1 };
+function V(na, oa, pa, qa, ra, sa) {
+if (e(na.curvaDN, 0) > 0) {
+O(); var ta = (J.curvas || {})[na.id], ua = ta && ta[oa ? "p2" : "p1"], va = ua && J.porId[ua.viz];
+if (va) { var wa = n(ua.vizLado ? va.p1 : va.p2), xa = n(ua.vizLado ? va.p2 : va.p1); return { C: pa, dleg: oa ? i(qa, -1) : qa, dn: m(h(wa, xa)), Rb: ua.R, tl: ua.tl, del: ua.del }; }
 }
-var wa = P(na, la);
-if (wa.length !== 1) return null;
-var xa = wa[0], ya = xa.t; if (!S[ya.material] || ya.sistema !== la.sistema) return null;
-if ((ya.material === "elet_pead") !== (la.material === "elet_pead")) return null;
-if (R(na)) return null;
-var za = n(xa.lado ? ya.p1 : ya.p2), Aa = m(h(za, na)), Ba = l(h(za, na)), Ca = ma ? i(oa, -1) : oa;
-var Da = m(Ca), Ea = Math.max(-1, Math.min(1, j(Da, Aa))), Fa = Math.PI - Math.acos(Ea);
-if (Fa < 0.035 || Fa > Math.PI - 0.17) return null;
-var Ga = (qa.raio || t * qa.de) * f, Ha = Ga * Math.tan(Fa / 2), Ia = 0.45 * Math.min(pa, Ba);
-if (Ha > Ia) { Ha = Ia; Ga = Ha / Math.tan(Fa / 2); }
-return { C: na, dleg: Ca, dn: Aa, Rb: Ga, tl: Ha, del: Fa };
+var ya = P(pa, na);
+if (ya.length !== 1) return null;
+var za = ya[0], Aa = za.t; if (!U[Aa.material] || Aa.sistema !== na.sistema) return null;
+if ((Aa.material === "elet_pead") !== (na.material === "elet_pead")) return null;
+if (T(pa)) return null;
+var Ba = n(za.lado ? Aa.p1 : Aa.p2), Ca = m(h(Ba, pa)), Da = l(h(Ba, pa)), Ea = oa ? i(qa, -1) : qa;
+var Fa = m(Ea), Ga = Math.max(-1, Math.min(1, j(Fa, Ca))), Ha = Math.PI - Math.acos(Ga);
+if (Ha < 0.035 || Ha > Math.PI - 0.17) return null;
+var Ia = (sa.raio || t * sa.de) * f, Ja = Ia * Math.tan(Ha / 2), Ka = 0.45 * Math.min(ra, Da);
+if (Ja > Ka) { Ja = Ka; Ia = Ja / Math.tan(Ha / 2); }
+return { C: pa, dleg: Ea, dn: Ca, Rb: Ia, tl: Ja, del: Ha };
 }
-var U = 0.0855 / 2, V = 0.0605;
-function W(la, ma) {
-var na = R(ma); if (!na || na.peca !== "caixa_octogonal") return 0;
-var oa = e(na.x, 0), pa = e(na.z, 0), qa = e(na.y, 0), ra = qa + V, sa = m(h(la, ma)), ta = l(h(la, ma));
-var ua = ma[0] - oa, va = ma[2] - pa, wa = sa[0] * sa[0] + sa[2] * sa[2], xa = 2 * (ua * sa[0] + va * sa[2]), ya = ua * ua + va * va - U * U, za = Infinity;
-if (ya >= 0) return 0;
-if (wa > 1e-9) { var Aa = xa * xa - 4 * wa * ya; if (Aa >= 0) za = Math.min(za, (-xa + Math.sqrt(Aa)) / (2 * wa)); }
-if (sa[1] > 1e-6 && ma[1] < ra) za = Math.min(za, (ra - ma[1]) / sa[1]);
-if (sa[1] < -1e-6 && ma[1] > qa) za = Math.min(za, (ma[1] - qa) / -sa[1]);
-return isFinite(za) && za > 0 ? Math.min(za, ta * 0.45) : 0;
+var W = 0.0855 / 2, X = 0.0605;
+function Y(na, oa) {
+var pa = T(oa); if (!pa || pa.peca !== "caixa_octogonal") return 0;
+var qa = e(pa.x, 0), ra = e(pa.z, 0), sa = e(pa.y, 0), ta = sa + X, ua = m(h(na, oa)), va = l(h(na, oa));
+var wa = oa[0] - qa, xa = oa[2] - ra, ya = ua[0] * ua[0] + ua[2] * ua[2], za = 2 * (wa * ua[0] + xa * ua[2]), Aa = wa * wa + xa * xa - W * W, Ba = Infinity;
+if (Aa >= 0) return 0;
+if (ya > 1e-9) { var Ca = za * za - 4 * ya * Aa; if (Ca >= 0) Ba = Math.min(Ba, (-za + Math.sqrt(Ca)) / (2 * ya)); }
+if (ua[1] > 1e-6 && oa[1] < ta) Ba = Math.min(Ba, (ta - oa[1]) / ua[1]);
+if (ua[1] < -1e-6 && oa[1] > sa) Ba = Math.min(Ba, (oa[1] - sa) / -ua[1]);
+return isFinite(Ba) && Ba > 0 ? Math.min(Ba, va * 0.45) : 0;
 }
-function X(la, ma) {
-ma = ma || {};
-var na = C(la.material, la.dn); if (!na) return null;
-var oa = n(la.p1), pa = n(la.p2), qa = m(h(pa, oa)), ra = l(h(pa, oa));
-if (ra < 1e-6) return null;
-var sa = Math.max(0, e(ma.recuo1, 0), ma.semRecuoCaixa ? 0 : W(pa, oa)), ta = Math.max(0, e(ma.recuo2, 0), ma.semRecuoCaixa ? 0 : W(oa, pa));
-if (sa + ta > ra - 0.002) { var ua = (ra - 0.002) / Math.max(1e-9, sa + ta); sa *= Math.max(0, ua); ta *= Math.max(0, ua); }
-var va = g(oa, i(qa, sa)), wa = h(pa, i(qa, ta)), xa = null, ya = null;
-if (S[la.material] && Q(la)) { xa = sa === 0 ? T(la, 0, oa, qa, ra, na) : null; ya = ta === 0 ? T(la, 1, pa, qa, ra, na) : null; }
-var za = D(va, wa, xa, ya); za.cotas = na; za.A = va; za.B = wa; za.P1 = oa; za.P2 = pa;
+function Z(na, oa) {
+oa = oa || {};
+var pa = C(na.material, na.dn); if (!pa) return null;
+var qa = n(na.p1), ra = n(na.p2), sa = m(h(ra, qa)), ta = l(h(ra, qa));
+if (ta < 1e-6) return null;
+var ua = Math.max(0, e(oa.recuo1, 0), oa.semRecuoCaixa ? 0 : Y(ra, qa)), va = Math.max(0, e(oa.recuo2, 0), oa.semRecuoCaixa ? 0 : Y(qa, ra));
+if (ua + va > ta - 0.002) { var wa = (ta - 0.002) / Math.max(1e-9, ua + va); ua *= Math.max(0, wa); va *= Math.max(0, wa); }
+var xa = g(qa, i(sa, ua)), ya = h(ra, i(sa, va)), za = null, Aa = null;
+if (U[na.material] && Q(na)) { za = ua === 0 ? V(na, 0, qa, sa, ta, pa) : null; Aa = va === 0 ? V(na, 1, ra, sa, ta, pa) : null; }
+var Ba = D(xa, ya, za, Aa); Ba.cotas = pa; Ba.A = xa; Ba.B = ya; Ba.P1 = qa; Ba.P2 = ra;
+return Ba;
+}
+var _ = { m: new Map(), tris: 0, MAX_TRIS: 600000, acertos: 0, faltas: 0 };
+function $(na) { return Math.round(na * 1e5) / 1e5; }
+function aa(na, oa, pa) {
+return na.map(function (qa) {
+var ra = qa.malha, sa = Object.create(q.prototype), ta = ra.pos, ua = new Array(ta.length), va;
+sa.nrm = ra.nrm; sa.idx = ra.idx; sa.cascas = ra.cascas;
+for (va = 0; va < ta.length; va += 3) { ua[va] = ta[va] + oa[0]; ua[va + 1] = ta[va + 1] + oa[1]; ua[va + 2] = ta[va + 2] + oa[2]; }
+sa.pos = ua; if (!pa) Object.defineProperty(sa, "_base", { value: { ml: ra, T: oa } }); return { papel: qa.papel, malha: sa };
+});
+}
+function ba(na) { var oa = 0; na.forEach(function (pa) { oa += pa.malha.idx.length / 3; }); return oa; }
+function ca(na, oa, pa, qa, ra, sa, ta, ua) {
+var va = qa.de * f / 2, wa = qa.di * f / 2, xa = new q(), ya = pa.tipo === "rigido" ? 0.010 : 0, za = g(ra, i(sa, ta + ya));
+var Aa = D(ra, za, null, null); E(xa, Aa, [[0, va], [Aa.L, va]], [[0, wa], [Aa.L, wa]], 14, false); na.push({ papel: "corpo", malha: xa });
+if (pa.tipo === "helice" && qa.terminal) {
+var Ba = qa.terminal, Ca = new q(), Da = Ba.d * f / 2, Ea = Math.min(Ba.D * f / 2, va), Fa = Ba.D1 * f / 2, Ga = 0.10 * Ba.D1 * f, Ha;
+Ha = D(g(za, i(sa, -0.4 * ta)), g(za, i(sa, Ga)), null, null);
+E(Ca, Ha, [[0, wa * 0.985], [Ha.L - Ga, wa * 0.985], [Ha.L - Ga, Fa - 0.002], [Ha.L - 0.35 * Ga, Fa], [Ha.L, Fa]], [[0, Math.min(Da, wa * 0.94)], [Ha.L - 1.4 * Ga, Math.min(Da, wa * 0.94)], [Ha.L - 0.6 * Ga, Math.max(Da, 0.72 * Fa)], [Ha.L, Fa - 0.003]], 20, false);
+na.push({ papel: "luva", malha: Ca }); oa.push({ s: ua, tipo: "terminal" });
+}
 return za;
 }
-var Y = { m: new Map(), tris: 0, MAX_TRIS: 600000, acertos: 0, faltas: 0 };
-function Z(la) { return Math.round(la * 1e5) / 1e5; }
-function _(la, ma) {
-return la.map(function (na) {
-var oa = na.malha, pa = Object.create(q.prototype), qa = oa.pos, ra = new Array(qa.length), sa;
-pa.nrm = oa.nrm; pa.idx = oa.idx; pa.cascas = oa.cascas;
-for (sa = 0; sa < qa.length; sa += 3) { ra[sa] = qa[sa] + ma[0]; ra[sa + 1] = qa[sa + 1] + ma[1]; ra[sa + 2] = qa[sa + 2] + ma[2]; }
-pa.pos = ra; return { papel: na.papel, malha: pa };
-});
-}
-function $(la) { var ma = 0; la.forEach(function (na) { ma += na.malha.idx.length / 3; }); return ma; }
-function aa(la, ma, na, oa, pa, qa, ra, sa) {
-var ta = oa.de * f / 2, ua = oa.di * f / 2, va = new q(), wa = na.tipo === "rigido" ? 0.010 : 0, xa = g(pa, i(qa, ra + wa));
-var ya = D(pa, xa, null, null); E(va, ya, [[0, ta], [ya.L, ta]], [[0, ua], [ya.L, ua]], 14, false); la.push({ papel: "corpo", malha: va });
-if (na.tipo === "helice" && oa.terminal) {
-var za = oa.terminal, Aa = new q(), Ba = za.d * f / 2, Ca = Math.min(za.D * f / 2, ta), Da = za.D1 * f / 2, Ea = 0.10 * za.D1 * f, Fa;
-Fa = D(g(xa, i(qa, -0.4 * ra)), g(xa, i(qa, Ea)), null, null);
-E(Aa, Fa, [[0, ua * 0.985], [Fa.L - Ea, ua * 0.985], [Fa.L - Ea, Da - 0.002], [Fa.L - 0.35 * Ea, Da], [Fa.L, Da]], [[0, Math.min(Ba, ua * 0.94)], [Fa.L - 1.4 * Ea, Math.min(Ba, ua * 0.94)], [Fa.L - 0.6 * Ea, Math.max(Ba, 0.72 * Da)], [Fa.L, Da - 0.003]], 20, false);
-la.push({ papel: "luva", malha: Aa }); ma.push({ s: sa, tipo: "terminal" });
-}
-return xa;
-}
-function ba(la, ma, na, oa, pa, qa, ra, sa) {
-var ta = [], ua = [], va = new q(), wa = r[la.material], xa = A[na] || A.perto, ya = oa.L, za = pa.de * f / 2, Aa = pa.di * f / 2, Ba;
-var Ca = oa.marcas.map(function (Ua) { return [Ua, Aa]; }), Da = {};
-if (wa.tipo === "corrugado") {
-var Ea = pa.altura * f;
-if (na === "perto") {
-var Fa = pa.passo * f, Ga = 2 * Math.max(1, Math.floor(ya / Fa)), Ha = [];
-for (Ba = 0; Ba <= Ga; Ba++) Ha.push([Ba === Ga ? ya : ya * Ba / Ga, Ba % 2 === 0 ? za : za - Ea]);
-E(va, oa, Ha, Ca, xa, true);
-Da = { aneis: Ga / 2 + 1, passoReal: ya / (Ga / 2), onda: true };
+function da(na, oa, pa, qa, ra, sa, ta, ua) {
+var va = [], wa = [], xa = new q(), ya = r[na.material], za = A[pa] || A.perto, Aa = qa.L, Ba = ra.de * f / 2, Ca = ra.di * f / 2, Da;
+var Ea = qa.marcas.map(function (Wa) { return [Wa, Ca]; }), Fa = {};
+if (ya.tipo === "corrugado") {
+var Ga = ra.altura * f;
+if (pa === "perto") {
+var Ha = ra.passo * f, Ia = 2 * Math.max(1, Math.floor(Aa / Ha)), Ja = [];
+for (Da = 0; Da <= Ia; Da++) Ja.push([Da === Ia ? Aa : Aa * Da / Ia, Da % 2 === 0 ? Ba : Ba - Ga]);
+E(xa, qa, Ja, Ea, za, true);
+Fa = { aneis: Ia / 2 + 1, passoReal: Aa / (Ia / 2), onda: true };
 } else {
-var Ia = za - 0.35 * Ea; E(va, oa, oa.marcas.map(function (Ua) { return [Ua, Ia]; }), Ca, xa, false);
-Da = { aneis: 0, onda: false };
+var Ka = Ba - 0.35 * Ga; E(xa, qa, qa.marcas.map(function (Wa) { return [Wa, Ka]; }), Ea, za, false);
+Fa = { aneis: 0, onda: false };
 }
-} else if (wa.tipo === "helice") {
-if (sa) { G(va, oa, ya, { ro: za, h: pa.altura * f, e: pa.e * f, ri: Aa, passo: pa.passo * f, segs: sa.segs, nr: sa.nr, jan: sa.jan, janInt: sa.janInt }); Da = { helice: sa.q, passo: pa.passo, raio: Math.min(oa.c1 ? oa.c1.Rb : Infinity, oa.c2 ? oa.c2.Rb : Infinity) }; }
-else { E(va, oa, oa.marcas.map(function (Ua) { return [Ua, za - 0.35 * pa.altura * f]; }), Ca, xa, false); Da = { helice: "" }; }
-} else if (wa.tipo === "espiral") {
-if (na === "perto") { F(va, oa, ya, za, Aa, pa.passo * f, u, 16); Da = { espiral: true, passo: pa.passo }; }
-else { E(va, oa, oa.marcas.map(function (Ua) { return [Ua, za - 0.4 * u]; }), Ca, xa, false); Da = { espiral: false }; }
+} else if (ya.tipo === "helice") {
+if (ua) { G(xa, qa, Aa, { ro: Ba, h: ra.altura * f, e: ra.e * f, ri: Ca, passo: ra.passo * f, segs: ua.segs, nr: ua.nr, jan: ua.jan, janInt: ua.janInt }); Fa = { helice: ua.q, passo: ra.passo, raio: Math.min(qa.c1 ? qa.c1.Rb : Infinity, qa.c2 ? qa.c2.Rb : Infinity) }; }
+else { E(xa, qa, qa.marcas.map(function (Wa) { return [Wa, Ba - 0.35 * ra.altura * f]; }), Ea, za, false); Fa = { helice: "" }; }
+} else if (ya.tipo === "espiral") {
+if (pa === "perto") { F(xa, qa, Aa, Ba, Ca, ra.passo * f, u, 16); Fa = { espiral: true, passo: ra.passo }; }
+else { E(xa, qa, qa.marcas.map(function (Wa) { return [Wa, Ba - 0.4 * u]; }), Ea, za, false); Fa = { espiral: false }; }
 } else {
-E(va, oa, oa.marcas.map(function (Ua) { return [Ua, za]; }), Ca, xa, false);
-Da = { liso: true };
+E(xa, qa, qa.marcas.map(function (Wa) { return [Wa, Ba]; }), Ea, za, false);
+Fa = { liso: true };
 }
-ta.push({ papel: "corpo", malha: va });
-var Ja = { 1: oa.A, 2: oa.B };
-if (na === "perto") [[qa, 1, oa.A, i(oa.em(0).t, -1), 0], [ra, 2, oa.B, oa.em(ya).t, ya]].forEach(function (Ua) { if (Ua[0] && Ua[0].parede > 0) Ja[Ua[1]] = aa(ta, ua, wa, pa, Ua[2], Ua[3], Ua[0].parede, Ua[4]); });
-if (wa.tipo === "rigido") {
-var Ka = new q(), La = new q(), Ma = new q(), Na = A[na] ? Math.max(12, A[na]) : 12, Oa = pa.barra * f, Pa = pa.luva.L * f, Qa = pa.luva.od * f / 2, Ra = Math.min(1.2 * f, Pa / 6);
-for (var Sa = Oa; Sa < ya - 0.05; Sa += Oa) {
-var Ta = D(g(oa.A, i(oa.d, Sa - Pa / 2)), g(oa.A, i(oa.d, Sa + Pa / 2)), null, null);
-E(La, Ta, [[0, za + 0.0004], [Ra, Qa], [Pa - Ra, Qa], [Pa, za + 0.0004]], [[0, za], [Pa, za]], Na, false);
-if (wa.curva && na === "perto") I(Ka, g(oa.A, i(oa.d, Sa)), oa.d, Pa, 2 * Qa);
-ua.push({ s: Sa, tipo: "luva" });
+va.push({ papel: "corpo", malha: xa });
+var La = { 1: qa.A, 2: qa.B };
+if (pa === "perto") [[sa, 1, qa.A, i(qa.em(0).t, -1), 0], [ta, 2, qa.B, qa.em(Aa).t, Aa]].forEach(function (Wa) { if (Wa[0] && Wa[0].parede > 0) La[Wa[1]] = ca(va, wa, ya, ra, Wa[2], Wa[3], Wa[0].parede, Wa[4]); });
+if (ya.tipo === "rigido") {
+var Ma = new q(), Na = new q(), Oa = new q(), Pa = A[pa] ? Math.max(12, A[pa]) : 12, Qa = ra.barra * f, Ra = ra.luva.L * f, Sa = ra.luva.od * f / 2, Ta = Math.min(1.2 * f, Ra / 6);
+for (var Ua = Qa; Ua < Aa - 0.05; Ua += Qa) {
+var Va = D(g(qa.A, i(qa.d, Ua - Ra / 2)), g(qa.A, i(qa.d, Ua + Ra / 2)), null, null);
+E(Na, Va, [[0, Ba + 0.0004], [Ta, Sa], [Ra - Ta, Sa], [Ra, Ba + 0.0004]], [[0, Ba], [Ra, Ba]], Pa, false);
+if (ya.curva && pa === "perto") I(Ma, g(qa.A, i(qa.d, Ua)), qa.d, Ra, 2 * Sa);
+wa.push({ s: Ua, tipo: "luva" });
 }
-if (La.idx.length) ta.push({ papel: "luva", malha: La });
-if (Ka.idx.length) ta.push({ papel: "luva", malha: Ka });
-[[ra, Ja[2], oa.d, true], [qa, Ja[1], i(oa.d, -1), false]].forEach(function (Ua) {
-if (!Ua[0]) return;
-var Va = pa.bucha, Wa = Va.rosca * f / 2, Xa = Va.altura * f, Ya = Va.arruela * f, Za = Ua[1], _a = Ua[2];
-var $a = D(g(Za, i(_a, -Ya - 0.0003)), g(Za, i(_a, -0.0003)), null, null), ab = D(Za, g(Za, i(_a, Xa)), null, null);
-if (!(Ua[0].parede > 0)) E(Ma, $a, [[0, Wa + 0.0035], [Ya, Wa + 0.0035]], [[0, za * 0.98], [Ya, za * 0.98]], 16, false);
-E(Ma, ab, [[0, Wa + 0.0035], [1.5 * f, Wa + 0.0035], [1.5 * f, Wa + 0.0008], [Xa, Wa + 0.0008]], [[0, Aa], [Xa, Aa]], 16, false);
-ua.push({ s: Ua[3] ? ya : 0, tipo: "bucha" });
+if (Na.idx.length) va.push({ papel: "luva", malha: Na });
+if (Ma.idx.length) va.push({ papel: "luva", malha: Ma });
+[[ta, La[2], qa.d, true], [sa, La[1], i(qa.d, -1), false]].forEach(function (Wa) {
+if (!Wa[0]) return;
+var Xa = ra.bucha, Ya = Xa.rosca * f / 2, Za = Xa.altura * f, _a = Xa.arruela * f, $a = Wa[1], ab = Wa[2];
+var bb = D(g($a, i(ab, -_a - 0.0003)), g($a, i(ab, -0.0003)), null, null), cb = D($a, g($a, i(ab, Za)), null, null);
+if (!(Wa[0].parede > 0)) E(Oa, bb, [[0, Ya + 0.0035], [_a, Ya + 0.0035]], [[0, Ba * 0.98], [_a, Ba * 0.98]], 16, false);
+E(Oa, cb, [[0, Ya + 0.0035], [1.5 * f, Ya + 0.0035], [1.5 * f, Ya + 0.0008], [Za, Ya + 0.0008]], [[0, Ca], [Za, Ca]], 16, false);
+wa.push({ s: Wa[3] ? Aa : 0, tipo: "bucha" });
 });
-if (Ma.idx.length) ta.push({ papel: "elet_aluminio", malha: Ma });
+if (Oa.idx.length) va.push({ papel: "elet_aluminio", malha: Oa });
 }
-return { partes: ta, juntas: ua, info: Da };
+return { partes: va, juntas: wa, info: Fa };
 }
-function ca(la, ma) {
-var na = la && r[la.material]; if (!na || !la.p1 || !la.p2) return null;
-ma = ma || {};
-var oa = C(la.material, la.dn); if (!oa) return null;
-var pa = X(la, ma); if (!pa) return null;
-var qa = ma.lod === "longe" || ma.lod === "icone" ? "longe" : "perto";
-var ra = 0, sa = null;
-if (qa === "perto" && na.tipo === "helice") { sa = H(pa.L, oa.passo * f); if (!sa) v.cortados++; }
-if (qa === "perto") {
-if (na.tipo === "corrugado") ra = Math.round(pa.L / (oa.passo * f)) * 2 * A.perto * 2 + 100;
-else if (na.tipo === "espiral") ra = Math.round(pa.L / (oa.passo * f / 4)) * 16 * 2 + 200;
-if (ra && v.usado + ra > v.teto) { qa = "longe"; v.cortados++; ra = 0; }
+function ea(na, oa) {
+var pa = na && r[na.material]; if (!pa || !na.p1 || !na.p2) return null;
+oa = oa || {};
+var qa = C(na.material, na.dn); if (!qa) return null;
+var ra = Z(na, oa); if (!ra) return null;
+var sa = oa.lod === "longe" || oa.lod === "icone" ? "longe" : "perto";
+var ta = 0, ua = null;
+if (sa === "perto" && pa.tipo === "helice") { ua = H(ra.L, qa.passo * f); if (!ua) v.cortados++; }
+if (sa === "perto") {
+if (pa.tipo === "corrugado") ta = Math.round(ra.L / (qa.passo * f)) * 2 * A.perto * 2 + 100;
+else if (pa.tipo === "espiral") ta = Math.round(ra.L / (qa.passo * f / 4)) * 16 * 2 + 200;
+if (ta && v.usado + ta > v.teto) { sa = "longe"; v.cortados++; ta = 0; }
 }
-var ta = na.tipo === "rigido" || na.tipo === "helice", ua = ta ? R(pa.P1) : null, va = ta ? R(pa.P2) : null;
-function wa(Ha) { return Ha ? [Z(Ha.dn[0]), Z(Ha.dn[1]), Z(Ha.dn[2]), Z(Ha.tl), Z(Ha.Rb), Z(Ha.C[0] - pa.P1[0]), Z(Ha.C[1] - pa.P1[1]), Z(Ha.C[2] - pa.P1[2])] : 0; }
-var xa = JSON.stringify([la.material, e(la.dn, 0), qa, Z(pa.P2[0] - pa.P1[0]), Z(pa.P2[1] - pa.P1[1]), Z(pa.P2[2] - pa.P1[2]),
-Z(pa.A[0] - pa.P1[0]), Z(pa.A[1] - pa.P1[1]), Z(pa.A[2] - pa.P1[2]), Z(pa.B[0] - pa.P1[0]), Z(pa.B[1] - pa.P1[1]), Z(pa.B[2] - pa.P1[2]),
-wa(pa.c1), wa(pa.c2), ua ? 1 + Z(e(ua.parede, 0)) : 0, va ? 1 + Z(e(va.parede, 0)) : 0, sa ? sa.q : ""]);
-var ya = pa.P1, za = Y.m.get(xa);
-if (za) { Y.acertos++; Y.m.delete(xa); Y.m.set(xa, za); }
+var va = pa.tipo === "rigido" || pa.tipo === "helice", wa = va ? T(ra.P1) : null, xa = va ? T(ra.P2) : null;
+function ya(Ja) { return Ja ? [$(Ja.dn[0]), $(Ja.dn[1]), $(Ja.dn[2]), $(Ja.tl), $(Ja.Rb), $(Ja.C[0] - ra.P1[0]), $(Ja.C[1] - ra.P1[1]), $(Ja.C[2] - ra.P1[2])] : 0; }
+var za = JSON.stringify([na.material, e(na.dn, 0), sa, $(ra.P2[0] - ra.P1[0]), $(ra.P2[1] - ra.P1[1]), $(ra.P2[2] - ra.P1[2]),
+$(ra.A[0] - ra.P1[0]), $(ra.A[1] - ra.P1[1]), $(ra.A[2] - ra.P1[2]), $(ra.B[0] - ra.P1[0]), $(ra.B[1] - ra.P1[1]), $(ra.B[2] - ra.P1[2]),
+ya(ra.c1), ya(ra.c2), wa ? 1 + $(e(wa.parede, 0)) : 0, xa ? 1 + $(e(xa.parede, 0)) : 0, ua ? ua.q : ""]);
+var Aa = ra.P1, Ba = _.m.get(za);
+if (Ba) { _.acertos++; _.m.delete(za); _.m.set(za, Ba); }
 else {
-Y.faltas++;
-var Aa = ba(la, ma, qa, pa, oa, ua, va, sa);
-za = { partes: _(Aa.partes, i(ya, -1)), juntas: Aa.juntas, info: Aa.info, inicio: h(pa.inicio, ya), fim: h(pa.fim, ya) };
-Y.m.set(xa, za); Y.tris += $(za.partes);
-while (Y.tris > Y.MAX_TRIS && Y.m.size > 1) { var Ba = Y.m.keys().next().value, Ca = Y.m.get(Ba); Y.tris -= $(Ca.partes); Y.m.delete(Ba); }
+_.faltas++;
+var Ca = da(na, oa, sa, ra, qa, wa, xa, ua);
+Ba = { partes: aa(Ca.partes, i(Aa, -1), true), juntas: Ca.juntas, info: Ca.info, inicio: h(ra.inicio, Aa), fim: h(ra.fim, Aa) };
+_.m.set(za, Ba); _.tris += ba(Ba.partes);
+while (_.tris > _.MAX_TRIS && _.m.size > 1) { var Da = _.m.keys().next().value, Ea = _.m.get(Da); _.tris -= ba(Ea.partes); _.m.delete(Da); }
 }
-var Da = _(za.partes, ya), Ea = $(Da);
-if (na.tipo === "helice") w.usado += Ea; else v.usado += Ea;
-var Fa = d(), Ga = Fa ? Fa.cotasTubo(la.material, la.dn, la.classe) : { de: oa.de, e: oa.e };
-return { partes: Da, cotas: Ga, juntas: za.juntas.map(function (Ha) { return { s: Ha.s, tipo: Ha.tipo }; }), inicio: g(za.inicio, ya), fim: g(za.fim, ya), aConferir: oa.aConferir,
-ele: { lod: qa, tipo: na.tipo, tris: Ea, info: za.info, catalogo: oa, curvas: pa.curvas, comprimento: pa.L } };
+var Fa = aa(Ba.partes, Aa), Ga = ba(Fa);
+if (pa.tipo === "helice") w.usado += Ga; else v.usado += Ga;
+var Ha = d(), Ia = Ha ? Ha.cotasTubo(na.material, na.dn, na.classe) : { de: qa.de, e: qa.e };
+return { partes: Fa, cotas: Ia, juntas: Ba.juntas.map(function (Ja) { return { s: Ja.s, tipo: Ja.tipo }; }), inicio: g(Ba.inicio, Aa), fim: g(Ba.fim, Aa), aConferir: qa.aConferir,
+ele: { lod: sa, tipo: pa.tipo, tris: Ga, info: Ba.info, catalogo: qa, curvas: ra.curvas, comprimento: ra.L } };
 }
-function da(la, ma, na) {
-var oa = la && r[la.material]; if (!oa || !oa.curva || !/^joelho(90|45)$/.test(String(la.tipo)) || !ma || ma.length !== 2 || ma[0].passante || ma[1].passante) return null;
-var pa = C(la.material, la.dn), qa = pa && pa.curva; if (!qa) return null;
-var ra = n(la), sa = m(ma[0].dir), ta = m(ma[1].dir), ua = Math.PI - Math.acos(Math.max(-1, Math.min(1, j(sa, ta))));
-if (ua < 0.035 || ua > Math.PI - 0.17) return null;
-var va = qa.A - qa.R, wa = qa.R * Math.tan(ua / 2), xa = (wa + va) * f, ya = pa.de * f / 2, za = pa.di * f / 2, Aa = na && na.lod === "longe", Ba = Aa ? 8 : 18;
-var Ca = g(ra, i(sa, xa)), Da = g(ra, i(ta, xa)), Ea = new q(), Fa = new q(), Ga = new q();
-var Ha = D(Ca, ra, null, { C: ra, dleg: sa, dn: ta, Rb: qa.R * f, tl: wa * f, del: ua }), Ia = D(ra, Da, { C: ra, dleg: ta, dn: sa, Rb: qa.R * f, tl: wa * f, del: ua }, null);
-[Ha, Ia].forEach(function (Oa) { E(Ea, Oa, Oa.marcas.map(function (Pa) { return [Pa, ya]; }), Oa.marcas.map(function (Pa) { return [Pa, za]; }), Ba, false); });
-var Ja = pa.luva.L * f, Ka = pa.luva.od * f / 2, La = Math.min(1.2 * f, Ja / 6);
-[[Ca, sa], [Da, ta]].forEach(function (Oa) {
-var Pa = D(g(Oa[0], i(Oa[1], -Ja / 2)), g(Oa[0], i(Oa[1], Ja / 2)), null, null);
-E(Fa, Pa, [[0, ya + 0.0004], [La, Ka], [Ja - La, Ka], [Ja, ya + 0.0004]], [[0, ya], [Ja, ya]], Aa ? 8 : 16, false);
-if (!Aa) I(Ga, Oa[0], Oa[1], Ja, 2 * Ka);
+function fa(na, oa, pa) {
+var qa = na && r[na.material]; if (!qa || !qa.curva || !/^joelho(90|45)$/.test(String(na.tipo)) || !oa || oa.length !== 2 || oa[0].passante || oa[1].passante) return null;
+var ra = C(na.material, na.dn), sa = ra && ra.curva; if (!sa) return null;
+var ta = n(na), ua = m(oa[0].dir), va = m(oa[1].dir), wa = Math.PI - Math.acos(Math.max(-1, Math.min(1, j(ua, va))));
+if (wa < 0.035 || wa > Math.PI - 0.17) return null;
+var xa = sa.A - sa.R, ya = sa.R * Math.tan(wa / 2), za = (ya + xa) * f, Aa = ra.de * f / 2, Ba = ra.di * f / 2, Ca = pa && pa.lod === "longe", Da = Ca ? 8 : 18;
+var Ea = g(ta, i(ua, za)), Fa = g(ta, i(va, za)), Ga = new q(), Ha = new q(), Ia = new q();
+var Ja = D(Ea, ta, null, { C: ta, dleg: ua, dn: va, Rb: sa.R * f, tl: ya * f, del: wa }), Ka = D(ta, Fa, { C: ta, dleg: va, dn: ua, Rb: sa.R * f, tl: ya * f, del: wa }, null);
+[Ja, Ka].forEach(function (Qa) { E(Ga, Qa, Qa.marcas.map(function (Ra) { return [Ra, Aa]; }), Qa.marcas.map(function (Ra) { return [Ra, Ba]; }), Da, false); });
+var La = ra.luva.L * f, Ma = ra.luva.od * f / 2, Na = Math.min(1.2 * f, La / 6);
+[[Ea, ua], [Fa, va]].forEach(function (Qa) {
+var Ra = D(g(Qa[0], i(Qa[1], -La / 2)), g(Qa[0], i(Qa[1], La / 2)), null, null);
+E(Ha, Ra, [[0, Aa + 0.0004], [Na, Ma], [La - Na, Ma], [La, Aa + 0.0004]], [[0, Aa], [La, Aa]], Ca ? 8 : 16, false);
+if (!Ca) I(Ia, Qa[0], Qa[1], La, 2 * Ma);
 });
-var Ma = [{ papel: "corpo", malha: Ea }, { papel: "luva", malha: Fa }]; if (Ga.idx.length) Ma.push({ papel: "luva", malha: Ga });
-var Na = la.tipo === "joelho45";
-return { partes: Ma, portas: ma.map(function (Oa) { return { trecho: Oa.trecho, lado: Oa.lado, dir: Oa.dir, recuo: xa, z: xa, pb: 0, dn: Oa.dn, ramal: false }; }),
-cotas: { de: pa.de, e: pa.e, od: pa.luva.od, z: Math.round(xa / f * 10) / 10, R: qa.R, A: qa.A, pb: 0, luva: pa.luva, origem: { z: Na ? "proporcao" : "catalogo", R: "proporcao" }, fontes: [qa.id, pa.luva.id], aConferir: Na }, aConferir: Na };
+var Oa = [{ papel: "corpo", malha: Ga }, { papel: "luva", malha: Ha }]; if (Ia.idx.length) Oa.push({ papel: "luva", malha: Ia });
+var Pa = na.tipo === "joelho45";
+return { partes: Oa, portas: oa.map(function (Qa) { return { trecho: Qa.trecho, lado: Qa.lado, dir: Qa.dir, recuo: za, z: za, pb: 0, dn: Qa.dn, ramal: false }; }),
+cotas: { de: ra.de, e: ra.e, od: ra.luva.od, z: Math.round(za / f * 10) / 10, R: sa.R, A: sa.A, pb: 0, luva: ra.luva, origem: { z: Pa ? "proporcao" : "catalogo", R: "proporcao" }, fontes: [sa.id, ra.luva.id], aConferir: Pa }, aConferir: Pa };
 }
-function ea() { x(); }
-function fa(la) { la = la || {}; if (la.orcamento != null) v.teto = e(la.orcamento, v.teto); }
-function ga() { return { orcamentoTeto: v.teto, usado: v.usado, cortados: v.cortados, cacheTris: Y.tris, cacheItens: Y.m.size, acertos: Y.acertos, faltas: Y.faltas }; }
-function ha() { Y.m.clear(); Y.tris = 0; Y.acertos = 0; Y.faltas = 0; }
-var ia = { elet_corrugado: "#E3B400", elet_corrugado_ref: "#DD6A12", elet_roscavel: "#3F4042", elet_pvc_enterrado: "#3F4042", elet_pead: "#31353D", elet_soldavel: "#B8B8B2", elet_flexivel_metalico: "#2B2B2B" };
-function ja() {
-var la = d(), ma = b("BimInst", "./biminst.js");
-if (la && la.APAR) {
-Object.keys(ia).forEach(function (ua) {
-var va = la.APAR[ua] || { rug: 0.55, met: 0, verniz: 0, env: 0.5 };
-la.APAR[ua] = { cor: ia[ua], rug: ua === "elet_pead" ? 0.3 : ua === "elet_flexivel_metalico" ? 0.7 : (ua.indexOf("corrugado") >= 0 ? 0.5 : va.rug), met: 0, verniz: 0, env: ua === "elet_pead" ? 1.1 : 0.5,
-nome: (r[ua] ? "eletroduto " + r[ua].nome : va.nome) };
+function ga() { x(); }
+function ha(na) { na = na || {}; if (na.orcamento != null) v.teto = e(na.orcamento, v.teto); }
+function ia() { return { orcamentoTeto: v.teto, usado: v.usado, cortados: v.cortados, cacheTris: _.tris, cacheItens: _.m.size, acertos: _.acertos, faltas: _.faltas }; }
+function ja() { _.m.clear(); _.tris = 0; _.acertos = 0; _.faltas = 0; }
+var ka = { elet_corrugado: "#E3B400", elet_corrugado_ref: "#DD6A12", elet_roscavel: "#3F4042", elet_pvc_enterrado: "#3F4042", elet_pead: "#31353D", elet_soldavel: "#B8B8B2", elet_flexivel_metalico: "#2B2B2B" };
+function la() {
+var na = d(), oa = b("BimInst", "./biminst.js");
+if (na && na.APAR) {
+Object.keys(ka).forEach(function (wa) {
+var xa = na.APAR[wa] || { rug: 0.55, met: 0, verniz: 0, env: 0.5 };
+na.APAR[wa] = { cor: ka[wa], rug: wa === "elet_pead" ? 0.3 : wa === "elet_flexivel_metalico" ? 0.7 : (wa.indexOf("corrugado") >= 0 ? 0.5 : xa.rug), met: 0, verniz: 0, env: wa === "elet_pead" ? 1.1 : 0.5,
+nome: (r[wa] ? "eletroduto " + r[wa].nome : xa.nome) };
 });
-if (la.PAPEL) la.PAPEL.elet_aluminio = { cor: "#B9BEC4", rug: 0.38, met: 0.85, verniz: 0, nome: "bucha e arruela de alumínio" };
-if (la.JUNTA) la.JUNTA.elet_flexivel_metalico = "eletro";
+if (na.PAPEL) na.PAPEL.elet_aluminio = { cor: "#B9BEC4", rug: 0.38, met: 0.85, verniz: 0, nome: "bucha e arruela de alumínio" };
+if (na.JUNTA) na.JUNTA.elet_flexivel_metalico = "eletro";
 }
-if (ma && ma.MATERIAIS && !ma.MATERIAIS.elet_flexivel_metalico) {
-ma.MATERIAIS.elet_flexivel_metalico = { nome: "Eletroduto flexível metálico com capa de PVC (sealtubo)", norma: "catálogo de fabricante (cotas sem-fonte-conferir)", dns: [20, 25, 32], dn: 20, flexivel: true, semSinapi: true };
-var na = ma.SISTEMAS && ma.SISTEMAS.eletrica;
-if (na && na.materiais.indexOf("elet_flexivel_metalico") < 0) na.materiais.push("elet_flexivel_metalico");
+if (oa && oa.MATERIAIS && !oa.MATERIAIS.elet_flexivel_metalico) {
+oa.MATERIAIS.elet_flexivel_metalico = { nome: "Eletroduto flexível metálico com capa de PVC (sealtubo)", norma: "catálogo de fabricante (cotas sem-fonte-conferir)", dns: [20, 25, 32], dn: 20, flexivel: true, semSinapi: true };
+var pa = oa.SISTEMAS && oa.SISTEMAS.eletrica;
+if (pa && pa.materiais.indexOf("elet_flexivel_metalico") < 0) pa.materiais.push("elet_flexivel_metalico");
 }
-if (ma && typeof ma.rede === "function" && !ma.rede._eleGeo) {
-var oa = ma.rede, pa = function (ua, va) { var wa = oa.apply(this, arguments); try { M(wa, ua, va); } catch (xa) {} return wa; };
-pa._eleGeo = true; ma.rede = pa;
+if (oa && typeof oa.rede === "function" && !oa.rede._eleGeo) {
+var qa = oa.rede, ra = function (wa, xa) { var ya = qa.apply(this, arguments); try { M(ya, wa, xa); } catch (za) {} return ya; };
+ra._eleGeo = true; oa.rede = ra;
 }
-var qa = a.BimInstUI;
-if (qa && typeof qa.malhas === "function" && !qa.malhas._eleGeoOrc) {
-var ra = qa.malhas, sa = function () { x(); return ra.apply(this, arguments); };
-sa._eleGeoOrc = true; for (var ta in ra) if (Object.prototype.hasOwnProperty.call(ra, ta)) sa[ta] = ra[ta]; qa.malhas = sa;
+var sa = a.BimInstUI;
+if (sa && typeof sa.malhas === "function" && !sa.malhas._eleGeoOrc) {
+var ta = sa.malhas, ua = function () { x(); return ta.apply(this, arguments); };
+ua._eleGeoOrc = true; for (var va in ta) if (Object.prototype.hasOwnProperty.call(ta, va)) ua[va] = ta[va]; sa.malhas = ua;
 }
 }
-var ka = { VERSAO: 1, MAPA: r, ORCAMENTO: v, SEGS: A, COR: ia, ALTURA_ONDA_FRAC: s, RAIO_CURVA_FATOR: t,
-ORC_HELICE: w, conexao: da, onda: z, _cascaHelice: G,
-tubo: ca, caminho: X, cotas: C, registrarRede: M, zerarOrcamento: ea, configurar: fa, estatisticas: ga, limparCache: ha, instalar: ja,
-Malha: q, caixaEm: R, redeAtual: function () { return J.R; }, _montarCaminho: D, _casca: E, ehFlexivel: function (la) { return !!S[la]; } };
-a.EleGeo = ka;
-if (typeof module !== "undefined" && module.exports) module.exports = ka;
-try { ja(); } catch (la) {}
+var ma = { VERSAO: 1, MAPA: r, ORCAMENTO: v, SEGS: A, COR: ka, ALTURA_ONDA_FRAC: s, RAIO_CURVA_FATOR: t,
+ORC_HELICE: w, conexao: fa, onda: z, _cascaHelice: G,
+tubo: ea, caminho: Z, cotas: C, registrarRede: M, zerarOrcamento: ga, configurar: ha, estatisticas: ia, limparCache: ja, instalar: la,
+Malha: q, caixaEm: T, redeAtual: function () { return J.R; }, _montarCaminho: D, _casca: E, ehFlexivel: function (na) { return !!U[na]; } };
+a.EleGeo = ma;
+if (typeof module !== "undefined" && module.exports) module.exports = ma;
+try { la(); } catch (na) {}
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

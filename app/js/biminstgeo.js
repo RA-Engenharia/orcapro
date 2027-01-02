@@ -1,4 +1,4 @@
-/*RA:79507eba8f879c1657821b1adaf7a18a:9c43926eb71715d2f12d7c4138308a8c*/
+/*RA:d7d19e33a80f2c191097fceb5b5267be:3a39abc8060ddf3151a1a6a0796739f8*/
 (function (a) {
 "use strict";
 function b(Kc, Lc) {
@@ -609,16 +609,17 @@ function sa() { pa.m.clear(); pa.b.clear(); pa.bytes = 0; }
 function ta(Kc) { return typeof Kc === "number" ? Math.round(Kc * 1e6) / 1e6 : Kc; }
 function ua(Kc) { return JSON.stringify(Kc, function (Lc, Mc) { return typeof Mc === "number" ? ta(Mc) : (typeof Mc === "function" ? "fn" : Mc); }); }
 function va(Kc, Lc) { var Mc = {}; Object.keys(Kc || {}).forEach(function (Nc) { if (Lc.indexOf(Nc) < 0) Mc[Nc] = Kc[Nc]; }); return Mc; }
-function wa(Kc, Lc) {
-var Mc = Object.create(u.prototype);
-Object.keys(Kc).forEach(function (Qc) { if (Qc === "pos" || Qc === "cascas") { Mc[Qc] = null; return; } var Rc = Kc[Qc]; Mc[Qc] = Array.isArray(Rc) ? Rc.slice() : Rc; });
-var Nc = Kc.pos, Oc = new Array(Nc.length);
-for (var Pc = 0; Pc < Nc.length; Pc += 3) { Oc[Pc] = Nc[Pc] + Lc[0]; Oc[Pc + 1] = Nc[Pc + 1] + Lc[1]; Oc[Pc + 2] = Nc[Pc + 2] + Lc[2]; }
-Mc.pos = Oc; Mc.cascas = (Kc.cascas || []).map(function (Qc) { return Qc.slice(); });
-return Mc;
+function wa(Kc, Lc, Mc) {
+var Nc = Object.create(u.prototype);
+Object.keys(Kc).forEach(function (Rc) { if (Rc === "pos" || Rc === "cascas") { Nc[Rc] = null; return; } var Sc = Kc[Rc]; Nc[Rc] = Array.isArray(Sc) ? Sc.slice() : Sc; });
+var Oc = Kc.pos, Pc = new Array(Oc.length);
+for (var Qc = 0; Qc < Oc.length; Qc += 3) { Pc[Qc] = Oc[Qc] + Lc[0]; Pc[Qc + 1] = Oc[Qc + 1] + Lc[1]; Pc[Qc + 2] = Oc[Qc + 2] + Lc[2]; }
+Nc.pos = Pc; Nc.cascas = (Kc.cascas || []).map(function (Rc) { return Rc.slice(); });
+if (!Mc) Object.defineProperty(Nc, "_base", { value: { ml: Kc, T: Lc } });
+return Nc;
 }
 var xa = false;
-function ya(Kc, Lc) { return (Kc || []).map(function (Mc) { var Nc = {}; Object.keys(Mc).forEach(function (Oc) { Nc[Oc] = Mc[Oc]; }); if (Mc.malha) Nc.malha = wa(Mc.malha, Lc); return Nc; }); }
+function ya(Kc, Lc, Mc) { return (Kc || []).map(function (Nc) { var Oc = {}; Object.keys(Nc).forEach(function (Pc) { Oc[Pc] = Nc[Pc]; }); if (Nc.malha) Oc.malha = wa(Nc.malha, Lc, Mc); return Oc; }); }
 function za(Kc) { return (Kc || []).map(function (Lc) { var Mc = {}; Object.keys(Lc).forEach(function (Nc) { if (Nc !== "malha") Mc[Nc] = Lc[Nc]; }); return Mc; }); }
 function Aa(Kc, Lc) {
 var Mc = ra(Lc), Nc = pa.b.get(Kc); if (Nc != null) pa.bytes -= Nc;
@@ -642,7 +643,7 @@ return Rc;
 pa.faltas++;
 var Sc = na(Kc, Lc); if (!Sc) return Sc;
 var Tc = n(Nc, -1), Uc = {}; Object.keys(Sc).forEach(function (Vc) { Uc[Vc] = Sc[Vc]; });
-Uc.partes = ya(Sc.partes, Tc); Uc.inicio = l(Sc.inicio, Tc); Uc.fim = l(Sc.fim, Tc);
+Uc.partes = ya(Sc.partes, Tc, true); Uc.inicio = l(Sc.inicio, Tc); Uc.fim = l(Sc.fim, Tc);
 Aa(Pc, Uc);
 return Sc;
 }
@@ -699,7 +700,7 @@ return Yc;
 });
 if (Vc.some(function (Xc) { return Xc._eixo == null; })) return Uc;
 var Wc = {}; Object.keys(Uc).forEach(function (Xc) { Wc[Xc] = Uc[Xc]; });
-Wc.partes = xa ? za(Uc.partes) : ya(Uc.partes, n(Pc, -1)); Wc.portas = Vc;
+Wc.partes = xa ? za(Uc.partes) : ya(Uc.partes, n(Pc, -1), true); Wc.portas = Vc;
 Aa(xa ? "m" + Rc : Rc, Wc);
 return Uc;
 }

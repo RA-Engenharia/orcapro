@@ -1,4 +1,4 @@
-/*RA:305cf0d281138defaad8a87d68204ec3:e065662905374836b8a8c4f05f679e39*/
+/*RA:fdc1be55c1018bd57390bf3950e37f26:a2136489f68eabc2b331c3a4cea3f63b*/
 (function (a) {
 "use strict";
 function b(Sa, Ta) {
@@ -1768,103 +1768,104 @@ Ta = Ta || {};
 var Ua = b("BimEdit", "./bimedit.js"), Va = b("BimArq", "./bimarq.js"), Wa = b("PerfisAco", "./perfisaco.js"), Xa = b("BimPintar", "./bimpintar.js");
 var Ya = typeof Ta.avaliarFam === "function" ? Ta.avaliarFam : null;
 var Za = Ua && Ya ? Ua.vaosDasParedes(Sa, Ya) : {};
-if (Ta.areaVaos) Object.keys(Ta.areaVaos).forEach(function (ob) { if (e(Ta.areaVaos[ob])) Za[ob] = { areaVaos: Ta.areaVaos[ob] }; });
+if (Ta.areaVaos) Object.keys(Ta.areaVaos).forEach(function (qb) { if (e(Ta.areaVaos[qb])) Za[qb] = { areaVaos: Ta.areaVaos[qb] }; });
 var _a = b("BimGraute", "./bimgraute.js"), $a = null;
-try { if (_a && _a.calcular && l(Sa && Sa.caixas).some(function (ob) { return ob && ob.graute && ob.graute.ativo; })) $a = _a.calcular(Sa, Za); } catch (ob) { $a = null; }
+try { if (_a && _a.calcular && l(Sa && Sa.caixas).some(function (qb) { return qb && qb.graute && qb.graute.ativo; })) $a = _a.calcular(Sa, Za); } catch (qb) { $a = null; }
 var ab = la(Sa, Ta), bb = xa(Sa, Ta), cb = ya(ab, bb), db = cb.avisos.slice();
 var eb = Ba(Ta.projeto || {}), fb = Aa(eb.globais);
-eb.erros.forEach(function (ob) { db.push(ob); }); fb.erros.forEach(function (ob) { db.push(ob); });
-var gb = {}; Object.keys(fb.valores).forEach(function (ob) { if (e(fb.valores[ob])) gb[ob] = fb.valores[ob]; });
-var hb = {}; eb.parametros.forEach(function (ob) { ob.categorias.forEach(function (pb) { (hb[pb] = hb[pb] || []).push(Ca(ob)); }); });
+eb.erros.forEach(function (qb) { db.push(qb); }); fb.erros.forEach(function (qb) { db.push(qb); });
+var gb = {}; Object.keys(fb.valores).forEach(function (qb) { if (e(fb.valores[qb])) gb[qb] = fb.valores[qb]; });
+var hb = {}; eb.parametros.forEach(function (qb) { qb.categorias.forEach(function (rb) { (hb[rb] = hb[rb] || []).push(Ca(qb)); }); });
 var ib = {}, jb = {};
-function kb(ob, pb, qb, rb) {
-var sb = ba[ob]; if (!sb || !sb.prefixo) return null;
-var tb = ob + "|" + pb; if (jb[tb]) return jb[tb];
-if (bb && bb[rb] && bb[rb].auto && !(qb && qb.valores && qb.valores.marcaTipo)) return (jb[tb] = bb[rb].auto);
-var ub = ib[ob] || (ib[ob] = { n: 0, usadas: {} });
-l(Ka(Sa)[ob]).forEach(function (vb) { if (vb.valores && vb.valores.marcaTipo) ub.usadas[m(vb.valores.marcaTipo)] = 1; });
-if (qb && qb.valores && qb.valores.marcaTipo) return (jb[tb] = m(qb.valores.marcaTipo));
-do { ub.n++; } while (ub.usadas[sb.prefixo + "-" + ub.n]);
-ub.usadas[sb.prefixo + "-" + ub.n] = 1;
-return (jb[tb] = sb.prefixo + "-" + ub.n);
+function kb(qb, rb, sb, tb) {
+var ub = ba[qb]; if (!ub || !ub.prefixo) return null;
+var vb = qb + "|" + rb; if (jb[vb]) return jb[vb];
+if (bb && bb[tb] && bb[tb].auto && !(sb && sb.valores && sb.valores.marcaTipo)) return (jb[vb] = bb[tb].auto);
+var wb = ib[qb] || (ib[qb] = { n: 0, usadas: {} });
+l(Ka(Sa)[qb]).forEach(function (xb) { if (xb.valores && xb.valores.marcaTipo) wb.usadas[m(xb.valores.marcaTipo)] = 1; });
+if (sb && sb.valores && sb.valores.marcaTipo) return (jb[vb] = m(sb.valores.marcaTipo));
+do { wb.n++; } while (wb.usadas[ub.prefixo + "-" + wb.n]);
+wb.usadas[ub.prefixo + "-" + wb.n] = 1;
+return (jb[vb] = ub.prefixo + "-" + wb.n);
 }
-var lb = {}, mb = [], nb = {};
-ab.forEach(function (ob) {
-var pb = ob.el, qb = ba[ob.categoria], rb = null;
-if (ob.origem === "familia" && Ya) {
-var sb = JSON.stringify([pb.famId, pb.tipoId, pb.inst]);
-rb = o(lb, sb) ? lb[sb] : (lb[sb] = Ya(pb.famId, pb.tipoId, pb.inst));
+var lb = null; function mb(qb) { if (!lb) { lb = new Map(); l(Sa.caixas).forEach(function (rb) { if (rb && !lb.has(String(rb.id))) lb.set(String(rb.id), rb); }); } return lb.get(String(qb)); }
+var nb = {}, ob = [], pb = {};
+ab.forEach(function (qb) {
+var rb = qb.el, sb = ba[qb.categoria], tb = null;
+if (qb.origem === "familia" && Ya) {
+var ub = JSON.stringify([rb.famId, rb.tipoId, rb.inst]);
+tb = o(nb, ub) ? nb[ub] : (nb[ub] = Ya(rb.famId, rb.tipoId, rb.inst));
 }
-var tb = na(pb, ob.categoria === "lance" || ob.categoria === "patamar" ? "escada" : ob.categoria, rb);
-var ub = La(Sa, ob.categoria, tb);
-var vb = ob.origem === "familia" && pb.host && Sa ? (function () { var Ib = l(Sa.caixas).filter(function (Jb) { return Jb && String(Jb.id) === String(pb.host.id); })[0]; return Ib ? Ib.nivelId : null; })() : pb.nivelId;
-var wb = {
-el: pb, sub: ob.sub || null, cat: ob.categoria, reg: qb, av: rb,
-m: ob.origem === "familia" || ob.origem === "volume" || ob.origem === "ambiente" || ob.origem === "mep" || !Ua ? null : Ua.medidasDe(pb, Za[pb.id] ? Za[pb.id].areaVaos : 0, true),
-areaVaos: Za[pb.id] ? Za[pb.id].areaVaos : 0,
-camadas: ob.categoria === "parede" && Va && pb.tipoParede ? Va.camadasDe(pb, Za[pb.id] ? Za[pb.id].areaVaos : 0, Za[pb.id] ? Za[pb.id].aceitos : null) : null,
-virada: ob.categoria === "parede" && Va && Va.areasVirada && pb.virar ? Va.areasVirada(pb, Za[pb.id] ? Za[pb.id].aceitos : null) : null,
+var vb = na(rb, qb.categoria === "lance" || qb.categoria === "patamar" ? "escada" : qb.categoria, tb);
+var wb = La(Sa, qb.categoria, vb);
+var xb = qb.origem === "familia" && rb.host && Sa ? (function () { var Kb = mb(rb.host.id); return Kb ? Kb.nivelId : null; })() : rb.nivelId;
+var yb = {
+el: rb, sub: qb.sub || null, cat: qb.categoria, reg: sb, av: tb,
+m: qb.origem === "familia" || qb.origem === "volume" || qb.origem === "ambiente" || qb.origem === "mep" || !Ua ? null : Ua.medidasDe(rb, Za[rb.id] ? Za[rb.id].areaVaos : 0, true),
+areaVaos: Za[rb.id] ? Za[rb.id].areaVaos : 0,
+camadas: qb.categoria === "parede" && Va && rb.tipoParede ? Va.camadasDe(rb, Za[rb.id] ? Za[rb.id].areaVaos : 0, Za[rb.id] ? Za[rb.id].aceitos : null) : null,
+virada: qb.categoria === "parede" && Va && Va.areasVirada && rb.virar ? Va.areasVirada(rb, Za[rb.id] ? Za[rb.id].aceitos : null) : null,
 linhasLoc: Va && Va.LINHAS_LOC ? Va.LINHAS_LOC : null,
-pinturas: pb && (pb.pinturas || pb.revests) && Xa ? Xa.regioes(pb, Za[pb.id] ? Za[pb.id].aceitos : null) : null,
-graute: ob.categoria === "parede" && $a && pb ? $a.paredes[pb.id] || null : null,
-sec: (ob.categoria === "pilar" || ob.categoria === "viga") && pb.perfil && Va ? Va.secao(pb.perfil) : null,
-catPerfil: (ob.categoria === "pilar" || ob.categoria === "viga") && pb.perfil && pb.perfil.cat && Wa ? Wa.obter(pb.perfil.cat) : null,
+pinturas: rb && (rb.pinturas || rb.revests) && Xa ? Xa.regioes(rb, Za[rb.id] ? Za[rb.id].aceitos : null) : null,
+graute: qb.categoria === "parede" && $a && rb ? $a.paredes[rb.id] || null : null,
+sec: (qb.categoria === "pilar" || qb.categoria === "viga") && rb.perfil && Va ? Va.secao(rb.perfil) : null,
+catPerfil: (qb.categoria === "pilar" || qb.categoria === "viga") && rb.perfil && rb.perfil.cat && Wa ? Wa.obter(rb.perfil.cat) : null,
 perfis: Va ? Va.PERFIS : {}, materiais: Va ? Va.MATERIAIS : {},
-nivel: Ja(Ta.niveis, vb), nivelSup: Ja(Ta.niveis, ob.origem === "ambiente" ? (pb.calc && pb.calc.limiteSuperior) : pb.restricaoSuperior),
-tipo: ub, tipoId: tb,
-tipoNome: ub && ub.nome ? ub.nome : oa(pb, ob.categoria === "lance" || ob.categoria === "patamar" ? "escada" : ob.categoria, rb, Ta),
-familiaNome: pb && pb.tipoParede && pb.tipoParede.fech ? "Fechamento de fachada" : qb && qb.familia ? qb.familia : (ob.origem === "familia" ? (typeof Ta.nomeFam === "function" ? Ta.nomeFam(pb.famId) : null) || m(pb.famId) : (pb && pb._mep ? m(pb._mep.familia) : null)),
-marcaAuto: cb.marcas[ob.id] || null, marcaDaPlanta: !!(bb && bb[ob.id] && (ob.categoria === "porta" || ob.categoria === "janela")),
-marcaTipoAuto: kb(ob.categoria, tb, ub, ob.id),
-ifcGuid: typeof Ta.ifcGuid === "function" ? Ta.ifcGuid(ob) : null,
+nivel: Ja(Ta.niveis, xb), nivelSup: Ja(Ta.niveis, qb.origem === "ambiente" ? (rb.calc && rb.calc.limiteSuperior) : rb.restricaoSuperior),
+tipo: wb, tipoId: vb,
+tipoNome: wb && wb.nome ? wb.nome : oa(rb, qb.categoria === "lance" || qb.categoria === "patamar" ? "escada" : qb.categoria, tb, Ta),
+familiaNome: rb && rb.tipoParede && rb.tipoParede.fech ? "Fechamento de fachada" : sb && sb.familia ? sb.familia : (qb.origem === "familia" ? (typeof Ta.nomeFam === "function" ? Ta.nomeFam(rb.famId) : null) || m(rb.famId) : (rb && rb._mep ? m(rb._mep.familia) : null)),
+marcaAuto: cb.marcas[qb.id] || null, marcaDaPlanta: !!(bb && bb[qb.id] && (qb.categoria === "porta" || qb.categoria === "janela")),
+marcaTipoAuto: kb(qb.categoria, vb, wb, qb.id),
+ifcGuid: typeof Ta.ifcGuid === "function" ? Ta.ifcGuid(qb) : null,
 globais: gb
 };
-if (ob.origem !== "familia" && ob.origem !== "ambiente" && ob.origem !== "mep" && (ob.categoria === "pilar" || ob.categoria === "viga" || ob.categoria === "laje" || ob.categoria === "fundacao")) {
-if (typeof Ta.concAco === "function" && ob.categoria !== "fundacao") { try { wb.concAco = Ta.concAco(ob.id); } catch (Ib) { wb.concAco = null; } }
-if (typeof Ta.pesoUsuario === "function") wb.pesoUsuarioDe = Ta.pesoUsuario;
-if (typeof Ta.nomeMaterialProj === "function" && pb && pb.materialProj) { try { wb.materialNome = Ta.nomeMaterialProj(pb.materialProj); } catch (Ib) { wb.materialNome = null; } }
+if (qb.origem !== "familia" && qb.origem !== "ambiente" && qb.origem !== "mep" && (qb.categoria === "pilar" || qb.categoria === "viga" || qb.categoria === "laje" || qb.categoria === "fundacao")) {
+if (typeof Ta.concAco === "function" && qb.categoria !== "fundacao") { try { yb.concAco = Ta.concAco(qb.id); } catch (Kb) { yb.concAco = null; } }
+if (typeof Ta.pesoUsuario === "function") yb.pesoUsuarioDe = Ta.pesoUsuario;
+if (typeof Ta.nomeMaterialProj === "function" && rb && rb.materialProj) { try { yb.materialNome = Ta.nomeMaterialProj(rb.materialProj); } catch (Kb) { yb.materialNome = null; } }
 }
-if (ob.categoria === "patamar" && ob.sub && Va) wb.subArea = Math.abs(Va.areaSinal(l(ob.sub.pts).map(function (Ib) { return [Ib.x, Ib.z]; })));
-var xb = (hb[ob.categoria] || []).slice();
-if (ob.origem === "familia" && typeof Ta.familia === "function") {
-var yb = Ta.familia(pb.famId), zb = yb ? b("FamAutoria", "./famautoria.js") : null;
-xb = xb.concat(Ga(yb)); if (zb) { wb.autoria = zb.de(yb); xb = xb.concat(Ea); }
+if (qb.categoria === "patamar" && qb.sub && Va) yb.subArea = Math.abs(Va.areaSinal(l(qb.sub.pts).map(function (Kb) { return [Kb.x, Kb.z]; })));
+var zb = (hb[qb.categoria] || []).slice();
+if (qb.origem === "familia" && typeof Ta.familia === "function") {
+var Ab = Ta.familia(rb.famId), Bb = Ab ? b("FamAutoria", "./famautoria.js") : null;
+zb = zb.concat(Ga(Ab)); if (Bb) { yb.autoria = Bb.de(Ab); zb = zb.concat(Ea); }
 }
-var Ab = null;
-function Bb() {
-if (Ab) return Ab;
-Ab = {}; Object.keys(wb).forEach(function (Ib) { Ab[Ib] = wb[Ib]; });
-Ab.m = ob.origem === "familia" || !Ua ? null : Ua.medidasDe(pb, Za[pb.id] ? Za[pb.id].areaVaos : 0);
-Ab.regua = true;
-return Ab;
+var Cb = null;
+function Db() {
+if (Cb) return Cb;
+Cb = {}; Object.keys(yb).forEach(function (Kb) { Cb[Kb] = yb[Kb]; });
+Cb.m = qb.origem === "familia" || !Ua ? null : Ua.medidasDe(rb, Za[rb.id] ? Za[rb.id].areaVaos : 0);
+Cb.regua = true;
+return Cb;
 }
-var Cb = !!(pb && pb.tipoParede && pb.tipoParede.fech);
-var Db = Ma(ob.categoria, xb).filter(function (Ib) { return !(Cb && w.test(Ib.id)) && (!Ib.so || (Ib.so === "conjunto" && !!(pb && pb.conjunto)) || (Ib.so === "concreto" && !!C(wb))); }).map(function (Ib) {
-var Jb = Na(Ib, wb), Kb = { def: Ib, valor: Jb, texto: Ia(Jb, Ib), usuario: Pa(Ib, wb) };
-if (Ib.orc && e(Jb) && !(Ib.orcSoAco && !B(wb))) Kb.valorOrc = Na(Ib, Bb());
-return Kb;
+var Eb = !!(rb && rb.tipoParede && rb.tipoParede.fech);
+var Fb = Ma(qb.categoria, zb).filter(function (Kb) { return !(Eb && w.test(Kb.id)) && (!Kb.so || (Kb.so === "conjunto" && !!(rb && rb.conjunto)) || (Kb.so === "concreto" && !!C(yb))); }).map(function (Kb) {
+var Lb = Na(Kb, yb), Mb = { def: Kb, valor: Lb, texto: Ia(Lb, Kb), usuario: Pa(Kb, yb) };
+if (Kb.orc && e(Lb) && !(Kb.orcSoAco && !B(yb))) Mb.valorOrc = Na(Kb, Db());
+return Mb;
 });
-if (rb && rb.importada) {
-var Eb = {};
-Db.forEach(function (Ib) { var Jb = String(Ib.def.nome).toLowerCase() + "|" + Ib.def.lado; (Eb[Jb] = Eb[Jb] || []).push(Ib); });
-var Fb = [];
-Object.keys(Eb).forEach(function (Ib) {
-var Jb = Eb[Ib]; if (Jb.length < 2) return;
-var Kb = function (Mb) { return Mb.valor != null && Mb.valor !== ""; };
-var Lb = Jb.filter(function (Mb) { return Mb.def.fonte !== "familia" && Kb(Mb) && (Mb.usuario || Mb.def.fonte === "derivado"); })[0] ||
-Jb.filter(function (Mb) { return Mb.def.fonte === "familia"; })[0] || Jb[0];
-Jb.forEach(function (Mb) { if (Mb !== Lb) Fb.push(Mb); });
+if (tb && tb.importada) {
+var Gb = {};
+Fb.forEach(function (Kb) { var Lb = String(Kb.def.nome).toLowerCase() + "|" + Kb.def.lado; (Gb[Lb] = Gb[Lb] || []).push(Kb); });
+var Hb = [];
+Object.keys(Gb).forEach(function (Kb) {
+var Lb = Gb[Kb]; if (Lb.length < 2) return;
+var Mb = function (Ob) { return Ob.valor != null && Ob.valor !== ""; };
+var Nb = Lb.filter(function (Ob) { return Ob.def.fonte !== "familia" && Mb(Ob) && (Ob.usuario || Ob.def.fonte === "derivado"); })[0] ||
+Lb.filter(function (Ob) { return Ob.def.fonte === "familia"; })[0] || Lb[0];
+Lb.forEach(function (Ob) { if (Ob !== Nb) Hb.push(Ob); });
 });
-if (Fb.length) Db = Db.filter(function (Ib) { return Fb.indexOf(Ib) < 0; });
+if (Hb.length) Fb = Fb.filter(function (Kb) { return Hb.indexOf(Kb) < 0; });
 }
-var Gb = {}; Db.forEach(function (Ib) { Gb[Ib.def.id] = Ib; });
-if (rb && rb.importada && l(rb.avisos).length) l(rb.avisos).forEach(function (Ib) { db.push("Família importada (peça " + ob.id + "): " + Ib + "."); });
-var Hb = { id: ob.id, categoria: ob.categoria, nomeCategoria: qb ? qb.nome : ob.categoria, origem: ob.origem, hospedeiro: ob.hospedeiro || null,
-tipoId: tb, tipoNome: wb.tipoNome, marca: Gb.ALL_MODEL_MARK ? Gb.ALL_MODEL_MARK.valor : null, params: Db, porId: Gb };
-if (bb && bb[ob.id] && (ob.categoria === "porta" || ob.categoria === "janela")) Hb.chaveMarca = bb[ob.id].chave;
-mb.push(Hb); nb[ob.id] = Hb;
+var Ib = {}; Fb.forEach(function (Kb) { Ib[Kb.def.id] = Kb; });
+if (tb && tb.importada && l(tb.avisos).length) l(tb.avisos).forEach(function (Kb) { db.push("Família importada (peça " + qb.id + "): " + Kb + "."); });
+var Jb = { id: qb.id, categoria: qb.categoria, nomeCategoria: sb ? sb.nome : qb.categoria, origem: qb.origem, hospedeiro: qb.hospedeiro || null,
+tipoId: vb, tipoNome: yb.tipoNome, marca: Ib.ALL_MODEL_MARK ? Ib.ALL_MODEL_MARK.valor : null, params: Fb, porId: Ib };
+if (bb && bb[qb.id] && (qb.categoria === "porta" || qb.categoria === "janela")) Jb.chaveMarca = bb[qb.id].chave;
+ob.push(Jb); pb[qb.id] = Jb;
 });
-return { pecas: mb, porId: nb, avisos: db, globais: fb.valores };
+return { pecas: ob, porId: pb, avisos: db, globais: fb.valores };
 },
 secoes: function (Sa, Ta) {
 var Ua = (Ta && Ta.lado) || "instancia", Va = {}, Wa = [];

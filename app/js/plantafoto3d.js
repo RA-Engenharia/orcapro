@@ -1,208 +1,241 @@
-/*RA:d192c6a866b0eb39ec463389b6586feb:10281a098fe612739dcd76900695edf2*/
+/*RA:cdd6eaff6cb4ad44bb98e7c8cfa541ae:ce58e78ba4614a320de329e819986ced*/
 (function (a) {
 "use strict";
 var b = a.PlantaFoto, c = a.PlantaMat, d = "img/plantas/";
 var e = {}, f = {}, g = {}, h = [], i = ["folha", "contorno", "folha-relevo", "casca", "casca-relevo"];
-function j(qa) { return !!(b && c && b.tem(qa)); }
-function k(qa, ra, sa) {
-var ta = b.ESPECIES[ra], ua = e[ra]; if (ua) return ua.ok; var va = ta.flor && ta.flor.petala, wa = i.map(function (xa) { return [xa, xa.indexOf("casca") === 0 ? ta.cascaDe || ta.pasta : ta.pasta]; }); if (va) i.slice(0, 3).forEach(function (xa) { wa.push(["petala-" + xa, va.pasta]); });
-ua = e[ra] = { ok: false, t: {}, falta: wa.length };
-wa.forEach(function (xa) { var ya = xa[0]; m(qa, d + xa[1] + "-" + ya.replace("petala-", "") + ".webp", function (za) { za.anisotropy = 8; if (/folha$/.test(ya) || ya === "casca") { if ("colorSpace" in za) za.colorSpace = "srgb"; else za.encoding = qa.sRGBEncoding; } if (ya.indexOf("casca") === 0) za.wrapS = za.wrapT = qa.RepeatWrapping; ua.t[ya] = za; ua.falta--; if (!ua.falta) { ua.ok = true; if (sa) sa(); } }, undefined, function () { ua.erro = true; }); });
+function j(Da) { return !!(b && c && b.tem(Da)); }
+function k(Da, Ea, Fa) {
+var Ga = b.ESPECIES[Ea], Ha = e[Ea]; if (Ha) return Ha.ok; var Ia = Ga.flor && Ga.flor.petala, Ja = i.map(function (Ka) { return [Ka, Ka.indexOf("casca") === 0 ? Ga.cascaDe || Ga.pasta : Ga.pasta]; }); if (Ia) i.slice(0, 3).forEach(function (Ka) { Ja.push(["petala-" + Ka, Ia.pasta]); });
+Ha = e[Ea] = { ok: false, t: {}, falta: Ja.length };
+Ja.forEach(function (Ka) { var La = Ka[0]; m(Da, d + Ka[1] + "-" + La.replace("petala-", "") + ".webp", function (Ma) { Ma.anisotropy = 8; if (/folha$/.test(La) || La === "casca") { if ("colorSpace" in Ma) Ma.colorSpace = "srgb"; else Ma.encoding = Da.sRGBEncoding; } if (La.indexOf("casca") === 0) Ma.wrapS = Ma.wrapT = Da.RepeatWrapping; q(Ma, function () { Ha.t[La] = Ma; Ha.falta--; if (!Ha.falta) { Ha.ok = true; if (Fa) Fa(); } }); }, undefined, function () { Ha.erro = true; }); });
 return false;
 }
-var l = {}; function m(qa, ra, sa, ta, ua) { var va = l[ra]; if (!va) { va = l[ra] = { fila: [] }; new qa.TextureLoader().load(ra, function (wa) { va.t = wa; va.fila.forEach(function (xa) { xa[0](wa); }); va.fila = []; }, undefined, function () { va.fila.forEach(function (wa) { wa[1](); }); delete l[ra]; }); } if (va.t) setTimeout(function () { sa(va.t); }, 0); else va.fila.push([sa, ua]); }
-var n = "#include <uv_vertex>\nvUv.x = ( vUv.x + hidFolha ) / 8.0;";
-var o = "{ float al = diffuseColor.a; vec2 d = fwidth( vUv ) * vec2( 2000.0, 500.0 ); al *= 1.0 + max( 0.0, 0.5 * log2( max( dot( d, d ), 1e-6 ) ) ) * 0.22; plBorda = clamp( ( al - 0.5 ) / max( fwidth( al ), 0.02 ) + 0.5, 0.0, 1.0 ); if ( plBorda < 0.02 ) discard; diffuseColor.a = 1.0; }";
-var p = "#include <output_fragment>\ngl_FragColor.a = plBorda;";
-var q = { ganho: 3.1, petala: 0.85, cor: [1.5, 1.1, 0.74], copa: 0.55, espelho: 4.5, tronco: 1.75 };
-var r = "#include <defaultnormal_vertex>\nvCopa = normalMatrix * ( ( instanceMatrix[ 3 ].xyz - vec3( 0.0, uCopa.x, 0.0 ) ) * uCopa.yzy );";
-function s(qa, ra, sa, ta) {
-var ua = ra ? [0.98, 1, 1.03] : q.cor, va = ra ? q.petala : q.ganho;
-qa.uniforms.uCopa = { value: sa };
-qa.vertexShader = qa.vertexShader.replace("#include <common>", "varying vec3 vCopa;\nuniform vec3 uCopa;\n#include <common>").replace("#include <defaultnormal_vertex>", ta ? "#include <defaultnormal_vertex>\nvCopa = normalMatrix * vec3( 0.0, 1.0, 0.0 );" : r);
-qa.fragmentShader = qa.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCopa;").replace(/void RE_Direct_Planta[\s\S]*?#undef RE_Direct/, "void RE_Direct_Planta( const in IncidentLight dl, const in GeometricContext g, const in PhysicalMaterial mt, inout ReflectedLight r ) { vec3 d0 = r.directDiffuse, s0 = r.directSpecular; RE_Direct_Physical( dl, g, mt, r );\n" +
-" vec3 n = normalize( mix( g.normal, normalize( vCopa ), " + q.copa.toFixed(2) + " ) ); float a = dot( n, dl.direction ), fr = pow( saturate( dot( g.viewDir, -dl.direction ) ), 3.0 ), at = saturate( 0.3 - dot( g.normal, dl.direction ) * 0.7 );\n" +
-" r.directDiffuse = d0 + dl.color * vec3( " + ua.join(", ") + " ) * " + va.toFixed(2) + " * RECIPROCAL_PI * mt.diffuseColor * ( saturate( a * 0.85 + 0.15 ) + uTras * ( 0.75 * at + 1.1 * fr ) ); r.directSpecular = s0 + ( r.directSpecular - s0 ) * " + q.espelho.toFixed(2) + "; }\n#undef RE_Direct")
-.replace(/reflectedLight\.indirectDiffuse \+= diffuseColor[^\n]*/, "{ float ce = 1.0 - vEsc; ce = ce * ( 0.18 + 0.82 * ce ) * 2.7;" + (ra ? " ce = 0.75 + 0.6 * ce;" : "") + " reflectedLight.indirectDiffuse *= ce; reflectedLight.indirectSpecular *= ce * ce; reflectedLight.indirectDiffuse += diffuseColor.rgb * uTras * 0.13 * ce; reflectedLight.directDiffuse *= 0.3 + 0.7 * smoothstep( 0.0, 0.45, 1.0 - vEsc ); }")
+var l = {}; function m(Da, Ea, Fa, Ga, Ha) { var Ia = l[Ea]; if (!Ia) { Ia = l[Ea] = { fila: [] }; new Da.TextureLoader().load(Ea, function (Ja) { Ia.t = Ja; Ia.fila.forEach(function (Ka) { Ka[0](Ja); }); Ia.fila = []; }, undefined, function () { Ia.fila.forEach(function (Ja) { Ja[1](); }); delete l[Ea]; }); } if (Ia.t) setTimeout(function () { Fa(Ia.t); }, 0); else Ia.fila.push([Fa, Ha]); }
+var n = null, o = null, p = [];
+function q(Da, Ea) {
+if (!n || !n.initTexture || Da.userData.naPlaca || !a.createImageBitmap || !a.fetch || !Da.image || !/^https?:/.test(Da.image.src || "")) { Ea(); return; }
+a.fetch(Da.image.src).then(function (Fa) { if (!Fa.ok) throw new Error(Fa.status); return Fa.blob(); }).then(function (Fa) { return a.createImageBitmap(Fa, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" }); })
+.then(function (Fa) { p.push([Da, Fa, Ea]); if (o) o(); }, function () { Ea(); });
+}
+function r(Da, Ea) {
+n = Da; o = Ea; var Fa = Date.now(), Ga = 0, Ha, Ia;
+while (Ga++ < 4 && Date.now() - Fa < 6 && (Ha = p.shift())) { Ia = Ha[0].image;
+if (!Ha[0].userData.naPlaca) { try { Ha[0].image = Ha[1]; Ha[0].needsUpdate = true; Da.initTexture(Ha[0]); Ha[0].userData.naPlaca = true; } catch (Ja) { Ha[0].needsUpdate = true; } finally { Ha[0].image = Ia; } }
+if (Ha[1].close) Ha[1].close(); Ha[2](); }
+if (p.length && Ea) Ea();
+}
+var s = "#include <uv_vertex>\nvUv.x = ( vUv.x + hidFolha ) / 8.0;";
+var t = "{ float al = diffuseColor.a; vec2 d = fwidth( vUv ) * vec2( 2000.0, 500.0 ); al *= 1.0 + max( 0.0, 0.5 * log2( max( dot( d, d ), 1e-6 ) ) ) * 0.22; plBorda = clamp( ( al - 0.5 ) / max( fwidth( al ), 0.02 ) + 0.5, 0.0, 1.0 ); if ( plBorda < 0.02 ) discard; diffuseColor.a = 1.0; }";
+var u = "#include <output_fragment>\ngl_FragColor.a = plBorda;";
+var v = { ganho: 3.1, petala: 0.85, cor: [1.5, 1.1, 0.74], copa: 0.55, espelho: 4.5, tronco: 1.75 };
+var w = "#include <defaultnormal_vertex>\nvCopa = normalMatrix * ( ( instanceMatrix[ 3 ].xyz - vec3( 0.0, uCopa.x, 0.0 ) ) * uCopa.yzy );";
+function x(Da, Ea, Fa, Ga) {
+var Ha = Ea ? [0.98, 1, 1.03] : v.cor, Ia = Ea ? v.petala : v.ganho;
+Da.uniforms.uCopa = { value: Fa };
+Da.vertexShader = Da.vertexShader.replace("#include <common>", "varying vec3 vCopa;\nuniform vec3 uCopa;\n#include <common>").replace("#include <defaultnormal_vertex>", Ga ? "#include <defaultnormal_vertex>\nvCopa = normalMatrix * vec3( 0.0, 1.0, 0.0 );" : w);
+Da.fragmentShader = Da.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCopa;").replace(/void RE_Direct_Planta[\s\S]*?#undef RE_Direct/, "void RE_Direct_Planta( const in IncidentLight dl, const in GeometricContext g, const in PhysicalMaterial mt, inout ReflectedLight r ) { vec3 d0 = r.directDiffuse, s0 = r.directSpecular; RE_Direct_Physical( dl, g, mt, r );\n" +
+" vec3 n = normalize( mix( g.normal, normalize( vCopa ), " + v.copa.toFixed(2) + " ) ); float a = dot( n, dl.direction ), fr = pow( saturate( dot( g.viewDir, -dl.direction ) ), 3.0 ), at = saturate( 0.3 - dot( g.normal, dl.direction ) * 0.7 );\n" +
+" r.directDiffuse = d0 + dl.color * vec3( " + Ha.join(", ") + " ) * " + Ia.toFixed(2) + " * RECIPROCAL_PI * mt.diffuseColor * ( saturate( a * 0.85 + 0.15 ) + uTras * ( 0.75 * at + 1.1 * fr ) ); r.directSpecular = s0 + ( r.directSpecular - s0 ) * " + v.espelho.toFixed(2) + "; }\n#undef RE_Direct")
+.replace(/reflectedLight\.indirectDiffuse \+= diffuseColor[^\n]*/, "{ float ce = 1.0 - vEsc; ce = ce * ( 0.18 + 0.82 * ce ) * 2.7;" + (Ea ? " ce = 0.75 + 0.6 * ce;" : "") + " reflectedLight.indirectDiffuse *= ce; reflectedLight.indirectSpecular *= ce * ce; reflectedLight.indirectDiffuse += diffuseColor.rgb * uTras * 0.13 * ce; reflectedLight.directDiffuse *= 0.3 + 0.7 * smoothstep( 0.0, 0.45, 1.0 - vEsc ); }")
 .replace(/outgoingLight \*= 1\.0 - clamp\( vEsc[^\n]*/, "");
 }
-var t = "if ( ! gl_FrontFacing ) { float lu = dot( diffuseColor.rgb, vec3( 0.25, 0.65, 0.1 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( COR ) * ( 0.5 + 1.8 * lu ), 0.55 ); }";
-function u(qa, ra, sa, ta) {
-var ua = (ta ? "petala|" : "folha|") + ra + "|" + sa.join(), va = b.ESPECIES[ra], wa = ta ? va.flor.petala : va, xa = e[ra].t, ya = f[ua]; if (ya) return ya; if (ta) xa = { folha: xa["petala-folha"], contorno: xa["petala-contorno"], "folha-relevo": xa["petala-folha-relevo"] };
-ya = c.material(qa, { papel: "folha", cor: 0xffffff, tras: wa.tras, rug: wa.rug, brilho: wa.brilho, rasante: wa.rasante, balanco: sa[3], nervForca: 0, nervSec: 0, relevo: 0, novas: 0 });
-ya.map = xa.folha; ya.alphaMap = xa.contorno; ya.normalMap = xa["folha-relevo"]; ya.alphaTest = 0.5; ya.alphaToCoverage = true; ya.blending = qa.CustomBlending; ya.blendSrc = qa.OneFactor; ya.blendDst = qa.ZeroFactor; ya.blendSrcAlpha = ya.blendDstAlpha = qa.OneFactor;
-ya.side = qa.DoubleSide; ya.color.setRGB(wa.cor[0] * sa[0], wa.cor[1] * sa[1], wa.cor[2] * sa[2]); ya.defines = ya.defines || {}; ya.defines.PL_FOTO = 1;
-var za = ya.userData.copa = new qa.Vector3(va.H * (va.meioCopa || 0.6) * 0.8, 1 / va.raio, 1 / (va.H * (va.altoCopa || 0.41))), Aa = ya.onBeforeCompile, Ba = ya.customProgramCacheKey; ya.onBeforeCompile = function (Da) { Aa(Da); s(Da, ta, za); Da.vertexShader = Da.vertexShader.replace("#include <uv_vertex>", n); Da.fragmentShader = Da.fragmentShader.replace("#include <common>", "float plBorda = 1.0;\n#include <common>").replace("#include <output_fragment>", p).replace("#include <alphatest_fragment>", o + (wa.avesso ? "\n" + t.replace("COR", wa.avesso.join(", ")) : "")); }; ya.customProgramCacheKey = function () { return "foto:" + (ta ? "p" : "") + (wa.avesso ? wa.avesso.join() : "") + Ba(); };
-var Ca = new qa.MeshDepthMaterial({ depthPacking: qa.RGBADepthPacking, side: qa.DoubleSide, alphaMap: xa.contorno, alphaTest: 0.5 }); Ca.defines = Ca.defines || {}; Ca.defines.PL_FOTO = 1; Ca.onBeforeCompile = function (Da) { c.poeVento(qa, Da, sa[3]); Da.vertexShader = Da.vertexShader.replace("#include <uv_vertex>", n); }; Ca.customProgramCacheKey = function () { return "fotosombra:" + sa[3]; };
-ya.userData.sombraPlanta = Ca; return (f[ua] = ya);
+var y = "if ( ! gl_FrontFacing ) { float lu = dot( diffuseColor.rgb, vec3( 0.25, 0.65, 0.1 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( COR ) * ( 0.5 + 1.8 * lu ), 0.55 ); }";
+function z(Da, Ea, Fa, Ga) {
+var Ha = (Ga ? "petala|" : "folha|") + Ea + "|" + Fa.join(), Ia = b.ESPECIES[Ea], Ja = Ga ? Ia.flor.petala : Ia, Ka = e[Ea].t, La = f[Ha]; if (La) return La; if (Ga) Ka = { folha: Ka["petala-folha"], contorno: Ka["petala-contorno"], "folha-relevo": Ka["petala-folha-relevo"] };
+La = c.material(Da, { papel: "folha", cor: 0xffffff, tras: Ja.tras, rug: Ja.rug, brilho: Ja.brilho, rasante: Ja.rasante, balanco: Fa[3], nervForca: 0, nervSec: 0, relevo: 0, novas: 0 });
+La.map = Ka.folha; La.alphaMap = Ka.contorno; La.normalMap = Ka["folha-relevo"]; La.alphaTest = 0.5; La.alphaToCoverage = true; La.blending = Da.CustomBlending; La.blendSrc = Da.OneFactor; La.blendDst = Da.ZeroFactor; La.blendSrcAlpha = La.blendDstAlpha = Da.OneFactor;
+La.side = Da.DoubleSide; La.color.setRGB(Ja.cor[0] * Fa[0], Ja.cor[1] * Fa[1], Ja.cor[2] * Fa[2]); La.defines = La.defines || {}; La.defines.PL_FOTO = 1;
+var Ma = La.userData.copa = new Da.Vector3(Ia.H * (Ia.meioCopa || 0.6) * 0.8, 1 / Ia.raio, 1 / (Ia.H * (Ia.altoCopa || 0.41))), Na = La.onBeforeCompile, Oa = La.customProgramCacheKey; La.onBeforeCompile = function (Qa) { Na(Qa); x(Qa, Ga, Ma); Qa.vertexShader = Qa.vertexShader.replace("#include <uv_vertex>", s); Qa.fragmentShader = Qa.fragmentShader.replace("#include <common>", "float plBorda = 1.0;\n#include <common>").replace("#include <output_fragment>", u).replace("#include <alphatest_fragment>", t + (Ja.avesso ? "\n" + y.replace("COR", Ja.avesso.join(", ")) : "")); }; La.customProgramCacheKey = function () { return "foto:" + (Ga ? "p" : "") + (Ja.avesso ? Ja.avesso.join() : "") + Oa(); };
+var Pa = new Da.MeshDepthMaterial({ depthPacking: Da.RGBADepthPacking, side: Da.DoubleSide, alphaMap: Ka.contorno, alphaTest: 0.5 }); Pa.defines = Pa.defines || {}; Pa.defines.PL_FOTO = 1; Pa.onBeforeCompile = function (Qa) { c.poeVento(Da, Qa, Fa[3]); Qa.vertexShader = Qa.vertexShader.replace("#include <uv_vertex>", s); }; Pa.customProgramCacheKey = function () { return "fotosombra"; };
+La.userData.sombraPlanta = Pa; return (f[Ha] = La);
 }
-function v(qa) { return w.GRAMAS[qa].tipo === "haste" ? "vec3( dot( " + y + ", vec3( 0.3333 ) ) )" : y; }
-var w = a.GramaFoto, x = {}, y = "mix( vec3( 1.0 ), " + (c ? c.GRAMADO : "vec3( 1.0 )") + ", 0.45 )";
-function z(qa) { return !!(w && c && w.tem(qa)); }
-function A(qa, ra, sa) {
-var ta = w.GRAMAS[ra], ua = x[ra], va; if (ua) { if (!ua.ok && sa && ua.fila.indexOf(sa) < 0) ua.fila.push(sa); return ua.ok; }
-va = [["folha", ta.pasta + "-folha"], ["relevo", ta.pasta + "-folha-relevo"], ["chao", "chao-" + ta.chao.foto]]; if (ta.petala) va.push(["petala", ta.petala.pasta + "-folha"], ["petala-relevo", ta.petala.pasta + "-folha-relevo"]);
-ua = x[ra] = { ok: false, t: {}, falta: va.length, fila: sa ? [sa] : [] };
-va.forEach(function (wa) { m(qa, d + wa[1] + ".webp", function (xa) { xa.anisotropy = 8; if (wa[0].indexOf("relevo") < 0) { if ("colorSpace" in xa) xa.colorSpace = "srgb"; else xa.encoding = qa.sRGBEncoding; } if (wa[0] === "chao") xa.wrapS = xa.wrapT = qa.RepeatWrapping; ua.t[wa[0]] = xa; if (!--ua.falta) { ua.ok = true; ua.fila.forEach(function (ya) { ya(); }); ua.fila = []; } }, undefined, function () { delete x[ra]; }); });
+function A(Da) { return B.GRAMAS[Da].tipo === "haste" ? "vec3( dot( " + D + ", vec3( 0.3333 ) ) )" : D; }
+var B = a.GramaFoto, C = {}, D = "mix( vec3( 1.0 ), " + (c ? c.GRAMADO : "vec3( 1.0 )") + ", 0.45 )";
+function E(Da) { return !!(B && c && B.tem(Da)); }
+function F(Da, Ea, Fa) {
+var Ga = B.GRAMAS[Ea], Ha = C[Ea], Ia; if (Ha) { if (!Ha.ok && Fa && Ha.fila.indexOf(Fa) < 0) Ha.fila.push(Fa); return Ha.ok; }
+Ia = [["folha", Ga.pasta + "-folha"], ["relevo", Ga.pasta + "-folha-relevo"], ["chao", "chao-" + Ga.chao.foto]]; if (Ga.petala) Ia.push(["petala", Ga.petala.pasta + "-folha"], ["petala-relevo", Ga.petala.pasta + "-folha-relevo"]);
+Ha = C[Ea] = { ok: false, t: {}, falta: Ia.length, fila: Fa ? [Fa] : [] };
+Ia.forEach(function (Ja) { m(Da, d + Ja[1] + ".webp", function (Ka) { Ka.anisotropy = 8; if (Ja[0].indexOf("relevo") < 0) { if ("colorSpace" in Ka) Ka.colorSpace = "srgb"; else Ka.encoding = Da.sRGBEncoding; } if (Ja[0] === "chao") Ka.wrapS = Ka.wrapT = Da.RepeatWrapping; q(Ka, function () { Ha.t[Ja[0]] = Ka; if (!--Ha.falta) { Ha.ok = true; Ha.fila.forEach(function (La) { La(); }); Ha.fila = []; } }); }, undefined, function () { delete C[Ea]; }); });
 return false;
 }
-function B(qa, ra, sa, ta, ua) {
-var va = w.GRAMAS[ra], wa = sa ? va.petala : va, xa = x[ra].t, ya = sa ? [1, 1, 1] : ua || [1, 1, 1], za = c.material(qa, { papel: "folha", cor: 0xffffff, tras: wa.tras, rug: 0.6, brilho: wa.brilho || 0.34, rasante: 0.07, balanco: 1, nervForca: 0, nervSec: 0, relevo: 0, novas: 0, mascara: ta });
-za.map = xa[sa ? "petala" : "folha"]; za.normalMap = xa[sa ? "petala-relevo" : "relevo"]; za.normalScale.set(0.45, 0.45); za.side = qa.DoubleSide; za.color.setRGB(wa.cor[0] * ya[0], wa.cor[1] * ya[1], wa.cor[2] * ya[2]);
-var Aa = new qa.Vector3(0, 1, 1), Ba = za.onBeforeCompile, Ca = za.customProgramCacheKey; za.onBeforeCompile = function (Da) { Ba(Da); s(Da, sa, Aa, true); if (!sa) Da.fragmentShader = Da.fragmentShader.replace("#include <normal_fragment_maps>", "diffuseColor.rgb *= " + v(ra) + ";\n#include <normal_fragment_maps>"); }; za.customProgramCacheKey = function () { return "grama:" + w.GRAMAS[ra].tipo + (sa ? "p" : "") + Ca(); }; return za;
+function G(Da, Ea, Fa, Ga, Ha) {
+var Ia = B.GRAMAS[Ea], Ja = Fa ? Ia.petala : Ia, Ka = C[Ea].t, La = Fa ? [1, 1, 1] : Ha || [1, 1, 1], Ma = c.material(Da, { papel: "folha", cor: 0xffffff, tras: Ja.tras, rug: 0.6, brilho: Ja.brilho || 0.34, rasante: 0.07, balanco: 1, nervForca: 0, nervSec: 0, relevo: 0, novas: 0, mascara: Ga });
+Ma.map = Ka[Fa ? "petala" : "folha"]; Ma.normalMap = Ka[Fa ? "petala-relevo" : "relevo"]; Ma.normalScale.set(0.45, 0.45); Ma.side = Da.DoubleSide; Ma.color.setRGB(Ja.cor[0] * La[0], Ja.cor[1] * La[1], Ja.cor[2] * La[2]);
+var Na = new Da.Vector3(0, 1, 1), Oa = Ma.onBeforeCompile, Pa = Ma.customProgramCacheKey; Ma.onBeforeCompile = function (Qa) { Oa(Qa); x(Qa, Fa, Na, true); if (!Fa) Qa.fragmentShader = Qa.fragmentShader.replace("#include <normal_fragment_maps>", "diffuseColor.rgb *= " + A(Ea) + ";\n#include <normal_fragment_maps>"); }; Ma.customProgramCacheKey = function () { return "grama:" + B.GRAMAS[Ea].tipo + (Fa ? "p" : "") + Pa(); }; return Ma;
 }
-function C(qa, ra, sa) {
-var ta = w.ladrilho(ra, sa), ua = [{ papel: "folha", geo: c.geometria(qa, ta.folha), mat: B(qa, ra, false, sa.mascara, sa.tinta) }]; if (ta.flor) ua.push({ papel: "flor", geo: c.geometria(qa, ta.flor), mat: B(qa, ra, true, sa.mascara) }); return ua;
+function H(Da, Ea, Fa) {
+var Ga = B.ladrilho(Ea, Fa), Ha = [{ papel: "folha", geo: c.geometria(Da, Ga.folha), mat: G(Da, Ea, false, Fa.mascara, Fa.tinta) }]; if (Ga.flor) Ha.push({ papel: "flor", geo: c.geometria(Da, Ga.flor), mat: G(Da, Ea, true, Fa.mascara) }); return Ha;
 }
-function D(qa, ra, sa) {
-var ta = w.GRAMAS[sa], ua = { uChao: { value: x[sa].t.chao }, uLado: { value: 1 / ta.chao.lado }, uCorC: { value: new qa.Vector3().fromArray(ta.chao.cor) }, uTom: c.tom(qa), uTinta: { value: new qa.Vector3(1, 1, 1) } }; ra.userData.tintaGrama = ua.uTinta.value;
-ra.onBeforeCompile = function (va) { var wa; for (wa in ua) va.uniforms[wa] = ua[wa];
-va.vertexShader = va.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vMundo;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvMundo = ( modelMatrix * vec4( position, 1.0 ) ).xyz;");
-va.fragmentShader = va.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vMundo;\nuniform sampler2D uChao;\nuniform float uLado;\nuniform vec3 uCorC;\nuniform vec3 uTom;\nuniform vec3 uTinta;\n" + c.RUIDO)
-.replace("#include <color_fragment>", "#include <color_fragment>\n{ vec2 p = vMundo.xz * uLado; vec3 a = texture2D( uChao, p ).rgb, b = texture2D( uChao, vec2( p.y * 0.83 - p.x * 0.31, p.x * 0.83 + p.y * 0.31 ) + 0.37 ).rgb; float mi = smoothstep( 0.42, 0.58, plN( vMundo * 1.9 + 5.0 ) ), d = length( vViewPosition ); vec3 g = mix( mix( a, b, mi ), texture2D( uChao, p, 9.0 ).rgb, 0.65 * smoothstep( 5.0, 15.0, d ) ); diffuseColor.rgb = g * uCorC * uTinta * PL_CHAO * mix( 0.42, 1.0, smoothstep( 3.0, 7.5, d ) ) * " + v(sa) + "; }\n" + c.FIMTOM); };
-ra.defines = ra.defines || {}; ra.defines.PL_CHAO = "1.0"; ra.customProgramCacheKey = function () { return "chaograma:" + w.GRAMAS[sa].tipo; }; ra.needsUpdate = true; return ra;
+function I(Da, Ea, Fa) {
+var Ga = B.GRAMAS[Fa], Ha = { uChao: { value: C[Fa].t.chao }, uLado: { value: 1 / Ga.chao.lado }, uCorC: { value: new Da.Vector3().fromArray(Ga.chao.cor) }, uTom: c.tom(Da), uTinta: { value: new Da.Vector3(1, 1, 1) } }; Ea.userData.tintaGrama = Ha.uTinta.value;
+Ea.onBeforeCompile = function (Ia) { var Ja; for (Ja in Ha) Ia.uniforms[Ja] = Ha[Ja];
+Ia.vertexShader = Ia.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vMundo;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvMundo = ( modelMatrix * vec4( position, 1.0 ) ).xyz;");
+Ia.fragmentShader = Ia.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vMundo;\nuniform sampler2D uChao;\nuniform float uLado;\nuniform vec3 uCorC;\nuniform vec3 uTom;\nuniform vec3 uTinta;\n" + c.RUIDO)
+.replace("#include <color_fragment>", "#include <color_fragment>\n{ vec2 p = vMundo.xz * uLado; vec3 a = texture2D( uChao, p ).rgb, b = texture2D( uChao, vec2( p.y * 0.83 - p.x * 0.31, p.x * 0.83 + p.y * 0.31 ) + 0.37 ).rgb; float mi = smoothstep( 0.42, 0.58, plN( vMundo * 1.9 + 5.0 ) ), d = length( vViewPosition ); vec3 g = mix( mix( a, b, mi ), texture2D( uChao, p, 9.0 ).rgb, 0.65 * smoothstep( 5.0, 15.0, d ) ); diffuseColor.rgb = g * uCorC * uTinta * PL_CHAO * mix( 0.42, 1.0, smoothstep( 3.0, 7.5, d ) ) * " + A(Fa) + "; }\n" + c.FIMTOM); };
+Ea.defines = Ea.defines || {}; Ea.defines.PL_CHAO = "1.0"; Ea.customProgramCacheKey = function () { return "chaograma:" + B.GRAMAS[Fa].tipo; }; Ea.needsUpdate = true; return Ea;
 }
-var E = "{ float h = plN( vLocal * vec3( 15.0, 8.0, 15.0 ) ) * 0.62 + plN( vLocal * vec3( 37.0, 21.0, 37.0 ) + 5.0 ) * 0.27 + plN( vLocal * vec3( 95.0, 60.0, 95.0 ) ) * 0.11, w = max( fwidth( h ), 0.006 ), a = smoothstep( 0.47 - w, 0.47 + w, h ), b = smoothstep( 0.57 - w, 0.57 + w, h ), e = ( 1.0 - smoothstep( 0.0, 0.022, abs( h - 0.47 ) ) ) + ( 1.0 - smoothstep( 0.0, 0.016, abs( h - 0.57 ) ) ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) );\n" +
+var J = "{ float h = plN( vLocal * vec3( 15.0, 8.0, 15.0 ) ) * 0.62 + plN( vLocal * vec3( 37.0, 21.0, 37.0 ) + 5.0 ) * 0.27 + plN( vLocal * vec3( 95.0, 60.0, 95.0 ) ) * 0.11, w = max( fwidth( h ), 0.006 ), a = smoothstep( 0.47 - w, 0.47 + w, h ), b = smoothstep( 0.57 - w, 0.57 + w, h ), e = ( 1.0 - smoothstep( 0.0, 0.022, abs( h - 0.47 ) ) ) + ( 1.0 - smoothstep( 0.0, 0.016, abs( h - 0.57 ) ) ), l = dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) );\n" +
 " vec3 cla = mix( diffuseColor.rgb, vec3( l ) * vec3( 1.08, 1.0, 0.84 ), 0.5 ) * 1.38, mar = diffuseColor.rgb * vec3( 0.74, 0.59, 0.48 ), cin = vec3( l ) * vec3( 0.78, 0.76, 0.7 ); diffuseColor.rgb = mix( mix( mar, diffuseColor.rgb * 0.95, a ), cla, b ) * ( 1.0 - 0.34 * clamp( e, 0.0, 1.0 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, cin, 0.55 * smoothstep( 0.56, 0.68, plN( vLocal * vec3( 6.0, 3.5, 6.0 ) + 9.0 ) ) ); }\n";
-var F = "diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.0, 0.3, vLocal.y ) ); diffuseColor.rgb = mix( vec3( 0.085, 0.042, 0.022 ) * ( 0.6 + 0.8 * plN( vLocal * 80.0 ) ), diffuseColor.rgb, smoothstep( 0.015, 0.1, vLocal.y + 0.05 * ( plN( vLocal * 19.0 ) - 0.5 ) ) );\n";
-var G = "if ( vHaste.a > 0.5 ) { float r = plN( vLocal * vec3( 90.0, 6.0, 90.0 ) ), m = plN( vLocal * vec3( 14.0, 9.0, 14.0 ) + 3.0 ); diffuseColor.rgb = vHaste.rgb * ( 0.72 + 0.4 * r + 0.3 * m ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.34 ) ) ) * vec3( 1.25, 1.3, 1.1 ), 0.35 * smoothstep( 0.5, 0.8, m ) ); }\n";
-function H(qa, ra, sa) {
-var ta = "casca|" + ra + "|" + sa, ua = b.ESPECIES[ra], va = e[ra].t, wa = f[ta]; if (wa) return wa;
-wa = new qa.MeshStandardMaterial({ map: va.casca, normalMap: va["casca-relevo"], roughness: 0.9, metalness: 0 }); wa.color.setRGB(ua.casca[0], ua.casca[1], ua.casca[2]); wa.normalScale.set(1.2, 1.2); wa.name = "planta:casca-foto";
-wa.onBeforeCompile = function (xa) { c.poeVento(qa, xa, sa); xa.vertexShader = xa.vertexShader.replace("#include <common>", "varying vec3 vLocal;\n#include <common>").replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocal = position;" + (ua.palmeira ? "\nvHaste = plHaste;" : "")); if (ua.palmeira) xa.vertexShader = "attribute vec4 plHaste;\nvarying vec4 vHaste;\n" + xa.vertexShader;
-xa.fragmentShader = xa.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vEsc;\nvarying vec3 vLocal;\n" + (ua.palmeira ? "varying vec4 vHaste;\n" : "") + c.RUIDO).replace("#include <map_fragment>", "#include <map_fragment>\n" + (ua.placas ? E : "") + (ua.palmeira ? G : "") + F).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>" + (ua.palmeira ? "\nnormal = normalize( mix( normal, geometryNormal, 0.93 * vHaste.a ) );" : "")).replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n{ float ce = 1.0 - vEsc; reflectedLight.indirectDiffuse *= 0.2 + 1.3 * ce; reflectedLight.indirectSpecular *= ce; reflectedLight.directDiffuse *= vec3( 1.1, 1.02, 0.9 ) * " + q.tronco.toFixed(2) + "; }"); };
-wa.customProgramCacheKey = function () { return "fotocasca:" + sa + ":" + (ua.placas ? 1 : 0) + (ua.palmeira ? "p" : ""); }; wa.userData.sombraPlanta = c.sombra(qa, { balanco: sa }); return (f[ta] = wa);
+var K = "diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.0, 0.3, vLocal.y ) ); diffuseColor.rgb = mix( vec3( 0.085, 0.042, 0.022 ) * ( 0.6 + 0.8 * plN( vLocal * 80.0 ) ), diffuseColor.rgb, smoothstep( 0.015, 0.1, vLocal.y + 0.05 * ( plN( vLocal * 19.0 ) - 0.5 ) ) );\n";
+var L = "if ( vHaste.a > 0.5 ) { float r = plN( vLocal * vec3( 90.0, 6.0, 90.0 ) ), m = plN( vLocal * vec3( 14.0, 9.0, 14.0 ) + 3.0 ); diffuseColor.rgb = vHaste.rgb * ( 0.72 + 0.4 * r + 0.3 * m ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.34 ) ) ) * vec3( 1.25, 1.3, 1.1 ), 0.35 * smoothstep( 0.5, 0.8, m ) ); }\n";
+function M(Da, Ea, Fa) {
+var Ga = "casca|" + Ea + "|" + Fa, Ha = b.ESPECIES[Ea], Ia = e[Ea].t, Ja = f[Ga]; if (Ja) return Ja;
+Ja = new Da.MeshStandardMaterial({ map: Ia.casca, normalMap: Ia["casca-relevo"], roughness: 0.9, metalness: 0 }); Ja.color.setRGB(Ha.casca[0], Ha.casca[1], Ha.casca[2]); Ja.normalScale.set(1.2, 1.2); Ja.name = "planta:casca-foto";
+Ja.onBeforeCompile = function (Ka) { c.poeVento(Da, Ka, Fa); Ka.vertexShader = Ka.vertexShader.replace("#include <common>", "varying vec3 vLocal;\n#include <common>").replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocal = position;" + (Ha.palmeira ? "\nvHaste = plHaste;" : "")); if (Ha.palmeira) Ka.vertexShader = "attribute vec4 plHaste;\nvarying vec4 vHaste;\n" + Ka.vertexShader;
+Ka.fragmentShader = Ka.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vEsc;\nvarying vec3 vLocal;\n" + (Ha.palmeira ? "varying vec4 vHaste;\n" : "") + c.RUIDO).replace("#include <map_fragment>", "#include <map_fragment>\n" + (Ha.placas ? J : "") + (Ha.palmeira ? L : "") + K).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>" + (Ha.palmeira ? "\nnormal = normalize( mix( normal, geometryNormal, 0.93 * vHaste.a ) );" : "")).replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n{ float ce = 1.0 - vEsc; reflectedLight.indirectDiffuse *= 0.2 + 1.3 * ce; reflectedLight.indirectSpecular *= ce; reflectedLight.directDiffuse *= vec3( 1.1, 1.02, 0.9 ) * " + v.tronco.toFixed(2) + "; }"); };
+Ja.customProgramCacheKey = function () { return "fotocasca:" + (Ha.placas ? 1 : 0) + (Ha.palmeira ? "p" : ""); }; Ja.userData.sombraPlanta = c.sombra(Da, { balanco: Fa }); return (f[Ga] = Ja);
 }
-function I(qa) { return J(qa, "pompom", function () { var ra = new qa.MeshStandardMaterial({ vertexColors: true, side: qa.DoubleSide, roughness: 0.6, metalness: 0 }); ra.color.setRGB(0.76, 0.77, 0.72); ra.emissive.setRGB(0.045, 0.047, 0.037); return ra; }); }
-function J(qa, ra, sa) { return f[ra] || (f[ra] = sa()); }
-function K(qa, ra) { var sa = new qa.BufferGeometry(); sa.setAttribute("position", new qa.Float32BufferAttribute(ra.v, 3)); if (ra.n) sa.setAttribute("normal", new qa.Float32BufferAttribute(ra.n, 3)); if (ra.uv) { sa.setAttribute("uv", new qa.Float32BufferAttribute(ra.uv, 2)); sa.setAttribute("plUv", sa.attributes.uv); } if (ra.cor) sa.setAttribute("color", new qa.Float32BufferAttribute(ra.cor, 3)); if (ra.esc) sa.setAttribute("hidEsc", new qa.Float32BufferAttribute(ra.esc, 1)); if (ra.ha) sa.setAttribute("plHaste", new qa.Float32BufferAttribute(ra.ha, 4)); if (ra.ve) sa.setAttribute("hidVento", new qa.Float32BufferAttribute(ra.ve, 3)); sa.setIndex(ra.f); if (!ra.n) sa.computeVertexNormals(); return sa; }
-function L(qa, ra, sa) { var ta = sa.E.raio * sa.k; ra.boundingSphere = new qa.Sphere(new qa.Vector3(0, sa.altura * 0.5, 0), Math.sqrt(ta * ta + sa.altura * sa.altura * 0.3) * 1.15); return ra; }
-function M(qa, ra, sa, ta, ua) {
-var va = [ra.especie, Math.round((ra.altura || 0) * 100), ra.semente || 7, sa, ta].join("|"), wa = g[va], xa, ya, za; if (wa) { wa.uso = ++R; return wa; } if (ua) return undefined;
-xa = b.gerar(ra.especie, { altura: ra.altura, semente: ra.semente }); wa = { k: va, A: xa, uso: ++R, n: 0, geos: [] };
-if (sa === "tronco") { wa.casca = L(qa, K(qa, b.lenho(xa, ta)), xa); wa.terra = K(qa, b.terra(xa, ta)); wa.geos.push(wa.casca, wa.terra); if (ta < 2) { wa.secas = S(qa, xa, ta); if (wa.secas) wa.geos.push(wa.secas.geo); } }
-else if (sa === "folha") { var Aa = b.folhas(xa, ta); ya = L(qa, K(qa, b.folha(Aa.linhas, 0, xa.E, ta)), xa); ya.setAttribute("hidEsc", new qa.InstancedBufferAttribute(Aa.escuro, 1)); ya.setAttribute("hidVento", new qa.InstancedBufferAttribute(Aa.vento, 3)); ya.setAttribute("hidFolha", new qa.InstancedBufferAttribute(Aa.desenho, 1)); wa.geo = ya; wa.matriz = new qa.InstancedBufferAttribute(Aa.matriz, 16); wa.cor = Aa.cor ? new qa.InstancedBufferAttribute(Aa.cor, 3) : null; wa.n = Aa.n; wa.geos.push(ya); }
-else if (sa === "flor" && xa.E.flor && xa.E.flor.arranjo) { var Ba = b.petalas(xa, xa.E.flor), Ca = b.folhas(xa, ta, Ba); ya = L(qa, K(qa, xa.E.flor.corola ? b.corola(ta, xa.E.flor.corola) : b.folha(ta ? 1 : 3, xa.E.flor.crespo)), xa); ya.setAttribute("hidEsc", new qa.InstancedBufferAttribute(Ca.escuro, 1)); ya.setAttribute("hidVento", new qa.InstancedBufferAttribute(Ca.vento, 3)); ya.setAttribute("hidFolha", new qa.InstancedBufferAttribute(Ca.desenho, 1)); wa.geo = ya; wa.matriz = new qa.InstancedBufferAttribute(Ca.matriz, 16); wa.n = Ca.n; wa.petala = true; wa.geos.push(ya);
-if (ta < 2) [[Ba.pecas, xa.E.flor.peca && b.peca(xa.E.flor.peca, ta)], [Ba.botoes, b.botao(ta)]].forEach(function (Ja) { if (Ja[1] && Ja[0].length) N(qa, wa, Ja[1], Ja[0], xa); }); }
-else if (xa.E[sa] && ta < 2) { var Da = xa.E[sa], Ea = Da.tipo === "pompom", Fa = Ea ? b.florada(xa, Da) : null, Ga = Ea ? Fa.flores : b.frutos(xa, Da), Ha = new Float32Array(Ga.length * 3);
-if (!Ea) for (za = 0; za < Ga.length; za++) { var Ia = P(Da, Ga[za].k); Ha[za * 3] = Ia[0]; Ha[za * 3 + 1] = Ia[1]; Ha[za * 3 + 2] = Ia[2]; }
-wa.geo = L(qa, Ea ? K(qa, b.pompom(ta)) : Da.tipo === "bola" ? new qa.SphereGeometry(1, ta ? 7 : 20, ta ? 5 : 13) : K(qa, b.baga(ta, Da)), xa); wa.matriz = Q(qa, Ga); wa.cor = new qa.InstancedBufferAttribute(Ha, 3); wa.n = Ga.length; wa.flor = Ea; wa.geos.push(wa.geo);
-if (Ea) N(qa, wa, b.botao(ta), Fa.botoes, xa); }
-g[va] = wa; h.push(va); return wa;
+function N(Da) { return O(Da, "pompom", function () { var Ea = new Da.MeshStandardMaterial({ vertexColors: true, side: Da.DoubleSide, roughness: 0.6, metalness: 0 }); Ea.color.setRGB(0.76, 0.77, 0.72); Ea.emissive.setRGB(0.045, 0.047, 0.037); return Ea; }); }
+function O(Da, Ea, Fa) { return f[Ea] || (f[Ea] = Fa()); }
+function P(Da, Ea) { function Fa(Ha, Ia) { return new Da.BufferAttribute(Ha instanceof Float32Array ? Ha : new Float32Array(Ha), Ia); }
+var Ga = new Da.BufferGeometry(); Ga.setAttribute("position", Fa(Ea.v, 3)); if (Ea.n) Ga.setAttribute("normal", Fa(Ea.n, 3)); if (Ea.uv) { Ga.setAttribute("uv", Fa(Ea.uv, 2)); Ga.setAttribute("plUv", Ga.attributes.uv); } if (Ea.cor) Ga.setAttribute("color", Fa(Ea.cor, 3)); if (Ea.esc) Ga.setAttribute("hidEsc", Fa(Ea.esc, 1)); if (Ea.ha) Ga.setAttribute("plHaste", Fa(Ea.ha, 4)); if (Ea.ve) Ga.setAttribute("hidVento", Fa(Ea.ve, 3)); Ga.setIndex(Ea.f.BYTES_PER_ELEMENT ? new Da.BufferAttribute(Ea.f, 1) : Ea.f); if (!Ea.n) Ga.computeVertexNormals(); return Ga; }
+function Q(Da, Ea, Fa) { var Ga = Fa.E.raio * Fa.k; Ea.boundingSphere = new Da.Sphere(new Da.Vector3(0, Fa.altura * 0.5, 0), Math.sqrt(Ga * Ga + Fa.altura * Fa.altura * 0.3) * 1.15); return Ea; }
+function R(Da, Ea, Fa) { return [Da.especie, Math.round((Da.altura || 0) * 100), Da.semente || 7, Ea, Fa].join("|"); }
+function S(Da, Ea, Fa, Ga, Ha) {
+var Ia = R(Ea, Fa, Ga), Ja = g[Ia]; if (Ja) { Ja.uso = ++ca; return Ja; } if (Ha) return undefined;
+return T(Da, Ia, b.pacote(Ea.especie, { altura: Ea.altura, semente: Ea.semente }, Fa, Ga), Fa, Ga);
 }
-function N(qa, ra, sa, ta, ua) { var va = { geo: L(qa, K(qa, sa), ua), matriz: Q(qa, ta), n: ta.length }; (ra.juntos = ra.juntos || []).push(va); ra.geos.push(va.geo); }
-var O = [[0.9, [0.012, 0.004, 0.012]], [0.06, [0.1, 0.012, 0.02]], [0.04, [0.1, 0.17, 0.025]]];
-function P(qa, ra) { var sa = qa.cores || O, ta; for (ta = 0; ta < sa.length - 1; ta++) { if (ra < sa[ta][0]) break; ra -= sa[ta][0]; } return sa[ta][1]; }
-function Q(qa, ra) { var sa = new Float32Array(ra.length * 16), ta = new qa.Matrix4(), ua = new qa.Quaternion(), va = new qa.Quaternion(), wa = new qa.Vector3(0, 1, 0), xa = new qa.Vector3(), ya = new qa.Vector3(), za = new qa.Vector3(); ra.forEach(function (Aa, Ba) { ua.setFromUnitVectors(wa, xa.set(Aa.n[0], Aa.n[1], Aa.n[2])).multiply(va.setFromAxisAngle(wa, Aa.k * 6.283)); ta.compose(za.set(Aa.p[0], Aa.p[1], Aa.p[2]), ua, ya.set(Aa.s, Aa.s, Aa.s)).toArray(sa, Ba * 16); }); return new qa.InstancedBufferAttribute(sa, 16); }
-var R = 0;
-function S(qa, ra, sa) {
-if (ra.E.palmeira && ra.E.palmeira.hastes) return null;
-var ta = ra.E.palmeira, ua = ta ? 0.1 : 1, va = ta ? 90 : sa ? 220 : 620, wa = K(qa, b.folha(sa ? 1 : 3, 0, ra.E, sa + 1)), xa = new Float32Array(va * 16), ya = new Float32Array(va * 3), za = new Float32Array(va), Aa = 313, Ba, Ca = new qa.Matrix4(), Da = new qa.Quaternion(), Ea = new qa.Euler(), Fa = new qa.Vector3(), Ga = new qa.Vector3(), Ha = ra.E.media || [0.046, 0.109, 0.028], Ia = ra.k * (ra.E.terra ? ra.E.terra / 1.15 : ra.E.u || 1); function Ja() { Aa = (Aa * 16807) % 2147483647; return Aa / 2147483647; }
-for (Ba = 0; Ba < va; Ba++) { var Ka = Ja() * 6.283, La = 0.12 + 1.2 * Math.sqrt(Ja()), Ma = (0.04 + 0.028 * Ja()) * (ra.E.folha[0] + ra.E.folha[1]) / 0.062, Na = 0.6 + 0.5 * Ja(), Oa = Ja(); Ea.set((Ja() - 0.5) * 0.7 * ua, Ja() * 6.283, (Ja() - 0.5) * 0.9 * ua); Fa.set(Math.cos(Ka) * La * Ia, 0.045 * Math.min(1, Ia * 1.2) + 0.05 * Math.exp(-La * La * 9) + 0.01 * Ja(), Math.sin(Ka) * La * Ia); Ga.set(Ma * ra.E.larga, Ma * (Ja() < 0.5 ? 1.6 : -1.6) * (ta ? 0.15 : 1), Ma); Ca.compose(Fa, Da.setFromEuler(Ea), Ga).toArray(xa, Ba * 16); za[Ba] = 3 + (Ja() * 5 | 0); ya[Ba * 3] = (2.5 + 1.5 * Oa) * Na * 0.046 / Ha[0]; ya[Ba * 3 + 1] = (0.62 + 0.3 * Oa) * Na * 0.109 / Ha[1]; ya[Ba * 3 + 2] = (1.1 + 0.5 * Oa) * Na * 0.028 / Ha[2]; }
-wa.setAttribute("hidFolha", new qa.InstancedBufferAttribute(za, 1)); wa.boundingSphere = new qa.Sphere(new qa.Vector3(), 1.5 * Ia); return { geo: wa, matriz: new qa.InstancedBufferAttribute(xa, 16), cor: new qa.InstancedBufferAttribute(ya, 3), n: va };
+function T(Da, Ea, Fa, Ga, Ha) {
+var Ia = Fa.A, Ja = { k: Ea, A: Ia, uso: ++ca, n: 0, geos: [] }, Ka = Fa.folhas, La = Ka, Ma; Ia.E = b.ESPECIES[Ia.id];
+if (Ga === "tronco") { Ja.casca = Q(Da, P(Da, Fa.lenho), Ia); Ja.terra = P(Da, Fa.terra); Ja.geos.push(Ja.casca, Ja.terra); if (Ha < 2) { Ja.secas = da(Da, Ia, Ha); if (Ja.secas) Ja.geos.push(Ja.secas.geo); } }
+else if (Ga === "folha") { Ma = Q(Da, P(Da, Fa.molde), Ia); Ma.setAttribute("hidEsc", new Da.InstancedBufferAttribute(Ka.escuro, 1)); Ma.setAttribute("hidVento", new Da.InstancedBufferAttribute(Ka.vento, 3)); Ma.setAttribute("hidFolha", new Da.InstancedBufferAttribute(Ka.desenho, 1)); Ja.geo = Ma; Ja.matriz = new Da.InstancedBufferAttribute(Ka.matriz, 16); Ja.cor = Ka.cor ? new Da.InstancedBufferAttribute(Ka.cor, 3) : null; Ja.n = Ka.n; Ja.geos.push(Ma); }
+else if (Ga === "flor" && Ia.E.flor && Ia.E.flor.arranjo) { Ma = Q(Da, P(Da, Fa.molde), Ia); Ma.setAttribute("hidEsc", new Da.InstancedBufferAttribute(La.escuro, 1)); Ma.setAttribute("hidVento", new Da.InstancedBufferAttribute(La.vento, 3)); Ma.setAttribute("hidFolha", new Da.InstancedBufferAttribute(La.desenho, 1)); Ja.geo = Ma; Ja.matriz = new Da.InstancedBufferAttribute(La.matriz, 16); Ja.n = La.n; Ja.petala = true; Ja.geos.push(Ma);
+Fa.juntos.forEach(function (Ta) { _(Da, Ja, Ta[0], Ta[1], Ia); }); }
+else if (Fa.lista) { var Na = Ia.E[Ga], Oa = Na.tipo === "pompom", Pa = Fa.lista, Qa = new Float32Array(Pa.length * 3), Ra;
+if (!Oa) for (Ra = 0; Ra < Pa.length; Ra++) { var Sa = aa(Na, Pa[Ra].k); Qa[Ra * 3] = Sa[0]; Qa[Ra * 3 + 1] = Sa[1]; Qa[Ra * 3 + 2] = Sa[2]; }
+Ja.geo = Q(Da, Fa.molde ? P(Da, Fa.molde) : new Da.SphereGeometry(1, Ha ? 7 : 20, Ha ? 5 : 13), Ia); Ja.matriz = ba(Da, Pa); Ja.cor = new Da.InstancedBufferAttribute(Qa, 3); Ja.n = Pa.length; Ja.flor = Oa; Ja.geos.push(Ja.geo);
+Fa.juntos.forEach(function (Ta) { _(Da, Ja, Ta[0], Ta[1], Ia); }); }
+g[Ea] = Ja; h.push(Ea); return Ja;
 }
-var T = {}, U = 0, V = [2048, 1024, 512];
-var W = "varying vec3 vSol;\nuniform mat4 uSolMat;\n#include <common>", X = "#include <begin_vertex>\n{ vec4 ps = vec4( position, 1.0 );\n#ifdef USE_INSTANCING\n ps = instanceMatrix * ps;\n#endif\n vSol = ( uSolMat * ps ).xyz; }";
-var Y = "#include <common>\nvarying vec3 vSol;\nuniform sampler2D uSolMapa;\nuniform vec3 uSolDir;\nuniform vec2 uSolFolga;\n" +
+var U = { w: [], pedidos: {}, n: 0, falhou: false, sono: 0, feitos: 0, MAX: 4 };
+function V() { U.w.forEach(function (Da) { if (Da) Da.terminate(); }); U.w = []; U.pedidos = {}; U.n = 0; }
+function W(Da) {
+if (U.w[Da]) return U.w[Da]; var Ea = new a.Worker("js/plantafotoworker.js" + (a.ORCAPRO_VER ? "?v=" + a.ORCAPRO_VER : ""));
+Ea.onmessage = function (Fa) { var Ga = Fa.data || {}, Ha = U.pedidos[Ga.k]; if (!Ha) return; delete U.pedidos[Ga.k]; U.n--; if (Ga.erro || !Ga.D) { X(Ha, Ga.erro); return; } if (!g[Ga.k]) T(Ha.THREE, Ga.k, Ga.D, Ha.parte, Ha.nivel); U.feitos++; Y(); Ha.aviso(); };
+Ea.onerror = function (Fa) { if (Fa && Fa.preventDefault) Fa.preventDefault(); var Ga = Object.keys(U.pedidos)[0]; X(Ga && U.pedidos[Ga], Fa && Fa.message); }; return (U.w[Da] = Ea);
+}
+function X(Da, Ea) { U.falhou = true; V(); try { console.warn("Plantas: calculando na tela (" + (Ea || "sem processo paralelo") + ")"); } catch (Fa) { } if (Da) Da.aviso(); }
+function Y() { if (U.sono) clearTimeout(U.sono); U.sono = setTimeout(function () { U.sono = 0; if (U.n) Y(); else V(); }, 20000); }
+function Z(Da, Ea, Fa, Ga, Ha) {
+if (U.falhou || typeof a.Worker === "undefined" || !a.location || !/^https?:$/.test(a.location.protocol)) return false;
+var Ia = R(Ea, Fa, Ga), Ja = 0, Ka = 0, La = Ia.split("|").slice(0, 3).join("|"); if (g[Ia] || U.pedidos[Ia] || U.n >= U.MAX) return true;
+for (; Ja < La.length; Ja++) Ka = (Ka * 31 + La.charCodeAt(Ja)) % 9973;
+try { W(Ka % 2).postMessage({ k: Ia, id: Ea.especie, o: { altura: Ea.altura, semente: Ea.semente }, parte: Fa, nivel: Ga }); } catch (Ma) { X(null, Ma && Ma.message); return false; }
+U.pedidos[Ia] = { THREE: Da, parte: Fa, nivel: Ga, aviso: Ha }; U.n++; Y(); return true;
+}
+function _(Da, Ea, Fa, Ga, Ha) { var Ia = { geo: Q(Da, P(Da, Fa), Ha), matriz: ba(Da, Ga), n: Ga.length }; (Ea.juntos = Ea.juntos || []).push(Ia); Ea.geos.push(Ia.geo); }
+var $ = [[0.9, [0.012, 0.004, 0.012]], [0.06, [0.1, 0.012, 0.02]], [0.04, [0.1, 0.17, 0.025]]];
+function aa(Da, Ea) { var Fa = Da.cores || $, Ga; for (Ga = 0; Ga < Fa.length - 1; Ga++) { if (Ea < Fa[Ga][0]) break; Ea -= Fa[Ga][0]; } return Fa[Ga][1]; }
+function ba(Da, Ea) { var Fa = new Float32Array(Ea.length * 16), Ga = new Da.Matrix4(), Ha = new Da.Quaternion(), Ia = new Da.Quaternion(), Ja = new Da.Vector3(0, 1, 0), Ka = new Da.Vector3(), La = new Da.Vector3(), Ma = new Da.Vector3(); Ea.forEach(function (Na, Oa) { Ha.setFromUnitVectors(Ja, Ka.set(Na.n[0], Na.n[1], Na.n[2])).multiply(Ia.setFromAxisAngle(Ja, Na.k * 6.283)); Ga.compose(Ma.set(Na.p[0], Na.p[1], Na.p[2]), Ha, La.set(Na.s, Na.s, Na.s)).toArray(Fa, Oa * 16); }); return new Da.InstancedBufferAttribute(Fa, 16); }
+var ca = 0;
+function da(Da, Ea, Fa) {
+if (Ea.E.palmeira && Ea.E.palmeira.hastes) return null;
+var Ga = Ea.E.palmeira, Ha = Ga ? 0.1 : 1, Ia = Ga ? 90 : Fa ? 220 : 620, Ja = P(Da, b.folha(Fa ? 1 : 3, 0, Ea.E, Fa + 1)), Ka = new Float32Array(Ia * 16), La = new Float32Array(Ia * 3), Ma = new Float32Array(Ia), Na = 313, Oa, Pa = new Da.Matrix4(), Qa = new Da.Quaternion(), Ra = new Da.Euler(), Sa = new Da.Vector3(), Ta = new Da.Vector3(), Ua = Ea.E.media || [0.046, 0.109, 0.028], Va = Ea.k * (Ea.E.terra ? Ea.E.terra / 1.15 : Ea.E.u || 1); function Wa() { Na = (Na * 16807) % 2147483647; return Na / 2147483647; }
+for (Oa = 0; Oa < Ia; Oa++) { var Xa = Wa() * 6.283, Ya = 0.12 + 1.2 * Math.sqrt(Wa()), Za = (0.04 + 0.028 * Wa()) * (Ea.E.folha[0] + Ea.E.folha[1]) / 0.062, _a = 0.6 + 0.5 * Wa(), $a = Wa(); Ra.set((Wa() - 0.5) * 0.7 * Ha, Wa() * 6.283, (Wa() - 0.5) * 0.9 * Ha); Sa.set(Math.cos(Xa) * Ya * Va, 0.045 * Math.min(1, Va * 1.2) + 0.05 * Math.exp(-Ya * Ya * 9) + 0.01 * Wa(), Math.sin(Xa) * Ya * Va); Ta.set(Za * Ea.E.larga, Za * (Wa() < 0.5 ? 1.6 : -1.6) * (Ga ? 0.15 : 1), Za); Pa.compose(Sa, Qa.setFromEuler(Ra), Ta).toArray(Ka, Oa * 16); Ma[Oa] = 3 + (Wa() * 5 | 0); La[Oa * 3] = (2.5 + 1.5 * $a) * _a * 0.046 / Ua[0]; La[Oa * 3 + 1] = (0.62 + 0.3 * $a) * _a * 0.109 / Ua[1]; La[Oa * 3 + 2] = (1.1 + 0.5 * $a) * _a * 0.028 / Ua[2]; }
+Ja.setAttribute("hidFolha", new Da.InstancedBufferAttribute(Ma, 1)); Ja.boundingSphere = new Da.Sphere(new Da.Vector3(), 1.5 * Va); return { geo: Ja, matriz: new Da.InstancedBufferAttribute(Ka, 16), cor: new Da.InstancedBufferAttribute(La, 3), n: Ia };
+}
+var ea = {}, fa = 0, ga = [2048, 1024, 512];
+var ha = "varying vec3 vSol;\nuniform mat4 uSolMat;\n#include <common>", ia = "#include <begin_vertex>\n{ vec4 ps = vec4( position, 1.0 );\n#ifdef USE_INSTANCING\n ps = instanceMatrix * ps;\n#endif\n vSol = ( uSolMat * ps ).xyz; }";
+var ja = "#include <common>\nvarying vec3 vSol;\nuniform sampler2D uSolMapa;\nuniform vec3 uSolDir;\nuniform vec2 uSolFolga;\n" +
 "float plTem( vec2 u, float z ) { return step( z, dot( texture2D( uSolMapa, u ), vec4( 255.0 / 256.0 / ( 256.0 * 256.0 * 256.0 ), 255.0 / 256.0 / ( 256.0 * 256.0 ), 255.0 / 256.0 / 256.0, 255.0 / 256.0 ) ) ); }\n" +
 "float plSol( vec3 d ) { if ( dot( d, normalize( ( viewMatrix * vec4( uSolDir, 0.0 ) ).xyz ) ) < 0.998 || vSol.x < 0.01 || vSol.y < 0.01 || vSol.x > 0.99 || vSol.y > 0.99 ) return 1.0; float z = vSol.z - uSolFolga.x, t = uSolFolga.y, s = 0.0; vec2 q = vSol.xy / t - 0.5, f = fract( q ), b = ( floor( q ) + 0.5 ) * t;\n" +
 " for ( int j = -1; j < 3; j ++ ) for ( int i = -1; i < 3; i ++ ) s += plTem( b + vec2( float( i ), float( j ) ) * t, z ) * ( i < 0 ? 1.0 - f.x : i > 1 ? f.x : 1.0 ) * ( j < 0 ? 1.0 - f.y : j > 1 ? f.y : 1.0 ); return s / 9.0; }\n";
-function Z(qa, ra, sa) {
-var ta = sa.mats[ra.uuid], ua = ra.userData, va = ra.onBeforeCompile, wa = ra.customProgramCacheKey; if (ta) return ta;
-ra.userData = {}; ta = ra.clone(); ra.userData = ta.userData = ua; ta.defines = Object.assign({}, ra.defines);
-ta.onBeforeCompile = function (xa) { if (va) va.call(ra, xa); for (var ya in sa.un) xa.uniforms[ya] = sa.un[ya]; xa.vertexShader = xa.vertexShader.replace("#include <common>", W).replace("#include <begin_vertex>", X);
-xa.fragmentShader = xa.fragmentShader.replace("#include <common>", Y).replace("#include <lights_fragment_begin>", qa.ShaderChunk.lights_fragment_begin.replace(/(getDirectionalLightInfo\([^;]*;)/, "$1\n directLight.color *= plSol( directLight.direction );")); };
-ta.customProgramCacheKey = function () { return "sol:" + (wa ? wa.call(ra) : ""); }; return (sa.mats[ra.uuid] = ta);
+function ka(Da, Ea, Fa) {
+var Ga = Fa.mats[Ea.uuid], Ha = Ea.userData, Ia = Ea.onBeforeCompile, Ja = Ea.customProgramCacheKey; if (Ga) return Ga;
+Ea.userData = {}; Ga = Ea.clone(); Ea.userData = Ga.userData = Ha; Ga.defines = Object.assign({}, Ea.defines);
+Ga.onBeforeCompile = function (Ka) { if (Ia) Ia.call(Ea, Ka); for (var La in Fa.un) Ka.uniforms[La] = Fa.un[La]; Ka.vertexShader = Ka.vertexShader.replace("#include <common>", ha).replace("#include <begin_vertex>", ia);
+Ka.fragmentShader = Ka.fragmentShader.replace("#include <common>", ja).replace("#include <lights_fragment_begin>", Da.ShaderChunk.lights_fragment_begin.replace(/(getDirectionalLightInfo\([^;]*;)/, "$1\n directLight.color *= plSol( directLight.direction );")); };
+Ga.customProgramCacheKey = function () { return "sol:" + (Ja ? Ja.call(Ea) : ""); }; return (Fa.mats[Ea.uuid] = Ga);
 }
-function _(qa, ra, sa, ta) {
-var ua = sa.rt || (sa.rt = new qa.WebGLRenderTarget(sa.lado, sa.lado, { minFilter: qa.NearestFilter, magFilter: qa.NearestFilter })), va = new qa.Scene(), wa = ta[0].esfera, xa = wa.radius, ya = wa.center, za = new qa.OrthographicCamera(-xa, xa, xa, -xa, 0.01, xa * 3), Aa = c.vento(qa).value, Ba = Aa.z, Ca = new qa.Color(), Da = ra.getClearAlpha(), Ea = ra.getRenderTarget(), Fa = { se: ra.shadowMap.enabled, au: ra.shadowMap.autoUpdate, xr: ra.xr.enabled, cp: ra.clippingPlanes, ac: ra.autoClear };
-za.up.set(Math.abs(sa.dir.y) > 0.95 ? 1 : 0, Math.abs(sa.dir.y) > 0.95 ? 0 : 1, 0); za.position.copy(ya).addScaledVector(sa.dir, xa * 1.5); za.lookAt(ya); za.updateMatrixWorld();
-ta.forEach(function (Ga) { var Ha = Ga.matriz ? new qa.InstancedMesh(Ga.geo, Ga.mat, 0) : new qa.Mesh(Ga.geo, Ga.mat); if (Ga.matriz) { Ha.instanceMatrix = Ga.matriz; Ha.count = Ga.n; } Ha.frustumCulled = false; va.add(Ha); });
-ra.getClearColor(Ca); Aa.z = 0; ra.shadowMap.enabled = ra.shadowMap.autoUpdate = ra.xr.enabled = false; ra.clippingPlanes = []; ra.autoClear = true;
-try { ra.setRenderTarget(ua); ra.setClearColor(0xffffff, 1); ra.clear(); ra.render(va, za); } finally { ra.setRenderTarget(Ea); ra.setClearColor(Ca, Da); ra.shadowMap.enabled = Fa.se; ra.shadowMap.autoUpdate = Fa.au; ra.xr.enabled = Fa.xr; ra.clippingPlanes = Fa.cp; ra.autoClear = Fa.ac; Aa.z = Ba; }
-sa.un.uSolMapa.value = ua.texture; sa.un.uSolMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(za.projectionMatrix).multiply(za.matrixWorldInverse); sa.un.uSolFolga.value.set((sa.nivel ? 0.035 : 0.014) * Math.max(0.3, Math.min(1, xa / 2.5)) / (xa * 3), 1 / sa.lado);
+function la(Da, Ea, Fa, Ga) {
+var Ha = Fa.rt || (Fa.rt = new Da.WebGLRenderTarget(Fa.lado, Fa.lado, { minFilter: Da.NearestFilter, magFilter: Da.NearestFilter })), Ia = new Da.Scene(), Ja = Ga[0].esfera, Ka = Ja.radius, La = Ja.center, Ma = new Da.OrthographicCamera(-Ka, Ka, Ka, -Ka, 0.01, Ka * 3), Na = c.vento(Da).value, Oa = Na.z, Pa = new Da.Color(), Qa = Ea.getClearAlpha(), Ra = Ea.getRenderTarget(), Sa = { se: Ea.shadowMap.enabled, au: Ea.shadowMap.autoUpdate, xr: Ea.xr.enabled, cp: Ea.clippingPlanes, ac: Ea.autoClear };
+Ma.up.set(Math.abs(Fa.dir.y) > 0.95 ? 1 : 0, Math.abs(Fa.dir.y) > 0.95 ? 0 : 1, 0); Ma.position.copy(La).addScaledVector(Fa.dir, Ka * 1.5); Ma.lookAt(La); Ma.updateMatrixWorld();
+Ga.forEach(function (Ta) { var Ua = Ta.matriz ? new Da.InstancedMesh(Ta.geo, Ta.mat, 0) : new Da.Mesh(Ta.geo, Ta.mat); if (Ta.matriz) { Ua.instanceMatrix = Ta.matriz; Ua.count = Ta.n; } Ua.frustumCulled = false; Ia.add(Ua); });
+Ea.getClearColor(Pa); Na.z = 0; Ea.shadowMap.enabled = Ea.shadowMap.autoUpdate = Ea.xr.enabled = false; Ea.clippingPlanes = []; Ea.autoClear = true;
+try { Ea.setRenderTarget(Ha); Ea.setClearColor(0xffffff, 1); Ea.clear(); Ea.render(Ia, Ma); } finally { Ea.setRenderTarget(Ra); Ea.setClearColor(Pa, Qa); Ea.shadowMap.enabled = Sa.se; Ea.shadowMap.autoUpdate = Sa.au; Ea.xr.enabled = Sa.xr; Ea.clippingPlanes = Sa.cp; Ea.autoClear = Sa.ac; Na.z = Oa; }
+Fa.un.uSolMapa.value = Ha.texture; Fa.un.uSolMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(Ma.projectionMatrix).multiply(Ma.matrixWorldInverse); Fa.un.uSolFolga.value.set((Fa.nivel ? 0.035 : 0.014) * Math.max(0.3, Math.min(1, Ka / 2.5)) / (Ka * 3), 1 / Fa.lado);
 }
-var $ = null, aa = null, ba = null;
-function ca(qa, ra, sa, ta) {
-if (!sa || !ta.length) return false; if (!$) { $ = new qa.Vector3(); aa = new qa.Vector3(); ba = new qa.Matrix4(); } var ua = 0, va = false, wa = {}; U++;
-aa.setFromMatrixPosition(sa.matrixWorld).sub($.setFromMatrixPosition(sa.target.matrixWorld)).normalize();
-ta.forEach(function (za) {
-var Aa = g[za.userData.pacote]; if (!Aa) return; var Ba = za.userData.pacote.split("|"), Ca = +Ba[4], Da = Ba.slice(0, 3).join("|"), Ea = $.copy(aa).transformDirection(ba.copy(za.matrixWorld).invert()), Fa = 50, Ga = Math.round(Ea.x * Fa), Ha = Math.round(Ea.y * Fa), Ia = Math.round(Ea.z * Fa), Ja = [Da, Ca, Ga, Ha, Ia].join("|"), Ka = T[Ja];
-var La = g[Da + "|folha|" + Ca], Ma = g[Da + "|tronco|" + Ca]; if (!La && !Ma) return; var Na = 0; ta.forEach(function (Sa) { if (Sa.userData.pacote === Da + "|folha|" + Ca && Sa.children[0]) Na = Math.max(Na, Sa.children[0].count); }); var Oa = (Ma ? 1 : 0) + "|" + Math.round(Na / (La && La.n || 1) * 25) + "|" + ta.some(function (Sa) { return Sa.userData.pacote === Da + "|flor|" + Ca; });
-if (!Ka) Ka = T[Ja] = { dir: new qa.Vector3(Ga, Ha, Ia).normalize(), nivel: Ca, lado: V[Ca], mats: {}, un: { uSolMapa: { value: null }, uSolMat: { value: new qa.Matrix4() }, uSolDir: { value: new qa.Vector3() }, uSolFolga: { value: new qa.Vector2() } } };
-Ka.uso = U; wa[Ja] = 1;
-if (Ka.marca !== Oa) { if (ua) { va = true; return; } ua++; Ka.marca = Oa; var Pa = []; if (La && Na) { var Qa = null; ta.forEach(function (Sa) { if (!Qa && Sa.userData.pacote === Da + "|folha|" + Ca && Sa.children[0]) Qa = Sa.children[0]; }); if (Qa) Pa.push({ geo: La.geo, mat: Qa.customDepthMaterial, matriz: La.matriz, n: Na, esfera: La.geo.boundingSphere }); } var Ra = g[Da + "|flor|" + Ca]; if (Ra && Ra.petala) ta.some(function (Sa) { if (Sa.userData.pacote !== Da + "|flor|" + Ca || !Sa.children[0]) return false; Pa.push({ geo: Ra.geo, mat: Sa.children[0].customDepthMaterial, matriz: Ra.matriz, n: Sa.children[0].count, esfera: Ra.geo.boundingSphere }); return true; }); if (Ma) Pa.push({ geo: Ma.casca, mat: da(qa), esfera: Ma.casca.boundingSphere }); if (Pa.length) _(qa, ra, Ka, Pa); }
-Ka.un.uSolDir.value.copy(aa);
-if (za.userData.sol !== Ja) { za.userData.sol = Ja; za.children.forEach(function (Sa) { Sa.userData.semSol = Sa.userData.semSol || Sa.material; Sa.material = Z(qa, Sa.userData.semSol, Ka); }); }
+var ma = null, na = null, oa = null;
+function pa(Da, Ea, Fa, Ga) {
+if (!Fa || !Ga.length) return false; if (!ma) { ma = new Da.Vector3(); na = new Da.Vector3(); oa = new Da.Matrix4(); } var Ha = 0, Ia = false, Ja = {}; fa++;
+na.setFromMatrixPosition(Fa.matrixWorld).sub(ma.setFromMatrixPosition(Fa.target.matrixWorld)).normalize();
+Ga.forEach(function (Ma) {
+var Na = g[Ma.userData.pacote]; if (!Na) return; var Oa = Ma.userData.pacote.split("|"), Pa = +Oa[4], Qa = Oa.slice(0, 3).join("|"), Ra = ma.copy(na).transformDirection(oa.copy(Ma.matrixWorld).invert()), Sa = 50, Ta = Math.round(Ra.x * Sa), Ua = Math.round(Ra.y * Sa), Va = Math.round(Ra.z * Sa), Wa = [Qa, Pa, Ta, Ua, Va].join("|"), Xa = ea[Wa];
+var Ya = g[Qa + "|folha|" + Pa], Za = g[Qa + "|tronco|" + Pa]; if (!Ya && !Za) return; var _a = 0; Ga.forEach(function (db) { if (db.userData.pacote === Qa + "|folha|" + Pa && db.children[0]) _a = Math.max(_a, db.children[0].count); }); var $a = (Za ? 1 : 0) + "|" + Math.round(_a / (Ya && Ya.n || 1) * 25) + "|" + Ga.some(function (db) { return db.userData.pacote === Qa + "|flor|" + Pa; });
+if (!Xa) Xa = ea[Wa] = { dir: new Da.Vector3(Ta, Ua, Va).normalize(), nivel: Pa, lado: ga[Pa], mats: {}, un: { uSolMapa: { value: null }, uSolMat: { value: new Da.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1) }, uSolDir: { value: new Da.Vector3() }, uSolFolga: { value: new Da.Vector2() } } };
+Xa.uso = fa; Ja[Wa] = 1;
+Xa.un.uSolDir.value.copy(na); if (Ma.userData.sol !== Wa) { Ma.userData.sol = Wa; Ma.children.forEach(function (db) { db.userData.semSol = db.userData.semSol || db.material; db.material = ka(Da, db.userData.semSol, Xa); }); }
+if (Xa.marca !== $a) { if (Ha) { Ia = true; return; } Ha++; Xa.marca = $a; var ab = []; if (Ya && _a) { var bb = null; Ga.forEach(function (db) { if (!bb && db.userData.pacote === Qa + "|folha|" + Pa && db.children[0]) bb = db.children[0]; }); if (bb) ab.push({ geo: Ya.geo, mat: bb.customDepthMaterial, matriz: Ya.matriz, n: _a, esfera: Ya.geo.boundingSphere }); } var cb = g[Qa + "|flor|" + Pa]; if (cb && cb.petala) Ga.some(function (db) { if (db.userData.pacote !== Qa + "|flor|" + Pa || !db.children[0]) return false; ab.push({ geo: cb.geo, mat: db.children[0].customDepthMaterial, matriz: cb.matriz, n: db.children[0].count, esfera: cb.geo.boundingSphere }); return true; }); if (Za) ab.push({ geo: Za.casca, mat: qa(Da), esfera: Za.casca.boundingSphere }); if (ab.length) la(Da, Ea, Xa, ab); }
 });
-for (var xa in T) if (!wa[xa] && U - T[xa].uso > 90) { if (T[xa].rt) T[xa].rt.dispose(); for (var ya in T[xa].mats) T[xa].mats[ya].dispose(); delete T[xa]; }
-return va;
+for (var Ka in ea) if (!Ja[Ka] && fa - ea[Ka].uso > 90) { if (ea[Ka].rt) ea[Ka].rt.dispose(); for (var La in ea[Ka].mats) ea[Ka].mats[La].dispose(); delete ea[Ka]; }
+return Ia;
 }
-function da(qa) { return J(qa, "sombralisa", function () { return c.sombra(qa, { balanco: 0 }); }); }
-function ea(qa) { qa.raycast = function () {}; qa.userData.sem2d = qa.userData.semIfc = qa.userData.famPremium = true; qa.receiveShadow = true; return qa; }
-function fa(qa, ra, sa, ta, ua, va) { var wa = new qa.InstancedMesh(ra, sa, 0); wa.instanceMatrix = ta; wa.count = ua; if (va) wa.instanceColor = va; return ea(wa); }
-function ga(qa, ra, sa, ta, ua, va, wa) {
-var xa = sa === "tronco" ? 1 : ua[sa] == null ? (sa === "folha" ? 1 : 0) : ua[sa]; if (!xa) return null;
-var ya = M(qa, ra, sa, ta, wa), za = ra.especie, Aa = b.ESPECIES[za], Ba = e[za].t, Ca, Da, Ea; if (ya === undefined) return undefined;
-Ca = new qa.Group(); Ca.name = "planta-foto"; Ca.userData.sem2d = Ca.userData.semIfc = true; Ca.userData.pacote = ya.k; Ca.userData.parte = xa; if (sa !== "tronco" && !ya.n) return Ca;
-if (sa === "tronco") { Da = ea(new qa.Mesh(ya.casca, H(qa, za, va))); Da.castShadow = true; Da.customDepthMaterial = Da.material.userData.sombraPlanta; Ca.add(Da);
-if (ra.terra !== false) { Da = ea(new qa.Mesh(ya.terra, J(qa, "terra|" + (Aa.cascaDe || Aa.pasta), function () { var Fa = new qa.MeshStandardMaterial({ map: Ba.casca, normalMap: Ba["casca-relevo"], roughness: 1, metalness: 0 }); Fa.color.setRGB(0.15, 0.085, 0.052); Fa.normalScale.set(2.2, 2.2); return Fa; }))); Ca.add(Da);
-if (ya.secas) { Ea = fa(qa, ya.secas.geo, J(qa, "secas|" + za, function () { var Fa = new qa.MeshStandardMaterial({ map: Ba.folha, alphaMap: Ba.contorno, alphaTest: 0.5, side: qa.DoubleSide, roughness: 0.9, metalness: 0 }); Fa.onBeforeCompile = function (Ga) { Ga.vertexShader = Ga.vertexShader.replace("#include <common>", "attribute float hidFolha;\n#include <common>").replace("#include <uv_vertex>", n); }; Fa.customProgramCacheKey = function () { return "fotosecas"; }; return Fa; }), ya.secas.matriz, ya.secas.n, ya.secas.cor); Ca.add(Ea); } }
-} else if (sa === "folha") { Ea = fa(qa, ya.geo, u(qa, za, (ua.tom || [1, 1, 1]).concat([va])), ya.matriz, ya.n, ya.cor); Ea.castShadow = true; Ea.customDepthMaterial = Ea.material.userData.sombraPlanta; Ca.add(Ea); }
-else { Ea = fa(qa, ya.geo, ya.petala ? u(qa, za, [1, 1, 1, va], true) : ya.flor ? I(qa) : J(qa, "fruto", function () { return new qa.MeshPhysicalMaterial({ roughness: 0.22, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12 }); }), ya.matriz, ya.n, ya.flor || ya.petala ? null : ya.cor); Ea.castShadow = true; if (ya.petala) Ea.customDepthMaterial = Ea.material.userData.sombraPlanta; Ca.add(Ea);
-(ya.juntos || []).forEach(function (Fa) { var Ga = fa(qa, Fa.geo, J(qa, "botao", function () { return new qa.MeshStandardMaterial({ vertexColors: true, side: qa.DoubleSide, roughness: 0.5, metalness: 0 }); }), Fa.matriz, Fa.n); Ga.castShadow = true; Ca.add(Ga); }); }
-ha(Ca, 1); return Ca;
+function qa(Da) { return O(Da, "sombralisa", function () { return c.sombra(Da, { balanco: 0 }); }); }
+function ra(Da) { Da.raycast = function () {}; Da.userData.sem2d = Da.userData.semIfc = Da.userData.famPremium = true; Da.receiveShadow = true; return Da; }
+function sa(Da, Ea, Fa, Ga, Ha, Ia) { var Ja = new Da.InstancedMesh(Ea, Fa, 0); Ja.instanceMatrix = Ga; Ja.count = Ha; if (Ia) Ja.instanceColor = Ia; return ra(Ja); }
+function ta(Da, Ea, Fa, Ga, Ha, Ia, Ja) {
+var Ka = Fa === "tronco" ? 1 : Ha[Fa] == null ? (Fa === "folha" ? 1 : 0) : Ha[Fa]; if (!Ka) return null;
+var La = S(Da, Ea, Fa, Ga, Ja), Ma = Ea.especie, Na = b.ESPECIES[Ma], Oa = e[Ma].t, Pa, Qa, Ra; if (La === undefined) return undefined;
+Pa = new Da.Group(); Pa.name = "planta-foto"; Pa.userData.sem2d = Pa.userData.semIfc = true; Pa.userData.pacote = La.k; Pa.userData.parte = Ka; if (Fa !== "tronco" && !La.n) return Pa;
+if (Fa === "tronco") { Qa = ra(new Da.Mesh(La.casca, M(Da, Ma, Ia))); Qa.castShadow = true; Qa.customDepthMaterial = Qa.material.userData.sombraPlanta; Pa.add(Qa);
+if (Ea.terra !== false) { Qa = ra(new Da.Mesh(La.terra, O(Da, "terra|" + (Na.cascaDe || Na.pasta), function () { var Sa = new Da.MeshStandardMaterial({ map: Oa.casca, normalMap: Oa["casca-relevo"], roughness: 1, metalness: 0 }); Sa.color.setRGB(0.15, 0.085, 0.052); Sa.normalScale.set(2.2, 2.2); return Sa; }))); Pa.add(Qa);
+if (La.secas) { Ra = sa(Da, La.secas.geo, O(Da, "secas|" + Ma, function () { var Sa = new Da.MeshStandardMaterial({ map: Oa.folha, alphaMap: Oa.contorno, alphaTest: 0.5, side: Da.DoubleSide, roughness: 0.9, metalness: 0 }); Sa.onBeforeCompile = function (Ta) { Ta.vertexShader = Ta.vertexShader.replace("#include <common>", "attribute float hidFolha;\n#include <common>").replace("#include <uv_vertex>", s); }; Sa.customProgramCacheKey = function () { return "fotosecas"; }; return Sa; }), La.secas.matriz, La.secas.n, La.secas.cor); Pa.add(Ra); } }
+} else if (Fa === "folha") { Ra = sa(Da, La.geo, z(Da, Ma, (Ha.tom || [1, 1, 1]).concat([Ia])), La.matriz, La.n, La.cor); Ra.castShadow = true; Ra.customDepthMaterial = Ra.material.userData.sombraPlanta; Pa.add(Ra); }
+else { Ra = sa(Da, La.geo, La.petala ? z(Da, Ma, [1, 1, 1, Ia], true) : La.flor ? N(Da) : O(Da, "fruto", function () { return new Da.MeshPhysicalMaterial({ roughness: 0.22, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.12 }); }), La.matriz, La.n, La.flor || La.petala ? null : La.cor); Ra.castShadow = true; if (La.petala) Ra.customDepthMaterial = Ra.material.userData.sombraPlanta; Pa.add(Ra);
+(La.juntos || []).forEach(function (Sa) { var Ta = sa(Da, Sa.geo, O(Da, "botao", function () { return new Da.MeshStandardMaterial({ vertexColors: true, side: Da.DoubleSide, roughness: 0.5, metalness: 0 }); }), Sa.matriz, Sa.n); Ta.castShadow = true; Pa.add(Ta); }); }
+ua(Pa, 1); return Pa;
 }
-function ha(qa, ra) { var sa = g[qa.userData.pacote]; if (!sa || !sa.n || !qa.children[0]) return; var ta = Math.min(1, qa.userData.parte) * ra; qa.children[0].count = Math.max(1, Math.round(sa.n * ta)); (sa.juntos || []).forEach(function (ua, va) { if (qa.children[va + 1]) qa.children[va + 1].count = Math.max(1, Math.round(ua.n * ta)); }); }
-function ia(qa, ra) { if (h.length <= (ra || 24)) return; h.sort(function (sa, ta) { return g[sa].uso - g[ta].uso; }); h = h.filter(function (sa) { if (qa[sa] || h.length - ja <= (ra || 24)) return true; ja++; g[sa].geos.forEach(function (ta) { ta.dispose(); }); delete g[sa]; return false; }); ja = 0; }
-var ja = 0;
-var ka = 64, la = {};
-function ma(qa, ra) {
-if (la[qa]) return la[qa]; var sa = 48, ta = a.document.createElement("canvas"), ua, va, wa = [], xa, ya, za, Aa, Ba; ta.width = sa * 8; ta.height = ka; ua = ta.getContext("2d"); ua.drawImage(ra.image, 0, 0, sa * 8, ka); va = ua.getImageData(0, 0, sa * 8, ka).data;
-for (xa = 0; xa < 8; xa++) { wa.push([]); for (ya = 0; ya < ka; ya++) { Aa = -1; Ba = -1; for (za = 0; za < sa; za++) if (va[((ka - 1 - ya) * sa * 8 + xa * sa + za) * 4 + 1] > 127) { if (Aa < 0) Aa = za; Ba = za + 1; } wa[xa].push(Aa < 0 ? null : [Aa / sa, Ba / sa]); } }
-return (la[qa] = wa);
+function ua(Da, Ea) { var Fa = g[Da.userData.pacote]; if (!Fa || !Fa.n || !Da.children[0]) return; var Ga = Math.min(1, Da.userData.parte) * Ea; Da.children[0].count = Math.max(1, Math.round(Fa.n * Ga)); (Fa.juntos || []).forEach(function (Ha, Ia) { if (Da.children[Ia + 1]) Da.children[Ia + 1].count = Math.max(1, Math.round(Ha.n * Ga)); }); }
+function va(Da, Ea) { if (h.length <= (Ea || 24)) return; h.sort(function (Fa, Ga) { return g[Fa].uso - g[Ga].uso; }); h = h.filter(function (Fa) { if (Da[Fa] || h.length - wa <= (Ea || 24)) return true; wa++; g[Fa].geos.forEach(function (Ga) { Ga.dispose(); }); delete g[Fa]; return false; }); wa = 0; }
+var wa = 0;
+var xa = 64, ya = {};
+function za(Da, Ea) {
+if (ya[Da]) return ya[Da]; var Fa = 48, Ga = a.document.createElement("canvas"), Ha, Ia, Ja = [], Ka, La, Ma, Na, Oa; Ga.width = Fa * 8; Ga.height = xa; Ha = Ga.getContext("2d"); Ha.drawImage(Ea.image, 0, 0, Fa * 8, xa); Ia = Ha.getImageData(0, 0, Fa * 8, xa).data;
+for (Ka = 0; Ka < 8; Ka++) { Ja.push([]); for (La = 0; La < xa; La++) { Na = -1; Oa = -1; for (Ma = 0; Ma < Fa; Ma++) if (Ia[((xa - 1 - La) * Fa * 8 + Ka * Fa + Ma) * 4 + 1] > 127) { if (Na < 0) Na = Ma; Oa = Ma + 1; } Ja[Ka].push(Na < 0 ? null : [Na / Fa, Oa / Fa]); } }
+return (ya[Da] = Ja);
 }
-function na(qa, ra, sa, ta, ua, va, wa, xa, ya) {
-var za = ra ? ra.E : qa.E, Aa = b.folhas(qa, 0, ra), Ba = b.folha(Aa.linhas, ra ? qa.E.flor.crespo : 0, za, 0), Ca = Ba.v.length / 3, Da = Math.round(Aa.n * Math.min(1, ya)), Ea, Fa, Ga, Ha = 1, Ia, Ja = Aa.matriz, Ka = new Array(3), La = new Array(3);
-while (Ha < Ca && Math.abs(Ba.uv[Ha * 2 + 1] - Ba.uv[1]) < 1e-6) Ha++;
-for (Ea = 0; Ea < Da; Ea++) { var Ma = ta.length / 3, Na = Math.floor(Aa.desenho[Ea]) % 8, Oa = Aa.cor ? 1 : 0.88 + 0.24 * Math.abs(Math.sin(Ea * 12.9898)); Ia = Ea * 16; Oa *= 1 - 0.25 * Aa.escuro[Ea];
-for (Fa = 0; Fa < Ca; Fa++) { var Pa = Fa - Fa % Ha, Qa = Ba.uv[Fa * 2 + 1], Ra = sa[Na][Math.max(0, Math.min(ka - 1, Math.floor(Qa * ka)))] || [0.5, 0.5], Sa = Math.max(0.01, Math.min(0.99, Ra[0] + (Ra[1] - Ra[0]) * (Ha > 1 ? (Fa - Pa) / (Ha - 1) : 0.5))), Ta = Ha > 1 ? Math.max(0, Math.min(Ha - 1.0001, (Sa - Ba.uv[Pa * 2]) / (Ba.uv[(Pa + Ha - 1) * 2] - Ba.uv[Pa * 2]) * (Ha - 1))) : 0, Ua = Pa + Math.floor(Ta), Va = Math.min(Pa + Ha - 1, Ua + 1), Wa = Ta - Math.floor(Ta);
-for (Ga = 0; Ga < 3; Ga++) { Ka[Ga] = Ba.v[Ua * 3 + Ga] * (1 - Wa) + Ba.v[Va * 3 + Ga] * Wa; La[Ga] = Ba.n[Ua * 3 + Ga] * (1 - Wa) + Ba.n[Va * 3 + Ga] * Wa; }
-for (Ga = 0; Ga < 3; Ga++) { ta.push(Ja[Ia + Ga] * Ka[0] + Ja[Ia + 4 + Ga] * Ka[1] + Ja[Ia + 8 + Ga] * Ka[2] + Ja[Ia + 12 + Ga]); ua.push(Ja[Ia + Ga] * La[0] + Ja[Ia + 4 + Ga] * La[1] + Ja[Ia + 8 + Ga] * La[2]); wa.push(Oa * (Aa.cor ? Aa.cor[Ea * 3 + Ga] : 1)); }
-va.push((Na + Sa) / 8, Qa); }
-Ba.f.forEach(function (Xa) { xa.push(Ma + Xa); }); }
+function Aa(Da, Ea, Fa, Ga, Ha, Ia, Ja, Ka, La) {
+var Ma = Ea ? Ea.E : Da.E, Na = b.folhas(Da, 0, Ea), Oa = b.folha(Na.linhas, Ea ? Da.E.flor.crespo : 0, Ma, 0), Pa = Oa.v.length / 3, Qa = Math.round(Na.n * Math.min(1, La)), Ra, Sa, Ta, Ua = 1, Va, Wa = Na.matriz, Xa = new Array(3), Ya = new Array(3);
+while (Ua < Pa && Math.abs(Oa.uv[Ua * 2 + 1] - Oa.uv[1]) < 1e-6) Ua++;
+for (Ra = 0; Ra < Qa; Ra++) { var Za = Ga.length / 3, _a = Math.floor(Na.desenho[Ra]) % 8, $a = Na.cor ? 1 : 0.88 + 0.24 * Math.abs(Math.sin(Ra * 12.9898)); Va = Ra * 16; $a *= 1 - 0.25 * Na.escuro[Ra];
+for (Sa = 0; Sa < Pa; Sa++) { var ab = Sa - Sa % Ua, bb = Oa.uv[Sa * 2 + 1], cb = Fa[_a][Math.max(0, Math.min(xa - 1, Math.floor(bb * xa)))] || [0.5, 0.5], db = Math.max(0.01, Math.min(0.99, cb[0] + (cb[1] - cb[0]) * (Ua > 1 ? (Sa - ab) / (Ua - 1) : 0.5))), eb = Ua > 1 ? Math.max(0, Math.min(Ua - 1.0001, (db - Oa.uv[ab * 2]) / (Oa.uv[(ab + Ua - 1) * 2] - Oa.uv[ab * 2]) * (Ua - 1))) : 0, fb = ab + Math.floor(eb), gb = Math.min(ab + Ua - 1, fb + 1), hb = eb - Math.floor(eb);
+for (Ta = 0; Ta < 3; Ta++) { Xa[Ta] = Oa.v[fb * 3 + Ta] * (1 - hb) + Oa.v[gb * 3 + Ta] * hb; Ya[Ta] = Oa.n[fb * 3 + Ta] * (1 - hb) + Oa.n[gb * 3 + Ta] * hb; }
+for (Ta = 0; Ta < 3; Ta++) { Ga.push(Wa[Va + Ta] * Xa[0] + Wa[Va + 4 + Ta] * Xa[1] + Wa[Va + 8 + Ta] * Xa[2] + Wa[Va + 12 + Ta]); Ha.push(Wa[Va + Ta] * Ya[0] + Wa[Va + 4 + Ta] * Ya[1] + Wa[Va + 8 + Ta] * Ya[2]); Ja.push($a * (Na.cor ? Na.cor[Ra * 3 + Ta] : 1)); }
+Ia.push((_a + db) / 8, bb); }
+Oa.f.forEach(function (ib) { Ka.push(Za + ib); }); }
 }
-function oa(qa, ra, sa, ta) {
-var ua = qa.especie, va = b.ESPECIES[ua], wa = e[ua], xa, ya = [], za = [], Aa = [], Ba = [], Ca = [], Da, Ea, Fa, Ga, Ha; if (!wa || !wa.ok) return null; var Ia = ra === "tronco" ? 1 : sa[ra] == null ? (ra === "folha" ? 1 : 0) : sa[ra]; if (!Ia) return [];
-xa = b.gerar(ua, { altura: qa.altura, semente: qa.semente }); function Ja(rb, sb) { return { count: rb.length / sb, getX: function (tb) { return rb[tb * sb]; }, getY: function (tb) { return rb[tb * sb + 1]; }, getZ: function (tb) { return rb[tb * sb + 2]; } }; }
-function Ka(rb, sb, tb, ub, vb) { var wb = ta.parametros(rb, sb, tb, ub ? { tipo: "imagem", imagem: ub.image, repeat: [1, 1], offset: [0, 0] } : null, vb), xb = { attributes: { position: Ja(ya, 3), normal: Ja(za, 3), color: Ja(Ba, 3) }, index: { count: Ca.length, getX: function (yb) { return Ca[yb]; } } }; if (ub) xb.attributes.uv = Ja(Aa, 2); return { chave: "plantafoto|" + ua + "|" + rb + "|" + sb.join(), params: wb, geo: xb }; }
-if (ra === "tronco") { var La = b.lenho(xa, 1); ya = La.v; za = La.n; Aa = La.uv; Ca = La.f; for (Da = 0; Da < La.esc.length; Da++) { Ga = 1 - 0.3 * La.esc[Da]; Ba.push(Ga, Ga, Ga); }
-if (!La.ha) return [Ka("Casca: " + ua, va.casca.map(function (rb) { return rb * 1.15; }), 0.93, wa.t.casca)];
-var Ma = Ca, Na = [], Oa = []; for (Da = 0; Da < Ma.length; Da += 3) (La.ha[Ma[Da] * 4 + 3] > 0.5 ? Oa : Na).push(Ma[Da], Ma[Da + 1], Ma[Da + 2]);
-for (Da = 0; Da < La.esc.length; Da++) if (La.ha[Da * 4 + 3] > 0.5) for (Ea = 0; Ea < 3; Ea++) Ba[Da * 3 + Ea] *= La.ha[Da * 4 + Ea] * 1.35;
-var Pa = []; if (Na.length) { Ca = Na; Pa.push(Ka("Casca: " + ua, va.casca.map(function (rb) { return rb * 1.15; }), 0.93, wa.t.casca)); } if (Oa.length) { Ca = Oa; Pa.push(Ka("Haste: " + ua, [1, 1, 1], 0.6, null, 1)); } return Pa; }
-var Qa = ra === "flor" && va.flor && va.flor.arranjo ? b.petalas(xa, va.flor) : null;
-if (ra === "folha" || Qa) {
-if (!(Qa ? Qa.E : va).contorno) { var Ra = wa.t[Qa ? "petala-contorno" : "contorno"], Sa = Qa ? Qa.E.cor : va.cor, Ta = sa.tom || [1, 1, 1]; na(xa, Qa, ma((Qa ? "petala|" : "folha|") + ua, Ra), ya, za, Aa, Ba, Ca, Ia);
-return [Ka((Qa ? "Pétala: " : "Folha: ") + ua, Qa ? Sa.map(function (rb) { return rb * 1.6; }) : ta.copaNoRender([Sa[0] * Ta[0], Sa[1] * Ta[1], Sa[2] * Ta[2]]), 0.55, wa.t[Qa ? "petala-folha" : "folha"])]; }
-if (Qa) { va = Qa.E; sa = {}; } var Ua = Qa ? Qa.n : xa.n, Va = Math.round(Math.min(Ua * 0.34, 30000) * Math.min(1, Ia)), Wa = Math.pow(Ua / Math.min(Ua * 0.34, 30000), 0.45), Xa = Qa ? Qa.F : xa.folhas, Ya = [0, 0.18, 0.42, 0.68, 0.88, 1], Za = sa.tom || [1, 1, 1];
-var _a = Qa && b.ESPECIES[ua].flor.corola ? b.corola(1, b.ESPECIES[ua].flor.corola) : null;
-if (_a) for (Da = 0; Da < Va; Da++) { Fa = Da * b.CAMPOS; var $a = ya.length / 3, ab = Xa[Fa + 9] * Wa, bb = [Xa[Fa + 3], Xa[Fa + 4], Xa[Fa + 5]], cb = [Xa[Fa + 6], Xa[Fa + 7], Xa[Fa + 8]], db = [cb[1] * bb[2] - cb[2] * bb[1], cb[2] * bb[0] - cb[0] * bb[2], cb[0] * bb[1] - cb[1] * bb[0]];
-for (Ea = 0; Ea < _a.v.length / 3; Ea++) { for (Ha = 0; Ha < 3; Ha++) { ya.push(Xa[Fa + Ha] + (db[Ha] * _a.v[Ea * 3] + cb[Ha] * _a.v[Ea * 3 + 1] + bb[Ha] * _a.v[Ea * 3 + 2]) * ab); za.push(db[Ha] * _a.n[Ea * 3] + cb[Ha] * _a.n[Ea * 3 + 1] + bb[Ha] * _a.n[Ea * 3 + 2]); Ba.push(0.9 + 0.2 * (Xa[Fa + 11] * 7.31 % 1)); } Aa.push((Xa[Fa + 10] + _a.uv[Ea * 2]) / 8, _a.uv[Ea * 2 + 1]); } _a.f.forEach(function (rb) { Ca.push($a + rb); }); }
-else for (Da = 0; Da < Va; Da++) { Fa = Da * b.CAMPOS; var eb = va.contorno[Xa[Fa + 10]], fb = Xa[Fa + 9] * Wa, gb = [Xa[Fa + 3], Xa[Fa + 4], Xa[Fa + 5]], hb = [Xa[Fa + 6], Xa[Fa + 7], Xa[Fa + 8]], ib = [hb[1] * gb[2] - hb[2] * gb[1], hb[2] * gb[0] - hb[0] * gb[2], hb[0] * gb[1] - hb[1] * gb[0]], jb = ya.length / 3; Ga = (0.86 + 0.28 * (Xa[Fa + 11] * 7.31 % 1)) * (1 - 0.25 * Math.max(0, 1 - Xa[Fa + 12]));
-for (Ea = 0; Ea < 6; Ea++) for (Ha = 0; Ha < 2; Ha++) { var kb = eb[Ea * 2 + Ha], lb = Ya[Ea], mb = (Math.abs(kb) * 0.14 - 0.16 * lb * lb) * fb, nb; for (nb = 0; nb < 3; nb++) { ya.push(Xa[Fa + nb] + gb[nb] * lb * fb + hb[nb] * mb + ib[nb] * kb * 0.5 * fb * va.larga); za.push(hb[nb] + gb[nb] * 0.3 * lb); Ba.push(Ga); } Aa.push((Xa[Fa + 10] + 0.5 + kb * 0.98) / 8, 0.03 + lb * 0.955); }
-for (Ea = 0; Ea < 5; Ea++) { nb = jb + Ea * 2; Ca.push(nb, nb + 2, nb + 1, nb + 1, nb + 2, nb + 3); } }
-return [Ka((Qa ? "Pétala: " : "Folha: ") + ua, Qa ? [va.cor[0] * 1.6, va.cor[1] * 1.6, va.cor[2] * 1.6] : ta.copaNoRender([va.cor[0] * Za[0], va.cor[1] * Za[1], va.cor[2] * Za[2]]), 0.6, wa.t[Qa ? "petala-folha" : "folha"])];
+function Ba(Da, Ea, Fa, Ga) {
+var Ha = Da.especie, Ia = b.ESPECIES[Ha], Ja = e[Ha], Ka, La = [], Ma = [], Na = [], Oa = [], Pa = [], Qa, Ra, Sa, Ta, Ua; if (!Ja || !Ja.ok) return null; var Va = Ea === "tronco" ? 1 : Fa[Ea] == null ? (Ea === "folha" ? 1 : 0) : Fa[Ea]; if (!Va) return [];
+Ka = b.gerar(Ha, { altura: Da.altura, semente: Da.semente }); function Wa(Eb, Fb) { return { count: Eb.length / Fb, getX: function (Gb) { return Eb[Gb * Fb]; }, getY: function (Gb) { return Eb[Gb * Fb + 1]; }, getZ: function (Gb) { return Eb[Gb * Fb + 2]; } }; }
+function Xa(Eb, Fb, Gb, Hb, Ib) { var Jb = Ga.parametros(Eb, Fb, Gb, Hb ? { tipo: "imagem", imagem: Hb.image, repeat: [1, 1], offset: [0, 0] } : null, Ib), Kb = { attributes: { position: Wa(La, 3), normal: Wa(Ma, 3), color: Wa(Oa, 3) }, index: { count: Pa.length, getX: function (Lb) { return Pa[Lb]; } } }; if (Hb) Kb.attributes.uv = Wa(Na, 2); return { chave: "plantafoto|" + Ha + "|" + Eb + "|" + Fb.join(), params: Jb, geo: Kb }; }
+if (Ea === "tronco") { var Ya = b.lenho(Ka, 1); La = Ya.v; Ma = Ya.n; Na = Ya.uv; Pa = Ya.f; for (Qa = 0; Qa < Ya.esc.length; Qa++) { Ta = 1 - 0.3 * Ya.esc[Qa]; Oa.push(Ta, Ta, Ta); }
+if (!Ya.ha) return [Xa("Casca: " + Ha, Ia.casca.map(function (Eb) { return Eb * 1.15; }), 0.93, Ja.t.casca)];
+var Za = Pa, _a = [], $a = []; for (Qa = 0; Qa < Za.length; Qa += 3) (Ya.ha[Za[Qa] * 4 + 3] > 0.5 ? $a : _a).push(Za[Qa], Za[Qa + 1], Za[Qa + 2]);
+for (Qa = 0; Qa < Ya.esc.length; Qa++) if (Ya.ha[Qa * 4 + 3] > 0.5) for (Ra = 0; Ra < 3; Ra++) Oa[Qa * 3 + Ra] *= Ya.ha[Qa * 4 + Ra] * 1.35;
+var ab = []; if (_a.length) { Pa = _a; ab.push(Xa("Casca: " + Ha, Ia.casca.map(function (Eb) { return Eb * 1.15; }), 0.93, Ja.t.casca)); } if ($a.length) { Pa = $a; ab.push(Xa("Haste: " + Ha, [1, 1, 1], 0.6, null, 1)); } return ab; }
+var bb = Ea === "flor" && Ia.flor && Ia.flor.arranjo ? b.petalas(Ka, Ia.flor) : null;
+if (Ea === "folha" || bb) {
+if (!(bb ? bb.E : Ia).contorno) { var cb = Ja.t[bb ? "petala-contorno" : "contorno"], db = bb ? bb.E.cor : Ia.cor, eb = Fa.tom || [1, 1, 1]; Aa(Ka, bb, za((bb ? "petala|" : "folha|") + Ha, cb), La, Ma, Na, Oa, Pa, Va);
+return [Xa((bb ? "Pétala: " : "Folha: ") + Ha, bb ? db.map(function (Eb) { return Eb * Math.min(1.6, 1.9 / Math.max(db[0], db[1], db[2])); }) : Ga.copaNoRender([db[0] * eb[0], db[1] * eb[1], db[2] * eb[2]]), 0.55, Ja.t[bb ? "petala-folha" : "folha"])]; }
+if (bb) { Ia = bb.E; Fa = {}; } var fb = bb ? bb.n : Ka.n, gb = Math.round(Math.min(fb * 0.34, 30000) * Math.min(1, Va)), hb = Math.pow(fb / Math.min(fb * 0.34, 30000), 0.45), ib = bb ? bb.F : Ka.folhas, jb = [0, 0.18, 0.42, 0.68, 0.88, 1], kb = Fa.tom || [1, 1, 1];
+var lb = bb && b.ESPECIES[Ha].flor.corola ? b.corola(1, b.ESPECIES[Ha].flor.corola) : null;
+if (lb) for (Qa = 0; Qa < gb; Qa++) { Sa = Qa * b.CAMPOS; var mb = La.length / 3, nb = ib[Sa + 9] * hb, ob = [ib[Sa + 3], ib[Sa + 4], ib[Sa + 5]], pb = [ib[Sa + 6], ib[Sa + 7], ib[Sa + 8]], qb = [pb[1] * ob[2] - pb[2] * ob[1], pb[2] * ob[0] - pb[0] * ob[2], pb[0] * ob[1] - pb[1] * ob[0]];
+for (Ra = 0; Ra < lb.v.length / 3; Ra++) { for (Ua = 0; Ua < 3; Ua++) { La.push(ib[Sa + Ua] + (qb[Ua] * lb.v[Ra * 3] + pb[Ua] * lb.v[Ra * 3 + 1] + ob[Ua] * lb.v[Ra * 3 + 2]) * nb); Ma.push(qb[Ua] * lb.n[Ra * 3] + pb[Ua] * lb.n[Ra * 3 + 1] + ob[Ua] * lb.n[Ra * 3 + 2]); Oa.push(0.9 + 0.2 * (ib[Sa + 11] * 7.31 % 1)); } Na.push((ib[Sa + 10] + lb.uv[Ra * 2]) / 8, lb.uv[Ra * 2 + 1]); } lb.f.forEach(function (Eb) { Pa.push(mb + Eb); }); }
+else for (Qa = 0; Qa < gb; Qa++) { Sa = Qa * b.CAMPOS; var rb = Ia.contorno[ib[Sa + 10]], sb = ib[Sa + 9] * hb, tb = [ib[Sa + 3], ib[Sa + 4], ib[Sa + 5]], ub = [ib[Sa + 6], ib[Sa + 7], ib[Sa + 8]], vb = [ub[1] * tb[2] - ub[2] * tb[1], ub[2] * tb[0] - ub[0] * tb[2], ub[0] * tb[1] - ub[1] * tb[0]], wb = La.length / 3; Ta = (0.86 + 0.28 * (ib[Sa + 11] * 7.31 % 1)) * (1 - 0.25 * Math.max(0, 1 - ib[Sa + 12]));
+for (Ra = 0; Ra < 6; Ra++) for (Ua = 0; Ua < 2; Ua++) { var xb = rb[Ra * 2 + Ua], yb = jb[Ra], zb = (Math.abs(xb) * 0.14 - 0.16 * yb * yb) * sb, Ab; for (Ab = 0; Ab < 3; Ab++) { La.push(ib[Sa + Ab] + tb[Ab] * yb * sb + ub[Ab] * zb + vb[Ab] * xb * 0.5 * sb * Ia.larga); Ma.push(ub[Ab] + tb[Ab] * 0.3 * yb); Oa.push(Ta); } Na.push((ib[Sa + 10] + 0.5 + xb * 0.98) / 8, 0.03 + yb * 0.955); }
+for (Ra = 0; Ra < 5; Ra++) { Ab = wb + Ra * 2; Pa.push(Ab, Ab + 2, Ab + 1, Ab + 1, Ab + 2, Ab + 3); } }
+return [Xa((bb ? "Pétala: " : "Folha: ") + Ha, bb ? [Ia.cor[0] * 1.6, Ia.cor[1] * 1.6, Ia.cor[2] * 1.6] : Ga.copaNoRender([Ia.cor[0] * kb[0], Ia.cor[1] * kb[1], Ia.cor[2] * kb[2]]), 0.6, Ja.t[bb ? "petala-folha" : "folha"])];
 }
-var ob = va[ra]; if (!ob) return []; if (ob.tipo === "pompom") {
-var pb = b.florada(xa, ob), qb = function (rb, sb) { rb.slice(0, Math.round(Math.min(1400, rb.length * Math.min(1, Ia)))).forEach(function (tb) { var ub = ya.length / 3, vb = tb.n, wb = Math.abs(vb[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], xb, yb, zb; xb = [wb[1] * vb[2] - wb[2] * vb[1], wb[2] * vb[0] - wb[0] * vb[2], wb[0] * vb[1] - wb[1] * vb[0]]; yb = Math.sqrt(xb[0] * xb[0] + xb[1] * xb[1] + xb[2] * xb[2]) || 1; xb = xb.map(function (Ab) { return Ab / yb; }); wb = [vb[1] * xb[2] - vb[2] * xb[1], vb[2] * xb[0] - vb[0] * xb[2], vb[0] * xb[1] - vb[1] * xb[0]];
-for (zb = 0; zb < sb.v.length; zb += 3) { for (yb = 0; yb < 3; yb++) ya.push(tb.p[yb] + (wb[yb] * sb.v[zb] + vb[yb] * sb.v[zb + 1] + xb[yb] * sb.v[zb + 2]) * tb.s); for (yb = 0; yb < 3; yb++) za.push(wb[yb] * sb.n[zb] + vb[yb] * sb.n[zb + 1] + xb[yb] * sb.n[zb + 2]); Ba.push(sb.cor[zb], sb.cor[zb + 1], sb.cor[zb + 2]); } sb.f.forEach(function (Ab) { Ca.push(ub + Ab); }); }); };
-qb(pb.flores, b.pompom(1)); qb(pb.botoes, b.botao(1)); return [Ka("Flor: " + ua, [0.93, 0.93, 0.88], 0.6, null, 1)];
+var Bb = Ia[Ea]; if (!Bb) return []; if (Bb.tipo === "pompom") {
+var Cb = b.florada(Ka, Bb), Db = function (Eb, Fb) { Eb.slice(0, Math.round(Math.min(1400, Eb.length * Math.min(1, Va)))).forEach(function (Gb) { var Hb = La.length / 3, Ib = Gb.n, Jb = Math.abs(Ib[0]) > 0.8 ? [0, 0, 1] : [1, 0, 0], Kb, Lb, Mb; Kb = [Jb[1] * Ib[2] - Jb[2] * Ib[1], Jb[2] * Ib[0] - Jb[0] * Ib[2], Jb[0] * Ib[1] - Jb[1] * Ib[0]]; Lb = Math.sqrt(Kb[0] * Kb[0] + Kb[1] * Kb[1] + Kb[2] * Kb[2]) || 1; Kb = Kb.map(function (Nb) { return Nb / Lb; }); Jb = [Ib[1] * Kb[2] - Ib[2] * Kb[1], Ib[2] * Kb[0] - Ib[0] * Kb[2], Ib[0] * Kb[1] - Ib[1] * Kb[0]];
+for (Mb = 0; Mb < Fb.v.length; Mb += 3) { for (Lb = 0; Lb < 3; Lb++) La.push(Gb.p[Lb] + (Jb[Lb] * Fb.v[Mb] + Ib[Lb] * Fb.v[Mb + 1] + Kb[Lb] * Fb.v[Mb + 2]) * Gb.s); for (Lb = 0; Lb < 3; Lb++) Ma.push(Jb[Lb] * Fb.n[Mb] + Ib[Lb] * Fb.n[Mb + 1] + Kb[Lb] * Fb.n[Mb + 2]); Oa.push(Fb.cor[Mb], Fb.cor[Mb + 1], Fb.cor[Mb + 2]); } Fb.f.forEach(function (Nb) { Pa.push(Hb + Nb); }); }); };
+Db(Cb.flores, b.pompom(1)); Db(Cb.botoes, b.botao(1)); return [Xa("Flor: " + Ha, [0.93, 0.93, 0.88], 0.6, null, 1)];
 }
-b.frutos(xa, ob).slice(0, 1400).forEach(function (rb) { var sb = ya.length / 3, tb, ub; for (tb = 0; tb <= 6; tb++) for (ub = 0; ub < 9; ub++) { var vb = tb / 6 * Math.PI, wb = ub / 9 * 6.283185, xb = [Math.sin(vb) * Math.cos(wb), Math.cos(vb), Math.sin(vb) * Math.sin(wb)]; ya.push(rb.p[0] + xb[0] * rb.s, rb.p[1] + xb[1] * rb.s, rb.p[2] + xb[2] * rb.s); za.push(xb[0], xb[1], xb[2]); Ba.push(1, 1, 1); } for (tb = 0; tb < 6; tb++) for (ub = 0; ub < 9; ub++) { var yb = sb + tb * 9 + ub, zb = sb + tb * 9 + (ub + 1) % 9; Ca.push(yb, zb, yb + 9, zb, zb + 9, yb + 9); } });
-return [Ka("Fruto: " + ua, ob.cores ? ob.cores[0][1] : [0.012, 0.005, 0.012], 0.25, null, 1)];
+b.frutos(Ka, Bb).slice(0, 1400).forEach(function (Eb) { var Fb = La.length / 3, Gb, Hb; for (Gb = 0; Gb <= 6; Gb++) for (Hb = 0; Hb < 9; Hb++) { var Ib = Gb / 6 * Math.PI, Jb = Hb / 9 * 6.283185, Kb = [Math.sin(Ib) * Math.cos(Jb), Math.cos(Ib), Math.sin(Ib) * Math.sin(Jb)]; La.push(Eb.p[0] + Kb[0] * Eb.s, Eb.p[1] + Kb[1] * Eb.s, Eb.p[2] + Kb[2] * Eb.s); Ma.push(Kb[0], Kb[1], Kb[2]); Oa.push(1, 1, 1); } for (Gb = 0; Gb < 6; Gb++) for (Hb = 0; Hb < 9; Hb++) { var Lb = Fb + Gb * 9 + Hb, Mb = Fb + Gb * 9 + (Hb + 1) % 9; Pa.push(Lb, Mb, Lb + 9, Mb, Mb + 9, Lb + 9); } });
+return [Xa("Fruto: " + Ha, Bb.cores ? Bb.cores[0][1] : [0.012, 0.005, 0.012], 0.25, null, 1)];
 }
-var pa = { temGrama: z, prontaGrama: A, grama: C, chaoGrama: D, VERSAO: 1, tem: j, pronta: k, grupo: ga, sol: ca, rala: ha, soltar: ia, paraRender: oa, _estado: function () { return { pacotes: h.length, fotos: e }; } };
-a.PlantaFoto3d = pa;
-if (typeof module !== "undefined" && module.exports) module.exports = pa;
+var Ca = { temGrama: E, prontaGrama: F, grama: H, chaoGrama: I, VERSAO: 1, tem: j, pronta: k, grupo: ta, pedir: Z, envia: r, _fora: U, sol: pa, rala: ua, soltar: va, paraRender: Ba, _estado: function () { return { pacotes: h.length, fotos: e }; } };
+a.PlantaFoto3d = Ca;
+if (typeof module !== "undefined" && module.exports) module.exports = Ca;
 })(typeof window !== "undefined" ? window : this);

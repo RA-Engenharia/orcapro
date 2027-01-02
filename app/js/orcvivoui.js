@@ -1,4 +1,4 @@
-/*RA:7b2ce637b26befc6a331410b51a584b0:c6f5d31f6959c4a2d1cd1d059b14c7bd*/
+/*RA:34aa5dffec845abc2fd45ecbabd149c5:7eb03cfb5e186484e390e9493ef9d1f0*/
 (function (a) {
 "use strict";
 var b = "orcapro:bim:orcvivo:v1", c = "orc-vivo", d = "Orçamento em tempo real";
@@ -125,7 +125,7 @@ la = '<div class="ocv-topo" data-fazendo="' + (l.fazendo ? 1 : 0) + '">' +
 '<p class="ocv-dif' + (l.dif && new Date().getTime() - l.difEm > i ? " ocv-velha" : "") + (da ? " ocv-nova" : "") + '" aria-live="polite">' + (l.dif ? '<b class="' + (ma < 0 ? "ocv-menos" : ma > 0 ? "ocv-maisv" : "") + '">' + (ma ? r(ma) : na > 0 ? "sem preço" : na < 0 ? "pendência resolvida" : "mesmo valor") + "</b> " + m(OrcVivo.resumo(l.dif, 52)) + (ma && na > 0 ? ' <span class="ocv-sem">' + na + (na === 1 ? " ficou" : " ficaram") + " sem preço</span>" : "") : "Coloque, mude ou apague uma peça: o valor acompanha.") + "</p></div>";
 la += '<div class="ocv-rol">' + (ea.disciplinas.length ? '<ul class="ocv-lista">' + ea.disciplinas.map(function (qa) { return N(qa, x(ea), da); }).join("") + "</ul>" : '<div class="ocv-vazio"><p>O modelo ainda não tem peça para orçar. A primeira que você colocar aparece aqui.</p></div>') + "</div>";
 la += '<div class="ocv-pe">' + (ea.semPreco ? '<p class="ocv-falta"><b>' + ea.semPreco + (ea.semPreco === 1 ? " item sem preço" : " itens sem preço") + "</b>, fora do total. Estão marcados em cada disciplina.</p>" : "") +
-"<p>" + m(fa ? fa.rotuloBase() : "") + (ea.foraEscopo ? " · " + ea.foraEscopo + " fora do escopo da obra" : "") + '</p><button type="button" class="ocv-lk" data-ocv="orcamento">Gerar o orçamento deste modelo</button></div>';
+"<p>" + m(fa ? fa.rotuloBase() : "") + (ea.foraEscopo ? " · " + ea.foraEscopo + " fora do escopo da obra" : "") + "</p>" + (ea.opcional ? '<p data-ocv-opcional="' + ea.opcional + '">Mobiliário e eletrodomésticos, fora do total: <b>' + n(ea.opcional) + "</b> de custo direto. Para somar, marque o grupo no painel do orçamento.</p>" : "") + '<button type="button" class="ocv-lk" data-ocv="orcamento">Gerar o orçamento deste modelo</button></div>';
 }
 l.no.innerHTML = la;
 ga = l.no.querySelector(".ocv-rol"); if (ga) ga.scrollTop = ha;

@@ -1,4 +1,4 @@
-/*RA:0926cbbfb8f143c01431b6f9078a8a6d:da2b4453ef89108112fabff9f779e3f8*/
+/*RA:0a4c49aeb70ce70c8e7ca7034a2e2667:a62ac235f779d2259023640b2ca06d19*/
 (function (a) {
 "use strict";
 function b(ab, bb) {
@@ -1579,7 +1579,7 @@ f(ab.aguasCalc).forEach(function (cb) {
 cb.pecas.forEach(function (db) {
 var eb = db.pts.map(function (gb) { return [gb.x, gb.z]; }), fb = cb.plano;
 if (eb.length < 3) return;
-bb.push({ id: ab.id, telhado: true, esp: c(ab.espessura, 0), bordas: eb.map(function (gb, hb) { return [gb, eb[(hb + 1) % eb.length]]; }), dobras: [],
+bb.push({ chave: [4, fb, eb], id: ab.id, telhado: true, esp: c(ab.espessura, 0), bordas: eb.map(function (gb, hb) { return [gb, eb[(hb + 1) % eb.length]]; }), dobras: [],
 cobre: function (gb, hb, ib) { var jb = [gb, hb]; ib = ib || 0; return _(jb, eb) || eb.some(function (kb, lb) { return Z(jb, kb, eb[(lb + 1) % eb.length]) <= ib + 1e-7; }); },
 y: function (gb, hb) { return na(fb, gb, hb); } });
 });

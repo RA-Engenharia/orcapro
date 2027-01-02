@@ -1,4 +1,4 @@
-/*RA:725515e4c781df4650c66afe41f32f8d:705d3958b9976fece23faed7bd26609c*/
+/*RA:cb6be435dcba102bba4474616fcd421d:f385e84ccf0b05b327ae961c8daa301a*/
 (function (a) {
 "use strict";
 var b = "orcapro:bim:orcmodelo:v1";
@@ -17,13 +17,13 @@ ativo: function () { try { return document.documentElement.getAttribute("data-vi
 prefs: function () {
 if (!this._prefs) {
 var m = {}; try { m = JSON.parse(localStorage.getItem(b) || "{}") || {}; } catch (n) { m = {}; }
-this._prefs = { equipe: (m.equipe && typeof m.equipe === "object") ? m.equipe : {}, horasDia: m.horasDia > 0 && m.horasDia <= 24 ? +m.horasDia : 8, marmTabela: m.marmTabela === true };
+this._prefs = { equipe: (m.equipe && typeof m.equipe === "object") ? m.equipe : {}, horasDia: m.horasDia > 0 && m.horasDia <= 24 ? +m.horasDia : 8, marmTabela: m.marmTabela === true, mobiliario: m.mobiliario === true };
 }
 return this._prefs;
 },
 gravarPrefs: function () { try { localStorage.setItem(b, JSON.stringify(this.prefs())); } catch (m) {} },
 opcoes: function () {
-var m = this.prefs(), n = { equipe: m.equipe, horasDia: m.horasDia, classeDe: a.SinapiMapa ? SinapiMapa.classeDe : null };
+var m = this.prefs(), n = { equipe: m.equipe, horasDia: m.horasDia, classeDe: a.SinapiMapa ? SinapiMapa.classeDe : null, mobiliario: m.mobiliario === true };
 if (a.BIM && BIM.familiaCategoria) n.categoriaFamFases = function (o) { return BIM.familiaCategoria(o); };
 try { if (a.BimP10UI && BimP10UI.ativo() && BimP10UI.fase) n.fase = BimP10UI.fase(); } catch (o) {}
 try { if (m.marmTabela && a.MarmPrecos && a.MarmModulo && MarmModulo.liberado()) n.marmoraria = { tabela: MarmPrecos.tabela() }; } catch (o) {}
@@ -86,7 +86,7 @@ if (m && m._bimSelecao && /^edit:/.test(String(m._bimSelecao.uid || "")) && a.Bi
 _linhaResultado: function (m, n) {
 if (!n) return [];
 var o = [];
-if (n.status !== "ok") { o.push(j(m + ":st", "Situação", n.status === "pendente" ? "Pendente — código fora da base" : n.status === "unidade" ? "Unidade não bate" : n.status === "sem-base" ? "Base não carregada" : n.status === "fora-escopo" ? "Fora do escopo da obra" : "Sem código", (n.avisos || []).join(" · "))); return o; }
+if (n.status !== "ok") { o.push(j(m + ":st", "Situação", n.status === "pendente" ? "Pendente — código fora da base" : n.status === "unidade" ? "Unidade não bate" : n.status === "sem-base" ? "Base não carregada" : n.opcional ? "Fora do total: " + f(n.opcional.total) : n.status === "fora-escopo" ? "Fora do escopo da obra" : "Sem código", (n.avisos || []).join(" · "))); return o; }
 o.push(j(m + ":q", "Quantidade", e(n.quantidade, 3) + " " + i(n.unidadeQto) + " × " + f(n.unitario.total)));
 o.push(j(m + ":c", "Custo (MO / MAT / EQ)", f(n.custo.total) + " (" + f(n.custo.mo) + " / " + f(n.custo.mat) + " / " + f(n.custo.eq) + ")"));
 o.push(j(m + ":h", "Horas", k(n.horas)));
@@ -462,6 +462,7 @@ o += '<div class="om-sec" data-om="fora-escopo"><b>Fora do escopo da obra (' + p
 p.foraEscopo.forEach(function (w) { o += "<li>" + c(h(String(w.descricao || "").replace(/^Fora do escopo da obra — /, ""), 90)) + " — " + w.elementos.length + " peça(s)</li>"; });
 o += "</ul></div>";
 }
+o += this._secMobiliario(p, r);
 try {
 if (a.MarmModulo && MarmModulo.liberado() && a.MarmorariaUI && MarmorariaUI.bancadas().length)
 o += '<div class="om-sec" data-om="marm-sec"><label><input type="checkbox" data-om="marm"' + (r.marmTabela ? " checked" : "") + '> Bancadas de pedra: usar a <b>tabela de preços da marmoraria</b> (no lugar da composição de cada bancada — não soma as duas)</label></div>';
@@ -470,6 +471,14 @@ o += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar
 m.innerHTML = o;
 this._ultimo = p;
 this._ligar(m);
+},
+_secMobiliario: function (m, n) {
+var o = m.opcionais || [], p = n.mobiliario ? m.porComposicao.filter(function (t) { return t.status === "ok" && !!t.grupoLigado; }) : [], q = o.length ? o : p, r = 0, s = 0;
+if (!q.length) return "";
+q.forEach(function (t) { r += t.elementos.length; s += t.opcional ? t.opcional.total : t.custo.total; });
+return '<div class="om-sec" data-om="mob-sec"><label><input type="checkbox" data-om="mobiliario"' + (n.mobiliario ? " checked" : "") + "> <b>Mobiliário e eletrodomésticos</b>: " + r + (r === 1 ? " peça, " : " peças, ") + '<b data-om="mob-valor">' + f(s) + "</b>. " +
+(n.mobiliario ? "Já somado no total da obra." : "Fora do total da obra. Marque para somar.") + "</label><details><summary>Ver as peças</summary><ul>" +
+q.map(function (t) { return "<li>" + c(h(String(t.descricao || "").replace(/ - FORNECIMENTO E INSTALAÇÃO.*$/, ""), 80)) + ": " + e(t.quantidade, 2) + " " + c(i(t.unidade)) + ", " + f(t.opcional ? t.opcional.total : t.custo.total) + "</li>"; }).join("") + "</ul></details></div>";
 },
 _ligar: function (m) {
 var n = this;
@@ -485,6 +494,7 @@ if (!m._omToggle) { m._omToggle = true; m.addEventListener("toggle", function (o
 m.onchange = function (o) {
 var p = o.target, q = n.prefs(), r = parseFloat(String(p.value).replace(",", "."));
 if (p.getAttribute("data-om") === "marm") q.marmTabela = !!p.checked;
+else if (p.getAttribute("data-om") === "mobiliario") q.mobiliario = !!p.checked;
 else if (p.getAttribute("data-om") === "hd") { if (r > 0 && r <= 24) q.horasDia = r; }
 else if (p.getAttribute("data-om-eq")) { if (r >= 1) q.equipe[p.getAttribute("data-om-eq")] = Math.round(r); }
 else return;
@@ -518,6 +528,7 @@ u.itens.map(function (D, E) { return (D.etapa && (!E || u.itens[E - 1].etapa !==
 (B ? '<p data-om="previa-sem-preco" style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>' + B + " item(ns) entram SEM PREÇO</b> (a SINAPI não tem composição): o total fica <b>parcial</b> até você informar o custo na planilha, e a proposta fica bloqueada.</p>" : "") +
 (u.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + u.fora.length + "):</b> " + u.fora.map(function (D) { return c((D.codigo || "sem código") + " — " + D.motivo); }).join("; ") + "</p>" : "") +
 (u.foraEscopo && u.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + u.foraEscopo.length + "):</b> " + u.foraEscopo.map(function (D) { return c(String(D.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + D.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
+(u.opcionais && u.opcionais.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-mobiliario"><b>Mobiliário e eletrodomésticos ficam fora:</b> ' + f(u.opcionais.reduce(function (D, E) { return D + E.total; }, 0)) + ". Para somar, marque o grupo no painel do orçamento.</p>" : "") +
 (z.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + z.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
 '<p class="muted" style="font-size:12px">O orçamento atual da obra não é tocado. Para trocá-lo por este, vincule em Obras › Vincular a um orçamento.</p>';
 if (!a.UI || !UI.modal) return;

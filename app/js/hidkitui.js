@@ -1,4 +1,4 @@
-/*RA:5a8dfa39571bc9901379030ca64c7626:f18c354b1ffa7596f0ce75ee619d5dda*/
+/*RA:c00ceaf59fc7e1a7ee25465a237ad275:9da949ee6452dbe91e8846bd8e76309a*/
 (function (a) {
 "use strict";
 function b(w) { return a[w] || null; }
@@ -709,7 +709,7 @@ return { cx: D, sistema: D.sistema, aparelho: I, atual: I ? q._saidaAtual(z, I) 
 },
 saidaDoTubo: function (w, x, y) {
 var z = y || q._ctx(), A = b("BimInst"); if (!z || !A || !A.rede) return null;
-var B = x || null; if (!B) { try { B = A.rede(z.estado, z.avaliarFam); } catch (G) { B = null; } }
+var B = x || null; if (!B) { try { B = (A.redeTela || A.rede)(z.estado, z.avaliarFam); } catch (G) { B = null; } }
 var C = B ? d(B.trechos).filter(function (G) { return String(G.id) === String(w); })[0] : null;
 if (!C || !C.vertical) return null;
 var D = d(B.conexoes).filter(function (G) { return d(G.ramos).indexOf(C.id) >= 0 && /^(curva|joelho)90/.test(G.tipo); });

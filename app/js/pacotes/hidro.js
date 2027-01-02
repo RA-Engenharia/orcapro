@@ -10574,7 +10574,7 @@ function y(Ka, La) {
 if (!w) { w = {}; x = []; var Ma = u(); Object.keys(Ma).forEach(function (Qa) { i(Ma[Qa].familias).forEach(function (Ra) { w[Ra] = Qa; }); if (Ma[Qa].ancora) x.push({ kit: Qa, familia: Ma[Qa].ancora.familia, re: new RegExp(Ma[Qa].ancora.tipoNome, "i") }); }); }
 if (w[Ka]) return w[Ka];
 if (La != null) for (var Na = 0; Na < x.length; Na++) if (x[Na].familia === Ka) { var Oa = qa(Ka, null, La); if (Oa && x[Na].re.test(k(Oa.nome))) return x[Na].kit; }
-var Pa = null; try { Pa = (g() && g().porId && g().porId(Ka)) || (a.FamiliasRA && a.FamiliasRA.obter ? a.FamiliasRA.obter(Ka, true) : null); } catch (Qa) { Pa = null; }
+var Pa = null; try { Pa = (g() && g().porId && g().porId(Ka)) || (a.FamiliasRA && a.FamiliasRA.olhar ? a.FamiliasRA.olhar(Ka, true) : null); } catch (Qa) { Pa = null; }
 if (!(Pa && Pa.mob) && a.BIM && a.BIM.familiaBase) { try { Pa = { mob: a.BIM.familiaBase(Ka) }; } catch (Qa) { Pa = null; } }
 if (Pa && Pa.mob && Pa.mob !== Ka) return z(Ka, Pa.mob);
 return null;
@@ -10780,7 +10780,7 @@ function Na(Sa, Ta) { return Ma.some(function (Ua) { var Va = Ta.x - Sa.x, Wa = 
 function Oa(Sa) { var Ta = null; Ma.forEach(function (Ua) { if (Ua.base <= Sa + 1e-6 && Ua.topo > Sa + 1e-6 && (Ta == null || Ua.base > Ta)) Ta = Ua.base; }); return Ta; }
 var Pa = { x: j(La.x, 0), z: j(La.z, 0) }, Qa = Oa(j(La.y, 0));
 function Ra(Sa) { var Ta = Oa(j(Sa.y, 0)); return Qa != null && Ta != null ? Math.abs(Qa - Ta) < 0.01 : Math.abs(j(Sa.y, 0) - j(La.y, 0)) <= t(null, "peDireito") / 2; }
-return i(Ka.familias).filter(function (Sa) { if (!Sa || Sa.id === La.id || !y(Sa.famId, Sa.tipoId)) return false; var Ta = { x: j(Sa.x, 0), z: j(Sa.z, 0) }; return ga(Ta, Pa) <= r.raioAmbiente && Ra(Sa) && !Na(Pa, Ta); }).map(function (Sa) { return { x: j(Sa.x, 0), z: j(Sa.z, 0) }; });
+return i(Ka.familias).filter(function (Sa) { if (!Sa || Sa.id === La.id) return false; var Ta = { x: j(Sa.x, 0), z: j(Sa.z, 0) }; return ga(Ta, Pa) <= r.raioAmbiente && !!y(Sa.famId, Sa.tipoId) && Ra(Sa) && !Na(Pa, Ta); }).map(function (Sa) { return { x: j(Sa.x, 0), z: j(Sa.z, 0) }; });
 }
 function ja(Ka, La, Ma) {
 var Na = null;
@@ -64112,7 +64112,7 @@ return { cx: D, sistema: D.sistema, aparelho: I, atual: I ? q._saidaAtual(z, I) 
 },
 saidaDoTubo: function (w, x, y) {
 var z = y || q._ctx(), A = b("BimInst"); if (!z || !A || !A.rede) return null;
-var B = x || null; if (!B) { try { B = A.rede(z.estado, z.avaliarFam); } catch (G) { B = null; } }
+var B = x || null; if (!B) { try { B = (A.redeTela || A.rede)(z.estado, z.avaliarFam); } catch (G) { B = null; } }
 var C = B ? d(B.trechos).filter(function (G) { return String(G.id) === String(w); })[0] : null;
 if (!C || !C.vertical) return null;
 var D = d(B.conexoes).filter(function (G) { return d(G.ramos).indexOf(C.id) >= 0 && /^(curva|joelho)90/.test(G.tipo); });

@@ -1,4 +1,4 @@
-/*RA:a742c50744d15867d59e4fd49f2455d1:f659ba687b75dd10a0aee3b8d4077a3c*/
+/*RA:12f4c7a40639516e1e926d6e565e3ae5:6f5a74de44ec296826489e6c2a12323a*/
 (function (a) {
 "use strict";
 function b(I, J) {
@@ -303,7 +303,7 @@ return;
 }
 var Ma = w(Aa, xa);
 if (za === "luminaria") {
-var Na = null; try { Na = f() && f().obter ? f().obter(xa.famId) : null; } catch (Ya) { Na = null; }
+var Na = null; try { Na = f() && f().obter ? (f().olhar || f().obter)(xa.famId) : null; } catch (Ya) { Na = null; }
 var Oa = (Aa && Aa.valores) || {}, Pa = null; g(Na && Na.tipos).forEach(function (Ya) { if (Ya && Ya.id === xa.tipoId) Pa = Ya; });
 Q.luminarias.push({ id: String(xa.id), x: i(xa.x, 0), z: i(xa.z, 0), y: i(xa.y, 0), nome: h(xa.famId), status: ya, pav: D(S, Q.ambientes, i(xa.x, 0), i(xa.z, 0), i(xa.y, 0), isFinite(+Oa.Altura_montagem) ? +Oa.Altura_montagem : null), famId: xa.famId, tipoId: h(xa.tipoId), nomeFam: t(xa.famId, Aa), nomeTipo: Pa ? h(Pa.nome) : "",
 kind: h(Na && Na.luz) || (/^ra-ilum-/.test(h(xa.famId)) ? h(xa.famId).replace(/^ra-ilum-/, "").replace(/-/g, "_") : (/spot/.test(h(Oa.Modelo)) ? "spot_embutir" : "plafon")), modelo: h(Oa.Modelo), rotY: i(xa.rotY, 0), alt: isFinite(+Oa.Altura_montagem) ? +Oa.Altura_montagem : null, comando: h(Oa.Comando), circuito: h(Oa.Circuito), circuitoQuadro: h(Oa.Circuito_quadro),
@@ -319,7 +319,7 @@ return;
 if (za === "pilar" || za === "viga" || za === "dispositivo_eletrico" || za === "equipamento_eletrico") return;
 if (!Ma) return;
 var Sa = []; g(Aa && Aa.solidos).forEach(function (Ya) { var Za = h(Ya && Ya.material); if (Za && Sa.indexOf(Za) < 0 && Sa.length < 8) Sa.push(Za); });
-var Ta = [], Ua = null; try { Ua = f() && f().obter ? f().obter(xa.famId) : null; } catch (Ya) { Ua = null; }
+var Ta = [], Ua = null; try { Ua = f() && f().obter ? (f().olhar || f().obter)(xa.famId) : null; } catch (Ya) { Ua = null; }
 g(Aa && Aa.solidos).slice(0, 160).forEach(function (Ya) { var Za = z(Ya); if (Za) Ta.push({ x0: j(Za.x0), x1: j(Za.x1), y0: j(Za.y0), y1: j(Za.y1), z0: j(Za.z0), z1: j(Za.z1), mat: h(Ya.material || Ya.nome) }); });
 var Va = {}; Object.keys((Aa && Aa.valores) || {}).forEach(function (Ya) { var Za = Aa.valores[Ya]; if (typeof Za === "string" || typeof Za === "number" || typeof Za === "boolean") Va[Ya] = Za; });
 var Wa = g(Ua && Ua.parametros).filter(function (Ya) { return Ya && Ya.tipoDado === "material"; }).map(function (Ya) { return Ya.nome; });

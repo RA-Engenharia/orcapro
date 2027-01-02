@@ -1,4 +1,4 @@
-/*RA:bc1797e4adf2b8df44062ee6deea3acb:c21551da9ef5d5b6e9959f82756b8130*/
+/*RA:4327b9f6fe0d6fba523f5436e2b60112:77c544f33a637ebae5d1604ef6156c31*/
 (function (a) {
 "use strict";
 var b = "Simples", c = ["Externa (cilindro)", "Interna (chave)", "Banheiro (tranqueta)"], d = ["ext", "int", "wc"];
@@ -28,7 +28,8 @@ return [
 var k = {}, l = 0;
 function m(v, w, x) {
 var y = g("Familia", "./familia.js"), z = g("FamiliasFerragem", "./familiasferragem.js"), A = z && z.obter(v); if (!y || !A) return null;
-var B = y.avaliar(A, w || A.tipos[0].id, x); return B && B.ok !== false && B.solidos && B.solidos.length ? B : null;
+if (x && x.Acabamento_material != null) { var B = {}, C; for (C in x) if (C !== "Acabamento_material") B[C] = x[C]; B.$tipo = { Acabamento_material: x.Acabamento_material }; x = B; }
+var D = y.avaliar(A, w || A.tipos[0].id, x); return D && D.ok !== false && D.solidos && D.solidos.length ? D : null;
 }
 function n(v, w, x, y) {
 var z = {}, A = [];

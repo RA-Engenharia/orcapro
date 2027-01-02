@@ -1,4 +1,4 @@
-/*RA:b69e554a757fcfb798d52387cb9fe741:0d16ce4ee86c4a2ed50aa5e3a926190f*/
+/*RA:71c85196588eb9469f330b4a74a05548:ec4b37ed831624cd16e4b4e2d323d48e*/
 (function (a) {
 "use strict";
 function b(ua) { return Object.prototype.toString.call(ua) === "[object Array]" ? ua : []; }
@@ -546,7 +546,7 @@ ua = b(ua || this._selecao());
 if (!ua.length) return null;
 var va = null, wa = i();
 if (ua.some(function (Da) { return !/^edit:(t|k|ac|cx)\d/.test(Da); }) && wa && wa.itens) {
-try { va = {}; wa.itens(null).forEach(function (Da) { va[Da.uid] = Da; }); } catch (Da) { va = null; }
+try { va = {}; wa.itens(null, ua).forEach(function (Da) { va[Da.uid] = Da; }); } catch (Da) { va = null; }
 }
 var xa = this, ya = ua.map(function (Da) { return xa._catDe(Da, va); }), za = ya[0];
 var Aa = ya.every(function (Da) { return Da.rot === za.rot; });

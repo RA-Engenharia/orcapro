@@ -1,4 +1,4 @@
-/*RA:f4e16bef588f6891bcfa167cc8eef678:962d6d8a339fb0918133f6082eed5cca*/
+/*RA:1e1426df5465e07d18c0f593a4b52ed6:8e519dfa2cee911f74b8f8bb06f2e566*/
 (function (a) {
 "use strict";
 function b(T) { return Array.isArray(T) ? T : []; }
@@ -2000,7 +2000,7 @@ return { id: "vistas", rotulo: "Vistas (" + (W ? W.ORGANIZACOES[X] : "todas") + 
 },
 ramoFamilias: function () {
 var T = [], U = {}, V = [];
-try { var W = a.FamiliasRA; T = W && W.lista ? b(W.listaMenu ? W.listaMenu() : W.lista()) : []; } catch (_) { T = []; }
+try { var W = a.FamiliasRA; T = W && W.lista ? b(W.olharLista ? W.olharLista(false, true) : W.listaMenu ? W.listaMenu() : W.lista()) : []; } catch (_) { T = []; }
 var X = a.Familia, Y = (X && X.CATEGORIAS) || {};
 T.forEach(function (_) { var $ = _.categoria || "generico"; if (!U[$]) { U[$] = []; V.push($); } U[$].push(_); });
 var Z = V.sort().map(function (_) {

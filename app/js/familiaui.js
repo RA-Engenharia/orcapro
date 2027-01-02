@@ -1,4 +1,4 @@
-/*RA:66823c716e9d07982ebf702e9b1c2ce1:0aabe55f59503bc6d635db3df2bf7986*/
+/*RA:94ba748317ba70041c9b17914d8cb29f:3d9891338260dbc7f66378dcbe7cafd3*/
 (function (a) {
 "use strict";
 function b() { return a.Familia; }
@@ -16,10 +16,10 @@ return true;
 var g = [["acs", "Só acessíveis", /^acs-/], ["inc", "Só incêndio", /^inc-/]];
 var h = {
 _ctx: null, _el: null, _modo: "biblioteca", _edit: null, _busca: "", _tiposSel: {},
-configurar: function (i) { this._ctx = i || {}; this._ixTarefa = null; },
+configurar: function (i) { this._ctx = i || {}; this._ixTarefa = null; this._ixOlhar = null; },
 biblioteca: function (i) {
 var j = {}, k = [];
-(a.FamiliasRA ? FamiliasRA.lista() : []).forEach(function (q) { q._origem = "ra"; j[q.id] = q; });
+(a.FamiliasRA ? (i && i.semCopia ? this._raGuardada() : FamiliasRA.lista()) : []).forEach(function (q) { q._origem = "ra"; j[q.id] = q; });
 (a.FamiliasOrc ? FamiliasOrc.lista() : []).forEach(function (q) { q._origem = "ra"; j[q.id] = q; });
 (a.FamiliasTelhado ? FamiliasTelhado.lista() : []).forEach(function (q) { q._origem = "ra"; j[q.id] = q; });
 (a.FamiliasMarcenaria ? FamiliasMarcenaria.lista() : []).forEach(function (q) { q._origem = "ra"; j[q.id] = q; });
@@ -44,6 +44,19 @@ p.forEach(function (q) { if (q && q.id) j[q.id] = (j[q.id] && j[q.id]._origem ==
 Object.keys(j).forEach(function (q) { if (!j[q].oculta || (i && i.registro)) k.push(j[q]); });
 k.sort(function (q, r) { return String(q.categoria).localeCompare(String(r.categoria)) || String(q.nome).localeCompare(String(r.nome)); });
 return k;
+},
+olhar: function (i) {
+var j = this._ixOlhar;
+if (!j) {
+j = Object.create(null); var k = this.biblioteca({ registro: true, semCopia: true }), l; for (l = 0; l < k.length; l++) if (!(k[l].id in j)) j[k[l].id] = k[l];
+this._ixOlhar = j; var m = this; try { setTimeout(function () { m._ixOlhar = null; }, 0); } catch (n) { this._ixOlhar = null; }
+}
+return j[i] || null;
+},
+_raGuardada: function () {
+var i = a.FamiliasRA, j = this._raG, k; if (!i.olharLista) return i.lista(); k = i.olharLista();
+if (!j || j.de.length !== k.length || !k.every(function (l, m) { return l === j.de[m]; })) j = this._raG = { de: k, c: JSON.parse(JSON.stringify(k)) };
+return j.c;
 },
 obter: function (i) {
 var j = this._ixTarefa;
@@ -79,7 +92,7 @@ x.forEach(function (A) { var B = y.tipos[A[0]]; B.valores = B.valores || {}; B.v
 if (q.length) y.tipos = y.tipos.concat(JSON.parse(JSON.stringify(q)));
 return y;
 },
-_esquecerIndice: function () { this._ixTarefa = null; this._esquecerPaleta(); },
+_esquecerIndice: function () { this._ixTarefa = null; this._ixOlhar = null; this._esquecerPaleta(); },
 _esquecerPaleta: function () { try { if (a.BimPropsUI && a.BimPropsUI.esquecerContexto) a.BimPropsUI.esquecerContexto(); } catch (i) {} },
 _sincronizarVisor: function () { this._esquecerPaleta(); try { if (a.BIM && BIM.familiasDefinir) BIM.familiasDefinir(this.biblioteca({ registro: true })); } catch (i) {} },
 montar: function (i) { this._el = i; this.render(); },
@@ -314,7 +327,7 @@ k.readAsText(i);
 _salvar: function (i) {
 if (!this._ctx || !this._ctx.salvar) { d("Sem onde guardar a família.", "erro"); return false; }
 var j = false; try { j = !!this._ctx.salvar(i); } catch (k) { j = false; }
-this._ixTarefa = null;
+this._ixTarefa = null; this._ixOlhar = null;
 if (!j) { d("Não consegui guardar a família (armazenamento cheio?).", "erro"); return false; }
 this._sincronizarVisor();
 return true;
@@ -325,7 +338,7 @@ if (!(a.UI && UI.modal)) return;
 UI.modal("Excluir \"" + i.nome + "\"?", "<p>A família sai da biblioteca deste aparelho (e da nuvem). O que já foi colocado no modelo fica com um marcador até você trocar ou apagar.</p>" +
 "<p>Se ela tem forma 3D importada, o arquivo da forma é apagado de vez. <b>Não pode ser desfeito.</b></p>", [
 { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-{ texto: "Excluir família", classe: "danger", onClick: function () { UI.fecharModal(); try { j._ctx.excluir(i.id); } catch (k) {} j._ixTarefa = null; j._sincronizarVisor(); j.render(); d("Família excluída.", "ok"); } }
+{ texto: "Excluir família", classe: "danger", onClick: function () { UI.fecharModal(); try { j._ctx.excluir(i.id); } catch (k) {} j._ixTarefa = null; j._ixOlhar = null; j._sincronizarVisor(); j.render(); d("Família excluída.", "ok"); } }
 ]);
 },
 editar: function (i, j) {
