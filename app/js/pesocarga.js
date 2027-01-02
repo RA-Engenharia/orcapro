@@ -1,4 +1,4 @@
-/*RA:d674609643b451820fda2da99355487d:5e661ec7e0659ea7d8e6f06a99bcc587*/
+/*RA:155a07e96d2c663a2227027d64df0991:d91fdf47761b010347654b36ed1a2922*/
 (function (a) {
 "use strict";
 function b(F, G) {
@@ -102,6 +102,7 @@ var S = "(\\d+(?:[.,]\\d+)?)";
 if (I.t === "kg") return Q(H * I.f, null, "a unidade do item já é peso");
 if (I.t === "m" && (J = new RegExp(S + " ?KG ?/ ?M(?![0-9A-Z])").exec(G)) && !R()) return Q(H * g(J[1]), null, J[1] + " kg/m, escrito no item");
 if (I.t === "m2" && (J = new RegExp(S + " ?KG ?/ ?M2").exec(G)) && !R()) return Q(H * g(J[1]), null, J[1] + " kg/m², escrito no item");
+if (I.t === "un" && (J = new RegExp(S + " ?KG CADA\\b").exec(G)) && !R()) return Q(H * I.f * g(J[1]), null, J[1] + " kg por peça, escrito no item");
 if (I.t === "un" && I.kg) return Q(H * I.kg, null, f(I.kg, I.kg % 1 ? 1 : 0) + " kg por unidade, escrito na unidade");
 if (I.t === "un") {
 J = new RegExp("(?:SACO|\\bSC|EMBALAGEM|BALDE|LATA|FRASCO|CARRETEL|PACOTE|BARRICA|GALAO|POTE|BISNAGA|CARTUCHO|BOMBONA)[^0-9]{0,18}" + S + " ?(KG|GRS|GR|G)\\b").exec(G) || (I.embalagem ? new RegExp(S + " ?(KG)\\b").exec(G) : null);

@@ -1,11 +1,11 @@
-/*RA:e3b3babe7ef2f2f5af439d3f38a56e8c:940d7a4b6aeaffd08fdefe100c20acb8*/
+/*RA:68500ea377378768f79310b567128819:7a9b29a7c0a384e6ca811720187bcf35*/
 .rvt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: 12px; }
 .rvt button, .rvt input, .rvt select, .rvt-barra button, .rvt-barra input { font: inherit; color: inherit; }
 .rvt-topo { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--rv-linha); }
 .bim-revit .rvt input:not([type="color"]), .bim-revit .rvt select, .bim-revit .rvt-barra input {
   height: 28px; min-height: 0; box-sizing: border-box; margin: 0; padding: 0 8px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background-color: var(--rv-tela); color: var(--rv-painel-tx); font-size: 12px; }
 html .bim-revit .rvt .rvt-topo .rvt-busca[type="search"] { width: 100%; height: 30px; min-height: 0; padding: 0 8px; border-radius: 4px; font-size: 12px; }
-.rvt-lados { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rv-linha-forte); border-radius: 5px; overflow: hidden; }
+.rvt-lados { display: grid; grid-template-columns: auto auto auto; border: 1px solid var(--rv-linha-forte); border-radius: 5px; overflow: hidden; }
 .rvt-lados button { height: 30px; border: 0; background: var(--rv-tela); cursor: pointer; font-weight: 600; }
 .rvt-lados button + button { border-left: 1px solid var(--rv-linha-forte); }
 .rvt-lados button:hover { background: var(--rv-hover); }
@@ -35,6 +35,21 @@ html .bim-revit .rvt .rvt-topo .rvt-busca[type="search"] { width: 100%; height: 
 .rvt-esf img { display: block; width: 100%; height: 100%; pointer-events: none; }
 .rvt-tinta { background: url("../img/revest/_liso.webp") center / 101.5% no-repeat, var(--c, #888); background-blend-mode: hard-light; }
 .rvt-tinta.rvt-rugoso { background-image: url("../img/revest/_rugoso.webp"); }
+.rvt-tinta.rvt-fosco { background-image: url("../img/revest/_b-fosco.webp"); }
+.rvt-tinta.rvt-acetinado { background-image: url("../img/revest/_b-acetinado.webp"); }
+.rvt-tinta.rvt-semibrilho { background-image: url("../img/revest/_b-semibrilho.webp"); }
+.rvt-tinta.rvt-brilhante { background-image: url("../img/revest/_b-brilhante.webp"); }
+.rvt-sec-dica { margin: -2px 0 6px; color: var(--rv-tx-fraco); line-height: 1.35; }
+.rvt-brilho { display: flex; align-items: center; gap: 4px; }
+.rvt-brilho[hidden], .rvt-topo > .rvt-alt[hidden] { display: none; }
+.rvt-brilho button { flex: 1 1 auto; height: 26px; padding: 0 6px; border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-tela); cursor: pointer; }
+.rvt-brilho button:hover { background: var(--rv-hover); }
+.rvt-brilho button[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); font-weight: 600; }
+.rvt-outra { cursor: pointer; }
+.rvt-outra .rvt-esf { display: grid; place-items: center; box-sizing: border-box; border: 1px dashed var(--rv-linha-forte); background: var(--rv-tela); overflow: hidden; }
+.rvt-outra i { font-style: normal; font-size: 20px; line-height: 1; }
+.bim-revit .rvt .rvt-outra input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.rvt-outra:focus-within .rvt-esf { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
 .rvt-ficha { flex: 0 0 auto; max-height: 52%; overflow: auto; padding: 10px 12px; border-top: 1px solid var(--rv-linha-forte); background: var(--rv-tela-2); }
 .rvt-fi-tit { display: flex; align-items: center; gap: 10px; }
 .rvt-fi-tit .rvt-esf { width: 44px; height: 44px; }

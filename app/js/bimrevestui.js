@@ -1,284 +1,335 @@
-/*RA:4e0bd1095f1529c6b62d8c6c7075be2c:02a6642f53fd9100b5d2706c8f28448f*/
+/*RA:aef94655a16a2592b94eb447b0f5f57d:32d6894191890dac0ab5c087e8cccc5c*/
 (function (a) {
 "use strict";
 var b = 6, c = 160;
 function d() { return a.BimPintarCat || (typeof require === "function" ? require("./bimpintarcat.js") : null); }
 function e() { return a.BimRevest || (typeof require === "function" ? require("./bimrevest.js") : null); }
-function f() { try { return a.BIM && a.BIM.precisao ? a.BIM.precisao() : null; } catch (sa) { return null; } }
-function g() { var sa = f(); return sa ? sa.revest : null; }
-function h(sa) { return String(sa == null ? "" : sa).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function i(sa) { return String(Math.round(sa * 100) / 100).replace(".", ","); }
-function j(sa) { return sa == null ? "" : (Math.round(sa * 1000) / 1000).toFixed(2).replace(".", ","); }
-function k(sa, ta) { return a.Icones && a.Icones.solo ? a.Icones.solo(sa, ta || 16) : ""; }
-function l(sa) { try { if (a.BimShell) a.BimShell.status(sa); } catch (ta) {} }
-var m = [
+function f() { try { return a.BIM && a.BIM.precisao ? a.BIM.precisao() : null; } catch (Fa) { return null; } }
+function g() { return a.BimPinturaPeca || null; }
+function h() { var Fa = f(); return Fa ? Fa.revest : null; }
+function i(Fa) { return String(Fa == null ? "" : Fa).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function j(Fa) { return String(Math.round(Fa * 100) / 100).replace(".", ","); }
+function k(Fa) { return Fa == null ? "" : (Math.round(Fa * 1000) / 1000).toFixed(2).replace(".", ","); }
+function l(Fa, Ga) { return a.Icones && a.Icones.solo ? a.Icones.solo(Fa, Ga || 16) : ""; }
+function m(Fa) { try { if (a.BimShell) a.BimShell.status(Fa); } catch (Ga) {} }
+var n = [
 { id: "vol", rotulo: "Com volume", chips: [["rev-pedra", "Pedras", "Pedras naturais"], ["rev-madeira", "Madeira", "Ripado e madeira"], ["rev-tijolo", "Cerâmica", "Tijolinho e cerâmica"], ["rev-placa", "Gesso", "Concreto e gesso 3D"], ["rev-verde", "Plantas", "Grama e plantas de muro"]] },
-{ id: "liso", rotulo: "Lisos e tintas", chips: [["tintas", "Tintas", "Tintas"], ["ceramicos", "Porcelanato", "Porcelanato e cerâmica"], ["pedras", "Mármore", "Mármore, granito e quartzo"], ["madeira", "MDF", "MDF"], ["metais", "Metais", "Metais"], ["outros", "Outros", "Vidro, papel de parede e cimento"], ["padrao", "Padrão RA", "Padrão RA"]] }
+{ id: "liso", rotulo: "Lisos", chips: [["ceramicos", "Porcelanato", "Porcelanato e cerâmica"], ["pedras", "Mármore", "Mármore, granito e quartzo"], ["madeira", "MDF", "MDF"], ["metais", "Metais", "Metais"], ["outros", "Outros", "Vidro, papel de parede e cimento"], ["padrao", "Padrão RA", "Padrão RA"]] },
+{ id: "tinta", rotulo: "Tintas e verniz", chips: [["pp-madeira", "Madeira", "Móvel, porta e madeira"], ["pp-metal", "Metal", "Portão, grade, esquadria e aço"], ["tintas", "Casa e muro", "Casa e muro"]] }
 ];
-var n = { no: null, lado: "vol", chip: "", tinta: "", busca: "", item: null, rev: null, ref: null, barra: null, ajuste: {}, tempo: 0 }, o = null, p = 0;
-function q(sa) { var ta = sa.nome.indexOf(" — "); return ta < 0 ? sa.nome : sa.nome.slice(ta + 3).replace(/ \(RA-\w+\)$/, ""); }
-function r(sa) { return d().grupoItens("tintas").filter(function (ta) { return ta.sub === sa; }); }
-function s() { var sa = {}, ta = []; d().grupoItens("tintas").forEach(function (ua) { if (!sa[ua.sub]) { sa[ua.sub] = 1; ta.push(ua.sub); } }); return ta; }
-function t(sa) {
-var ta = m.filter(function (va) { return va.id === sa.lado; })[0] || m[0], ua;
-if (sa.busca && sa.busca.trim()) {
-ua = d().pesquisar(sa.busca); ua.sort(function (va, wa) { return (wa.volume ? 1 : 0) - (va.volume ? 1 : 0); });
-return [{ titulo: ua.length === 1 ? "1 encontrado" : ua.length + " encontrados", itens: ua.slice(0, c), corte: ua.length > c, busca: true }];
-}
-return ta.chips.filter(function (va) { return !sa.chip || sa.chip === va[0]; }).map(function (va) {
-if (va[0] !== "tintas") return { titulo: va[2], itens: d().grupoItens(va[0]) };
-var wa = s(), xa = wa.indexOf(sa.tinta) >= 0 ? sa.tinta : wa[0]; return { titulo: va[2], itens: r(xa), tintas: wa, sub: xa };
+var o = { no: null, lado: "vol", chip: "", tinta: "", busca: "", brilho: "brilhante", livre: {}, item: null, rev: null, ref: null, barra: null, ajuste: {}, tempo: 0 }, p = null, q = 0;
+function r(Fa) { if (Fa.curto) return Fa.curto; var Ga = Fa.nome.indexOf(" — "); return Ga < 0 ? Fa.nome : Fa.nome.slice(Ga + 3).replace(/ \(RA-\w+\)$/, ""); }
+function s(Fa) { return d().grupoItens("tintas").filter(function (Ga) { return Ga.sub === Fa; }); }
+function t() { var Fa = {}, Ga = []; d().grupoItens("tintas").forEach(function (Ha) { if (!Fa[Ha.sub]) { Fa[Ha.sub] = 1; Ga.push(Ha.sub); } }); return Ga; }
+function u(Fa) { return (g() && g().deId(Fa)) || d().porId(Fa); }
+function v(Fa) { var Ga = g() && g().deNome(Fa); return d().porNome(Fa) || (Ga ? g().item(Ga.cod) : null); }
+function w(Fa, Ga) { var Ha = g().itens(Fa, Ga.brilho), Ia = (Ga.livre || {})[Fa], Ja = Ia ? g().item(g().codigo(Fa, Ia, g().brilhoDe(Fa, Ga.brilho))) : null; return Ja ? [Ja].concat(Ha) : Ha; }
+function x(Fa, Ga, Ha) {
+return g().SECOES[Fa.slice(3)].filter(function (Ia) { var Ja = Ha[Ia]; Ha[Ia] = 1; return !Ja; }).map(function (Ia) {
+var Ja = g().acab(Ia); return { titulo: Ja.nome, dica: Ja.dica, itens: w(Ia, Ga), livre: Ja.paleta === "tons" ? "" : Ia, miudas: Ja.paleta !== "tons" };
 });
 }
-function u(sa) {
-var ta = d().bolaDe(sa);
-if (ta.charAt(0) === "_") return '<span class="rvt-esf rvt-tinta' + (ta === "_rugoso" ? " rvt-rugoso" : "") + '" style="--c:' + h(sa.cor) + '"></span>';
-return '<span class="rvt-esf"><img src="img/revest/' + ta + '.webp" alt="" draggable="false" loading="lazy" decoding="async"></span>';
+function y(Fa) { var Ga = g() && /^(.+) · (\S+)$/.exec(Fa || ""), Ha = Ga ? d().TIPOS_TINTA.filter(function (Ia) { return Ia.rotulo === Ga[1]; })[0] : null; return Ha && g().acab(Ha.id) && g().acab(Ha.id).classes[0] === "alvenaria" ? Ha.id + "." + Ga[2] : ""; }
+function z(Fa) {
+var Ga = n.filter(function (Ka) { return Ka.id === Fa.lado; })[0] || n[0], Ha;
+if (Fa.busca && Fa.busca.trim()) {
+Ha = d().pesquisar(Fa.busca); Ha.sort(function (Ka, La) { return (La.volume ? 1 : 0) - (Ka.volume ? 1 : 0); });
+if (g()) Ha = g().pesquisar(Fa.busca, Fa.brilho).concat(Ha);
+return [{ titulo: Ha.length === 1 ? "1 encontrado" : Ha.length + " encontrados", itens: Ha.slice(0, c), corte: Ha.length > c, busca: true }];
 }
-function v(sa) {
-return '<button type="button" class="rvt-bola" data-id="' + h(sa.id) + '" aria-pressed="' + (n.item && n.item.id === sa.id ? "true" : "false") + '" title="' + h(sa.nome) + '">' + u(sa) + '<span class="rvt-nome">' + h(q(sa)) + "</span></button>";
+var Ia = [], Ja = {};
+Ga.chips.filter(function (Ka) { return !Fa.chip || Fa.chip === Ka[0]; }).forEach(function (Ka) { Ia = Ia.concat(Ka[0].indexOf("pp-") === 0 ? (g() ? x(Ka[0], Fa, Ja) : []) : A(Ka, Fa)); });
+return Ia;
 }
-function w(sa) { return n.no ? n.no.querySelector(sa) : null; }
-function x() {
-var sa = w(".rvt-grade"); if (!sa) return;
-sa.innerHTML = t(n).map(function (ta) {
-return '<section class="rvt-sec"><div class="rvt-sec-tit"><h4>' + h(ta.titulo) + "</h4>" +
-(ta.tintas ? '<select data-rvt="tinta" aria-label="Tipo de tinta">' + ta.tintas.map(function (ua) { return "<option" + (ua === ta.sub ? " selected" : "") + ">" + h(ua) + "</option>"; }).join("") + "</select>" : "") + "</div>" +
-(ta.itens.length ? '<div class="rvt-bolas' + (ta.tintas ? " rvt-miudas" : "") + '">' + ta.itens.map(v).join("") + "</div>" : '<p class="rvt-vazio">Nada com esse nome. Tente a cor ou o tipo: pedra, ripado, hera, cinza.</p>') +
-(ta.corte ? '<p class="rvt-vazio">Mostrando os ' + c + " primeiros. Escreva mais uma palavra para fechar a lista.</p>" : "") + "</section>";
+function A(Fa, Ga) {
+if (Fa[0] !== "tintas") return { titulo: Fa[2], itens: d().grupoItens(Fa[0]) };
+var Ha = t(), Ia = Ha.indexOf(Ga.tinta) >= 0 ? Ga.tinta : Ha[0], Ja = y(Ia), Ka = Ja && (Ga.livre || {})[Ja], La = Ka ? g().item(Ja.replace(".", "." + Ka + ".")) : null;
+return { titulo: Fa[2], itens: La ? [La].concat(s(Ia)) : s(Ia), tintas: Ha, sub: Ia, livre: Ja, miudas: true };
+}
+function B(Fa) {
+var Ga = Fa.bola || d().bolaDe(Fa);
+if (Ga.indexOf("_b-") === 0) return '<span class="rvt-esf rvt-tinta rvt-' + Ga.slice(3) + '" style="--c:' + i(Fa.cor) + '"></span>';
+if (Ga.charAt(0) === "_") return '<span class="rvt-esf rvt-tinta' + (Ga === "_rugoso" ? " rvt-rugoso" : "") + '" style="--c:' + i(Fa.cor) + '"></span>';
+return '<span class="rvt-esf"><img src="img/revest/' + Ga + '.webp" alt="" draggable="false" loading="lazy" decoding="async"></span>';
+}
+function C(Fa) {
+return '<button type="button" class="rvt-bola" data-id="' + i(Fa.id) + '" aria-pressed="' + (o.item && o.item.id === Fa.id ? "true" : "false") + '" title="' + i(Fa.nome) + '">' + B(Fa) + '<span class="rvt-nome">' + i(r(Fa)) + "</span></button>";
+}
+function D(Fa) { return '<label class="rvt-bola rvt-outra" title="Escolher outra cor"><span class="rvt-esf"><i aria-hidden="true">+</i><input type="color" data-livre="' + i(Fa) + '" aria-label="Outra cor" value="' + i(o.livre[Fa] || "#7a8f9c") + '"></span><span class="rvt-nome">Outra cor</span></label>'; }
+function E(Fa) { return o.no ? o.no.querySelector(Fa) : null; }
+function F() {
+var Fa = E(".rvt-grade"); if (!Fa) return;
+Fa.innerHTML = z(o).map(function (Ga) {
+return '<section class="rvt-sec"><div class="rvt-sec-tit"><h4>' + i(Ga.titulo) + "</h4>" +
+(Ga.tintas ? '<select data-rvt="tinta" aria-label="Tipo de tinta">' + Ga.tintas.map(function (Ha) { return "<option" + (Ha === Ga.sub ? " selected" : "") + ">" + i(Ha) + "</option>"; }).join("") + "</select>" : "") + "</div>" +
+(Ga.dica ? '<p class="rvt-sec-dica">' + i(Ga.dica) + "</p>" : "") +
+(Ga.itens.length ? '<div class="rvt-bolas' + (Ga.miudas ? " rvt-miudas" : "") + '">' + Ga.itens.map(C).join("") + (Ga.livre ? D(Ga.livre) : "") + "</div>" : '<p class="rvt-vazio">Nada com esse nome. Tente a cor ou o tipo: pedra, ripado, hera, cinza.</p>') +
+(Ga.corte ? '<p class="rvt-vazio">Mostrando os ' + c + " primeiros. Escreva mais uma palavra para fechar a lista.</p>" : "") + "</section>";
 }).join("");
 }
-function y() {
-var sa = m.filter(function (ua) { return ua.id === n.lado; })[0], ta = w(".rvt-chips"); if (!ta) return;
-[].forEach.call(n.no.querySelectorAll("[data-lado]"), function (ua) { ua.setAttribute("aria-pressed", ua.getAttribute("data-lado") === n.lado ? "true" : "false"); });
-ta.innerHTML = [["", "Todos"]].concat(sa.chips).map(function (ua) { return '<button type="button" data-chip="' + ua[0] + '" aria-pressed="' + (ua[0] === n.chip ? "true" : "false") + '" title="' + h(ua[2] || "") + '">' + h(ua[1]) + "</button>"; }).join("");
+function G() {
+var Fa = E(".rvt-brilho"), Ga = o.lado === "tinta" && o.chip !== "tintas", Ha = E(".rvt-topo > .rvt-alt"), Ia; if (!Fa || !g()) return;
+Ia = h() && h().atual();
+Fa.hidden = !Ga; if (Ha) Ha.hidden = Ga && (!!o.chip || !(Ia && (Ia.de || Ia.ate)));
+Fa.innerHTML = "<span>Brilho</span>" + g().BRILHOS.map(function (Ja) { return '<button type="button" data-brilho="' + Ja.id + '" aria-pressed="' + (Ja.id === o.brilho) + '">' + Ja.nome + "</button>"; }).join("");
 }
-function z() { if (n.no) [].forEach.call(n.no.querySelectorAll(".rvt-bola"), function (sa) { sa.setAttribute("aria-pressed", n.item && sa.getAttribute("data-id") === n.item.id ? "true" : "false"); }); }
-function A() {
-var sa = g(), ta = sa ? sa.atual() : null; if (!ta || !n.no) return;
-["de", "ate"].forEach(function (ua) { var va = w('.rvt-alt [data-prox="' + ua + '"]'); if (va && va !== document.activeElement) va.value = j(ta[ua]); });
+function H() {
+var Fa = n.filter(function (Ha) { return Ha.id === o.lado; })[0], Ga = E(".rvt-chips"); if (!Ga) return;
+[].forEach.call(o.no.querySelectorAll("[data-lado]"), function (Ha) { Ha.setAttribute("aria-pressed", Ha.getAttribute("data-lado") === o.lado ? "true" : "false"); });
+Ga.innerHTML = [["", "Todos"]].concat(Fa.chips).map(function (Ha) { return '<button type="button" data-chip="' + Ha[0] + '" aria-pressed="' + (Ha[0] === o.chip ? "true" : "false") + '" title="' + i(Ha[2] || "") + '">' + i(Ha[1]) + "</button>"; }).join("");
+G();
 }
-function B(sa) {
-var ta = "rvt-c-" + sa.campo, ua;
-if (sa.un === "cor") ua = '<input type="color" id="' + ta + '" data-campo="' + sa.campo + '" value="' + h(sa.valor || "#888888") + '">';
-else if (sa.un === "op") ua = '<select id="' + ta + '" data-campo="' + sa.campo + '">' + sa.opcoes.map(function (va) { return '<option value="' + va[0] + '"' + (va[0] === sa.valor ? " selected" : "") + ">" + h(va[1]) + "</option>"; }).join("") + "</select>";
-else ua = '<span class="rvt-med"><input id="' + ta + '" data-campo="' + sa.campo + '" inputmode="decimal" value="' + i(sa.valor) + '"><i>' + sa.un + "</i></span>";
-return "<label>" + h(sa.rotulo) + ua + "</label>";
-}
-function C(sa) { return sa.volume ? (sa.sub || "") : (sa.codigo ? "Composição SINAPI " + sa.codigo : (sa.aOrcar ? "A orçar: ainda sem composição" : "")); }
-function D(sa, ta, ua, va, wa) { return '<button type="button" class="rvt-bt' + (wa ? " " + wa : "") + '" data-rvt="' + sa + '" title="' + h(va) + '">' + k(ta, 14) + "<span>" + h(ua) + "</span></button>"; }
-function E() {
-var sa = g(), ta = n.ref, ua = sa && ta ? sa.dados(ta) : null, va = ua ? sa.previa(ta, {}) : null; if (!ua) return null;
-return { comodo: !!ta.comodo, parte: !!(ta.comodo && ta.camada), piso: !!(ta.comodo && ta.face === "topo"), de: ua.de != null ? ua.de : null, ate: ua.ate != null ? ua.ate : null, rev: ua.rev || null, forma: ua.forma || "", material: ua.material, texto: va && !va.erro ? va.area.toFixed(2).replace(".", ",") + " m² " + va.onde : "" };
-}
-function F(sa) {
-if (sa.comodo) return "";
-return '<span class="rvt-alt">De <input data-alt="de" inputmode="decimal" placeholder="base" aria-label="De que altura, em metros" value="' + j(sa.de) + '"> até <input data-alt="ate" inputmode="decimal" placeholder="topo" aria-label="Até que altura, em metros" value="' + j(sa.ate) + '"> m</span>';
-}
-function G(sa) { return (!sa.comodo || (sa.piso && (sa.parte || !!(n.ref && n.ref.antes)))) && !!(a.BimDelimitaUI && a.BimDelimitaUI.abrir); }
-function H(sa) { return sa.comodo ? "Só numa parte do piso: desenhe a área; o resto fica como estava" : "Abre a parede de frente para desenhar onde o revestimento fica: retas, arcos, curvas"; }
-function I(sa) { return sa.parte ? "Tira esta parte: o piso de baixo aparece ali" : "Tira o revestimento desta face"; }
+function I() { if (o.no) [].forEach.call(o.no.querySelectorAll(".rvt-bola"), function (Fa) { Fa.setAttribute("aria-pressed", o.item && Fa.getAttribute("data-id") === o.item.id ? "true" : "false"); }); }
 function J() {
-var sa = w(".rvt-ficha"), ta = n.item, ua, va; if (!sa) return;
-if (!ta) { sa.innerHTML = '<p class="rvt-dica">Puxe uma bola até a parede, o muro ou o piso e solte: já sai revestido. Ou clique na bola e depois na parede.</p>'; return; }
-va = E();
-ua = '<div class="rvt-fi-tit">' + u(ta) + "<div><b>" + h(ta.nome) + "</b><span>" + h(C(ta)) + "</span></div></div>";
-if (n.rev) {
-ua += '<div class="rvt-fi-campos">' + e().ajustes(n.rev).map(B).join("") + "</div>";
-ua += '<div class="rvt-fi-bts">' + (e().embaralha(n.rev) ? D("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + (K() ? D("padrao", "restaurar", "Voltar ao padrão", "As medidas de fábrica deste revestimento") : "") + "</div>";
+var Fa = h(), Ga = Fa ? Fa.atual() : null; if (!Ga || !o.no) return;
+["de", "ate"].forEach(function (Ha) { var Ia = E('.rvt-alt [data-prox="' + Ha + '"]'); if (Ia && Ia !== document.activeElement) Ia.value = k(Ga[Ha]); });
 }
-if (va) ua += '<div class="rvt-fi-face"><b>' + h(va.texto) + "</b>" + F(va) + '<div class="rvt-fi-bts">' + (G(va) ? D("delimitar", "editar", "Delimitar", H(va), "rvt-bt-forte") : "") + D("remover", "lixeira", "Remover", I(va)) + "</div></div>";
-sa.innerHTML = ua;
+function K(Fa) {
+var Ga = "rvt-c-" + Fa.campo, Ha;
+if (Fa.un === "cor") Ha = '<input type="color" id="' + Ga + '" data-campo="' + Fa.campo + '" value="' + i(Fa.valor || "#888888") + '">';
+else if (Fa.un === "op") Ha = '<select id="' + Ga + '" data-campo="' + Fa.campo + '">' + Fa.opcoes.map(function (Ia) { return '<option value="' + Ia[0] + '"' + (Ia[0] === Fa.valor ? " selected" : "") + ">" + i(Ia[1]) + "</option>"; }).join("") + "</select>";
+else Ha = '<span class="rvt-med"><input id="' + Ga + '" data-campo="' + Fa.campo + '" inputmode="decimal" value="' + j(Fa.valor) + '"><i>' + Fa.un + "</i></span>";
+return "<label>" + i(Fa.rotulo) + Ha + "</label>";
 }
-function K() { var sa = n.item && n.item.rev, ta; if (!sa || !n.rev) return false; for (ta in n.rev) if (ta !== "semente" && String(n.rev[ta]) !== String(sa[ta])) return true; return false; }
-function L(sa, ta) {
-n.item = sa; n.rev = sa.rev ? (n.ajuste[sa.id] || sa.rev) : null; n.ref = null; da();
-if (ta && a.BIM && a.BIM.editarArmar) a.BIM.editarArmar("pintar");
-if (d().host && d().host.escolher) d().host.escolher(sa, n.rev);
-z(); J();
+function L(Fa) { if (Fa.pintura) return ""; return Fa.volume ? (Fa.sub || "") : (Fa.codigo ? "Composição SINAPI " + Fa.codigo : (Fa.aOrcar ? "A orçar: ainda sem composição" : "")); }
+function M(Fa, Ga, Ha, Ia, Ja) { return '<button type="button" class="rvt-bt' + (Ja ? " " + Ja : "") + '" data-rvt="' + Fa + '" title="' + i(Ia) + '">' + l(Ga, 14) + "<span>" + i(Ha) + "</span></button>"; }
+function N() {
+var Fa = h(), Ga = o.ref, Ha = Fa && Ga && Ga.peca ? Fa.peca(Ga) : null;
+if (Ga && Ga.peca) return Ha ? { peca: true, outras: Ha.outras, iguais: Ha.iguais, material: g().item(Ha.cod).nome, texto: Ha.parte.charAt(0).toUpperCase() + Ha.parte.slice(1) + " de " + Ha.nome } : null;
+var Ia = Fa && Ga ? Fa.dados(Ga) : null, Ja = Ia ? Fa.previa(Ga, {}) : null; if (!Ia) return null;
+return { comodo: !!Ga.comodo, parte: !!(Ga.comodo && Ga.camada), piso: !!(Ga.comodo && Ga.face === "topo"), de: Ia.de != null ? Ia.de : null, ate: Ia.ate != null ? Ia.ate : null, rev: Ia.rev || null, forma: Ia.forma || "", material: Ia.material, texto: Ja && !Ja.erro ? Ja.area.toFixed(2).replace(".", ",") + " m² " + Ja.onde : "" };
 }
-function M() { var sa = { material: n.item.material, codigo: n.item.codigo || "" }; if (n.rev) sa.rev = n.rev; return sa; }
-function N() { var sa = g(), ta = sa ? sa.atual() : null; return ta ? { de: ta.de, ate: ta.ate } : {}; }
-function O(sa, ta) {
-var ua = g(), va = E(), wa = f();
-n.rev = sa; n.ajuste[n.item.id] = sa; if (wa && wa.p4) wa.p4({ rev: sa });
-if (va && va.rev && ua) { var xa = ua.mudar(n.ref, { rev: sa }); if (xa.ok) W(xa.ref); }
-else if (ta) l(ta);
-J(); ca();
+function O(Fa) { return (Fa.outras ? M("toda", "pincel", "Na peça toda", "Passa esta pintura às outras partes que aceitam; vidro, tecido e pedra ficam como são") : "") + (Fa.iguais ? M("iguais", "copiar", Fa.iguais === 1 ? "Na outra igual" : "Nas outras " + Fa.iguais + " iguais", "Copia a pintura desta peça para as iguais da obra") : ""); }
+function P(Fa) {
+if (Fa.comodo || Fa.peca) return "";
+return '<span class="rvt-alt">De <input data-alt="de" inputmode="decimal" placeholder="base" aria-label="De que altura, em metros" value="' + k(Fa.de) + '"> até <input data-alt="ate" inputmode="decimal" placeholder="topo" aria-label="Até que altura, em metros" value="' + k(Fa.ate) + '"> m</span>';
 }
-function P(sa) {
-var ta = sa.getAttribute("data-campo"), ua = e().ajustes(n.rev).filter(function (wa) { return wa.campo === ta; })[0], va = e().comAjuste(n.rev, ta, sa.value);
-if (!va) { if (ua) l(ua.rotulo + ": use um número de " + i(ua.min) + " a " + i(ua.max) + " " + ua.un + "."); J(); return; }
-O(va, "A medida vale para as próximas faces.");
+function Q(Fa) { return !Fa.peca && (!Fa.comodo || (Fa.piso && (Fa.parte || !!(o.ref && o.ref.antes)))) && !!(a.BimDelimitaUI && a.BimDelimitaUI.abrir); }
+function R(Fa) { return Fa.comodo ? "Só numa parte do piso: desenhe a área; o resto fica como estava" : "Abre a parede de frente para desenhar onde o revestimento fica: retas, arcos, curvas"; }
+function S(Fa) { return Fa.peca ? "Tira a pintura: a parte volta a ser como veio" : Fa.parte ? "Tira esta parte: o piso de baixo aparece ali" : "Tira o revestimento desta face"; }
+function T() {
+var Fa = E(".rvt-ficha"), Ga = o.item, Ha, Ia; if (!Fa) return;
+if (!Ga) { Fa.innerHTML = '<p class="rvt-dica">Puxe uma bola até a parede, o piso ou o móvel e solte: já sai pronto. Ou clique na bola e depois na peça.</p>'; return; }
+Ia = N();
+Ha = '<div class="rvt-fi-tit">' + B(Ga) + "<div><b>" + i(Ga.nome) + "</b><span>" + i(L(Ga)) + "</span></div></div>";
+if (o.rev) {
+Ha += '<div class="rvt-fi-campos">' + e().ajustes(o.rev).map(K).join("") + "</div>";
+Ha += '<div class="rvt-fi-bts">' + (e().embaralha(o.rev) ? M("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + (U() ? M("padrao", "restaurar", "Voltar ao padrão", "As medidas de fábrica deste revestimento") : "") + "</div>";
 }
-function Q() { var sa = {}, ta; for (ta in n.rev) sa[ta] = n.rev[ta]; sa.semente = 1 + Math.floor(Math.random() * 99998); O(sa, "Embaralhado: vale para as próximas faces."); }
-function R(sa) { var ta = a.BimPrecisao, ua = String(sa || "").trim(), va; if (!ua) return null; va = ta && ta.lerNumero ? ta.lerNumero(ua) : parseFloat(ua.replace(",", ".")); return va != null && isFinite(va) && va >= 0 && va <= 100 ? (va > 0 ? va : null) : NaN; }
-function S(sa) {
-var ta = sa.getAttribute("data-alt"), ua = R(sa.value), va = g(), wa = {};
-if (ua !== ua) { l("Altura inválida: escreva em metros (1,10) ou em centímetros (110 cm). Vazio vale " + (ta === "ate" ? "até o topo." : "da base.")); J(); ca(); return; }
-wa[ta] = ua; if (va && n.ref) { var xa = va.mudar(n.ref, wa); if (xa.ok) W(xa.ref); else l(xa.erro); }
-J(); ca();
+if (Ia) Ha += '<div class="rvt-fi-face"><b>' + i(Ia.texto) + "</b>" + P(Ia) + '<div class="rvt-fi-bts">' + (Q(Ia) ? M("delimitar", "editar", "Delimitar", R(Ia), "rvt-bt-forte") : "") + O(Ia) + M("remover", "lixeira", "Remover", S(Ia)) + "</div></div>";
+Fa.innerHTML = Ha;
 }
-function T(sa) {
-var ta = sa.getAttribute("data-prox"), ua = R(sa.value), va = f(), wa = {};
-if (ua !== ua) l("Altura inválida: escreva em metros (1,10) ou em centímetros (110 cm). Vazio vale " + (ta === "ate" ? "até o topo." : "da base."));
-else if (va && va.p4) { wa[ta] = ua; va.p4(wa); }
-sa.blur(); A();
+function U() { var Fa = o.item && o.item.rev, Ga; if (!Fa || !o.rev) return false; for (Ga in o.rev) if (Ga !== "semente" && String(o.rev[Ga]) !== String(Fa[Ga])) return true; return false; }
+function V(Fa, Ga) {
+o.item = Fa; o.rev = Fa.rev ? (o.ajuste[Fa.id] || Fa.rev) : null; o.ref = null; qa();
+if (Ga && a.BIM && a.BIM.editarArmar) a.BIM.editarArmar("pintar");
+if (d().host && d().host.escolher) d().host.escolher(Fa, o.rev);
+I(); T();
 }
-function U() { var sa = g(); if (sa && n.ref) sa.remover(n.ref); n.ref = null; da(); J(); }
-function V() {
-if (!n.ref || !a.BimDelimitaUI || !a.BimDelimitaUI.abrir) return;
-var sa = n.ref, ta; da();
-if (sa.comodo && !sa.camada) {
-ta = g(); var ua = ta && ta.parcial ? ta.parcial(sa) : null;
-if (!ua || !ua.ok) { if (ua && ua.erro) l(ua.erro); return; }
-W(ua.ref); sa = n.ref; J();
+function W() { var Fa = { material: o.item.material, codigo: o.item.codigo || "" }; if (o.rev) Fa.rev = o.rev; if (o.item.pintura) Fa.pintura = o.item.pintura; return Fa; }
+function X() { var Fa = h(), Ga = Fa ? Fa.atual() : null; return Ga ? { de: Ga.de, ate: Ga.ate } : {}; }
+function Y(Fa, Ga) {
+var Ha = h(), Ia = N(), Ja = f();
+o.rev = Fa; o.ajuste[o.item.id] = Fa; if (Ja && Ja.p4) Ja.p4({ rev: Fa });
+if (Ia && Ia.rev && Ha) { var Ka = Ha.mudar(o.ref, { rev: Fa }); if (Ka.ok) ha(Ka.ref); }
+else if (Ga) m(Ga);
+T(); pa();
 }
-a.BimDelimitaUI.abrir(sa);
+function Z(Fa) {
+var Ga = o.item, Ha, Ia, Ja = h(), Ka = N(), La; o.brilho = Fa;
+if (Ga && Ga.pintura) {
+Ha = g().partesCod(Ga.pintura); Ia = g().item(g().codigo(Ha.acab, Ha.cor, g().brilhoDe(Ha.acab, Fa)));
+if (Ia && Ia.id !== Ga.id) {
+o.item = Ia; if (f() && f().p4) f().p4({ pintura: Ia.pintura, material: Ia.material });
+if (Ka && Ka.peca && Ja) { La = Ja.pecaPintar(o.ref, Ia.pintura); if (La.ok) ha(La.ref); }
 }
-function W(sa) {
-var ta = sa ? { id: sa.id, face: sa.face, camada: sa.camada, regiao: sa.regiao, comodo: !!sa.comodo } : null;
-if (ta && sa.antes) { ta.antes = sa.antes; ta.codigo = sa.codigo || ""; }
-if (ta && sa.voltar) { ta.voltar = sa.voltar; ta.original = sa.original; }
-n.ref = ta;
 }
-function X(sa) {
-var ta = sa.target && sa.target.closest ? sa.target.closest(".rvt-bola") : null; if (!ta || (sa.button != null && sa.button !== 0)) return;
-if (o) $(null, true);
-var ua = d().porId(ta.getAttribute("data-id")); if (!ua) return;
-o = { b: ta, t: ua, id: sa.pointerId, x0: sa.clientX, y0: sa.clientY, x: sa.clientX, y: sa.clientY, on: false, q: 0, el: null };
-try { ta.setPointerCapture(sa.pointerId); } catch (va) {}
+G(); F(); T(); pa();
 }
-function Y() {
-o.on = true;
-if (!n.item || n.item.id !== o.t.id) { n.item = o.t; n.rev = o.t.rev ? (n.ajuste[o.t.id] || o.t.rev) : null; }
-n.ref = null; da(); z(); J();
-o.el = document.createElement("div"); o.el.className = "rvt-fantasma"; o.el.innerHTML = u(o.t); document.body.appendChild(o.el);
+function _(Fa) {
+var Ga = Fa.getAttribute("data-livre"), Ha = Fa.value.toLowerCase(), Ia; o.livre[Ga] = Ha;
+Ia = g().item(Ga.indexOf(".") > 0 ? Ga.replace(".", "." + Ha + ".") : g().codigo(Ga, Ha, g().brilhoDe(Ga, o.brilho)));
+F(); if (Ia) V(Ia, true);
+}
+function $(Fa) { var Ga = h(), Ha = Ga && o.ref && o.ref.peca ? Ga[Fa](o.ref) : null; if (Ha && Ha.ok) ha(Ha.ref); T(); pa(); }
+function aa(Fa) {
+var Ga = Fa.getAttribute("data-campo"), Ha = e().ajustes(o.rev).filter(function (Ja) { return Ja.campo === Ga; })[0], Ia = e().comAjuste(o.rev, Ga, Fa.value);
+if (!Ia) { if (Ha) m(Ha.rotulo + ": use um número de " + j(Ha.min) + " a " + j(Ha.max) + " " + Ha.un + "."); T(); return; }
+Y(Ia, "A medida vale para as próximas faces.");
+}
+function ba() { var Fa = {}, Ga; for (Ga in o.rev) Fa[Ga] = o.rev[Ga]; Fa.semente = 1 + Math.floor(Math.random() * 99998); Y(Fa, "Embaralhado: vale para as próximas faces."); }
+function ca(Fa) { var Ga = a.BimPrecisao, Ha = String(Fa || "").trim(), Ia; if (!Ha) return null; Ia = Ga && Ga.lerNumero ? Ga.lerNumero(Ha) : parseFloat(Ha.replace(",", ".")); return Ia != null && isFinite(Ia) && Ia >= 0 && Ia <= 100 ? (Ia > 0 ? Ia : null) : NaN; }
+function da(Fa) {
+var Ga = Fa.getAttribute("data-alt"), Ha = ca(Fa.value), Ia = h(), Ja = {};
+if (Ha !== Ha) { m("Altura inválida: escreva em metros (1,10) ou em centímetros (110 cm). Vazio vale " + (Ga === "ate" ? "até o topo." : "da base.")); T(); pa(); return; }
+Ja[Ga] = Ha; if (Ia && o.ref) { var Ka = Ia.mudar(o.ref, Ja); if (Ka.ok) ha(Ka.ref); else m(Ka.erro); }
+T(); pa();
+}
+function ea(Fa) {
+var Ga = Fa.getAttribute("data-prox"), Ha = ca(Fa.value), Ia = f(), Ja = {};
+if (Ha !== Ha) m("Altura inválida: escreva em metros (1,10) ou em centímetros (110 cm). Vazio vale " + (Ga === "ate" ? "até o topo." : "da base."));
+else if (Ia && Ia.p4) { Ja[Ga] = Ha; Ia.p4(Ja); }
+Fa.blur(); J();
+}
+function fa() { var Fa = h(); if (Fa && o.ref) Fa.remover(o.ref); o.ref = null; qa(); T(); }
+function ga() {
+if (!o.ref || !a.BimDelimitaUI || !a.BimDelimitaUI.abrir) return;
+var Fa = o.ref, Ga; qa();
+if (Fa.comodo && !Fa.camada) {
+Ga = h(); var Ha = Ga && Ga.parcial ? Ga.parcial(Fa) : null;
+if (!Ha || !Ha.ok) { if (Ha && Ha.erro) m(Ha.erro); return; }
+ha(Ha.ref); Fa = o.ref; T();
+}
+a.BimDelimitaUI.abrir(Fa);
+}
+function ha(Fa) {
+if (Fa && Fa.peca) { o.ref = { peca: true, id: Fa.id, parte: Fa.parte }; return; }
+var Ga = Fa ? { id: Fa.id, face: Fa.face, camada: Fa.camada, regiao: Fa.regiao, comodo: !!Fa.comodo } : null;
+if (Ga && Fa.antes) { Ga.antes = Fa.antes; Ga.codigo = Fa.codigo || ""; }
+if (Ga && Fa.voltar) { Ga.voltar = Fa.voltar; Ga.original = Fa.original; }
+o.ref = Ga;
+}
+function ia(Fa) {
+var Ga = Fa.target && Fa.target.closest ? Fa.target.closest(".rvt-bola") : null; if (!Ga || (Fa.button != null && Fa.button !== 0)) return;
+if (p) ma(null, true);
+var Ha = u(Ga.getAttribute("data-id")); if (!Ha) return;
+p = { b: Ga, t: Ha, id: Fa.pointerId, x0: Fa.clientX, y0: Fa.clientY, x: Fa.clientX, y: Fa.clientY, on: false, q: 0, el: null };
+try { Ga.setPointerCapture(Fa.pointerId); } catch (Ia) {}
+}
+function ja() {
+p.on = true;
+if (!o.item || o.item.id !== p.t.id) { o.item = p.t; o.rev = p.t.rev ? (o.ajuste[p.t.id] || p.t.rev) : null; }
+o.ref = null; qa(); I(); T();
+p.el = document.createElement("div"); p.el.className = "rvt-fantasma"; p.el.innerHTML = B(p.t); document.body.appendChild(p.el);
 document.documentElement.classList.add("rvt-puxando");
 }
-function Z(sa) {
-if (!o || sa.pointerId !== o.id) return;
-o.x = sa.clientX; o.y = sa.clientY;
-if (!o.on) { if (Math.abs(o.x - o.x0) + Math.abs(o.y - o.y0) < b) return; Y(); }
-sa.preventDefault(); if (!o.q) o.q = a.requestAnimationFrame(_);
+function ka(Fa) {
+if (!p || Fa.pointerId !== p.id) return;
+p.x = Fa.clientX; p.y = Fa.clientY;
+if (!p.on) { if (Math.abs(p.x - p.x0) + Math.abs(p.y - p.y0) < b) return; ja(); }
+Fa.preventDefault(); if (!p.q) p.q = a.requestAnimationFrame(la);
 }
-function _() {
-if (!o) return; o.q = 0;
-if (o.el) o.el.style.transform = "translate(" + o.x + "px," + o.y + "px)";
-var sa = g(), ta = !!sa && sa.sobre(o.x, o.y), ua = null;
-if (ta) ua = sa.realce(o.x, o.y, M(), N()); else if (sa) sa.limpar();
-if (o.el) o.el.setAttribute("data-em", ta && ua && !ua.erro ? "1" : "0");
+function la() {
+if (!p) return; p.q = 0;
+if (p.el) p.el.style.transform = "translate(" + p.x + "px," + p.y + "px)";
+var Fa = h(), Ga = !!Fa && Fa.sobre(p.x, p.y), Ha = null;
+if (Ga) Ha = Fa.realce(p.x, p.y, W(), X()); else if (Fa) Fa.limpar();
+if (p.el) p.el.setAttribute("data-em", Ga && Ha && !Ha.erro ? "1" : "0");
 }
-function $(sa, ta) {
-if (!o || (sa && sa.pointerId != null && sa.pointerId !== o.id)) return;
-var ua = o, va = g(), wa; o = null;
-if (ua.q) a.cancelAnimationFrame(ua.q);
-if (!ua.on) return;
-p = Date.now(); document.documentElement.classList.remove("rvt-puxando");
-if (ua.el && ua.el.parentNode) ua.el.parentNode.removeChild(ua.el);
-try { ua.b.releasePointerCapture(ua.id); } catch (xa) {}
-if (va) va.limpar(); if (ta) return;
-if (!va) { l("Abra um projeto com o modelo 3D para aplicar o revestimento."); return; }
-if (!va.sobre(sa.clientX, sa.clientY)) { l("Solte a bola em cima de uma parede, muro, piso, pilar ou laje na vista 3D."); return; }
-wa = va.soltar(sa.clientX, sa.clientY, M(), N());
-if (wa.ok) { W(wa.ref); J(); aa(sa.clientX, sa.clientY); }
+function ma(Fa, Ga) {
+if (!p || (Fa && Fa.pointerId != null && Fa.pointerId !== p.id)) return;
+var Ha = p, Ia = h(), Ja; p = null;
+if (Ha.q) a.cancelAnimationFrame(Ha.q);
+if (!Ha.on) return;
+q = Date.now(); document.documentElement.classList.remove("rvt-puxando");
+if (Ha.el && Ha.el.parentNode) Ha.el.parentNode.removeChild(Ha.el);
+try { Ha.b.releasePointerCapture(Ha.id); } catch (Ka) {}
+if (Ia) Ia.limpar(); if (Ga) return;
+if (!Ia) { m("Abra um projeto com o modelo 3D para aplicar o revestimento."); return; }
+if (!Ia.sobre(Fa.clientX, Fa.clientY)) { m(Ha.t.pintura ? "Solte a bola em cima de um móvel, uma porta ou uma peça de aço na vista 3D." : "Solte a bola em cima de uma parede, muro, piso, pilar ou laje na vista 3D."); return; }
+Ja = Ia.soltar(Fa.clientX, Fa.clientY, W(), X());
+if (Ja.ok) { ha(Ja.ref); T(); na(Fa.clientX, Fa.clientY); }
 }
-function aa(sa, ta) {
-var ua = g(), va = ua && ua.host(); da(); if (!va || !E()) return;
-var wa = document.createElement("div"); wa.className = "rvt-barra"; wa.setAttribute("role", "group"); wa.setAttribute("aria-label", "Revestimento aplicado"); va.appendChild(wa); n.barra = wa;
-["pointerdown", "pointerup", "wheel", "dblclick"].forEach(function (za) { wa.addEventListener(za, function (Aa) { Aa.stopPropagation(); }); });
-wa.addEventListener("keydown", function (za) { za.stopPropagation(); if (za.key === "Escape") da(); else if (za.key === "Enter" && za.target.tagName === "INPUT") za.target.blur(); });
-wa.addEventListener("click", ea); wa.addEventListener("change", fa);
-ca();
-var xa = va.getBoundingClientRect(), ya = ba(ua.naTela(n.ref), { w: wa.offsetWidth, h: wa.offsetHeight }, { w: xa.width, h: xa.height }, { x: sa - xa.left, y: ta - xa.top });
-wa.style.left = ya.x + "px"; wa.style.top = ya.y + "px";
+function na(Fa, Ga) {
+var Ha = h(), Ia = Ha && Ha.host(); qa(); if (!Ia || !N()) return;
+var Ja = document.createElement("div"); Ja.className = "rvt-barra"; Ja.setAttribute("role", "group"); Ja.setAttribute("aria-label", "Revestimento aplicado"); Ia.appendChild(Ja); o.barra = Ja;
+["pointerdown", "pointerup", "wheel", "dblclick"].forEach(function (Ma) { Ja.addEventListener(Ma, function (Na) { Na.stopPropagation(); }); });
+Ja.addEventListener("keydown", function (Ma) { Ma.stopPropagation(); if (Ma.key === "Escape") qa(); else if (Ma.key === "Enter" && Ma.target.tagName === "INPUT") Ma.target.blur(); });
+Ja.addEventListener("click", ra); Ja.addEventListener("change", sa);
+pa();
+var Ka = Ia.getBoundingClientRect(), La = oa(Ha.naTela(o.ref), { w: Ja.offsetWidth, h: Ja.offsetHeight }, { w: Ka.width, h: Ka.height }, { x: Fa - Ka.left, y: Ga - Ka.top });
+Ja.style.left = La.x + "px"; Ja.style.top = La.y + "px";
 }
-function ba(sa, ta, ua, va) {
-var wa = 14, xa = 8, ya = sa ? (Math.max(sa.x0, 0) + Math.min(sa.x1, ua.w)) / 2 : va.x, za = sa ? (Math.max(sa.y0, 0) + Math.min(sa.y1, ua.h)) / 2 : va.y;
-function Aa(Da, Ea) { return Math.round(Math.max(xa, Math.min(Ea, Da))); }
-var Ba = Aa(ya - ta.w / 2, ua.w - ta.w - xa), Ca = Aa(za - ta.h / 2, ua.h - ta.h - xa);
-if (!sa) return { x: Ba, y: Aa(va.y + 20, ua.h - ta.h - xa) };
-if (sa.y1 + wa + ta.h <= ua.h - xa) return { x: Ba, y: Math.round(Math.max(xa, sa.y1 + wa)) };
-if (sa.y0 - wa - ta.h >= xa) return { x: Ba, y: Math.round(sa.y0 - wa - ta.h) };
-if (sa.x1 + wa + ta.w <= ua.w - xa) return { x: Math.round(sa.x1 + wa), y: Ca };
-if (sa.x0 - wa - ta.w >= xa) return { x: Math.round(sa.x0 - wa - ta.w), y: Ca };
-return { x: Ba, y: Math.round(Math.max(xa, ua.h - ta.h - xa)) };
+function oa(Fa, Ga, Ha, Ia) {
+var Ja = 14, Ka = 8, La = Fa ? (Math.max(Fa.x0, 0) + Math.min(Fa.x1, Ha.w)) / 2 : Ia.x, Ma = Fa ? (Math.max(Fa.y0, 0) + Math.min(Fa.y1, Ha.h)) / 2 : Ia.y;
+function Na(Qa, Ra) { return Math.round(Math.max(Ka, Math.min(Ra, Qa))); }
+var Oa = Na(La - Ga.w / 2, Ha.w - Ga.w - Ka), Pa = Na(Ma - Ga.h / 2, Ha.h - Ga.h - Ka);
+if (!Fa) return { x: Oa, y: Na(Ia.y + 20, Ha.h - Ga.h - Ka) };
+if (Fa.y1 + Ja + Ga.h <= Ha.h - Ka) return { x: Oa, y: Math.round(Math.max(Ka, Fa.y1 + Ja)) };
+if (Fa.y0 - Ja - Ga.h >= Ka) return { x: Oa, y: Math.round(Fa.y0 - Ja - Ga.h) };
+if (Fa.x1 + Ja + Ga.w <= Ha.w - Ka) return { x: Math.round(Fa.x1 + Ja), y: Pa };
+if (Fa.x0 - Ja - Ga.w >= Ka) return { x: Math.round(Fa.x0 - Ja - Ga.w), y: Pa };
+return { x: Oa, y: Math.round(Math.max(Ka, Ha.h - Ga.h - Ka)) };
 }
-function ca() {
-var sa = n.barra, ta = sa ? E() : null; if (!sa) return; if (!ta) { da(); return; }
-sa.innerHTML = '<div class="rvt-ba-tit">' + (n.item ? u(n.item) : "") + "<div><b>" + h(ta.material) + "</b><span>" + h(ta.texto) + '</span></div><button type="button" class="rvt-x" data-rvt="fechar-barra" title="Fechar (Esc)" aria-label="Fechar">' + k("fechar", 14) + "</button></div>" +
-'<div class="rvt-ba-lin">' + F(ta) + (G(ta) ? D("delimitar", "editar", "Delimitar", H(ta), "rvt-bt-forte") : "") +
-(ta.rev && e().embaralha(ta.rev) ? D("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + D("remover", "lixeira", "Remover", I(ta)) + "</div>";
+function pa() {
+var Fa = o.barra, Ga = Fa ? N() : null; if (!Fa) return; if (!Ga) { qa(); return; }
+Fa.innerHTML = '<div class="rvt-ba-tit">' + (o.item ? B(o.item) : "") + "<div><b>" + i(Ga.material) + "</b><span>" + i(Ga.texto) + '</span></div><button type="button" class="rvt-x" data-rvt="fechar-barra" title="Fechar (Esc)" aria-label="Fechar">' + l("fechar", 14) + "</button></div>" +
+'<div class="rvt-ba-lin">' + P(Ga) + (Q(Ga) ? M("delimitar", "editar", "Delimitar", R(Ga), "rvt-bt-forte") : "") +
+O(Ga) + (Ga.rev && e().embaralha(Ga.rev) ? M("embaralhar", "ciclo", "Embaralhar", "Sorteia de novo: as peças mudam de lugar") : "") + M("remover", "lixeira", "Remover", S(Ga)) + "</div>";
 }
-function da() { var sa = n.barra; n.barra = null; if (sa && sa.parentNode) sa.parentNode.removeChild(sa); }
-function ea(sa) {
-var ta = sa.target && sa.target.closest ? sa.target.closest("button") : null; if (!ta) return;
-if (ta.classList.contains("rvt-bola")) { if (Date.now() - p < 300) return; var ua = d().porId(ta.getAttribute("data-id")); if (ua) L(ua, true); return; }
-if (ta.hasAttribute("data-lado")) { n.lado = ta.getAttribute("data-lado"); n.chip = ""; y(); x(); w(".rvt-grade").scrollTop = 0; return; }
-if (ta.hasAttribute("data-chip")) { n.chip = ta.getAttribute("data-chip"); y(); x(); w(".rvt-grade").scrollTop = 0; return; }
-var va = ta.getAttribute("data-rvt");
-if (va === "fechar") ma(); else if (va === "fechar-barra") da(); else if (va === "embaralhar") Q(); else if (va === "remover") U(); else if (va === "delimitar") V();
-else if (va === "padrao") { delete n.ajuste[n.item.id]; O(n.item.rev, "Medidas de fábrica de volta."); delete n.ajuste[n.item.id]; }
+function qa() { var Fa = o.barra; o.barra = null; if (Fa && Fa.parentNode) Fa.parentNode.removeChild(Fa); }
+function ra(Fa) {
+var Ga = Fa.target && Fa.target.closest ? Fa.target.closest("button") : null; if (!Ga) return;
+if (Ga.classList.contains("rvt-bola")) { if (Date.now() - q < 300) return; var Ha = u(Ga.getAttribute("data-id")); if (Ha) V(Ha, true); return; }
+if (Ga.hasAttribute("data-lado")) { o.lado = Ga.getAttribute("data-lado"); o.chip = ""; H(); F(); E(".rvt-grade").scrollTop = 0; return; }
+if (Ga.hasAttribute("data-chip")) { o.chip = Ga.getAttribute("data-chip"); H(); F(); E(".rvt-grade").scrollTop = 0; return; }
+if (Ga.hasAttribute("data-brilho")) { Z(Ga.getAttribute("data-brilho")); return; }
+var Ia = Ga.getAttribute("data-rvt");
+if (Ia === "toda") $("pecaToda"); else if (Ia === "iguais") $("pecaIguais");
+if (Ia === "fechar") za(); else if (Ia === "fechar-barra") qa(); else if (Ia === "embaralhar") ba(); else if (Ia === "remover") fa(); else if (Ia === "delimitar") ga();
+else if (Ia === "padrao") { delete o.ajuste[o.item.id]; Y(o.item.rev, "Medidas de fábrica de volta."); delete o.ajuste[o.item.id]; }
 }
-function fa(sa) {
-var ta = sa.target; if (!ta || !ta.getAttribute) return;
-if (ta.hasAttribute("data-campo")) P(ta); else if (ta.hasAttribute("data-alt")) S(ta); else if (ta.hasAttribute("data-prox")) T(ta);
-else if (ta.getAttribute("data-rvt") === "tinta") { n.tinta = ta.value; x(); }
+function sa(Fa) {
+var Ga = Fa.target; if (!Ga || !Ga.getAttribute) return;
+if (Ga.hasAttribute("data-livre")) _(Ga); else if (Ga.hasAttribute("data-campo")) aa(Ga); else if (Ga.hasAttribute("data-alt")) da(Ga); else if (Ga.hasAttribute("data-prox")) ea(Ga);
+else if (Ga.getAttribute("data-rvt") === "tinta") { o.tinta = Ga.value; F(); }
 }
-function ga(sa) { if (sa.key !== "Escape") return; if (o && o.on) { sa.preventDefault(); sa.stopPropagation(); $(null, true); } else if (n.barra) da(); }
-function ha(sa) { if (!n.barra || n.barra.contains(sa.target)) return; var ta = g(), ua = ta && ta.host(); if (!ua || !ua.contains(sa.target)) return; if (sa.type === "pointerdown") n._pd = { x: sa.clientX, y: sa.clientY }; else if (n._pd && sa.button === 0 && Math.abs(sa.clientX - n._pd.x) + Math.abs(sa.clientY - n._pd.y) < b) da(); }
-function ia(sa) {
-if (!sa) return; n.no = sa; if (sa.__rvt) { na(); return; } sa.__rvt = 1;
-sa.innerHTML = '<div class="rv-doca-cab"><span>Revestimentos</span><button type="button" class="rv-x" data-rvt="fechar" title="Fechar o painel" aria-label="Fechar o painel">' + (k("fechar", 14) || "×") + "</button></div>" +
-'<div class="rvt"><div class="rvt-topo"><input type="search" class="rvt-busca" placeholder="Buscar pedra, ripado, hera, azul" aria-label="Buscar revestimento">' +
-'<div class="rvt-lados" role="group" aria-label="Com volume ou liso">' + m.map(function (ta) { return '<button type="button" data-lado="' + ta.id + '">' + ta.rotulo + "</button>"; }).join("") + '</div><div class="rvt-chips" role="group" aria-label="Filtrar"></div>' +
+function ta(Fa) { if (Fa.key !== "Escape") return; if (p && p.on) { Fa.preventDefault(); Fa.stopPropagation(); ma(null, true); } else if (o.barra) qa(); }
+function ua(Fa) { if (!o.barra || o.barra.contains(Fa.target)) return; var Ga = h(), Ha = Ga && Ga.host(); if (!Ha || !Ha.contains(Fa.target)) return; if (Fa.type === "pointerdown") o._pd = { x: Fa.clientX, y: Fa.clientY }; else if (o._pd && Fa.button === 0 && Math.abs(Fa.clientX - o._pd.x) + Math.abs(Fa.clientY - o._pd.y) < b) qa(); }
+function va(Fa) {
+if (!Fa) return; o.no = Fa; if (Fa.__rvt) { Aa(); return; } Fa.__rvt = 1;
+Fa.innerHTML = '<div class="rv-doca-cab"><span>Revestimentos</span><button type="button" class="rv-x" data-rvt="fechar" title="Fechar o painel" aria-label="Fechar o painel">' + (l("fechar", 14) || "×") + "</button></div>" +
+'<div class="rvt"><div class="rvt-topo"><input type="search" class="rvt-busca" placeholder="Buscar pedra, ripado, verniz, azul" aria-label="Buscar revestimento">' +
+'<div class="rvt-lados" role="group" aria-label="Com volume, lisos ou tintas">' + n.map(function (Ga) { return '<button type="button" data-lado="' + Ga.id + '">' + Ga.rotulo + "</button>"; }).join("") + '</div><div class="rvt-chips" role="group" aria-label="Filtrar"></div><div class="rvt-brilho" role="group" aria-label="Brilho da pintura" hidden></div>' +
 '<label class="rvt-alt" title="Vale para a próxima face. Vazio: da base ao topo da parede.">Aplicar de <input data-prox="de" inputmode="decimal" placeholder="base" aria-label="De que altura, em metros"> até <input data-prox="ate" inputmode="decimal" placeholder="topo" aria-label="Até que altura, em metros"> m</label></div>' +
 '<div class="rvt-grade"></div><div class="rvt-ficha"></div></div>';
-sa.addEventListener("click", ea); sa.addEventListener("change", fa);
-sa.addEventListener("input", function (ta) { if (!ta.target.classList.contains("rvt-busca")) return; n.busca = ta.target.value; clearTimeout(n.tempo); n.tempo = setTimeout(x, 120); });
-sa.addEventListener("keydown", function (ta) { if (/^(INPUT|SELECT)$/.test(ta.target.tagName)) { ta.stopPropagation(); if (ta.key === "Enter" && ta.target.tagName === "INPUT") ta.target.blur(); } });
-sa.addEventListener("pointerdown", X); sa.addEventListener("pointermove", Z); sa.addEventListener("pointerup", function (ta) { $(ta); }); sa.addEventListener("pointercancel", function (ta) { $(ta, true); });
-sa.addEventListener("dragstart", function (ta) { ta.preventDefault(); });
-if (!n.global) { n.global = 1; document.addEventListener("keydown", ga, true); document.addEventListener("pointerdown", ha, true); document.addEventListener("pointerup", ha, true); }
-y(); x(); J(); A();
+Fa.addEventListener("click", ra); Fa.addEventListener("change", sa);
+Fa.addEventListener("input", function (Ga) { if (!Ga.target.classList.contains("rvt-busca")) return; o.busca = Ga.target.value; clearTimeout(o.tempo); o.tempo = setTimeout(F, 120); });
+Fa.addEventListener("keydown", function (Ga) { if (/^(INPUT|SELECT)$/.test(Ga.target.tagName)) { Ga.stopPropagation(); if (Ga.key === "Enter" && Ga.target.tagName === "INPUT") Ga.target.blur(); } });
+Fa.addEventListener("pointerdown", ia); Fa.addEventListener("pointermove", ka); Fa.addEventListener("pointerup", function (Ga) { ma(Ga); }); Fa.addEventListener("pointercancel", function (Ga) { ma(Ga, true); });
+Fa.addEventListener("dragstart", function (Ga) { Ga.preventDefault(); });
+if (!o.global) { o.global = 1; document.addEventListener("keydown", ta, true); document.addEventListener("pointerdown", ua, true); document.addEventListener("pointerup", ua, true); }
+H(); F(); T(); J();
 }
-function ja() { return a.BimShell && a.BimShell.painelRevest ? a.BimShell : null; }
-function ka() { var sa = ja(); return !!(sa && sa.revestAberto && sa.revestAberto()); }
-function la() { var sa = ja(); return sa ? sa.painelRevest(true) : false; }
-function ma() { da(); if (o) $(null, true); var sa = ja(); return sa ? sa.painelRevest(false) : false; }
-function na() {
-if (!n.no) return; var sa = g();
-if (n.ref && (!sa || !sa.dados(n.ref))) { n.ref = null; da(); J(); } else if (n.barra) ca();
-var ta = sa ? sa.atual() : null, ua = ta && ta.armado ? d().porNome(ta.material) : null;
-if (ua && (!n.item || n.item.id !== ua.id)) { n.item = ua; n.rev = ta.rev || ua.rev || null; z(); J(); }
-A();
+function wa() { return a.BimShell && a.BimShell.painelRevest ? a.BimShell : null; }
+function xa() { var Fa = wa(); return !!(Fa && Fa.revestAberto && Fa.revestAberto()); }
+function ya() { var Fa = wa(); return Fa ? Fa.painelRevest(true) : false; }
+function za() { qa(); if (p) ma(null, true); var Fa = wa(); return Fa ? Fa.painelRevest(false) : false; }
+function Aa() {
+if (!o.no) return; var Fa = h();
+if (o.ref && (!Fa || !Fa.dados(o.ref))) { o.ref = null; qa(); T(); } else if (o.barra) pa();
+var Ga = Fa ? Fa.atual() : null, Ha = Ga && Ga.armado ? (Ga.pintura ? g().item(Ga.pintura) : v(Ga.material)) : null;
+if (Ha && (!o.item || o.item.id !== Ha.id)) { o.item = Ha; o.rev = Ga.rev || Ha.rev || null; I(); T(); }
+J();
 }
-function oa(sa) { if (!n.no || !n.item) return; W(sa); J(); }
-function pa(sa, ta) {
-var ua = ka() ? g() : null, va = ua && ua.atual(), wa, xa; if (!ua || !va || va.ferramenta) return false;
-wa = ua.alvoEm(sa, ta); if (!wa || wa.erro || wa.vao != null) return false;
-if (!wa.dados && wa.tipo !== "ambiente") { wa.camada = ua.camadaDe(wa); if (wa.camada) wa.dados = ua.dados(wa); }
-if (!wa.dados) return false;
-xa = d().porNome(wa.dados.material); if (xa) { n.item = xa; n.rev = wa.dados.rev ? e().receita(wa.dados.rev) : null; z(); }
-W({ id: wa.id, face: wa.face, camada: wa.camada, regiao: wa.regiao, comodo: wa.tipo === "ambiente" }); J();
-if (!E() || !G(E())) { aa(sa, ta); return true; }
-V(); return true;
+function Ba(Fa) { if (!o.no || !o.item) return; ha(Fa); T(); }
+function Ca(Fa, Ga) {
+var Ha = xa() ? h() : null, Ia = Ha && Ha.atual(), Ja, Ka; if (!Ha || !Ia || Ia.ferramenta) return false;
+Ja = Ha.pecaEm ? Ha.pecaEm(Fa, Ga) : null;
+if (Ja) { if (Ja.cod) { o.item = g().item(Ja.cod); o.rev = null; o.brilho = g().partesCod(Ja.cod).brilho; ha(Ja); I(); G(); F(); T(); na(Fa, Ga); } return false; }
+Ja = Ha.alvoEm(Fa, Ga); if (!Ja || Ja.erro || Ja.vao != null) return false;
+if (!Ja.dados && Ja.tipo !== "ambiente") { Ja.camada = Ha.camadaDe(Ja); if (Ja.camada) Ja.dados = Ha.dados(Ja); }
+if (!Ja.dados) return false;
+Ka = v(Ja.dados.material); if (Ka) { o.item = Ka; o.rev = Ja.dados.rev ? e().receita(Ja.dados.rev) : null; I(); }
+ha({ id: Ja.id, face: Ja.face, camada: Ja.camada, regiao: Ja.regiao, comodo: Ja.tipo === "ambiente" }); T();
+if (!N() || !Q(N())) { na(Fa, Ga); return true; }
+ga(); return true;
 }
-function qa(sa) {
-var ta = a.BimRibbon; if (!ta || !sa || !d() || !e()) return false;
-ta.acrescentar("acabamentos", "Acabamentos", "Pintar", [
+function Da(Fa) {
+var Ga = a.BimRibbon; if (!Ga || !Fa || !d() || !e()) return false;
+Ga.acrescentar("acabamentos", "Acabamentos", "Pintar", [
 { id: "revestimentos", rotulo: "Revestimentos", icone: "revestimento", grande: true, tipo: "alterna",
-dica: "Abre a aba com as texturas em bolas: pedras naturais, ripado e madeira, tijolinho, gesso 3D, grama e plantas de muro, tintas e porcelanatos. Puxe a bola até a parede, o muro ou o piso e solte: ele sai com as peças em volume. Depois mude a altura ou delimite com retas, arcos e curvas." }
+dica: "Abre a aba com as texturas em bolas: pedras naturais, ripado e madeira, tijolinho, gesso 3D, grama e plantas de muro, porcelanatos, e todas as tintas: verniz, laca e esmalte para móvel e porta, pintura eletrostática para metal, tinta de casa e muro. Puxe a bola até a parede, o piso ou o móvel e solte. Depois mude a altura ou delimite com retas, arcos e curvas." }
 ]);
-sa["revestimentos"] = function () { var ua = ja(); return ua ? (ua.painelRevest(), true) : false; };
+Fa["revestimentos"] = function () { var Ha = wa(); return Ha ? (Ha.painelRevest(), true) : false; };
 return true;
 }
-var ra = {
-bola: u,
-registrar: qa, montar: ia, abrir: la, fechar: ma, aberto: ka, sincronizar: na, aoAplicar: oa, cliqueEm: pa, escolher: L,
-estado: function () { return { lado: n.lado, chip: n.chip, item: n.item ? n.item.id : null, rev: n.rev, ref: n.ref, barra: !!n.barra, puxando: !!(o && o.on) }; },
-_p: { secoes: t, lugarBarra: ba, curto: q, LADOS: m, MAX_LISTA: c }
+var Ea = {
+bola: B,
+registrar: Da, montar: va, abrir: ya, fechar: za, aberto: xa, sincronizar: Aa, aoAplicar: Ba, cliqueEm: Ca, escolher: V,
+estado: function () { return { lado: o.lado, chip: o.chip, item: o.item ? o.item.id : null, rev: o.rev, ref: o.ref, barra: !!o.barra, puxando: !!(p && p.on) }; },
+_p: { itemDe: u, secoes: z, lugarBarra: oa, curto: r, LADOS: n, MAX_LISTA: c }
 };
-if (typeof module !== "undefined" && module.exports) module.exports = ra;
-a.BimRevestUI = ra;
+if (typeof module !== "undefined" && module.exports) module.exports = Ea;
+a.BimRevestUI = Ea;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

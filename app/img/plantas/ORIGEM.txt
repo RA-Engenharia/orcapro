@@ -1,0 +1,65 @@
+Fotos usadas como textura nas plantas do 3D (folha, pétala e casca), recortadas e sem a luz da hora da foto.
+⚠ Só entra aqui foto com CC0 no campo de licença DA PRÓPRIA FOTO (domínio público: uso comercial e redistribuição livres).
+Conferido foto a foto no registro do GBIF; todas do iNaturalist. Como refazer: tools/planta-foto/LEIA-ME.md.
+"autor a anotar" = a licença foi conferida, o nome de quem fotografou não ficou anotado (a CC0 não exige crédito).
+
+jabuticabeira (Plinia cauliflora)
+  folha: registros 389978138 (foto 714404651) e 337556643 (foto 613662213), autor Cris_de_los_humedales
+  casca: registros 389978138 (foto 714404664) e 337556643 (fotos 613662188 e 613662218), autor Cris_de_los_humedales
+
+Folhas (foto, autor)
+  oliveira       605083745 Zoltán Stekkelpak
+  ipe-amarelo    618211785 Gabriel Cardoso Fialho
+  pitangueira    612622815, 654563206, 658046678 autor a anotar
+  reseda         671424414 Robert H. Wardell
+  clusia         220495710 autor a anotar
+  buxinho        611685121 Sarah Adamson; 614189551 autor a anotar
+  podocarpo      476632380 autor a anotar
+  pingo-de-ouro  687222295 Guilherme Vasconcelos
+  murta          651965367 Stuart
+  ixora          649032108 Whaldener Endo
+  primavera      455844331 denndenn165
+
+Pétalas
+  primavera-petala    606694550 kristen_276 (a bráctea da própria primavera)
+  ixora-petala        469569994 cwensink
+  reseda-petala       676234892 Cris
+  ipe-amarelo-petala  a mesma foto do resedá, recolorida: nenhuma foto CC0 do ipê tinha nitidez para a pétala
+  murta-petala        a mesma foto da ixora, recolorida
+
+Palmeiras (folíolo endireitado por tools/planta-foto/pina.py; tronco anelado por estipe.py)
+  areca-bambu         folha 511877538, tronco 511877495 nicolasecheveste (Dypsis lutescens)
+  jeriva              folha 460989757, tronco 673260810 (Syagrus romanzoffiana)
+  palmeira-imperial   tronco 604083290 Dan Horowitz, da Roystonea regia, espécie irmã da Roystonea oleracea; folha: a da areca-bambu, recolorida
+  palmeira-rabo-de-raposa  tronco 276564689 Haneesh K M (Wodyetia bifurcata); folha: a da areca-bambu, recolorida. É a espécie rabo-de-raposa
+  palmeira-leque      folha 670632735 (Livistona chinensis); tronco: o do jerivá, recolorido
+  palmeira-rafia      folha 469211868 (Rhapis excelsa); colmo: o do jerivá, recolorido
+  palmeira-azul       folha: a da palmeira-leque, recolorida pela foto 108486101 (Bismarckia nobilis); tronco: o do jerivá, recolorido
+  fenix, cica         folíolo e tronco do jerivá, recolorido: não há foto CC0 de perto da fênix, e o folíolo da cica tem 7 mm
+
+Folhagens e touceiras (folha inteira, recortada por tools/planta-foto/lamina.py)
+  lirio-da-paz    folha 461626028 Ametsak; flor 461626064
+  cordeline       folha 739685685 Dan Fitzgerald
+  agave-dragao    folha 597080151 Michelle Moyer
+  estrelitzia     folha 585496252 frogglet; flor 685952992 Jacob Mullin e 585450145 frogglet
+  ravenala        folha 600475805 Arne Holgersson; os rasgos do vento são desenhados
+  guaimbe         folha 757607879 Светлана Царахова
+  moreia          folha 472636550 Connor Sydney; flor 561120624 Frank Thomas Sautter
+  dianela         folha: a da moreia, com a beira clara desenhada: não há foto CC0 da espécie
+  capim-do-texas  folha: a da moreia, recolorida; os pelos da pluma são desenhados, na cor da foto 618530253
+  caule de guaimbê, ravenala, cordeline e agave: o do jerivá, recolorido
+
+Gramas e forrações (folha por tools/planta-foto/lamina.py; chão por tools/planta-foto/chao.py)
+  grama-esmeralda, grama-sao-carlos, grama-bermuda, grama-batatais  folha 557494304 Mason Brock (Axonopus compressus, a são-carlos), recolorida nas outras três: não há foto CC0 de campo da Zoysia
+  chao-sao-carlos    735385995 葉子
+  chao-grama         619702361 Zachary Ngow (Cynodon); serve à bermuda e, recolorido, à esmeralda
+  chao-batatais      638912786 Harry Rose
+  grama-amendoim     folha 607229392 andrew2285; flor 583493417 Ben Keen; chao-amendoim 604793250 andrew2285
+  trapoeraba-roxa    folha e chao-trapoeraba 645111701 Dylan Mahood; flor 605909272 tuirnee
+
+Cascas de uso comum (não são da própria espécie)
+  fendida  708848671 DBCA Weeds Program, tronco fendido ao lado de uma oliveira; usada em oliveira, ipe-amarelo e podocarpo
+  rugosa   471160850 Barbara Terhal, tronco de primavera; usada em primavera e nos arbustos
+  a da jabuticabeira, que solta em placas, serve também à pitangueira e ao resedá
+
+licença de todas: CC0 1.0

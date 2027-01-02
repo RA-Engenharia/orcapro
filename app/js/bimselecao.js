@@ -1,4 +1,4 @@
-/*RA:9b5d01ff7e53a5a2243d4148c243f178:f25db6193e75c0fabfe60c3bb70b5c29*/
+/*RA:e31b485098571100c0673d6fad8145b3:28a00e5348a6256a1c976880715245e9*/
 (function (a) {
 "use strict";
 function b(L) { return typeof L === "number" && isFinite(L); }
@@ -344,7 +344,8 @@ return M || String(L).replace(/^edit:/, "");
 },
 _statusHover: function (L, M, N) {
 if (!L || !this._hidro()) return;
-H("Clique seleciona: " + this._nome(L) + (N > 1 ? " — Tab alterna (" + (M + 1) + " de " + N + ")" : ""));
+var O = a.HidLoucaPresa, P = !!(O && O.presa(L) && this.uids().indexOf(L) < 0 && !J.tab);
+H((P ? "Peça presa (clique mostra os pontos e como liberar): " : "Clique seleciona: ") + this._nome(L) + (N > 1 ? " — Tab alterna (" + (M + 1) + " de " + N + ")" : ""));
 },
 _estado: function () { var L = C(); try { var M = L && L.editarEstado ? L.editarEstado() : null; return M ? M.estado : null; } catch (N) { return null; } },
 _precisao: function () { var L = C(); try { return L && L.precisao ? L.precisao() : null; } catch (M) { return null; } },
@@ -400,6 +401,7 @@ return true;
 _comecar: function (L) {
 var M = L.acao, N = this._precisao();
 L.modo = "nada";
+if (L.presa && !L.u && a.BimPecaPresa && a.BimPecaPresa.avisar(L.presa, { clientX: L.x, clientY: L.y })) return;
 if (M === "janela") { L.modo = "janela"; return; }
 var O = M === "alternar" && !!L.ctrl && !!L.u && /^edit:/.test(L.u) && !!N && (!!L.planta || !!(a.BimVaoArr && a.BimVaoArr.pode && a.BimVaoArr.pode(L.u)));
 if (O) M = "peca-mover";
@@ -431,7 +433,7 @@ if (this.uids().indexOf(L.u) < 0) this.selecionar(this._comp(L.u), "trocar");
 var U = (N.selecao ? N.selecao() : []), V = this._estado(), W = E();
 if (!U.length || !W) return;
 var X = O ? [] : U.filter(function (aa) { return W.fixado(V, aa); });
-if (X.length) { H("Elemento fixado: use Desafixar antes (a peça fixada não anda)."); return; }
+if (X.length) { H("Elemento fixado: use Desafixar antes (a peça fixada não anda)."); if (a.BimPecaPresa) a.BimPecaPresa.avisar(X.map(function (aa) { return "edit:" + aa; }), { clientX: L.x, clientY: L.y }, V, true); return; }
 if (U.indexOf(T) < 0) return;
 var Y = W.geometria(V, { avaliar: this._avaliar() }), Z = {}; U.forEach(function (aa) { Z[aa] = 1; });
 L.geoSel = { els: Y.els.filter(function (aa) { return Z[aa.id]; }), segs: Y.segs.filter(function (aa) { return Z[aa.id]; }), pontos: Y.pontos.filter(function (aa) { return Z[aa.id]; }) };
@@ -519,15 +521,17 @@ H("Mover vértice: mova o mouse e clique onde o ponto fica (snap ligado); Esc ca
 return true;
 },
 _hover: function (L, M, N) {
+var O = this;
 if (J.mao || !N || (M && M.buttons)) return;
 J.ult = { id: L, p: [N[0], N[1]] };
+if (a.BimPecaPresa && M && G()) a.BimPecaPresa.passou(M, function () { return O.ferramenta2d() || J.mao || J.d ? null : O.pecaEm(L, N); });
 if (J.tab && (J.tab.id !== L || Math.abs(N[0] - J.tab.p[0]) + Math.abs(N[1] - J.tab.p[1]) > 3 / this._escala(L))) J.tab = null;
-var O = Date.now(); if (O - J.tHover < 40) return; J.tHover = O;
-var P = null, Q = [];
-if (!this.ferramenta2d()) { if (J.tab) P = J.tab.lista[J.tab.i]; else { Q = this.candidatosEm(L, N); P = Q[0] || null; } }
-if (P === J.hover && J.hoverId === L) return;
-J.hover = P; J.hoverId = L;
-if (P && !J.tab) this._statusHover(P, 0, Q.length);
+var P = Date.now(); if (P - J.tHover < 40) return; J.tHover = P;
+var Q = null, R = [];
+if (!this.ferramenta2d()) { if (J.tab) Q = J.tab.lista[J.tab.i]; else { R = this.candidatosEm(L, N); Q = R[0] || null; } }
+if (Q === J.hover && J.hoverId === L) return;
+J.hover = Q; J.hoverId = L;
+if (Q && !J.tab) this._statusHover(Q, 0, R.length);
 this.desenhar(L);
 },
 mudou: function () { var L = D(), M = this; if (!L || !L._cache) return; Object.keys(L._cache).forEach(function (N) { M.desenhar(N); }); },

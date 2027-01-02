@@ -63104,7 +63104,8 @@ mostrar: function (s) {
 e = [s];
 try { if (a.BimInstCon) a.BimInstCon.aoSelecionar([s]); } catch (t) {}
 try { if (a.BIM && a.BIM.mostrarFicha) a.BIM.mostrarFicha(s); } catch (t) {}
-k("Peça presa: clique num ponto (+) para puxar o tubo dali. Para mover ou apagar a peça, use Soltar esta peça.");
+try { if (a.BimPecaPresa && !(a.BimInstCon && a.BimInstCon._marcas && a.BimInstCon._marcas.length)) a.BimPecaPresa.avisar(s, null); } catch (t) {}
+k("Peça presa: clique num ponto (+) para puxar o tubo dali. Para mover ou apagar a peça, clique em Peça presa: clique aqui para liberar.");
 return true;
 },
 textoJanela: function () { return d.length || e.length ? " " + (d.length || e.length) + " louça(s) e metal(is) presos ficaram de fora." : ""; },
@@ -63125,7 +63126,7 @@ return q(t) ? [{ id: "louca-soltar", rotulo: "Soltar esta peça (louças presas)
 secao: function (s) {
 if (!s || !/^edit:/.test(String(s))) return null; var t = n(s); if (!t || !o(t, p())) return null;
 var u = q(s);
-return { nome: "Seleção no traçado", params: [
+return { nome: u ? "Peça presa" : "Peça solta", topo: true, params: [
 { id: "louca-est", rotulo: "Situação", leitura: true, valor: u ? "Presa: o clique pega só os pontos" : "Solta: o clique pega a peça" },
 { id: "louca-uma", rotulo: "Esta peça", tipo: "botao", rotuloBotao: u ? "Soltar esta peça" : "Prender esta peça", fn: function () { if (u) r.soltar(s); else r.prender(s); } },
 { id: "louca-todas", rotulo: "Louças e metais", tipo: "botao", rotuloBotao: m() ? "Soltar todas" : "Prender todas", fn: function () { r.ligar(!m()); } }] };
@@ -63237,7 +63238,7 @@ try {
 "use strict";
 var b = typeof a.importScripts === "function" && typeof a.document === "undefined";
 var c = [
-"bimvolume.js", "bimedit.js", "escadaformas.js", "bimcurva.js", "bimestrut.js", "bimparam.js", "bimambiente.js", "bimforro.js", "bimcontorno.js", "bimarq.js", "bimtelhado.js", "bimfundacao.js",
+"bimvolume.js", "bimedit.js", "corantesfam.js", "escadaformas.js", "bimcurva.js", "bimestrut.js", "bimparam.js", "bimambiente.js", "bimforro.js", "bimcontorno.js", "bimarq.js", "bimtelhado.js", "bimfundacao.js",
 "biminstrede.js", "infops.js", "bimprecisao.js", "bimpintar.js", "bimgraute.js", "bimarmadura.js", "metalpeca.js", "metalacab.js", "metalcriar.js",
 "metalelemento.js", "acoligobra.js", "bimgrupomovel.js", "bimagua.js", "familia.js", "biminstbiblioteca.js", "bimima.js", "infviaops.js", "bimterreno.js", "infcerca.js", "infcont.js",
 "infponte.js", "infbueiro.js", "infilum.js", "infsinal.js", "bimcobertura.js", "bimforrodrywall.js", "bimrodape.js", "bimtabela.js", "bimanot.js", "bimcotas.js", "bimfases.js",
@@ -63259,7 +63260,7 @@ var c = [
 "hidsubstituir.js", "hidselrede.js", "hidtrava.js", "hidsetas.js", "hidvistacalc.js", "hidmistura.js", "hidtranspauto.js", "hidcalcui.js", "hidpropsdados.js", "hidpeso.js",
 "hidmanualpecas.js", "hidprops.js", "bimmodelovista.js", "biminsttipos.js", "biminstcomponentes.js", "biminstcon.js", "biminstarr.js", "bimalinharinst.js", "infloteops.js",
 "biminstconectar.js", "biminstpartir.js", "bimunidades.js", "bimvinculos.js", "hidseguirparede.js", "hidligado.js", "bimelevar.js", "biminstjanela.js",
-"util.js", "bimacabvis.js", "bimdelimita.js", "bimuniao.js", "partesmoveis.js", "familiamalha.js", "mobgeo.js", "bimtelhadoparam.js", "familiaspiscina.js", "familiasra.js", "familiasmob.js", "familiasandaime.js", "marmorariadados.js", "marmoraria.js", "marcenaria.js", "bimcoreshid.js", "hidpecafoto.js", "elefoto.js", "elefotomodulo.js", "elesimbolos.js", "hidralofoto.js", "hidcaixafoto.js", "climfamilias.js", "esquadriareal.js", "bimpintarcat.js", "bimeixo.js", "elecatalogodados.js", "elefamiliasgeo.js", "elefamilias.js", "elefamilias3.js", "elefamiliasmodulo.js", "elefamiliasdin.js", "elegeo.js"
+"util.js", "bimacabvis.js", "bimdelimita.js", "bimuniao.js", "partesmoveis.js", "familiamalha.js", "mobgeo.js", "bimtelhadoparam.js", "estofado.js", "familiafundida.js", "familiatubo.js", "familiaforma.js", "familiaspiscina.js", "familiashidroreal.js", "ferragemporta.js", "familiasra.js", "panotextura.js", "panopeca.js", "estofadomoveis.js", "cadeirasmoveis.js", "banquetasmoveis.js", "camasmoveis.js", "familiasmob.js", "familiasandaime.js", "marmorariadados.js", "marmoraria.js", "marcenaria.js", "bimcoreshid.js", "hidpecafoto.js", "elefoto.js", "elefotomodulo.js", "elesimbolos.js", "hidralofoto.js", "hidcaixafoto.js", "climfamilias.js", "esquadriareal.js", "bimpintarcat.js", "bimeixo.js", "elecatalogodados.js", "elefamiliasgeo.js", "elefamilias.js", "elefamilias3.js", "elefamiliasmodulo.js", "elefamiliasdin.js", "elegeo.js"
 ];
 var d = ["uso", "valores", "populacao", "alim", "rec", "opcAF", "aq", "ap", "inc", "tr", "ind", "clima", "destinosAP", "hidTemplate"];
 var e = 40000, f = 180000;
@@ -77789,6 +77790,1088 @@ return [{ id: b, rotulo: "Alinhar com a caixa vizinha", topo: true, fn: function
 };
 a.HidLigaCaixaUI = n;
 if (typeof module !== "undefined" && module.exports) module.exports = n;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsim.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(E, F) { if (a[E]) return a[E]; if (typeof require === "function") { try { return require(F); } catch (G) {} } return null; }
+function c(E) { return Array.isArray(E) ? E : []; }
+function d(E, F) { if (E === null || E === undefined || E === "") return F; var G = Number(E); return isFinite(G) ? G : F; }
+function e() { return b("HidNormas", "./hidnormas.js"); }
+var f = 9.81, g = 1000, h = 100;
+var i = { pia_cozinha: [/^Pia$/, null], tanque: [/^Tanque/, null], lavatorio: [/^Lavat/, null], chuveiro: [/^Chuveiro/, null], maquina_lavar_roupa: [/^M.quina de lavar/, null],
+maquina_lavar_louca: [/^M.quina de lavar/, null], bacia_caixa_acoplada: [/^Bacia/, /Caixa/], bacia_valvula: [/^Bacia/, /V.lvula/], banheira: [/^Banheira/, null], bide: [/^Bid/, null] };
+var j = { pia_cozinha: "Pia", tanque: "Tanque", lavatorio: "Lavatório", chuveiro: "Chuveiro", maquina_lavar_roupa: "Máquina de lavar roupa", maquina_lavar_louca: "Máquina de lavar louça" };
+function k(E) { var F = e(), G = null; try { G = F && F.tabela ? F.tabela(E) : null; } catch (H) { G = null; } return G ? c(G.linhas) : []; }
+function l(E) {
+var F = i[E]; if (!F) return null;
+var G = k("es8160.anexo_b.vazoes").filter(function (H) { return F[0].test(H.aparelho) && (!F[1] || F[1].test(H.ponto_de_consumo)); })[0];
+return G ? d(G.vazao_ls, null) : null;
+}
+function m() { var E = k("es8160.anexo_b.coef_material").filter(function (F) { return /pl.stico/i.test(F.material); })[0]; return E ? d(E.n_manning, null) : null; }
+function n(E, F) { var G = k("materiais.diametro_interno").filter(function (H) { return H.material === E && Number(H.dn) === Number(F); })[0]; return G ? d(G.di_mm, null) / g : null; }
+function o() { return k("es8160.anexo_b.ramal_descarga").map(function (E) { return Number(E.dn); }).filter(function (E) { return E > 0; }).sort(function (E, F) { return E - F; }); }
+function p(E, F) {
+var G = k("es8160.anexo_b.ramal_descarga").filter(function (J) { return Number(J.dn) === Number(E); })[0], H = [], I; if (!G) return null;
+Object.keys(G).forEach(function (J) { var K = /^i_(\d+)_(\d+)pct$/.exec(J); if (K && d(G[J], null) != null) H.push([Number(K[1] + "." + K[2]), Number(G[J])]); });
+H.sort(function (J, K) { return J[0] - K[0]; }); if (!H.length || F < H[0][0] - 0.05) return null;
+if (F <= H[0][0]) return H[0][1];
+for (I = 0; I + 1 < H.length; I++) if (F <= H[I + 1][0]) return H[I][1] + (H[I + 1][1] - H[I][1]) * (F - H[I][0]) / (H[I + 1][0] - H[I][0]);
+return F <= H[H.length - 1][0] + 0.05 ? H[H.length - 1][1] : null;
+}
+function q(E, F) { var G = 2 * Math.acos(Math.max(-1, Math.min(1, 1 - 2 * E))); return { A: F * F / 8 * (G - Math.sin(G)), P: F * G / 2, T: F * Math.sin(G / 2) }; }
+function r(E, F, G, H) { if (E <= 0) return 0; var I = q(E, F); return I.A * Math.pow(I.A / I.P, 2 / 3) * Math.sqrt(G) / H; }
+function s(E, F, G, H) {
+if (!(E > 0)) return 0; if (E >= r(1, F, G, H)) return 1;
+var I = 0, J = 0.82, K, L;
+for (K = 0; K < 40; K++) { L = (I + J) / 2; if (r(L, F, G, H) < E) I = L; else J = L; }
+return (I + J) / 2;
+}
+function t(E, F) {
+if (!(E > 0)) return 0; var G = 0.001, H = 0.999, I, J, K;
+for (I = 0; I < 50; I++) { J = (G + H) / 2; K = q(J, F); if (E * E * K.T / (f * K.A * K.A * K.A) > 1) G = J; else H = J; }
+K = q(J, F); return J * F + Math.pow(E / K.A, 2) / (2 * f);
+}
+function u(E) {
+var F = m(), G = n(E.material || "pvc_esgoto", E.dn), H = d(E.i, 0), I = d(E.Q, 0), J = [];
+if (F == null) J.push("n de Manning do plástico (NBR 8160, Tabela B.5)"); if (G == null) J.push("diâmetro interno do DN " + E.dn); if (!(H > 0)) J.push("o tubo não tem caimento");
+if (J.length) return { ok: false, motivo: J.join("; "), Q: I, dn: E.dn };
+var K = r(1, G, H / h, F) * g, L = p(E.dn, H), M = s(I / g, G, H / h, F), N = M > 0 ? q(M, G) : null;
+var O = !(I > 0) ? "vazio" : I >= K ? "cheio" : L == null ? "sem-limite" : I > L + 1e-9 ? "acima" : I > L * 0.9 ? "limite" : "ok";
+return { ok: true, Q: I, dn: E.dn, di: G, i: H, n: F, Qcheio: K, Qnorma: L, hD: M, v: N ? I / g / N.A : 0, situacao: O,
+represa: I > K ? H / h * (Math.pow(I / K, 2) - 1) : 0 };
+}
+function v(E) {
+if (E.peca && E.peca.peca === "espera_maquina") return "maquina_lavar_roupa";
+if (!E.aparelho) return null;
+if (/lavadora/.test(String(E.aparelho.famId))) return "maquina_lavar_roupa";
+var F = b("HidAF", "./hidaf.js"), G = F && F.aparelhoDaFamilia ? F.aparelhoDaFamilia(E.aparelho.famId) : null;
+if (G === "pia_cozinha" && /tanque|lavanderia/i.test(E.aparelho.uso || "")) return "tanque";
+return G;
+}
+function w(E) { return [E.x, E.y, E.z]; }
+function x(E) {
+var F = b("BimInst", "./biminst.js"), G = b("HidGrafo", "./hidgrafo.js"), H = E.estado, I = String(E.caixaId), J = { ok: true, caixa: null, fontes: [], trechos: [], saida: [], avisos: [] };
+var K = c(H && H.familias).filter(function (W) { return String(W.id) === I; })[0]; if (!K) return { ok: false, motivo: "Não achei esta caixa no modelo." };
+if (G.pecaDaFamilia(K.famId, K.tipoId) !== "caixa_gordura") return { ok: false, motivo: "A simulação em corte começa pela caixa de gordura. Selecione uma." };
+var L = F.rede(H, E.avaliarFam), M = G.montar(L, H, ["esgoto"]), N = {}, O = {};
+c(L.ligacoes).forEach(function (W) { if (String(W.famInst) !== I) return; (/:saida\d*$/.test(String(W.alvo)) ? O : N)[W.trecho] = 1; });
+var P = M.ordemN.filter(function (W) { return M.nos[W].peca && String(M.nos[W].peca.id) === I; })[0];
+if (!P || !Object.keys(N).length) return { ok: false, motivo: "Esta caixa de gordura não tem tubo ligado na entrada. Ligue o ramal das pias nela e simule de novo." };
+J.caixa = { id: I, famId: K.famId, tipoId: K.tipoId, x: d(K.x, 0), y: d(K.y, 0), z: d(K.z, 0), rotY: d(K.rotY, 0) };
+var Q = {}, R = {}; Q[P] = 1;
+function S(W, X) {
+var Y = M.arestas[W], Z = M.outro(Y, X), _ = Y.b === X, $ = _ ? Y.pa : Y.pb, aa = _ ? Y.pb : Y.pa;
+return { id: W, trecho: Y.trecho, material: Y.material, dn: Y.dn, de: Z, para: X, a: w($), b: w(aa), L: Y.comprimento, vertical: Math.abs($.y - aa.y) > 0.7 * Y.comprimento,
+i: Y.comprimento > 1e-6 ? h * ($.y - aa.y) / Math.max(1e-6, Math.sqrt(Math.pow($.x - aa.x, 2) + Math.pow($.z - aa.z, 2))) : 0, fontes: [] };
+}
+function T(W, X) {
+M.nos[W].arestas.forEach(function (Y) {
+var Z = M.arestas[Y]; if (R[Y] || Z.tipo !== "tubo" || (W === P && !N[Z.trecho])) return; var _ = M.outro(Z, W); if (Q[_]) return;
+var $ = S(Y, W); R[Y] = $; Q[_] = 1; J.trechos.push($); var aa = X.concat([Y]), ba = M.nos[_], ca = v(ba);
+if (ca || ba.aparelho) {
+var da = ca ? l(ca) : null, ea = String(ba.aparelho ? ba.aparelho.famInst : ba.peca.id);
+if (da == null) J.avisos.push("O aparelho " + ea + " não tem vazão na Tabela B.4 da NBR 8160: fica fora da simulação.");
+else { J.fontes.push({ id: ea, aparelho: ca, Q: da, no: _, ponto: [ba.x, ba.y, ba.z], caminho: aa }); aa.forEach(function (fa) { R[fa].fontes.push(ea); }); }
+}
+if (!ba.peca || !/^caixa_gordura|^caixa_inspecao/.test(ba.peca.peca)) T(_, aa);
+});
+}
+T(P, []);
+(function W(X, Y) {
+if (Y > 12) return;
+M.nos[X].arestas.forEach(function (Z) {
+var _ = M.arestas[Z]; if (R[Z] || _.tipo !== "tubo" || (X === P && !O[_.trecho])) return; var $ = M.outro(_, X); if (Q[$]) return;
+var aa = S(Z, $); aa.de = X; aa.para = $; var ba = aa.a; if (Math.abs(ba[0] - M.nos[$].x) + Math.abs(ba[1] - M.nos[$].y) + Math.abs(ba[2] - M.nos[$].z) < 1e-3) { aa.a = aa.b; aa.b = ba; aa.i = -aa.i; }
+R[Z] = aa; Q[$] = 1; J.saida.push(aa); if (!M.nos[$].peca) W($, Y + 1);
+});
+})(P, 0);
+if (!J.fontes.length) return { ok: false, motivo: "Nenhuma pia chega nesta caixa de gordura pela rede desenhada. Confira as ligações do ramal." };
+J.fontes.sort(function (W, X) { return X.caminho.length - W.caminho.length || (W.id < X.id ? -1 : 1); });
+var U = {}; J.fontes.forEach(function (W) { U[W.aparelho] = (U[W.aparelho] || 0) + 1; }); var V = {};
+J.fontes.forEach(function (W) { V[W.aparelho] = (V[W.aparelho] || 0) + 1; W.nome = (j[W.aparelho] || W.aparelho) + (U[W.aparelho] > 1 ? " " + V[W.aparelho] : ""); });
+if (J.fontes.some(function (W) { return y(W.aparelho); })) J.avisos.push("Há máquina de lavar roupa ou tanque ligado nesta caixa de gordura. Ela é dimensionada só pelas cozinhas (NBR 8160:1999, 5.1.5.1): a água com sabão vai para outra caixa.");
+return J;
+}
+function y(E) { return E === "maquina_lavar_roupa" || E === "tanque"; }
+function z(E, F) {
+var G = n("pvc_esgoto", E.dnSaida), H = G != null ? t(F / g, G) : null;
+return { litros: E.litros, sobe: H, tempo: F > 0 ? E.litros / F : null, tempoSemGordura: null };
+}
+function A(E, F, G) {
+G = G || {}; var H = {}, I = { Q: 0, trechos: {}, caixa: null, pior: null }, J = { vazio: 0, ok: 1, "sem-limite": 2, limite: 3, acima: 4, cheio: 5 };
+E.fontes.forEach(function (M) { if (F && F[M.id]) { H[M.id] = M.Q; I.Q += M.Q; } });
+E.trechos.forEach(function (M) {
+var N = 0; M.fontes.forEach(function (P) { N += H[P] || 0; });
+var O = M.vertical ? { ok: true, vertical: true, Q: N, dn: B(M, G), di: n(M.material, B(M, G)), situacao: N > 0 ? "ok" : "vazio", hD: 0, v: 0, represa: 0 } : u({ Q: N, dn: B(M, G), material: M.material, i: M.i });
+I.trechos[M.id] = O; if (O.ok && !M.vertical && (!I.pior || J[O.situacao] > J[I.pior.situacao] || (J[O.situacao] === J[I.pior.situacao] && O.hD > I.pior.hD))) { I.pior = O; O.trecho = M.id; }
+});
+function K(M, N) { E.trechos.forEach(function (O) { if (O.para !== M) return; var P = I.trechos[O.id], Q = N + (P.represa || 0) * O.L; P.alturaRepresa = Q; K(O.de, O.vertical ? N : Q); }); }
+var L = E.trechos.filter(function (M) { return !E.trechos.some(function (N) { return N.de === M.para; }); })[0]; if (L) K(L.para, 0);
+if (E.geo) I.caixa = z(E.geo, I.Q);
+return I;
+}
+function B(E, F) { return F && F.dn && F.dn[E.id] ? F.dn[E.id] : E.dn; }
+function C(E, F) {
+F = F || {}; var G = m(), H = [], I = {}, J = 0, K = 0, L = 0;
+E.trechos.forEach(function (P) {
+var Q = B(P, F), R = n(P.material, Q), S = Math.max(2, Math.min(80, Math.round(P.L / 0.08))), T = Math.max(1e-4, P.i / h);
+if (R == null || G == null) return; var U = q(1, R), V = { t: P, D: R, N: S, dx: P.L / S, A: new Float64Array(S), i: T, Af: U.A, Qf: r(1, R, T, G), sai: 0, tab: null, filhos: [], fonte: null };
+if (!P.vertical) { V.tab = []; for (var W = 0; W <= 64; W++) { var X = 0.82 * W / 64, Y = W ? q(X, R) : { A: 0 }; V.tab.push([Y.A, W ? r(X, R, T, G) : 0, X]); } }
+H.push(V); I[P.id] = V;
+});
+H.forEach(function (P) { H.forEach(function (Q) { if (Q.t.para === P.t.de) P.filhos.push(Q); }); E.fontes.forEach(function (Q) { if (Q.no === P.t.de) P.fonte = Q; }); });
+var M = []; (function P(Q) { Q.forEach(function (R) { if (M.indexOf(R) < 0) { P(R.filhos); M.push(R); } }); })(H);
+function N(P, Q) {
+if (P.t.vertical) return Q * 2.2;
+var R = P.tab, S, T, U; if (Q >= R[64][0]) return P.Qf * (1 + 6 * (Q - R[64][0]) / P.Af);
+U = Math.min(63, Math.floor(64 * Math.pow(Q / R[64][0], 0.7))); while (U > 0 && R[U][0] > Q) U--; while (U < 63 && R[U + 1][0] < Q) U++;
+S = R[U]; T = R[U + 1]; return S[1] + (T[1] - S[1]) * (Q - S[0]) / (T[0] - S[0]);
+}
+function O(P, Q) { if (P.t.vertical) return Math.min(1, Q / P.Af); if (Q >= P.tab[64][0]) return Math.min(1, 0.82 + 0.18 * (Q - P.tab[64][0]) / (P.Af - P.tab[64][0])); var R = 0; while (R < 63 && P.tab[R + 1][0] < Q) R++; var S = P.tab[R], T = P.tab[R + 1]; return S[2] + (T[2] - S[2]) * (Q - S[0]) / (T[0] - S[0]); }
+return {
+tubos: I,
+passo: function (P, Q) {
+var R = Math.max(1, Math.ceil(P / 0.008)), S = P / R, T; L = 0;
+for (T = 0; T < R; T++) M.forEach(function (U) {
+var V = 0, W, X; U.filhos.forEach(function (Y) { V += Y.sai; }); if (U.fonte && Q[U.fonte.id]) { V += U.fonte.Q / g; J += U.fonte.Q / g * S; }
+for (W = 0; W < U.N; W++) { X = Math.min(N(U, U.A[W]), U.A[W] * U.dx / S); U.A[W] += S * (V - X) / U.dx; V = X; }
+U.sai = V; if (!H.some(function (Y) { return Y.filhos.indexOf(U) >= 0; })) { K += V * S; L += V / R; }
+});
+return L * g;
+},
+lamina: function (P, Q) { var R = I[P]; if (!R) return 0; var S = Math.max(0, Math.min(R.N - 1, Q * R.N - 0.5)), T = Math.floor(S), U = O(R, R.A[T]), V = T + 1 < R.N ? O(R, R.A[T + 1]) : U; return U + (V - U) * (S - T); },
+velocidade: function (P) { var Q = I[P], R = Q ? Q.A[Q.N >> 1] : 0; return R > 1e-7 ? N(Q, R) / R : 0; },
+volumes: function () { var P = 0; H.forEach(function (Q) { for (var R = 0; R < Q.N; R++) P += Q.A[R] * Q.dx; }); return { entrou: J * g, noTubo: P * g, chegou: K * g }; },
+chegando: function () { return L * g; }
+};
+}
+var D = { VERSAO: 1, doModelo: x, tubo: u, calcular: A, onda: C, carga: t, lamina: s, manning: r, segmento: q, vazaoAparelho: l, dInterno: n, limiteMeiaSecao: p, dns: o, sabao: y };
+a.HidSim = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimcaixa.js ==== */
+try {
+(function (a) {
+"use strict";
+var b = Math.PI, c = b / 180;
+function d(y, z) { if (a[y]) return a[y]; if (typeof require === "function") { try { return require(z); } catch (A) { return null; } } return null; }
+function e() { return d("HidPecaFoto", "./hidpecafoto.js"); }
+var f = { aroFundo: 316, capuz: 80, paredeTopo: 11, paredeFundo: 36, esp: 2.4, aro: 9, furo: 5, linhas: 14, colunas: 8, passoY: 19.4, primeira: 41, passoG: 7.2, baiaX: 97, baiaZ: 81, furoFundo: 4.3, passoFundo: 15 };
+function g() { var y = e().Bruta(), z = {}; return { m: y, p: function (A) { var B = Math.round(A[0] * 500) + "," + Math.round(A[1] * 500) + "," + Math.round(A[2] * 500); if (z[B] == null) { z[B] = y.v.length; y.v.push(A); } return z[B]; },
+t: function (A, B, C) { if (A !== B && B !== C && A !== C) y.f.push([A, B, C]); }, q: function (A, B, C, D) { this.t(A, B, C); this.t(A, C, D); } }; }
+function h(y) {
+var z = y.R - 1.5, A = y.yE - y.rE + 7, B = Math.min(-30, Math.max(A + f.capuz, y.yS + y.rS + 5));
+return { rAro: z, yAro: A, yCap: B, yFundo: Math.max(y.base + 9, A - f.aroFundo), ySifao: y.base + 78 };
+}
+function i(y, z, A, B) {
+var C = Math.max(0, (y.yAro - A) / (y.yAro - y.yFundo)), D = y.rAro - f.paredeTopo - (f.paredeFundo - f.paredeTopo) * C - B * f.esp, E = Math.cos(z), F = Math.sin(z), G = f.baiaX + (B ? f.esp : 0), H = f.baiaZ + (B ? f.esp : 0), I = y.rAro;
+if (E <= 0.05) return D; var J = E * E / G / G + F * F / H / H, K = -2 * E * I / G / G, L = I * I / G / G - 1, M = K * K - 4 * J * L; if (M <= 0) return D;
+var N = (-K - Math.sqrt(M)) / 2 / J, O = 7, P = Math.max(0, Math.min(1, 0.5 + 0.5 * (D - N) / O)); return D + (N - D) * P - O * P * (1 - P);
+}
+function j() {
+var y = [], z, A, B = [90, 180 + f.passoG / 2, 270], C = [];
+B.forEach(function (D) { var E = D - f.colunas / 2 * f.passoG; C.push([E, E + f.colunas * f.passoG]); for (z = 0; z < f.colunas; z++) for (A = 0; A < 3; A++) y.push({ a: E + (z + A / 3) * f.passoG, furo: A === 0 }); y.push({ a: E + f.colunas * f.passoG }); });
+[[-90 + f.colunas / 2 * f.passoG, 90 - f.colunas / 2 * f.passoG, 1.8], [C[0][1], C[1][0], 5], [C[1][1], C[2][0], 5]].forEach(function (D) { var E = Math.ceil((D[1] - D[0]) / D[2]); for (z = 1; z < E; z++) y.push({ a: (D[0] + (D[1] - D[0]) * z / E + 360) % 360 }); });
+return y.sort(function (D, E) { return D.a - E.a; });
+}
+function k(y) {
+var z = h(y), A = g(), B = j(), C = B.length, D = [z.yAro - 3], E, F, G, H, I = (z.yAro - z.yFundo - f.primeira - 24) / (f.linhas - 1), J = z.yAro - f.primeira + I / 2; D.push(z.yAro - 14); for (E = 0; E <= f.linhas; E++) D.push(J - E * I); D.push(z.yFundo + 3);
+function K(la, ma, na) { var oa = i(z, la, ma, na); return A.p([Math.cos(la) * oa, ma, Math.sin(la) * oa]); }
+function L(la, ma, na, oa, pa) { if (la) A.q(ma, pa, oa, na); else A.q(ma, na, oa, pa); }
+for (H = 0; H < 2; H++) for (E = 0; E + 1 < D.length; E++) for (F = 0; F < C; F++) {
+if (E >= 2 && E < 2 + f.linhas) {
+var M = F, N = false; for (G = 0; G < 3; G++) if (B[(F - G + C) % C].furo) { M = (F - G + C) % C; N = true; break; }
+if (N) { if (M === F) O(F, E, H); continue; }
+}
+L(H, K(B[F].a * c, D[E + 1], H), K(B[(F + 1) % C].a * c, D[E + 1], H), K(B[(F + 1) % C].a * c, D[E], H), K(B[F].a * c, D[E], H));
+}
+function O(la, ma, na) {
+var oa = B[la].a * c, pa = f.passoG * c, qa = oa + pa / 2, ra = (D[ma] + D[ma + 1]) / 2, sa = (D[ma] - D[ma + 1]) / 2, ta = i(z, qa, ra, 0), ua = [], va = [], wa;
+[[-1, -1], [-1 / 3, -1], [1 / 3, -1], [1, -1], [1, -1], [1, 1], [1, 1], [1 / 3, 1], [-1 / 3, 1], [-1, 1], [-1, 1], [-1, -1]].forEach(function (Ba, Ca) { var Da = (Ca - 4.5) * b / 6, Ea = qa + Math.cos(Da) * f.furo / ta; ua.push(K(qa + Ba[0] * pa / 2, ra + Ba[1] * sa, na)); va.push(K(Ea, ra + Math.sin(Da) * f.furo, na)); });
+for (wa = 0; wa < 12; wa++) L(na, ua[wa], ua[(wa + 1) % 12], va[(wa + 1) % 12], va[wa]);
+if (!na) for (wa = 0; wa < 12; wa++) { var xa = A.m.v[va[wa]], ya = A.m.v[va[(wa + 1) % 12]], za = P(xa), Aa = P(ya); A.q(va[wa], va[(wa + 1) % 12], Aa, za); }
+}
+function P(la) { var ma = Math.atan2(la[2], la[0]); return K(ma, la[1], 1); }
+var Q = [[0, -3, 0], [f.aro, -6, 0], [f.paredeTopo, -4.6, 0], [f.paredeTopo + 0.4, -1.6, 0], [f.paredeTopo - 1.4, 0, 0], [0, 0, 1], [0, -3, 1]], R = Q.map(function (la) { return B.map(function (ma) { var na = ma.a * c, oa = i(z, na, z.yAro - 3, la[2]), pa = Math.max(0, Math.min(1, (oa - i(z, na, z.yAro - 3, 0) + z.rAro - f.paredeTopo - oa) / 1)), qa = i(z, na, z.yAro - 3, 0) > z.rAro - f.paredeTopo - 1.5 ? 1 : 0.12; return A.p([Math.cos(na) * (oa + la[0] * qa * (pa >= 0 ? 1 : 1)), z.yAro + la[1], Math.sin(na) * (oa + la[0] * qa)]); }); });
+for (E = 0; E + 1 < R.length; E++) for (F = 0; F < C; F++) A.q(R[E][F], R[E][(F + 1) % C], R[E + 1][(F + 1) % C], R[E + 1][F]);
+var S = z.yFundo, T = [[0, S + 3, 0, 1], [0, S + 0.8, 0, 0.99], [0, S, 0, 0.97], [0, S, 0, 0.84], [0, S + 2.2, 0, 0.84], [0, S + 3, 1, 1]], U = T.map(function (la) { return B.map(function (ma) { var na = ma.a * c, oa = i(z, na, S + 3, la[2]) * la[3]; return A.p([Math.cos(na) * oa, la[1], Math.sin(na) * oa]); }); });
+for (E = 0; E + 1 < U.length; E++) for (F = 0; F < C; F++) A.q(U[E + 1][F], U[E + 1][(F + 1) % C], U[E][(F + 1) % C], U[E][F]);
+l(A.m);
+var V = f.passoFundo / 2, W = Math.ceil(z.rAro / f.passoFundo), X = S + 2, Y = S + 4.4, Z, _;
+for (Z = -W; Z <= W; Z++) for (_ = -W; _ <= W; _++) {
+var $ = Z * f.passoFundo, aa = _ * f.passoFundo, ba = [[-V, -V], [V, -V], [V, V], [-V, V]].every(function (la) { var ma = $ + la[0], na = aa + la[1]; return Math.sqrt(ma * ma + na * na) < i(z, Math.atan2(na, ma), S + 3, 0) * 0.955; }); if (!ba) continue;
+var ca = g(), da = [[], [], [], []]; for (G = 0; G < 12; G++) { var ea = (G + 0.5) * b / 6, fa = V / Math.max(Math.abs(Math.cos(ea)), Math.abs(Math.sin(ea))); if (G % 3 === 1) { fa = V * Math.SQRT2; } var ga = G % 3 === 1 ? (Math.floor(G / 3) + 0.5) * b / 2 : ea, ha = $ + Math.cos(ga) * fa, ia = aa + Math.sin(ga) * fa, ja = $ + Math.cos(ea) * f.furoFundo, ka = aa + Math.sin(ea) * f.furoFundo; da[0].push(ca.p([ha, Y, ia])); da[1].push(ca.p([ja, Y, ka])); da[2].push(ca.p([ja, X, ka])); da[3].push(ca.p([ha, X, ia])); }
+for (E = 0; E < 4; E++) for (G = 0; G < 12; G++) ca.q(da[E][G], da[(E + 1) % 4][G], da[(E + 1) % 4][(G + 1) % 12], da[E][(G + 1) % 12]);
+m(A.m, l(ca.m));
+}
+n(A.m, -i(z, b, S, 0) * 0.93, i(z, 0, S, 0) * 0.97, S - 4, S + 2.1, -1.3 - f.passoFundo / 2, 1.3 - f.passoFundo / 2); n(A.m, -1.3 - f.passoFundo / 2, 1.3 - f.passoFundo / 2, S - 4, S + 2.1, -i(z, b / 2, S, 0) * 0.93, i(z, b / 2, S, 0) * 0.93);
+o(A.m, z);
+[-1, 1].forEach(function (la) { n(A.m, -11, 11, z.yAro - 2, z.yAro + 15, la > 0 ? z.rAro - 9 : -z.rAro + 5.5, la > 0 ? z.rAro - 5.5 : -z.rAro + 9); });
+return A.m;
+}
+function l(y) {
+var z = {}, A = y.f.length, B = new Uint8Array(A), C, D, E, F, G, H, I; function J(U) { var V = y.v[U]; return Math.round(V[0] * 500) + "," + Math.round(V[1] * 500) + "," + Math.round(V[2] * 500); }
+var K = y.v.map(function (U, V) { return J(V); }); for (C = 0; C < A; C++) for (D = 0; D < 3; D++) { var L = K[y.f[C][D]], M = K[y.f[C][(D + 1) % 3]], N = L < M ? L + "|" + M : M + "|" + L; (z[N] = z[N] || []).push([C, L < M]); }
+function O(U, V) { for (var W = 0; W < 3; W++) { var X = K[y.f[U][W]], Y = K[y.f[U][(W + 1) % 3]]; if ((X < Y ? X + "|" + Y : Y + "|" + X) === V) return X < Y; } return null; }
+for (C = 0; C < A; C++) { if (B[C]) continue; F = [C]; B[C] = 1; G = [C]; while (F.length) { E = F.pop(); for (D = 0; D < 3; D++) { var P = K[y.f[E][D]], Q = K[y.f[E][(D + 1) % 3]], R = P < Q ? P + "|" + Q : Q + "|" + P, S = z[R]; if (S.length !== 2) continue; var T = S[0][0] === E ? S[1][0] : S[0][0]; if (B[T]) continue; if (O(T, R) === (P < Q)) { I = y.f[T]; y.f[T] = [I[0], I[2], I[1]]; } B[T] = 1; F.push(T); G.push(T); } }
+H = 0; G.forEach(function (U) { var V = y.v[y.f[U][0]], W = y.v[y.f[U][1]], X = y.v[y.f[U][2]]; H += V[0] * (W[1] * X[2] - W[2] * X[1]) - V[1] * (W[0] * X[2] - W[2] * X[0]) + V[2] * (W[0] * X[1] - W[1] * X[0]); }); if (H < 0) G.forEach(function (U) { I = y.f[U]; y.f[U] = [I[0], I[2], I[1]]; }); }
+return y;
+}
+function m(y, z) { var A = y.v.length; z.v.forEach(function (B) { y.v.push(B); }); z.f.forEach(function (B) { y.f.push([B[0] + A, B[1] + A, B[2] + A]); }); }
+function n(y, z, A, B, C, D, E) { var F = e(), G = F.Bruta(); F.loft(G, [[[z, B, D], [z, C, D], [z, C, E], [z, B, E]], [[A, B, D], [A, C, D], [A, C, E], [A, B, E]]]); m(y, G); }
+function o(y, z) {
+var A = 22, B = f.esp, C = g(), D = [], E, F, G, H;
+function I(X, Y, Z) { var _ = b / 2 + b * X, $ = z.rAro + Math.cos(_) * (f.baiaX - Y) * Z, aa = Math.sin(_) * (f.baiaZ - Y) * Z, ba = Math.sqrt($ * $ + aa * aa), ca = z.rAro - 2; if (ba > ca) { $ *= ca / ba; aa *= ca / ba; } return [$, aa]; }
+var J = [[z.yAro - 8, 0, 1], [z.yAro + (z.yCap - z.yAro) * 0.5, 0.5, 0.985], [z.yCap - 5, 1, 0.97], [z.yCap - 1.4, 2.4, 0.965], [z.yCap, 6, 0.96]], K = [[z.yCap - B, 6, 0.96], [z.yCap - 1.4 - B, 2.4 + B, 0.965], [z.yCap - 5 - B, 1 + B, 0.97], [z.yAro + (z.yCap - z.yAro) * 0.5, 0.5 + B, 0.985], [z.yAro - 8, B, 1]];
+var L = J.map(function (X) { return [X, 0]; }).concat([[[z.yCap + 1.5, 60, 0.9], 1]], [[[z.yCap + 1.5 - B, 60, 0.9], 1]], K.map(function (X) { return [X, 0]; }));
+L.forEach(function (X) { var Y = []; for (F = 0; F <= A; F++) { var Z = X[0], _ = X[1] ? I(F / A, 0, 1) : I(F / A, Z[1], Z[2]); if (X[1]) { _ = I(F / A, 0, 0.965); _ = [_[0] + (z.rAro - 3 - _[0]) * 0.62, _[1] * 0.5]; } Y.push(C.p([_[0], Z[0], _[1]])); } D.push(Y); });
+var M = [], N = [], O = D[5], P = D[6]; for (F = 0; F <= A; F++) { var Q = C.m.v[O[F]][2], R = Math.sqrt(Math.max(0, Math.pow(z.rAro - 2, 2) - Q * Q)); M.push(C.p([R, z.yCap + 1.5, Q])); N.push(C.p([R, z.yCap + 1.5 - B, Q])); }
+D.splice(6, 0, M, N); void P;
+for (E = 0; E < D.length; E++) for (F = 0; F < A; F++) { H = D[(E + 1) % D.length]; C.q(D[E][F], D[E][F + 1], H[F + 1], H[F]); }
+for (G = 0; G < 2; G++) { var S = D.map(function (X) { return X[G ? A : 0]; }); for (E = 1; E + 1 < S.length / 2; E++) { var T = S[E - 1], U = S[E], V = S[S.length - 1 - E], W = S[S.length - E]; if (G) C.q(W, V, U, T); else C.q(T, U, V, W); } }
+m(y, l(C.m));
+}
+function p(y) {
+var z = e(), A = z.Bruta(), B = h(y), C = 30, D = B.rAro - 10.5, E = [], F, G; for (F = 0; F <= C; F++) { var H = b * F / C, I = Math.cos(H), J = Math.sin(H), K = []; for (G = 0; G < 12; G++) { var L = G * b / 6, M = Math.cos(L) * 3.1, N = Math.sin(L) * 5.2; K.push([N, B.yAro + 8 + J * (D + M) * 0.94, I * (D + M)]); } E.push(K); }
+z.loft(A, E); A.pino = B.yAro + 8; return A;
+}
+function q(y) { var z = h(y); return { x: y.R - 50, a: 36, b: 56, esp: 3, y: z.ySifao, curva: 47, raio: y.rS + 0.2 }; }
+function r(y) {
+var z = e(), A = z.Bruta(), B = q(y), C = 36, D = [], E, F = y.yS - B.curva;
+function G(L, M, N, O, P) { D.push({ x: L, y: M, g: N, a: O, b: P }); }
+G(B.x, B.y, 0, B.a, B.b); G(B.x, B.y + (F - B.y) * 0.5, 0, B.a, B.b); for (E = 0; E <= 10; E++) { var H = E / 10, I = H * b / 2, J = H * H * (3 - 2 * H); G(B.x + B.curva * (1 - Math.cos(I)), F + B.curva * Math.sin(I), I, B.a + (B.raio - B.a) * J, B.b + (B.raio - B.b) * J); } G(y.R + 4, y.yS, b / 2, B.raio, B.raio);
+function K(L, M) { var N = [], O; for (O = 0; O < C; O++) { var P = 2 * b * O / C, Q = Math.cos(P), R = Math.sin(P), S = L.a < L.b ? 0.86 : 1, T = Math.pow(Math.abs(Q), S) * (Q < 0 ? -1 : 1) * (L.a - M), U = Math.pow(Math.abs(R), S) * (R < 0 ? -1 : 1) * (L.b - M); N.push([L.x + Math.cos(L.g) * T, L.y - Math.sin(L.g) * T, U]); } return N; }
+z.loft(A, D.map(function (L) { return K(L, 0); }).concat(D.slice().reverse().map(function (L) { return K(L, B.esp); })), { volta: true }); return A;
+}
+function s(y) { var z = e(), A = z.Bruta(), B = q(y), C = Math.SQRT1_2, D = [B.x + B.curva - (B.curva + 40) * C, y.yS - B.curva + (B.curva + 40) * C, 0], E = [-C, C, 0]; z.torno(A, [[-4, 9], [3, 10.5], [3.4, 13], [6, 13], [7, 12], [7, 4], [10, 3.6], [10, 0]], 28, { c: D, eixo: E }); return A; }
+function t(y) {
+var z = e(), A = z.Bruta(), B = y.lado / 2, C, D = [-0.66, -0.33, 0, 0.33, 0.66]; n(A, -B, B, -5, -1, -B, B); [[-B, -B + 3.5], [B - 3.5, B]].forEach(function (E) { n(A, E[0], E[1], -27, -5, -B, B); n(A, -B + 3.5, B - 3.5, -27, -5, E[0], E[1]); });
+for (C = 0; C < D.length; C++) { n(A, D[C] * B - 1.3 + 0.9, D[C] * B + 1.3 + 0.9, -21, -5, -B + 3.5, B - 3.5); n(A, -B + 3.5, B - 3.5, -21, -5, D[C] * B - 1.3 + 4, D[C] * B + 1.3 + 4); } void z; return A;
+}
+function u(y) { var z = e(), A = z.Bruta(), B = y.R + 9; z.torno(A, [[-31, B - 3.5], [-31, B + 3.5], [-26.5, B + 2.6], [-26.5, B - 2.6]], 64, { eixo: [0, 1, 0], volta: true }); return A; }
+function v(y) { var z = e(), A = z.Bruta(), B = y.raio50; z.torno(A, [[-y.R - 6, 0], [-y.R - 6, B + 6], [-y.R + 0.4, B + 6], [-y.R + 1.2, B + 4], [-y.R + 1.2, B + 1.5], [-y.R - 1.2, B], [-y.R - 1.2, 0]], 40, { c: [0, y.yE, 0], eixo: [0, 0, 1] }); return A; }
+function w(y) { return { cesto: k(y), alca: p(y), sifao: r(y), plugue: s(y), tampa: t(y), junta: u(y), cega: v(y), medidas: h(y), sifaoMedidas: q(y) }; }
+var x = { VERSAO: 1, FICHA: f, pecas: w, medidas: h, planta: i };
+a.HidSimCaixa = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimpeca.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(s, t) { if (a[s]) return a[s]; if (typeof require === "function") { try { return require(t); } catch (u) { return null; } } return null; }
+function c(s) { return Array.isArray(s) ? s : []; }
+function d(s, t) { var u = Number(s); return s != null && s !== "" && isFinite(u) ? u : t; }
+var e = { joelho90: "joelho-90", curva90: "curva-90-longa", joelho45: "joelho-45", te: "te", te_reducao: "te", juncao: "juncao", juncao_reducao: "juncao" };
+var f = 0.002, g = 0.07, h = {};
+function i(s, t) { return s[0] * t[0] + s[1] * t[1] + s[2] * t[2]; }
+function j(s, t, u) { return [s[0] + t[0] * u, s[1] + t[1] * u, s[2] + t[2] * u]; }
+function k(s, t) { return [s[1] * t[2] - s[2] * t[1], s[2] * t[0] - s[0] * t[2], s[0] * t[1] - s[1] * t[0]]; }
+function l(s) { return Math.sqrt(i(s, s)); }
+function m(s, t, u) {
+var v = b("FamiliasHidroReal", "./familiashidroreal.js"), w = b("Familia", "./familia.js"); if (!v || !w) return null;
+var x = t === 40 && !u && s !== "curva-90-longa", y = s + ":" + t + "x" + (u || ""); if (h[y] !== undefined) return h[y]; var z = null;
+try { var A = v.obter("ra-hid-esg-" + s + (x ? "-dn40" : "")), B = u && u !== t ? t + "x" + u : String(t); if (A && c(A.tipos).some(function (E) { return String(E.id) === B; })) { var C = w.avaliar(A, B, {}), D = {}; c(C.conectores).forEach(function (E) { D[E.id] = E; }); if (D.a && D.b && c(C.solidos).every(function (E) { return E.forma === "malha"; })) z = { c: D, v: C.valores || {}, s: C.solidos }; } } catch (E) { z = null; }
+h[y] = z; return z;
+}
+function n(s, t, u) {
+var v = [k(t.y, t.z), k(t.z, t.x), k(t.x, t.y)];
+return { id: u, partes: s.s.map(function (w) {
+var x = w, y = new Array(w.v.length), z = w.n && w.n.length === w.v.length ? new Array(w.v.length) : null, A, B, C = d(w.x, 0), D = d(w.y, 0), E = d(w.z, 0);
+for (A = 0; A < x.v.length; A += 3) { var F = x.v[A] + C, G = x.v[A + 1] + D, H = x.v[A + 2] + E; for (B = 0; B < 3; B++) y[A + B] = t.p[B] + F * t.x[B] + G * t.y[B] + H * t.z[B]; if (z) { var I = j(j([v[0][0] * w.n[A], v[0][1] * w.n[A], v[0][2] * w.n[A]], v[1], w.n[A + 1]), v[2], w.n[A + 2]), J = l(I) || 1; for (B = 0; B < 3; B++) z[A + B] = I[B] / J; } }
+return { papel: /anel/i.test(String(w.id)) ? "anel" : "corpo", malha: { pos: y, nrm: z, idx: Array.prototype.slice.call(w.f) } };
+}) };
+}
+function o(s, t, u, v, w) {
+var x = [(u[0] - w * t[0]) / v, (u[1] - w * t[1]) / v, (u[2] - w * t[2]) / v], y = l(x); if (Math.abs(y - 1) > g || Math.abs(i(x, t)) > g) return null;
+var z = k(x, t), A = l(z); return { p: s, x: x, y: t, z: [z[0] / A, z[1] / A, z[2] / A] };
+}
+function p(s, t, u) {
+var v = c(s), w = v.filter(function (aa) { return aa.tipo !== "reducao" && aa.juntaDe == null; }), x = v.filter(function (aa) { return aa.juntaDe != null; }), y; if (!u || w.length !== 1 || x.length > 1 || v.length !== 1 + x.length || !e[w[0].tipo]) return null; w = w[0]; x = x[0] || null; var z = !x && d(w.dn, 0) === 40 && !w.dn2;
+if (!x && !z) return null; y = [w.x, w.y, w.z];
+var A = {}, B = true, C = null; c(w.ramos).forEach(function (aa) {
+var ba = aa && typeof aa === "object" ? aa.trecho : aa, ca = t[ba]; if (!ca) { B = false; return; } var da = [ca.p1.x, ca.p1.y, ca.p1.z], ea = [ca.p2.x, ca.p2.y, ca.p2.z], fa = l(j(da, y, -1)), ga = l(j(ea, y, -1)), ha = ga < fa ? 1 : 0, ia = j(ha ? da : ea, ha ? ea : da, -1), ja = l(ia); if (Math.min(fa, ga) > 0.02 || ja < 1e-6 || A[ba]) { B = false; return; }
+A[ba] = { ch: ba + ":" + ha, d: [ia[0] / ja, ia[1] / ja, ia[2] / ja], dn: d(ca.dn, 0) }; if (x && String(x.juntaDe) === String(ba)) C = ba;
+}); if (!B) return null;
+if (z) {
+var D = Object.keys(A), E = null; if (D.length === 2) C = D[0]; else if (D.length === 3) { [[0, 1, 2], [0, 2, 1], [1, 2, 0]].forEach(function (aa) { var ba = i(A[D[aa[0]]].d, A[D[aa[1]]].d); if (!E || ba < E.c) E = { c: ba, a: D[aa[0]], b: D[aa[1]], r: D[aa[2]] }; }); C = i(A[E.r].d, A[E.a].d) <= i(A[E.r].d, A[E.b].d) ? E.a : E.b; }
+}
+if (C == null) return null;
+var F = A[C], G = d(w.dn, 0), H = Object.keys(A).filter(function (aa) { return aa !== String(C); }).map(function (aa) { return A[aa]; }), I = [-F.d[0], -F.d[1], -F.d[2]], J = {}, K, L; if (F.dn !== G) return null;
+function M(aa, ba, ca) { J[aa.ch] = l([ba.x, ba.y, ba.z]) - ca + f; }
+if (H.length === 1) { L = m(e[w.tipo], G, 0); if (!L || H[0].dn !== G) return null; K = o(y, I, H[0].d, L.c.b.dir.x, L.c.b.dir.y); if (!K) return null; M(H[0], L.c.b, d(L.v.Bolsa, 0)); }
+else if (H.length === 2) {
+var N = i(H[0].d, I) > i(H[1].d, I) ? H[0] : H[1], O = N === H[0] ? H[1] : H[0]; if (N.dn !== G || i(N.d, I) < 1 - g * g) return null; L = m(e[w.tipo], G, O.dn === G ? 0 : O.dn); if (!L || !L.c.c) return null;
+K = o(y, I, O.d, L.c.c.dir.x, L.c.c.dir.y); if (!K) return null; M(N, L.c.b, d(L.v.Bolsa, 0)); M(O, L.c.c, d(L.v.Bolsa2, d(L.v.Bolsa, 0)));
+} else return null;
+if (z) { M(F, L.c.a, d(L.v.Bolsa, 0)); return { pecas: [n(L, K, w.id)], recuos: J }; }
+var P = m("luva", G, 0); if (!P) return null; var Q = l([L.c.a.x, L.c.a.y, L.c.a.z]), R = d(P.v.Comprimento, 0), S = d(P.v.Bolsa, 0), T = d(P.v.Bolsa_lisa, S), U = !!x.invertida, V = U ? T : S, W = U ? S : T; if (!(R > 0 && S > 0)) return null;
+var X = Q - V, Y = U ? F.d : I, Z = Math.abs(Y[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], _ = j(Z, Y, -i(Z, Y)), $ = l(_); _ = [_[0] / $, _[1] / $, _[2] / $];
+J[F.ch] = X + R - W + f;
+return { pecas: [n(L, K, w.id), n(P, { p: j(y, F.d, U ? X : X + R), x: _, y: Y, z: k(_, Y) }, x.id)], recuos: J };
+}
+function q(s, t, u, v, w, x) {
+var y = m("bucha", s, t); if (!y) return null; var z = Infinity; c(u).forEach(function (D) { var E = D.malha.pos, F; for (F = 0; F < E.length; F += 3) z = Math.min(z, i([E[F] - v[0], E[F + 1] - v[1], E[F + 2] - v[2]], w)); }); if (!isFinite(z)) return null;
+var A = Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], B = j(A, w, -i(A, w)), C = l(B); B = [B[0] / C, B[1] / C, B[2] / C];
+return { peca: n(y, { p: j(v, w, z), x: B, y: w, z: k(B, w) }, x), recuo: z + d(y.v.Comprimento, 0) - d(y.v.Bolsa2, 0) + f };
+}
+var r = { VERSAO: 1, no: p, bucha: q, peca: m };
+a.HidSimPeca = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimcena.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(r, s) { if (a[r]) return a[r]; if (typeof require === "function") { try { return require(s); } catch (t) {} } return null; }
+function c(r) { return Array.isArray(r) ? r : []; }
+function d(r, s) { var t = Number(r); return r != null && r !== "" && isFinite(t) ? t : s; }
+var e = { tubo: "#e6e4dc", conexao: "#ebe7dd", anel: "#1d1f21", caixa: "#66758a", cesto: "#23272b", tampa: "#26292c", sombra: "#1a1b1c" };
+var f = [[/^inox/i, "#c9ced2", 0.9, 0.28], [/cromad/i, "#d9dde0", 1, 0.12], [/metal preto|grafite/i, "#33373b", 0.5, 0.4], [/borracha|preto/i, "#1d1f21", 0, 0.8], [/vidro/i, "#2a3138", 0.1, 0.1], [/cinza escuro/i, "#4a4e52", 0.3, 0.5], [/laca|branco|pvc/i, "#f2f3f1", 0, 0.35]];
+var g = 50;
+function h(r) {
+var s = r.valores || {}, t = {}; c(r.conectores).forEach(function (A) { t[A.id] = A; }); if (!t.entrada || !t.saida) return null;
+var u = d(s.Prolongador, 0), v = d(s.Corpo_diametro, d(s.Diametro, 0.3)), w = d(s.Tampa_esp, 0.05), x = d(s.Corpo_altura, d(s.Altura, 0.4)), y = -w - u, z = y - x;
+return { D: v, yT: y, yB: z, Gt: w, pl: u, ent: t.entrada, sai: t.saida, tampa: d(s.Tampa_lado, v + 0.05), aba: d(s.Porta_tampa_lado, d(s.Tampa_lado, v + 0.05) * 1.11), dnE: d(t.entrada.dn, 75), dnS: d(t.saida.dn, 100) };
+}
+function i(r, s, t) {
+var u = r.v, v = r.f, w = 72, x = 24, y = 0, z, A, B, C = []; for (B = 0; B < v.length; B++) C.push([u[v[B][0]], u[v[B][1]], u[v[B][2]]]);
+for (z = 0; z < x; z++) {
+var D = t + (s - t) * (z + 0.5) / x, E = [], F = 0;
+C.forEach(function (K) { var L = [], M; for (M = 0; M < 3; M++) { var N = K[M], O = K[(M + 1) % 3]; if ((N[1] > D) !== (O[1] > D)) { var P = (D - N[1]) / (O[1] - N[1]); L.push([N[0] + (O[0] - N[0]) * P, N[2] + (O[2] - N[2]) * P]); } } if (L.length === 2) E.push(L); });
+for (A = 0; A < w; A++) {
+var G = 2 * Math.PI * (A + 0.37) / w, H = Math.cos(G), I = Math.sin(G), J = Infinity;
+E.forEach(function (K) { var L = K[1][0] - K[0][0], M = K[1][1] - K[0][1], N = H * M - I * L; if (Math.abs(N) < 1e-9) return; var O = (K[0][0] * M - K[0][1] * L) / N, P = (K[0][0] * I - K[0][1] * H) / N; if (O > 1 && P >= -1e-6 && P <= 1 + 1e-6 && O < J) J = O; });
+if (J < Infinity) F += J * J * Math.PI / w;
+}
+y += F * (s - t) / x;
+}
+return y / 1e6;
+}
+function j(r) {
+var s = b("BimInst", "./biminst.js"), t = b("HidGeo", "./biminstgeo.js"), u = b("HidCaixaFoto", "./hidcaixafoto.js"), v = b("HidSimCaixa", "./hidsimcaixa.js"), w = b("HidPecaFoto", "./hidpecafoto.js");
+var x = r.cenario, y = r.estado, z = { ok: true, malhas: [], avisos: [], geo: null }, A = c(y.familias).filter(function (wa) { return String(wa.id) === x.caixa.id; })[0];
+var B = r.avaliarFam(A.famId, A.tipoId, A.inst || {}), C = B && h(B); if (!C) return { ok: false, motivo: "Esta caixa não tem a entrada e a saída cadastradas na família: não há como cortá-la no eixo." };
+var D = x.caixa.rotY, E = Math.cos(D), F = Math.sin(D);
+function G(wa) { return [x.caixa.x + wa[0] * E + wa[2] * F, x.caixa.y + wa[1], x.caixa.z - wa[0] * F + wa[2] * E]; }
+var H = C.sai.x - C.ent.x, I = C.sai.z - C.ent.z, J = Math.sqrt(H * H + I * I); if (J < 0.05) return { ok: false, motivo: "A entrada e a saída desta caixa estão do mesmo lado: o corte no eixo não mostra o caminho da água." };
+H /= J; I /= J; var K = [H * E + I * F, 0, -H * F + I * E], L = [-K[2], 0, K[0]];
+z.eixo = K; z.normal = L; z.origem = G([0, 0, 0]);
+var M = C.D / 2, N = C.ent.y, O = C.sai.y, P = C.ent.x * H + C.ent.z * I, Q = C.sai.x * H + C.sai.z * I, R = u.raioBoca ? u.raioBoca : function (wa) { return wa / 2 - 2.7; };
+var S = [{ papel: "saida", dn: C.dnS, ponta: [Math.max(Q, M + 0.03) * 1000, O * 1000, 0], eixo: [1, 0, 0] }, { papel: "entrada", dn: C.dnE, ponta: [Math.min(P, -M - 0.03) * 1000, N * 1000, 0], eixo: [-1, 0, 0] }];
+[1, -1].forEach(function (wa) { S.push({ papel: "lateral", dn: g, ponta: [0, N * 1000, wa * (M * 1000 + 30)], eixo: [0, 0, wa] }); });
+var T = u.detalhar(function () { return u.gordura({ D: C.D * 1000, topo: C.yT * 1000, base: C.yB * 1000, nivel: 0, bocas: S }); }), U = u.FORMA.parede / 1000;
+function V(wa) { var xa = [], ya; for (ya = 0; ya < wa.length; ya += 3) xa.push(n(z.origem[0] + wa[ya] * K[0] + wa[ya + 2] * L[0]), n(z.origem[1] + wa[ya + 1]), n(z.origem[2] + wa[ya] * K[2] + wa[ya + 2] * L[2])); return xa; }
+function W(wa, xa, ya, za, Aa) { if (!wa || !wa.f.length) return; var Ba = w.vincar(wa, 34); z.malhas.push({ papel: xa, id: x.caixa.id, cor: ya, pos: V(Ba.pos), idx: c(Ba.idx).slice(), corte: za ? { p: z.origem, n: L } : null, mov: Aa }); }
+W(T.corpo, "caixa", e.caixa, true); W(T.bocais, "caixa", e.caixa, true); W(T.aneis, "anel", e.anel, true);
+var X = v.pecas({ R: (M - U) * 1000, yE: N * 1000, rE: R(C.dnE), yS: O * 1000, rS: R(C.dnS), base: C.yB * 1000 + U * 1000, lado: C.tampa * 1000, raio50: R(g) });
+W(X.sifao, "sifao", e.caixa, true); W(X.plugue, "plugue", e.caixa, true); W(X.cega, "cega", e.caixa, true); W(X.cesto, "cesto", e.cesto, true, "cesto"); W(X.alca, "alca", e.cesto, true, "cesto");
+z.cesto = { pino: X.alca.pino / 1000, aro: X.medidas.yAro / 1000, fundo: X.medidas.yFundo / 1000, r: X.medidas.rAro / 1000 };
+var Y = u.detalhar(function () { return u.tampa({ lado: C.tampa * 1000, aba: C.aba * 1000, esp: C.Gt * 1000, Rcol: C.D * 500 - 4.9, nervuras: 6, nivel: 0, girada: false, sulco: 1.5 }); }); W(Y.porta, "tampa", e.caixa, true); W(X.tampa, "tampam", e.tampa, true, "tampa"); W(Y.sulcos, "tampam", e.sombra, true, "tampa"); W(X.junta, "tampam", e.anel, true, "tampa");
+var Z = R(C.dnS) / 1000, _ = R(C.dnE) / 1000, $ = X.sifaoMedidas, aa = O - Z, ba = C.yB + U;
+z.geo = { D: C.D, R: M - U, parede: U, nivel: aa, fundo: ba, topo: -C.Gt - C.pl, dnSaida: C.dnS, dnEntrada: C.dnE, entrada: { x: -M, y: N, r: _, ponta: S[1].ponta[0] / 1000 }, saida: { x: M, y: O, r: Z, ponta: S[0].ponta[0] / 1000 },
+sifao: { x: $.x / 1000, r: $.a / 1000, rz: $.b / 1000, esp: $.esp / 1000, y: $.y / 1000, arco: 0.01 }, litros: i(T.corpo, aa * 1000, ba * 1000) };
+if (!/tigre/.test(String(A.tipoId))) z.avisos.push("Por dentro, o cesto e o sifão são o desenho de referência (caixa DN 100 da Tigre): a ficha deste fabricante não traz o interior.");
+var ca = s.rede(y, r.avaliarFam), da = {}, ea = {}, fa = {}, ga = {}, ha = {}, ia = {};
+c(ca.trechos).forEach(function (wa) { da[wa.id] = wa; }); x.trechos.concat(x.saida).forEach(function (wa) { ea[wa.trecho] = wa; });
+function ja(wa, xa) { var ya = xa ? xa[0] * L[0] + xa[1] * L[1] + xa[2] * L[2] : 0, za = xa ? [L[0] - ya * xa[0], L[1] - ya * xa[1], L[2] - ya * xa[2]] : L, Aa = Math.sqrt(za[0] * za[0] + za[1] * za[1] + za[2] * za[2]); return Aa < 0.35 ? null : { p: wa, n: [za[0] / Aa, za[1] / Aa, za[2] / Aa] }; }
+c(ca.conexoes).forEach(function (wa) { if (wa.sistema !== "esgoto" || !c(wa.ramos).some(function (ya) { return ea[ya !== null && typeof ya === "object" ? ya.trecho : ya]; })) return; var xa = wa.x + "," + wa.y + "," + wa.z; (fa[xa] = fa[xa] || []).push(wa); });
+var ka = {}, la = {}, ma = {}, na = b("HidSimPeca", "./hidsimpeca.js");
+function oa(wa) {
+var xa = [wa[0].x, wa[0].y, wa[0].z], ya = {}, za = []; wa.forEach(function (La) { c(La.ramos).forEach(function (Ma) { var Na = Ma && typeof Ma === "object" ? Ma.trecho : Ma, Oa = da[Na]; if (!Oa || ya[Na]) return; ya[Na] = 1; var Pa = [Oa.p1.x - xa[0], Oa.p1.y - xa[1], Oa.p1.z - xa[2]], Qa = [Oa.p2.x - xa[0], Oa.p2.y - xa[1], Oa.p2.z - xa[2]], Ra = Math.sqrt(Aa(Pa, Pa)), Sa = Math.sqrt(Aa(Qa, Qa)), Ta = Ra > Sa ? Pa : Qa, Ua = Math.max(Ra, Sa); if (Ua > 1e-6) za.push([Ta[0] / Ua, Ta[1] / Ua, Ta[2] / Ua]); }); });
+function Aa(La, Ma) { return La[0] * Ma[0] + La[1] * Ma[1] + La[2] * Ma[2]; }
+if (!za.length) return ja(xa, null); if (za.length === 1) return ja(xa, za[0]);
+var Ba = 0, Ca = 1, Da, Ea; for (Da = 0; Da < za.length; Da++) for (Ea = Da + 1; Ea < za.length; Ea++) if (Aa(za[Da], za[Ea]) < Aa(za[Ba], za[Ca])) { Ba = Da; Ca = Ea; }
+var Fa = za[Ba], Ga = za[Ca], Ha = null; if (Aa(Fa, Ga) < -0.9) Ha = ja(xa, Fa); else { var Ia = [Fa[1] * Ga[2] - Fa[2] * Ga[1], Fa[2] * Ga[0] - Fa[0] * Ga[2], Fa[0] * Ga[1] - Fa[1] * Ga[0]], Ja = Math.sqrt(Aa(Ia, Ia)), Ka = Aa(Ia, L) / Ja; if (Math.abs(Ka) >= 0.5) Ha = { p: xa, n: [Ia[0] / Ja * (Ka < 0 ? -1 : 1), Ia[1] / Ja * (Ka < 0 ? -1 : 1), Ia[2] / Ja * (Ka < 0 ? -1 : 1)] }; }
+return Ha && za.every(function (La) { return Aa(La, Ha.n) < 0.3; }) ? Ha : null;
+}
+function pa(wa) {
+var xa = wa.slice().sort(function (Ma, Na) { return d(Na.dn, 0) - d(Ma.dn, 0); }), ya = xa[0].ramos[0]; ya = ya && typeof ya === "object" ? ya.trecho : ya; var za = da[ya]; if (!za) return null;
+var Aa = xa[0], Ba = Math.abs(za.p1.x - Aa.x) + Math.abs(za.p1.y - Aa.y) + Math.abs(za.p1.z - Aa.z), Ca = Math.abs(za.p2.x - Aa.x) + Math.abs(za.p2.y - Aa.y) + Math.abs(za.p2.z - Aa.z), Da = Ca <= Ba, Ea = Da ? za.p2 : za.p1, Fa = Da ? za.p1 : za.p2, Ga = [Fa.x - Ea.x, Fa.y - Ea.y, Fa.z - Ea.z], Ha = Math.sqrt(Ga[0] * Ga[0] + Ga[1] * Ga[1] + Ga[2] * Ga[2]), Ia = 0, Ja = { pecas: [], recuos: {}, bolsas: {}, deslocs: {} }, Ka = ya + ":" + (Da ? 1 : 0), La = [0, 0, 0];
+xa.forEach(function (Ma) {
+var Na = { x: Ea.x + Ga[0] / Ha * Ia + La[0], y: Ea.y + Ga[1] / Ha * Ia + La[1], z: Ea.z + Ga[2] / Ha * Ia + La[2] }, Oa = {}, Pa = {}, Qa = {}, Ra; Object.keys(za).forEach(function (Ua) { Oa[Ua] = za[Ua]; }); Object.keys(Ma).forEach(function (Ua) { Qa[Ua] = Ma[Ua]; }); Oa[Da ? "p2" : "p1"] = Na; Oa[Da ? "p1" : "p2"] = { x: Fa.x + La[0], y: Fa.y + La[1], z: Fa.z + La[2] }; Oa.dn = Ma.dn2; Pa[ya] = Oa; Qa.x = Na.x; Qa.y = Na.y; Qa.z = Na.z; Qa.ramos = [ya];
+Ra = t.no([Qa], Pa, { lod: "perto", tol: s.TOL }); if (!Ra || !Ra.pecas.length) return; var Sa = null; try { Sa = na ? na.bucha(d(Ma.dn, 0), d(Ma.dn2, 0), Ra.pecas[0].partes, [Na.x, Na.y, Na.z], [Ga[0] / Ha, Ga[1] / Ha, Ga[2] / Ha], Ma.id) : null; } catch (Ua) { Sa = null; }
+if (Sa) { ma[Ma.id] = 1; Ja.pecas.push(Sa.peca); Ia += Sa.recuo; return; } Ja.pecas = Ja.pecas.concat(Ra.pecas); Ia += Ra.recuos[Ka] || 0; if (Ra.bolsas && Ra.bolsas[Ka]) Ja.bolsas[Ka] = Ra.bolsas[Ka]; var Ta = Ra.deslocs && Ra.deslocs[Ka]; if (Ta) La = Ta.length ? [La[0] + Ta[0], La[1] + Ta[1], La[2] + Ta[2]] : La;
+});
+Ja.recuos[Ka] = Ia; if (La[0] || La[1] || La[2]) Ja.deslocs[Ka] = La; return Ja;
+}
+Object.keys(fa).forEach(function (wa) {
+var xa = fa[wa], ya = null, za = xa.length > 1 && xa.every(function (Ca) { return Ca.tipo === "reducao" && c(Ca.ramos).length === 1; }); xa.forEach(function (Ca) { la[Ca.id] = Ca; });
+try { ya = za ? pa(xa) : t.no(xa, da, { lod: "perto", tol: s.TOL }); } catch (Ca) { ya = null; } if (!ya) return; var Aa = null; try { Aa = na && !za ? na.no(xa, da, ya) : null; } catch (Ca) { Aa = null; } if (Aa) { ya = Aa; ma[xa[0].id] = 1; } ya.pecas.forEach(function (Ca) { ka[Ca.id] = 1; });
+var Ba = oa(xa);
+ya.pecas.forEach(function (Ca) { Ca.partes.forEach(function (Da) { qa(Da.malha, "conexao", Ca.id, /anel|borracha/.test(Da.papel || "") ? e.anel : e.conexao, Ba); }); });
+Object.keys(ya.recuos).forEach(function (Ca) { ga[Ca] = Math.max(ga[Ca] || 0, ya.recuos[Ca]); }); Object.keys(ya.bolsas || {}).forEach(function (Ca) { ha[Ca] = ya.bolsas[Ca]; }); Object.keys(ya.deslocs || {}).forEach(function (Ca) { ia[Ca] = ya.deslocs[Ca]; });
+});
+function qa(wa, xa, ya, za, Aa, Ba) { if (!wa || !wa.pos || !wa.idx || !wa.idx.length) return; z.malhas.push({ papel: xa, id: ya, dn: Ba, cor: za, pos: Array.prototype.map.call(wa.pos, n), nrm: wa.nrm ? Array.prototype.map.call(wa.nrm, o) : null, idx: Array.prototype.slice.call(wa.idx), corte: Aa }); }
+var ra = c(ca.ligacoes).filter(function (wa) { return ea[wa.trecho]; }), sa = {}, ta = {}; x.fontes.forEach(function (wa) { ta[wa.id] = 1; });
+c(ca.pecas).forEach(function (wa) {
+if (!/^(ralo_|caixa_sifonada|caixa_inspecao)/.test(String(wa.peca))) return; var xa = ra.filter(function (Ba) { return Ba.tipo === "peca" && Ba.alvo === wa.id; }); if (!xa.length) return; var ya = b("HidCI", "./hidcigeo.js"), za = null;
+var Aa = xa.map(function (Ba) { var Ca = da[Ba.trecho], Da = Math.abs(Ca.p1.x - Ba.x) + Math.abs(Ca.p1.y - Ba.y) + Math.abs(Ca.p1.z - Ba.z), Ea = Math.abs(Ca.p2.x - Ba.x) + Math.abs(Ca.p2.y - Ba.y) + Math.abs(Ca.p2.z - Ba.z), Fa = Da <= Ea ? 0 : 1, Ga = Fa ? Ca.p2 : Ca.p1, Ha = Fa ? Ca.p1 : Ca.p2; return { trecho: Ca.id, lado: Fa, dn: Ca.dn, ponto: Ga, dir: [Ha.x - Ga.x, Ha.y - Ga.y, Ha.z - Ga.z], saida: Ha.y < Ga.y - 1e-4 && Math.abs(Ha.y - Ga.y) < Math.sqrt(Math.pow(Ha.x - Ga.x, 2) + Math.pow(Ha.z - Ga.z, 2)) }; });
+try { za = wa.peca === "caixa_inspecao" ? (ya ? ya.geo(wa, Aa, { lod: "perto" }) : null) : t.peca(wa, Aa, { lod: "perto" }); } catch (Ba) { za = null; } if (!za) { z.avisos.push("A peça " + wa.id + " não tem desenho 3D e ficou fora do corte."); return; }
+za.partes.forEach(function (Ba) { if (!Ba.texto && !Ba.impressa) qa(Ba.malha, "peca", wa.id, /anel|borracha/.test(Ba.papel || "") ? e.anel : /grelha|inox/.test(Ba.papel || "") ? "#c9ced2" : e.conexao, ja([wa.x, wa.y, wa.z], null)); }); ka[wa.id] = 1;
+c(za.portas).forEach(function (Ba) { var Ca = da[Ba.trecho]; if (!Ca || Ba.raio == null) return; var Da = Ba.lado ? Ca.p2 : Ca.p1, Ea = Ba.lado ? Ca.p1 : Ca.p2, Fa = Ea.x - Da.x, Ga = Ea.y - Da.y, Ha = Ea.z - Da.z, Ia = Math.sqrt(Fa * Fa + Ga * Ga + Ha * Ha), Ja = Da.x - Ba.centro[0], Ka = Da.z - Ba.centro[2], La = (Fa * Fa + Ha * Ha) / Ia / Ia, Ma = (Ja * Fa + Ka * Ha) / Ia, Na = Ja * Ja + Ka * Ka - Ba.raio * Ba.raio, Oa = La > 1e-9 && Ma * Ma - La * Na >= 0 ? (-Ma + Math.sqrt(Ma * Ma - La * Na)) / La : 0; if (Oa > 0 && Oa < Ia - 0.01) { var Pa = Ba.trecho + ":" + Ba.lado; ga[Pa] = Math.max(ga[Pa] || 0, Oa); } });
+});
+ra.forEach(function (wa) { if (wa.famInst && String(wa.famInst) !== String(x.caixa.id) && !ta[wa.famInst]) sa[wa.famInst] = 1; });
+Object.keys(sa).forEach(function (wa) { var xa = c(y.familias).filter(function (ya) { return String(ya.id) === wa; })[0]; if (xa && !va(xa, wa, true)) z.avisos.push("A peça " + wa + " não tem desenho 3D e ficou fora do corte."); });
+Object.keys(la).forEach(function (wa) { if (!ka[wa]) z.avisos.push("A conexão " + (la[wa].nome || la[wa].tipo) + " DN " + la[wa].dn + (la[wa].dn2 ? " × " + la[wa].dn2 : "") + " não tem desenho e ficou fora do corte."); });
+z.conexoes = { pedidas: Object.keys(la), feitas: Object.keys(ka), daBiblioteca: Object.keys(ma) };
+z.conexoes.nos = Object.keys(fa).map(function (wa) { var xa = fa[wa], ya = xa[0], za = ya.x - z.origem[0], Aa = ya.y - z.origem[1], Ba = ya.z - z.origem[2], Ca = {}; return { p: [ya.x, ya.y, ya.z], longe: Math.sqrt(za * za + Aa * Aa + Ba * Ba), nome: xa.map(function (Da) { return (Da.nome || Da.tipo) + " DN " + Da.dn + (Da.dn2 ? " × " + Da.dn2 : ""); }).filter(function (Da) { if (Ca[Da]) return false; Ca[Da] = 1; return true; }).join(" + ") }; }).sort(function (wa, xa) { return wa.longe - xa.longe; });
+Object.keys(ea).forEach(function (wa) {
+var xa = da[wa], ya = null; if (!xa) return; try { ya = t.tubo(xa, { recuo1: ga[wa + ":0"] || 0, recuo2: ga[wa + ":1"] || 0, bolsaAtras1: ha[wa + ":0"], bolsaAtras2: ha[wa + ":1"], desloc1: ia[wa + ":0"], desloc2: ia[wa + ":1"] }); } catch (Ba) { ya = null; } if (!ya) return;
+var za = [xa.p2.x - xa.p1.x, xa.p2.y - xa.p1.y, xa.p2.z - xa.p1.z], Aa = Math.sqrt(za[0] * za[0] + za[1] * za[1] + za[2] * za[2]); za = [za[0] / Aa, za[1] / Aa, za[2] / Aa];
+ya.partes.forEach(function (Ba) { if (Ba.texto || Ba.impressa) return; qa(Ba.malha, "tubo", wa, /anel|borracha/.test(Ba.papel || "") ? e.anel : e.tubo, ja([xa.p1.x, xa.p1.y, xa.p1.z], za), xa.dn); });
+});
+var ua = G([C.ent.x, C.ent.y, C.ent.z]); Object.keys(ea).forEach(function (wa) { var xa = da[wa]; if (!xa) return; [xa.p1, xa.p2].forEach(function (ya, za) { var Aa = ya.x - ua[0], Ba = ya.y - ua[1], Ca = ya.z - ua[2]; if (Aa * Aa + Ba * Ba + Ca * Ca < 1e-4) z.chegada = { trecho: wa, rec: ga[wa + ":" + za] || 0 }; }); });
+if (!Object.keys(ea).length) z.avisos.push("Sem tubos para desenhar.");
+z.fontes = [];
+function va(wa, xa, ya) {
+var za = r.avaliarFam(wa.famId, wa.tipoId, wa.inst || {}), Aa = Math.cos(d(wa.rotY, 0)), Ba = Math.sin(d(wa.rotY, 0)), Ca = { av: za, ralo: null, n: 0 };
+Ca.w = function (Da, Ea, Fa) { return [n(d(wa.x, 0) + Da * Aa + Fa * Ba), n(d(wa.y, 0) + Ea), n(d(wa.z, 0) - Da * Ba + Fa * Aa)]; };
+c(za && za.solidos).forEach(function (Da) {
+var Ea = k(Da); if (!Ea || !Ea.f.length) return; var Fa = [], Ga, Ha = String(Da.material || Da.id), Ia = f.filter(function (Na) { return Na[0].test(Ha.replace(/^forma:/, "")); })[0] || [null, Da.cor || "#d8dad8", 0, 0.5], Ja = Math.cos(d(Da.rot, 0)), Ka = Math.sin(d(Da.rot, 0));
+for (Ga = 0; Ga < Ea.v.length; Ga += 3) Fa.push.apply(Fa, Ca.w(d(Da.x, 0) + Ea.v[Ga] * Ja + Ea.v[Ga + 2] * Ka, d(Da.y, 0) + Ea.v[Ga + 1], d(Da.z, 0) - Ea.v[Ga] * Ka + Ea.v[Ga + 2] * Ja));
+z.malhas.push({ papel: ya ? "peca" : "louca", id: xa, cor: Ia[1], metal: Ia[2], rug: Ia[3], pos: Fa, idx: Array.prototype.slice.call(Ea.f), corte: ya ? ja(Ca.w(0, 0, 0), null) : null }); Ca.n++;
+if (/cinza escuro/i.test(Ha) && Da.forma === "malha") { var La = [0, 0, 0], Ma = Ea.v.length / 3; for (Ga = 0; Ga < Ea.v.length; Ga++) La[Ga % 3] += Ea.v[Ga] / Ma; Ca.ralo = Ca.w(La[0], La[1], La[2]); }
+});
+return Ca.n ? Ca : null;
+}
+x.fontes.forEach(function (wa) {
+var xa = c(y.familias).filter(function (Ba) { return String(Ba.id) === wa.id; })[0], ya = xa ? va(xa, wa.id) : null, za = ya && ya.av, Aa = { id: wa.id, aparelho: wa.aparelho, ralo: ya ? ya.ralo : null, topo: null };
+if (za && za.caixa) { Aa.topo = ya.w(0, za.caixa.y1, 0); Aa.fundoPia = ya.w(0, 0, za.caixa.z0 + 0.03); }
+Aa.frente = xa ? [Math.sin(d(xa.rotY, 0)), 0, Math.cos(d(xa.rotY, 0))] : null; z.fontes.push(Aa);
+});
+if (z.geo) z.geo.vao = l(z);
+return z;
+}
+function k(r) {
+if (r.forma === "malha") return r.v && r.f ? r : null; var s = [], t = [], u, v, w = null, x, y = r.eixo || "y";
+if (r.forma === "caixa" && r.dx > 0 && r.dz > 0) { w = [[-r.dx / 2, -r.dz / 2], [r.dx / 2, -r.dz / 2], [r.dx / 2, r.dz / 2], [-r.dx / 2, r.dz / 2]]; x = d(r.dy, 0.01); y = "y"; }
+else if (r.forma === "cilindro" && r.raio > 0) { w = []; x = d(r.altura, 0.1); for (u = 0; u < 28; u++) w.push([r.raio * Math.cos(u * Math.PI / 14), r.raio * Math.sin(u * Math.PI / 14)]); }
+else if (r.forma === "extrusao" && c(r.contorno).length > 2) { w = r.contorno.map(function (C) { return C.length ? [C[0], C[1]] : [C.x, C.z != null ? C.z : C.y]; }); x = d(r.altura, d(r.dy, 0.01)); y = r.plano === "frente" ? "z" : "y"; }
+if (!w) return null; v = w.length; for (u = 0; u < 2 * v; u++) { var z = w[u % v], A = u < v ? 0 : x; s.push.apply(s, y === "x" ? [A, z[0], z[1]] : y === "z" ? [z[0], z[1], A] : [z[0], A, z[1]]); }
+for (u = 0; u < v; u++) { var B = (u + 1) % v; t.push(u, v + B, B, u, v + u, v + B); if (u > 0 && u < v - 1) t.push(0, u, u + 1, v, v + u + 1, v + u); } return { v: s, f: t };
+}
+function l(r) {
+var s = r.geo, t = 0.0015, u = s.saida.x + 0.045, v = -s.R - 0.012, w = s.fundo - 0.012, x = Math.ceil((u - v) / t), y = Math.ceil((s.topo - w) / t), z = new Uint8Array(x * y), A, B, C, D = r.origem, E = r.eixo, F = r.normal;
+function G(M, N) { r.malhas.forEach(function (O) {
+if (!M.test(O.papel)) return; var P = O.pos, Q = O.idx, R = [], S, T;
+for (A = 0; A < Q.length; A += 3) {
+var U = []; for (C = 0; C < 3; C++) { var V = Q[A + C] * 3, W = P[V] - D[0], X = P[V + 1] - D[1], Y = P[V + 2] - D[2]; U.push([W * E[0] + Y * E[2], X, W * F[0] + Y * F[2] - 1.3e-5]); }
+var Z = []; for (C = 0; C < 3; C++) { S = U[C]; T = U[(C + 1) % 3]; if ((S[2] < 0) !== (T[2] < 0)) { var _ = S[2] / (S[2] - T[2]); Z.push(S[0] + (T[0] - S[0]) * _, S[1] + (T[1] - S[1]) * _); } } if (Z.length !== 4) continue;
+var $ = Math.min(Z[1], Z[3]), aa = Math.max(Z[1], Z[3]); for (B = Math.max(0, Math.ceil(($ - w) / t - 0.5)); B < y && (B + 0.5) * t + w < aa; B++) { var ba = (B + 0.5) * t + w; (R[B] = R[B] || []).push(Z[0] + (Z[2] - Z[0]) * (ba - Z[1]) / (Z[3] - Z[1])); }
+}
+for (B = 0; B < y; B++) { if (!R[B]) continue; R[B].sort(function (ca, da) { return ca - da; }); for (C = 0; C + 1 < R[B].length; C += 2) for (A = Math.max(0, Math.round((R[B][C] - v) / t)); A < x && (A + 0.5) * t + v < R[B][C + 1] + t * 0.5; A++) z[B * x + A] = N; }
+}); }
+G(/^(caixa|sifao|tampa)$/, 1);
+var H = Math.floor((s.saida.x - v) / t); for (B = 0; B < y; B++) if (Math.abs(w + (B + 0.5) * t - s.saida.y) >= s.saida.r) for (A = H; A < x; A++) z[B * x + A] = 1;
+for (B = 1; B < y - 1; B++) for (A = 0; A < x; A++) if (!z[B * x + A] && z[(B - 1) * x + A] === 1 && z[(B + 1) * x + A] === 1) z[B * x + A] = 1;
+var I = [Math.floor((s.nivel - 0.06 - w) / t) * x + Math.floor((s.sifao.x - s.sifao.r - 0.05 - v) / t)], J = Math.ceil((-s.R - v) / t); z[I[0]] = 2;
+while (I.length) { C = I.pop(); A = C % x; B = (C - A) / x; if (A > J && !z[C - 1]) { z[C - 1] = 2; I.push(C - 1); } if (A < x - 1 && !z[C + 1]) { z[C + 1] = 2; I.push(C + 1); } if (B > 0 && !z[C - x]) { z[C - x] = 2; I.push(C - x); } if (B < y - 1 && !z[C + x]) { z[C + x] = 2; I.push(C + x); } }
+function K() { var M = []; for (B = 0; B < y; B++) { var N = [], O = false; for (A = 0; A <= x; A++) { var P = A < x && z[B * x + A] === 2; if (P !== O) { N.push(A); O = P; } } M.push(N); } return M; }
+var L = K(); G(/^cesto$/, 3); return { x0: v, y0: w, d: t, nx: x, ny: y, l: L, lc: K() };
+}
+function m(r, s, t) { var u = Math.floor((t - r.y0) / r.d), v = (s - r.x0) / r.d, w = r.l[u], x; if (!w) return false; for (x = 0; x < w.length; x += 2) if (v >= w[x] && v < w[x + 1]) return true; return false; }
+function n(r) { return Math.round(r * 1e5) / 1e5; }
+function o(r) { return Math.round(r * 1e3) / 1e3; }
+function p(r, s) {
+var t = r.sifao, u = r.entrada, v = r.saida, w = t.x - t.r, x = t.x + t.r, y = v.y - v.r, z = v.x + 0.045;
+return { x0: -r.R - s, x1: z, y0: r.fundo - s, y1: r.topo, h: s, nivel: r.nivel, entrada: { x: -r.R + s * 0.3, y: u.y - u.r }, saida: { x: v.x },
+noSifao: function (A, B) { return A > w && B > t.y; },
+solido: function (A, B) {
+if (B < r.fundo || A < -r.R || B > r.topo) return true;
+if (r.vao && !(A > w - s && A < x + s && B > t.y && B < v.y + v.r + s) && !m(r.vao, A, B)) return true;
+if (A > r.R) return !(Math.abs(B - v.y) < v.r) || A > z;
+if (B > t.y && B < v.y + v.r && Math.abs(A - w - t.esp / 2) < s * 0.55) return true;
+if (B > t.y && B < y - t.arco * 0.2 && Math.abs(A - x + t.esp / 2) < s * 0.55) return true;
+if (A > w && B > v.y + v.r && B < v.y + v.r + s * 1.2) return true;
+return A > x - t.esp && B < y && B > y - s * 1.2;
+} };
+}
+var q = { VERSAO: 1, montar: j, plano: p, vao: l, noVao: m, caixaDe: h };
+a.HidSimCena = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimsolo.js ==== */
+try {
+(function (a) {
+"use strict";
+var b = 10;
+var c = [
+"varying vec2 vP;uniform vec4 tb[" + b + "];uniform float tr[" + b + "];uniform vec2 cx,cal;uniform float px;",
+"float h1(vec2 p){p=fract(p*vec2(127.34,311.21));p+=dot(p,p+34.23);return fract(p.x*p.y);}vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n*17.3+3.1));}",
+"float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}",
+"float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.7;a*=.5;}return s;}",
+"vec3 vo(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.,id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),o=h2(i+g);vec2 r=g+o*.86+.07-f;float d=dot(r,r);if(d<a){b=a;a=d;id=h1(i+g+9.1);}else if(d<b)b=d;}return vec3(sqrt(a),sqrt(b),id);}",
+"float torrao(vec2 p,out float id){vec3 v=vo(p);id=v.z;float e=v.y-v.x;return smoothstep(-.10,.42,e)*(.55+.45*v.z)*(1.-.35*v.x);}",
+"float pedra(vec2 p,float q,out float id){vec2 i=floor(p),f=fract(p);float m=0.;id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);float k=h1(i+g+5.7);if(k>q)continue;vec2 o=h2(i+g+2.3),r=g+.2+o*.6-f;float an=o.x*6.28;r=mat2(cos(an),sin(an),-sin(an),cos(an))*r;r.y*=1.25+.7*o.y;float R=.16+.24*h1(i+g+8.9),at=atan(r.y,r.x);R*=1.+.16*sin(at*3.+o.x*9.)+.10*sin(at*5.+o.y*20.);float d=length(r)/R;if(d<1.){float h=sqrt(1.-d*d);h=min(h,.72+.2*vn(r*9./R));if(h>m){m=h;id=h1(i+g+1.3)+.001;}}}return m;}",
+"float seg(vec2 p,vec4 s){vec2 a=p-s.xy,b=s.zw-s.xy;return length(a-b*clamp(dot(a,b)/dot(b,b),0.,1.));}",
+"float areia(vec2 p){float w=(fb(p*9.)-.5)*.034+(fb(p*55.)-.5)*.010,k=max(smoothstep(cx.x+.055,cx.x+.040,abs(p.x)+w)*smoothstep(-cx.y+.01,-cx.y,p.y)*smoothstep(-cx.y-.062,-cx.y-.052,p.y+w),0.);for(int i=0;i<" + b + ";i++){if(tr[i]<=0.)continue;float d=seg(p,tb[i]);k=max(k,smoothstep(tr[i]+.040,tr[i]+.022,d+w*1.6)*smoothstep(.012,-.012,p.y-min(tb[i].y,tb[i].w)-w));}return k;}",
+"vec4 solo(vec2 p){float i1,i2,i3,ip,ip2;vec2 w=p+.006*vec2(fb(p*26.)-.5,fb(p*26.+7.)-.5);float y=p.y+(fb(vec2(p.x*2.3,1.))-.5)*.09;",
+"float a=torrao(w*vec2(44.,52.),i1),b=torrao(w*118.+4.,i2),c=torrao(w*310.+9.,i3);float gr=vn(p*900.);float fo=smoothstep(-.155,-.215,y+(fb(p*16.)-.5)*.05);",
+"float ra=smoothstep(.06,.0,abs(p.x)-cx.x-.10+(fb(p*7.)-.5)*.07)*smoothstep(-cx.y-.10,-cx.y-.04,p.y);",
+"vec3 veg=mix(vec3(.085,.052,.032),vec3(.165,.105,.066),i1*.5+i2*.5),sub=mix(vec3(.270,.112,.055),vec3(.430,.200,.100),i1*.45+i2*.35+fb(p*5.)*.35);sub=mix(sub,vec3(.47,.29,.15),smoothstep(.56,.74,fb(p*3.1+11.))*.55);",
+"vec3 k=mix(veg,sub,fo);vec3 mi=mix(veg*1.25,sub,smoothstep(.36,.60,vn(w*30.)*.6+i1*.4));k=mix(k,mi,ra*.85);float h=a*.0040*(1.-ra*.35)*smoothstep(.30,.62,fb(p*9.+5.))+b*.0026+c*.0013+fb(p*19.)*.006+gr*.00025+fb(p*70.)*.0016;k*=.66+.20*a+.20*b+.20*c;k*=.86+.28*gr;",
+"float po=smoothstep(.66,.74,fb(w*64.+2.))*smoothstep(.46,.60,fb(w*12.+8.));k*=1.-.75*po;h-=po*.002;",
+"float q=pedra(p*vec2(17.,19.)+1.7,.11,ip),q2=pedra(p*58.+6.,.13,ip2);if(q2>0.){k=mix(vec3(.30,.235,.175),vec3(.56,.47,.37),ip2)*(.70+.5*vn(p*500.));h=.0015+q2*.0042;}if(q>0.){vec3 pc=ip<.35?vec3(.33,.30,.27):ip<.7?vec3(.50,.43,.35):vec3(.40,.26,.18);k=pc*(.62+.55*fb(p*150.+ip*40.))*(.9+.25*gr);h=.003+q*.0120;}",
+"float ar=areia(p);if(ar>.0){float g1=vn(p*1500.),g2=vn(p*720.);vec3 ac=mix(vec3(.43,.315,.19),vec3(.64,.51,.335),g1)*(.80+.3*g2)*(.9+.2*fb(p*30.));float e=smoothstep(.25,.75,ar+(vn(p*260.)-.5)*.5);k=mix(k,ac,e);h=mix(h,g1*.0009+g2*.0009+fb(p*60.)*.0012,e);}",
+"if(p.x>cal.x&&p.x<cal.y&&p.y<.001){float bo=(fb(p*40.)-.5)*.006;if(p.y>-.052+bo){float id;vec2 cp=p*vec2(74.,82.);float g=pedra(cp,.92,id),f2=pedra(p*190.+3.,.7,ip2);vec3 cc=mix(vec3(.40,.395,.38),vec3(.52,.515,.495),vn(p*420.))*(.9+.2*fb(p*50.));h=vn(p*700.)*.0006;if(f2>.25){cc=mix(cc,mix(vec3(.30,.29,.28),vec3(.62,.58,.52),ip2),.75);}if(g>.18){cc=(id<.4?vec3(.235,.245,.255):id<.75?vec3(.37,.365,.36):vec3(.50,.45,.40))*(.75+.5*vn(p*600.));h+=.0006;}cc*=1.-.5*smoothstep(.76,.82,vn(p*230.+5.));k=cc;}else if(p.y>-.078+bo*1.6){float id;float g=pedra(p*120.,1.,id);k=mix(vec3(.25,.22,.19),vec3(.47,.44,.40),id)*(.35+.75*g)*(.8+.4*gr);h=g*.005;}}",
+"float rz=fb(p*vec2(13.,5.)+3.);float r1=smoothstep(.010,.004,abs(rz-.5)*1.)*smoothstep(-.19,-.03,y)*step(-.05,0.);float r2=smoothstep(.007,.002,abs(fb(p*vec2(31.,12.)+9.)-.48))*smoothstep(-.12,-.02,y);if(!(p.x>cal.x-.02&&p.x<cal.y+.02)){float r=max(r1*.8,r2)*(1.-step(.01,q));k=mix(k,vec3(.42,.32,.20)*(.7+.5*gr),r*.75);h+=r*.0016;}",
+"return vec4(h,k);}",
+"vec3 luz(vec2 p){float e=max(px*.8,.00035);vec4 a=solo(p);float hx=solo(p+vec2(e,0.)).x-a.x,hy=solo(p+vec2(0.,e)).x-a.x;vec3 N=normalize(vec3(-hx/e*.62,-hy/e*.62,1.));float d=max(dot(N,normalize(vec3(-.50,.66,.56))),0.);vec3 k=a.yzw*(.34+1.18*d)+a.yzw*max(N.y,0.)*vec3(.10,.13,.17);",
+"float s=1.;vec2 b=abs(vec2(p.x,p.y+cx.y*.5))-vec2(cx.x,cx.y*.5);float dc=length(max(b,0.));s=mix(.52,1.,smoothstep(0.,.034,dc));for(int i=0;i<" + b + ";i++){if(tr[i]<=0.)continue;s=min(s,mix(.55,1.,smoothstep(0.,.026,seg(p,tb[i])-tr[i])));}k*=s*mix(1.,.80,smoothstep(-.1,-1.3,p.y));return k;}",
+"void main(){vec3 c=(luz(vP+vec2(-.25,-.12)*px)+luz(vP+vec2(.25,.12)*px))*.5;gl_FragColor=vec4(pow(clamp(c*1.25,0.,1.),vec3(1./2.2)),1.);}"
+].join("\n");
+var d = "#include <tonemapping_fragment>\n#include <encodings_fragment>\n}";
+function e(g, h, i) {
+var j = new g.Group(), k = [], l = [], m = 5; function n() { m = (m * 16807) % 2147483647; return m / 2147483647; }
+function o(Y) { k.push(Y); return Y; }
+function p(Y, Z, _, $, aa, ba) {
+var ca = Math.round(aa * ($ - _) / (Z - Y)), da = h.capabilities.maxTextureSize; if (aa > da) { ca = Math.round(ca * da / aa); aa = da; }
+var ea = (ba ? function (ra) { return ra; } : o)(new g.WebGLRenderTarget(aa, ca, { generateMipmaps: true, minFilter: g.LinearMipmapLinearFilter, magFilter: g.LinearFilter, depthBuffer: false })), fa = [], ga = [], ha; ea.texture.anisotropy = 8; ea.texture.wrapS = ea.texture.wrapT = g.MirroredRepeatWrapping;
+for (ha = 0; ha < b; ha++) { var ia = i.tubos[ha]; fa.push(new g.Vector4(ia ? ia[0] : 0, ia ? ia[1] : 0, ia ? ia[2] : 1, ia ? ia[3] : 0)); ga.push(ia ? ia[4] : -1); }
+var ja = new g.ShaderMaterial({ vertexShader: "varying vec2 vP;uniform vec4 ex;void main(){vP=mix(ex.xy,ex.zw,uv);gl_Position=vec4(position.xy*2.,0.,1.);}", fragmentShader: c, depthTest: false, uniforms: { ex: { value: new g.Vector4(Y, _, Z, $) }, tb: { value: fa }, tr: { value: ga }, cx: { value: new g.Vector2(i.caixa.meia, i.caixa.fundo) }, cal: { value: new g.Vector2(i.calcada[0], i.calcada[1]) }, px: { value: (Z - Y) / aa } } });
+var ka = new g.Scene(), la = new g.Mesh(new g.PlaneGeometry(1, 1), ja), ma = h.getRenderTarget(); la.frustumCulled = false; ka.add(la);
+var na = 12, oa, pa = new g.Camera(), qa = h.autoClear; h.autoClear = false; ea.scissorTest = true; for (oa = 0; oa < na; oa++) { ea.scissor.set(0, Math.floor(ca * oa / na), aa, Math.ceil(ca / na) + 1); h.setRenderTarget(ea); h.render(ka, pa); if (h.getContext().flush) h.getContext().flush(); } ea.scissorTest = false; h.autoClear = qa; h.setRenderTarget(ma); ja.dispose(); la.geometry.dispose(); return ba ? { rt: ea, tex: ea.texture } : ea.texture;
+}
+function q(Y, Z, _, $, aa, ba, ca, da) {
+var ea = o(new g.ShaderMaterial({ transparent: false, blending: g.CustomBlending, blendSrc: g.OneFactor, blendDst: g.OneMinusSrcAlphaFactor, depthWrite: false, depthTest: false, uniforms: { m: { value: Y }, ex: { value: new g.Vector4(Z, $, _, aa) } }, vertexShader: "varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+fragmentShader: "varying vec2 vP;uniform sampler2D m;uniform vec4 ex;void main(){vec2 u=(vP-ex.xy)/(ex.zw-ex.xy);float a=1.;" + (ca ? "vec2 b=min(vP-ex.xy,ex.zw-vP);a=smoothstep(0.,.09,min(b.x,vP.y-ex.y));" : "") + "gl_FragColor=vec4(pow(texture2D(m,u).rgb,vec3(2.2))*.98,1.);\n" + d.slice(0, -1) + "gl_FragColor*=a;}" }));
+var fa = new g.Mesh(o(new g.ShapeGeometry(ba)), ea); fa.renderOrder = da; j.add(fa); return fa;
+}
+function r(Y, Z, _, $) { var aa = new g.Shape(); aa.moveTo(Y, _); aa.lineTo(Z, _); aa.lineTo(Z, $); aa.lineTo(Y, $); aa.closePath(); return aa; }
+var s = i.fino || 2816; var t = i.topo > 0 ? i.topo : 0; q(p(-8, 4, -2.6, t, Math.round(s * 1.35)), -8, 4, -2.6, t, i.forma || r(-30, 30, -6, 0), false, -10);
+var u = 1.9, v = 1.7, w = {}, x = [];
+function y(Y, Z) {
+var _ = Math.floor((Y - Z / 2 + u / 2) / v), $ = Math.floor((Y + Z / 2 + u / 2) / v), aa, ba = false; if (Z > 3) return false;
+for (aa = Math.max(_, $ - 3); aa <= $; aa++) { if (w[aa]) continue; if (ba) return true; ba = true; var ca = aa * v - u / 2, da = ca + u, ea = [], fa = i.x0; if (fa == null || ca >= fa) ea = [r(ca, da, -0.86, 0)]; else if (da <= fa) ea = [r(ca, da, -0.86, t)]; else ea = [r(ca, fa, -0.86, t), r(fa, da, -0.86, 0)];
+var ga = p(ca, da, -0.86, t, s, true); w[aa] = { rt: ga.rt, q: ea.map(function (ia) { return q(ga.tex, ca, da, -0.86, t, ia, true, -9.5); }) }; x.push(aa); if (x.length > 4) { var ha = w[x[0]]; delete w[x.shift()]; ha.q.forEach(function (ia) { j.remove(ia); ia.geometry.dispose(); ia.material.dispose(); }); ha.rt.dispose(); } }
+return ba;
+}
+var z = o(new g.MeshStandardMaterial({ color: new g.Color(0.050, 0.060, 0.022), roughness: 1, envMapIntensity: 0.4 }));
+i.grama.forEach(function (Y) { var Z = new g.Mesh(o(new g.PlaneGeometry(Y[1] - Y[0], 9)), z); Z.rotation.x = -Math.PI / 2; Z.position.set((Y[0] + Y[1]) / 2, -0.006, -4.5); Z.receiveShadow = true; j.add(Z); });
+if (i.calcada[1] > i.calcada[0]) { var A = new g.Mesh(o(new g.PlaneGeometry(i.calcada[1] - i.calcada[0], 9 - i.z)), z); A.rotation.x = -Math.PI / 2; A.position.set((i.calcada[0] + i.calcada[1]) / 2, -0.006, -i.z - (9 - i.z) / 2); A.receiveShadow = true; j.add(A); }
+var B = [], C = [], D = [], E = [], F = 0;
+function G(Y, Z, _, $) {
+var aa = n() * 6.28, ba = Math.cos(aa) * $, ca = Math.sin(aa) * $, da = (n() - 0.5) * _ * 1.1, ea = (n() - 0.5) * _ * 1.1, fa = n(), ga = fa > 0.90 ? [0.30, 0.26, 0.10] : [0.075 + 0.075 * n(), 0.155 + 0.13 * n(), 0.028 + 0.03 * n()], ha, ia = F;
+for (ha = 0; ha < 3; ha++) { var ja = ha / 2, ka = 1 - ja * 0.55, la = -0.004 + _ * ja * (1 - 0.12 * ja), ma = da * ja * ja, na = ea * ja * ja, oa = 0.34 + 0.72 * ja; B.push(Y - ba * ka + ma, la, Z - ca * ka + na, Y + ba * ka + ma, la, Z + ca * ka + na); C.push(-ca * 20, 0.8, ba * 20, -ca * 20, 0.8, ba * 20); D.push(ga[0] * oa, ga[1] * oa, ga[2] * oa, ga[0] * oa, ga[1] * oa, ga[2] * oa); }
+B.push(Y + da * 1.25, _ * 1.05, Z + ea * 1.25); C.push(0, 1, 0); D.push(ga[0] * 1.15, ga[1] * 1.15, ga[2] * 1.15); E.push(ia, ia + 1, ia + 3, ia, ia + 3, ia + 2, ia + 2, ia + 3, ia + 5, ia + 2, ia + 5, ia + 4, ia + 4, ia + 5, ia + 6); F += 7;
+}
+i.grama.concat([[i.calcada[0], i.calcada[1]]]).forEach(function (Y) {
+var Z = Math.min(Y[1], 4) - Math.max(Y[0], -4), _ = Math.max(Y[0], -4), $, aa = Math.round(Math.min(26000, Z * 6400)); if (Z <= 0) return;
+for ($ = 0; $ < aa; $++) { var ba = _ + n() * Z, ca = -Math.pow(n(), 1.9) * 4.2 - 0.002; if (ba > i.calcada[0] - 0.01 && ba < i.calcada[1] + 0.006 && ca > -i.z) continue; var da = 0.75 + 0.5 * Math.sin(ba * 9 + Math.sin(ca * 7) * 2) * Math.sin(ca * 11 + ba * 3); G(ba, ca, (0.014 + 0.021 * n()) * da, (0.0011 + 0.0009 * n()) * (1 - ca * 0.7)); }
+});
+if (F) { var H = o(new g.BufferGeometry()); H.setAttribute("position", new g.Float32BufferAttribute(B, 3)); H.setAttribute("normal", new g.Float32BufferAttribute(C, 3)); H.setAttribute("color", new g.Float32BufferAttribute(D, 3)); H.setIndex(new g.BufferAttribute(new Uint32Array(E), 1)); var I = o(new g.MeshStandardMaterial({ vertexColors: true, side: g.DoubleSide, roughness: 0.62, envMapIntensity: 0.55 })), J = new g.Mesh(H, I); J.receiveShadow = true; J.castShadow = true; j.add(J); l.push(J); }
+if (i.calcada[1] > i.calcada[0]) {
+var K = i.doc, L = K.createElement("canvas"); L.width = L.height = 512; var M = L.getContext("2d"), N, O, P; M.fillStyle = "#a9a7a0"; M.fillRect(0, 0, 512, 512); for (P = 0; P < 130; P++) { var Q = 30 + n() * 90, R = n() * 512, S = n() * 512, T = M.createRadialGradient(R, S, 0, R, S, Q), U = n() > 0.5 ? "255,255,250," : "70,68,62,"; T.addColorStop(0, "rgba(" + U + (0.03 + n() * 0.06) + ")"); T.addColorStop(1, "rgba(" + U + "0)"); M.fillStyle = T; M.fillRect(0, 0, 512, 512); } N = M.getImageData(0, 0, 512, 512); O = N.data; for (P = 0; P < O.length; P += 4) { var V = (n() - 0.5) * 30; O[P] += V; O[P + 1] += V; O[P + 2] += V; } M.putImageData(N, 0, 0);
+var W = o(new g.CanvasTexture(L)); W.encoding = g.sRGBEncoding; W.wrapS = W.wrapT = g.RepeatWrapping; W.repeat.set((i.calcada[1] - i.calcada[0]) / 0.6, i.z / 0.6); W.anisotropy = 8;
+var X = new g.Mesh(o(new g.PlaneGeometry(i.calcada[1] - i.calcada[0], i.z)), o(new g.MeshStandardMaterial({ map: W, roughness: 0.92, envMapIntensity: 0.5 }))); X.rotation.x = -Math.PI / 2; X.position.set((i.calcada[0] + i.calcada[1]) / 2, -0.0015, -i.z / 2); X.receiveShadow = true; j.add(X);
+}
+return { grupo: j, grama: l[0] || null, perto: y, descartar: function () { x.forEach(function (Y) { w[Y].rt.dispose(); w[Y].q.forEach(function (Z) { Z.geometry.dispose(); Z.material.dispose(); }); }); x = []; w = {}; k.forEach(function (Y) { Y.dispose(); }); } };
+}
+var f = { VERSAO: 1, criar: e, FS: c };
+a.HidSimSolo = f;
+if (typeof module !== "undefined" && module.exports) module.exports = f;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimsom.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(h) { return 3.26 / h; }
+var c = { caixa: { n: 62, r0: 0.0016, r1: 0.0085, g: 0.16 }, tubo: { n: 30, r0: 0.0009, r1: 0.0034, g: 0.05 }, torneira: { n: 46, r0: 0.0007, r1: 0.0026, g: 0.045 }, gole: { n: 5, r0: 0.009, r1: 0.021, g: 0.34 }, espuma: { n: 60, r0: 0.0004, r1: 0.0008, g: 0.012 } };
+function d(h) { var i = h || 11; return function () { i = (i * 16807) % 2147483647; return i / 2147483647; }; }
+function e(h, i, j) {
+var k = []; Object.keys(c).forEach(function (l) { var m = Math.max(0, Math.min(1, h[l] || 0)), n = c[l], o = n.n * m * i, p, q = Math.floor(o) + (j() < o % 1 ? 1 : 0);
+for (p = 0; p < q; p++) { var r = j(), s = n.r0 * Math.pow(n.r1 / n.r0, Math.pow(r, 1.5)), t = b(s); k.push({ em: j() * i, f: t, dura: Math.min(0.22, 0.012 + 11 / t), g: n.g * (0.25 + 0.75 * j()) * Math.sqrt(0.3 + 0.7 * m), sobe: 1 + 0.10 * j() + (l === "gole" ? 0.55 : l === "caixa" ? 0.22 * j() : 0), lado: (j() - 0.5) * 1.2, lugar: l }); } });
+return k;
+}
+function f(h) {
+var i = h.AudioContext || h.webkitAudioContext, j = null, k = null, l = null, m = [], n = {}, o = 0, p = 0, q = d(29), r = false, s = 0.12;
+function t() {
+j = new i(); k = j.createGain(); k.gain.value = 0; var w = j.createDynamicsCompressor(); w.threshold.value = -16; w.ratio.value = 5; k.connect(w); w.connect(j.destination);
+var x = Math.round(j.sampleRate * 0.34), y = j.createBuffer(2, x, j.sampleRate), z, A, B; for (z = 0; z < 2; z++) { B = y.getChannelData(z); for (A = 0; A < x; A++) B[A] = (q() * 2 - 1) * Math.pow(1 - A / x, 3.2); }
+l = j.createConvolver(); l.buffer = y; var C = j.createGain(), D = j.createBiquadFilter(); C.gain.value = 0.30; D.type = "lowpass"; D.frequency.value = 2600; l.connect(D); D.connect(C); C.connect(k);
+var E = j.sampleRate * 3, F = j.createBuffer(1, E, j.sampleRate), G = 0; B = F.getChannelData(0); for (A = 0; A < E; A++) { G = G * 0.86 + (q() * 2 - 1) * 0.5; B[A] = G; } for (A = 0; A < 2000; A++) B[E - 2000 + A] = B[E - 2000 + A] * (1 - A / 2000) + B[A] * A / 2000;
+[["torneira", 3200, 0.5, 0.055], ["tubo", 900, 0.7, 0.05], ["caixa", 480, 0.6, 0.15], ["caixa", 1700, 0.5, 0.045]].forEach(function (H, I) { var J = j.createBufferSource(), K = j.createBiquadFilter(), L = j.createGain(); J.buffer = F; J.loop = true; J.playbackRate.value = 0.83 + 0.09 * I; K.type = "bandpass"; K.frequency.value = H[1]; K.Q.value = H[2]; L.gain.value = 0; J.connect(K); K.connect(L); L.connect(k); if (H[0] === "caixa") L.connect(l); J.start(0, I * 0.6); m.push({ k: H[0], g: L, v: H[3], f: K, f0: H[1] }); });
+}
+function u(w, x) {
+var y = j.createOscillator(), z = j.createGain(), A = j.createStereoPanner ? j.createStereoPanner() : null, B = x + w.em, C = Math.min(w.f, 9000); y.type = "sine"; y.frequency.setValueAtTime(C, B); y.frequency.exponentialRampToValueAtTime(C * w.sobe, B + w.dura);
+z.gain.setValueAtTime(0.0001, B); z.gain.exponentialRampToValueAtTime(w.g, B + Math.min(0.004, w.dura * 0.15)); z.gain.exponentialRampToValueAtTime(0.0001, B + w.dura); y.connect(z); if (A) { A.pan.value = w.lado; z.connect(A); A.connect(k); } else z.connect(k); if (w.lugar === "caixa" || w.lugar === "gole") z.connect(l); y.start(B); y.stop(B + w.dura + 0.02);
+}
+function v() {
+if (!r || !j || j.state !== "running") { p = 0; return; } var w = j.currentTime; if (p < w) p = w + 0.02;
+while (p < w + 0.25) { e(n, s, q).forEach(function (x) { u(x, p); }); p += s; }
+m.forEach(function (x) { var y = Math.max(0, Math.min(1, n[x.k] || 0)); x.g.gain.setTargetAtTime(x.v * Math.sqrt(y) * (y > 0.01 ? 0.75 + 0.5 * q() : 0), w, 0.12); x.f.frequency.setTargetAtTime(x.f0 * (0.85 + 0.3 * q()), w, 0.2); });
+}
+return {
+existe: !!i,
+ligar: function (w) { r = !!w && !!i; if (r && !j) { try { t(); } catch (x) { j = null; r = false; return false; } } if (!j) return false; if (r) { if (j.resume) j.resume(); if (!o) o = h.setInterval(v, 90); } k.gain.setTargetAtTime(r ? 1.8 : 0, j.currentTime, 0.08); return r; },
+nivel: function (w) { n = w || {}; },
+pingo: function () { if (r && j && j.state === "running") { var w = 0.0022 + 0.003 * q(); u({ em: 0, f: b(w), dura: 0.07, g: 0.13, sobe: 1.35, lado: (q() - 0.5) * 0.5, lugar: "caixa" }, j.currentTime + 0.01); } },
+ligado: function () { return r; }, estado: function () { return j ? j.state : "parado"; }, _ctx: function () { return j; }, _geral: function () { return k; },
+destruir: function () { r = false; if (o) h.clearInterval(o); o = 0; if (j && j.close) { try { j.close(); } catch (w) {} } j = null; }
+};
+}
+var g = { VERSAO: 1, criar: f, bolhas: e, tomDaBolha: b, sorteio: d };
+a.HidSimSom = g;
+if (typeof module !== "undefined" && module.exports) module.exports = g;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimvista.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(m) { return a[m] || null; }
+function c(m) { return Array.isArray(m) ? m : []; }
+var d = [
+"float hs(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}",
+"float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}",
+"float fb(vec2 p){return ns(p)*.55+ns(p*2.1+7.)*.3+ns(p*4.3+3.)*.15;}",
+"vec3 bolha(vec2 p){vec2 i=floor(p),f=fract(p);float a=8.,b=8.,id=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);float h=hs(i+g);vec2 q=g+vec2(h,hs(i+g+31.7))*.8+.1-f;float d=dot(q,q);if(d<a){b=a;a=d;id=h;}else if(d<b)b=d;}return vec3(sqrt(a),sqrt(b),id);}",
+"uniform sampler2D tF;uniform vec2 res;uniform float t;",
+"vec3 fundo(vec2 o){return texture2D(tF,clamp(gl_FragCoord.xy/res+o,.002,.998)).rgb;}",
+"vec3 ceu(vec3 r){vec3 c=mix(vec3(.20,.21,.22),vec3(.78,.84,.90),smoothstep(-.35,.75,r.y));float j=smoothstep(.05,.0,abs(abs(r.x+.15)-.28)-.2)*smoothstep(.06,.0,abs(r.y-.62)-.2);return c+j*vec3(1.5,1.5,1.4);}",
+"vec3 espuma(vec2 p,float fd){vec3 a=bolha(p*150.),b=bolha(p*330.+9.);float e1=smoothstep(.02,.22,a.y-a.x),e2=smoothstep(.02,.25,b.y-b.x);float l=mix(.72,1.,e1*.55+e2*.45);float br=smoothstep(.34,.0,length(vec2(a.x))-.02)*.10;return mix(vec3(.50,.57,.61),vec3(1.0,1.0,.985),l)*(.74+.26*fd)+br;}"
+].join("\n");
+var e = "#include <tonemapping_fragment>\n#include <encodings_fragment>\n}";
+var f = [d,
+"varying vec2 vP;uniform sampler2D tC,tT,tM;uniform vec4 cx,mc;uniform vec2 px;uniform float R;uniform float nt;",
+"vec4 C(vec2 u){vec4 a=texture2D(tC,u)*.28;a+=(texture2D(tC,u+vec2(px.x,0))+texture2D(tC,u-vec2(px.x,0))+texture2D(tC,u+vec2(0,px.y))+texture2D(tC,u-vec2(0,px.y)))*.13;a+=(texture2D(tC,u+px)+texture2D(tC,u-px)+texture2D(tC,u+vec2(px.x,-px.y))+texture2D(tC,u+vec2(-px.x,px.y)))*.05;return a;}",
+"vec2 T(float x){float s=clamp((x-cx.x)/(cx.z-cx.x),0.,1.)*nt-.5,i=floor(s);vec2 a=texture2D(tT,vec2((i+.5)/nt,.5)).rg,b=texture2D(tT,vec2((i+1.5)/nt,.5)).rg;if(a.r<-9.)a=b;if(b.r<-9.)b=a;return mix(a,b,s-i);}",
+"void main(){float vao=smoothstep(.35,.65,texture2D(tM,(vP-mc.xy)/mc.zw).r);if(vao<.01)discard;vec2 u=(vP-cx.xy)/(cx.zw-cx.xy);vec4 c=C(u);vec2 e=px*1.5;vec4 cr=C(u+vec2(e.x,0)),cu=C(u+vec2(0,e.y));vec2 tp=T(vP.x);",
+"float d=c.r,ac=vP.y-tp.x,a=max(smoothstep(.40,.56,d),smoothstep(.08,.2,d)*smoothstep(-.012,-.020,ac));if(vP.x>R-.004)discard;",
+"float L=sqrt(max(0.,R*R-vP.x*vP.x));",
+"if(tp.y>.002&&ac>-.003&&ac<tp.y){float q=smoothstep(0.,.006,tp.y-ac+.004*(ns(vP.xx*160.)-.5));vec3 f=espuma(vP+vec2(0.,-t*.0015),ac/tp.y);gl_FragColor=vec4(f*(.84+.16*q),max(a,q)*vao);",
+"#include <tonemapping_fragment>\n#include <encodings_fragment>\nreturn;}",
+"if(a<.01)discard;",
+"vec2 gd=vec2(cr.r-c.r,cu.r-c.r),go=vec2(cr.g-c.g,cu.g-c.g);",
+"float mx=c.a,pf=clamp(-ac/.30,0.,1.);vec2 w=vec2(fb(vP*30.+vec2(t*.20,-t*.12)),fb(vP*30.+vec2(-t*.15,t*.18)+40.))-.5;",
+"vec2 n=w*(.16+1.1*mx)-gd*1.4;float Lz=max(L,.02);vec3 bg=vec3(fundo(n*.0185).r,fundo(n*.0205).g,fundo(n*.0225).b);",
+"vec2 cp=vP*vec2(15.,11.)+n*1.6;float ca=1.-abs(ns(cp+vec2(t*.34,t*.22))-ns(cp*1.13+vec2(-t*.27,t*.30)+9.))*2.3;ca=pow(clamp(ca,0.,1.),7.)*(1.-pf)*(1.-pf);bg*=1.+ca*1.15;",
+"vec3 tr=exp(-vec3(5.0,2.1,2.3)*Lz);vec3 ag=bg*tr*1.20+vec3(.034,.078,.078)*(1.-exp(-7.*Lz))*mix(1.55,.62,pf);",
+"float fx=pow(fb(vec2(vP.x*17.+vP.y*4.+w.x+t*.07,vP.y*1.6-t*.03)),2.6)*pow(1.-pf,1.6);ag+=vec3(.20,.26,.25)*fx*.55;",
+"vec3 pz=bolha(vP*95.+vec2(t*.10+w.x*.8,t*.06));ag+=vec3(.62,.60,.50)*smoothstep(.055,.015,pz.x)*step(.62,pz.z)*(.20+.8*fx);",
+"float lt=clamp(c.b*1.25,0.,1.);ag=mix(ag,vec3(.66,.69,.64)*(1.02-.30*pf)*(.90+.20*fb(vP*48.+w*1.5+t*.08)),lt*.90);",
+"float o=smoothstep(.40,.58,c.g),og=clamp(c.g,0.,1.)*(1.-o);vec2 gp=vP*vec2(1.,1.25)+w*.0018;float r0=fb(gp*62.),r1=fb(gp*62.+vec2(.10,0.)),r2=fb(gp*62.+vec2(0.,.10)),g3=fb(gp*210.+4.);",
+"float esp=.0135+.010*(fb(vec2(vP.x*24.,3.))-.35),pl=smoothstep(-esp-.0065,-esp+.0035,ac+.006*(r0-.5));vec3 N=normalize(vec3((r0-r1)*9.-go.x*1.6,(r0-r2)*9.-go.y*1.6-gd.y*.8,1.));float df=.52+.62*max(dot(N,normalize(vec3(-.42,.72,.55))),0.);",
+"vec3 liq=bg*exp(-vec3(3.2,9.5,34.)*Lz)*1.05+vec3(.330,.185,.030)*(1.-exp(-9.*Lz))*(.80+.45*r0);vec3 gt=bolha(vP*120.+w*.4+2.);float gb=smoothstep(.30,.24,gt.x)*step(.66,gt.z);liq=mix(liq,liq*.72+vec3(.10,.085,.045),gb*.8);liq+=smoothstep(.10,.03,length(gt.xy*vec2(1.,0.)-vec2(.16,0.)))*gb*.10;",
+"vec3 cr0=mix(vec3(.60,.475,.265),vec3(.845,.765,.575),smoothstep(.30,.66,r0*.65+g3*.35));cr0*=1.-.45*smoothstep(.64,.74,fb(gp*128.+21.));cr0=mix(cr0,vec3(.42,.285,.115),smoothstep(.58,.72,fb(gp*27.+33.))*.55);vec3 ol=mix(liq,cr0*df,pl);",
+"float sp=pow(max(dot(N,normalize(vec3(-.30,.60,.74))),0.),38.);ol+=sp*mix(.26,.16,pl)*vec3(1.,.96,.86);ol*=1.-.30*smoothstep(.0,.22,go.y)*step(0.,go.y);",
+"vec3 k=mix(ag,ag*.55+vec3(.300,.200,.055),og*.85);k=mix(k,ol,o);",
+"float ar=smoothstep(.30,.72,mx)*(1.-o);vec3 b=bolha(vP*175.+vec2(w.x*1.2,-t*1.3)),b2=bolha(vP*330.+vec2(w.y*1.2,-t*1.9)+7.);float e1=smoothstep(.30,.24,b.x)*step(.50,b.z),e2=smoothstep(.30,.20,b2.x)*step(.45,b2.z);float an=smoothstep(.13,.25,b.x)*e1;k=mix(k,k*1.15+vec3(.10,.13,.13),e1*ar*.5);k+=(an*.42+e2*.20+smoothstep(.09,.03,length(vec2(b.x-.08,0.)))*e1*.22)*ar*vec3(.86,.96,1.);",
+"float so=smoothstep(-.020,-.004,ac)*(1.-o);k=mix(k,k*.66+vec3(.035,.060,.062),so*.55);float bd=smoothstep(.54,.64,d)*(1.-smoothstep(.72,.90,d))*smoothstep(-.016,-.005,ac);k+=bd*mix(vec3(.34,.40,.41),vec3(.26,.22,.12),o)*.85;",
+"gl_FragColor=vec4(k,a*vao);", e].join("\n");
+var g = "attribute vec3 q;varying vec3 vW;varying vec3 vQ;varying vec2 vL;void main(){vQ=q;vL=position.xz;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}";
+var h = [d, "varying vec3 vW,vQ;varying vec2 vL;",
+"float al(vec2 p){return fb(p*34.+vec2(t*.35,t*.21))+.5*fb(p*71.-vec2(t*.5,t*.3));}",
+"void main(){float e=.0016;vec2 p=vL;float h0=al(p),am=.07+.5*vQ.z;vec3 N=normalize(vec3((h0-al(p+vec2(e,0)))*am/e*.02,1.,(h0-al(p+vec2(0,e)))*am/e*.02));",
+"vec3 V=normalize(cameraPosition-vW);float o=smoothstep(.35,.6,vQ.x);float F=.02+.98*pow(1.-max(dot(N,V),0.),5.);",
+"vec3 bg=fundo(N.xz*.035);vec3 k=bg*vec3(.56,.74,.76)+vec3(.018,.050,.053);",
+"float g0=fb(p*40.+3.),g1=fb(p*40.+vec2(3.12,3.)),g2=fb(p*40.+vec2(3.,3.12)),cr=smoothstep(.36,.60,g0);vec3 M=normalize(vec3((g0-g1)*7.,1.,(g0-g2)*7.));float df=.42+.70*max(dot(M,normalize(vec3(-.42,.72,.45))),0.);vec3 ol=mix(vec3(.40,.245,.055),mix(vec3(.64,.52,.30),vec3(.86,.78,.60),fb(p*150.)),cr)*df;ol+=pow(max(dot(reflect(-V,normalize(mix(N,M,.6))),normalize(vec3(-.3,.9,.3))),0.),30.)*.30;k=mix(k,ol,o);if(o>.5)N=normalize(mix(N,M,.5));",
+"vec3 rf=ceu(reflect(-V,N));k=mix(k,rf,F*mix(1.,.30,o));",
+"if(vQ.y>.5){k=espuma(p+vec2(t*.001,0.),1.)*(.90+.1*N.y);}",
+"gl_FragColor=vec4(k,1.);", e].join("\n");
+var i = "attribute vec4 q;varying vec4 vQ;varying vec3 vW,vN;void main(){vQ=q;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}";
+var j = [d, "varying vec4 vQ;varying vec3 vW,vN;uniform float m,r,vel,oleo,sabao,cheio;",
+"void main(){float s=vQ.x,y=vQ.y,la=vQ.z;vec3 k;vec3 V=normalize(cameraPosition-vW);",
+"if(m>2.5){float n=fb(vec2(y*9.,s*16.+t*26.));vec2 w=vec2(vN.x*.5+(n-.5)*.35,(n-.5)*.3);vec3 bg=fundo(w*.030);float F=pow(1.-abs(dot(normalize(vN),V)),2.2);k=bg*vec3(.86,.93,.95)+ceu(reflect(-V,normalize(vN+vec3(n-.5,0.,n-.5)*.5)))*(.10+.55*F);float a=.94;gl_FragColor=vec4(k,a*la);",
+"}else if(m>1.5){if(la<.002)discard;float x=y/r;float f=fb(vec2(x*3.2+2.,(s*-1.)*7.+t*-15.)),g=ns(vec2(x*9.,s*-22.-t*-40.*-1.));float pa=smoothstep(.45,.98,abs(x));float a=clamp(pa*.75+smoothstep(.46-.22*min(1.,la*9.),.80,f)*.85,0.,1.)*smoothstep(.0,.02,la);vec3 bg=fundo(vec2(f-.5,g-.5)*.030);k=bg*vec3(.62,.80,.84)+vec3(.10,.16,.17)+pow(f,5.)*1.3*vec3(.9,.97,1.);k=mix(k,vec3(.92,.94,.93),sabao*.55*smoothstep(.35,.7,g));k=mix(k,vec3(.74,.62,.36),oleo*.55*smoothstep(.78,.84,ns(vec2(x*7.,s*-16.-t*16.*-1.))));gl_FragColor=vec4(k,a);",
+"}else{float u=s*1.-vel*t;float yt=m<.5?y:vQ.w*1.4;vec2 w=vec2(fb(vec2(u*34.,yt*90.)),fb(vec2(u*34.+19.,yt*90.+t)))-.5;float h=max(1e-4,la*2.*r),q=clamp(y/h,0.,1.);",
+"if(m<.5){float L=sqrt(max(0.,r*r-pow(y-r,2.)));vec3 bg=fundo(w*.022);float fw=fb(vec2(u*13.,y*120.+t*.6));k=bg*exp(-vec3(6.4,2.3,2.0)*L*13.)*(.86+.26*fw)+vec3(.030,.105,.112)*(1.-exp(-L*55.));k*=mix(.84,1.10,q);k+=pow(fb(vec2(u*20.,y*150.)),4.)*.55*vec3(.8,.95,1.)*(.4+.6*q);k=mix(k,vec3(.74,.77,.73),sabao*.72);",
+"float og=smoothstep(.60,.68,fb(vec2(u*46.,2.+y*150.))+.20*q-.12);k=mix(k,mix(vec3(.50,.35,.10),vec3(.84,.74,.50),fb(vec2(u*150.,y*300.)))*(.75+.35*q),oleo*og*smoothstep(.35,.75,q)*.92);float ln=smoothstep(.0016,.0003,h-y);k+=ln*vec3(.34,.40,.41);k=mix(k,espuma(vec2(u,y),q),sabao*smoothstep(.0075,.0035,h-y)*step(.002,h));",
+"}else{vec3 N=normalize(vec3(w.x*.9,1.,w.y*.9));float F=.03+.97*pow(1.-max(dot(N,V),0.),5.);k=fundo(N.xz*.03)*vec3(.60,.77,.80)+vec3(.018,.050,.053);k=mix(k,ceu(reflect(-V,N)),min(1.,F+.06));k=mix(k,vec3(.80,.70,.46),oleo*smoothstep(.62,.70,fb(vec2(u*46.,2.+vQ.w*110.)))*.9);k=mix(k,espuma(vec2(u,vQ.w),1.),sabao*.92);}",
+"if(la<.004)discard;gl_FragColor=vec4(k,1.);}", e].join("\n");
+function k(m, n, o) {
+o = o || {}; var p = m.Vector3, q = n.ownerDocument, r = [], s = false, t = 0;
+var u = new m.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); u.outputEncoding = m.sRGBEncoding; u.toneMapping = m.ACESFilmicToneMapping; u.toneMappingExposure = 1.12;
+u.localClippingEnabled = true; u.shadowMap.enabled = true; u.shadowMap.type = m.PCFSoftShadowMap; u.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none"; n.appendChild(u.domElement);
+var v = new m.Scene(), w = new m.PerspectiveCamera(34, 1, 0.02, 60), x = null, y = null; w.layers.enable(0);
+var z = new m.Color("#808080").r < 0.4;
+function A(Bb) { var Cb = new m.Color(Bb); return z ? Cb : Cb.convertSRGBToLinear(); }
+v.background = (function () { var Bb = q.createElement("canvas"); Bb.width = 4; Bb.height = 256; var Cb = Bb.getContext("2d"), Db = Cb.createLinearGradient(0, 0, 0, 256); Db.addColorStop(0, "#8fb6d6"); Db.addColorStop(0.6, "#cfe0ea"); Db.addColorStop(1, "#e9eeee"); Cb.fillStyle = Db; Cb.fillRect(0, 0, 4, 256); var Eb = new m.CanvasTexture(Bb); Eb.encoding = m.sRGBEncoding; r.push(Eb); return Eb; })();
+(function () {
+var Bb = new m.Scene(), Cb = new m.PMREMGenerator(u); Bb.background = new m.Color(0.42, 0.45, 0.48);
+[[-3, 4, 3, 3, 2, 5], [4, 3.5, 2, 2, 3, 3], [0, 5, -3, 6, 2, 2.2], [0, -4, 0, 12, 12, 0.16]].forEach(function (Db, Eb) { var Fb = new m.Mesh(new m.PlaneGeometry(Db[3], Db[4]), new m.MeshBasicMaterial({ color: new m.Color(Db[5], Db[5], Db[5] * 0.98), side: m.DoubleSide })); Fb.position.set(Db[0], Db[1], Db[2]); Fb.lookAt(0, Eb === 3 ? 1 : 0, 0); Bb.add(Fb); });
+v.environment = Cb.fromScene(Bb, 0.03).texture; Cb.dispose();
+})();
+var B = new m.DirectionalLight(0xfff4e6, 1.55), C = new m.HemisphereLight(0xffffff, 0x8f887c, 0.25); B.castShadow = true; B.shadow.mapSize.set(2048, 2048); B.shadow.bias = -0.0004; B.shadow.normalBias = 0.004; B.shadow.radius = 5; v.add(B, B.target, C);
+var D = 1, E = null, F = 1, G = 1, H = { tF: { value: null }, res: { value: new m.Vector2(1, 1) }, t: { value: 0 } };
+var I = {}, J = [".70,.72,.70", ".012,.013,.014", ".062,.068,.074", ".205,.262,.345"], K = {};
+function L(Bb, Cb) { var Db = K[Bb] = K[Bb] || { n: Cb.n, d0: Cb.n[0] * Cb.p[0] + Cb.n[1] * Cb.p[1] + Cb.n[2] * Cb.p[2], p: [] }, Eb = new m.Plane(new p(-Cb.n[0], -Cb.n[1], -Cb.n[2]), 0); Eb.constant = Db.d0; Db.p.push(Eb); return Eb; }
+function M(Bb) {
+var Cb = [Bb.cor, Bb.papel, Bb.mov || "", Bb.corte ? Bb.corte.n.join() + "|" + (Bb.corte.n[0] * Bb.corte.p[0] + Bb.corte.n[1] * Bb.corte.p[1] + Bb.corte.n[2] * Bb.corte.p[2]).toFixed(4) : ""].join("|"); if (I[Cb]) return I[Cb];
+var Db = new m.MeshStandardMaterial({ color: A(Bb.cor), roughness: Bb.rug != null ? Bb.rug : Bb.papel === "tubo" || Bb.papel === "conexao" ? 0.30 : Bb.papel === "anel" ? 0.75 : 0.40, metalness: Bb.metal || 0, side: m.DoubleSide, envMapIntensity: Bb.metal ? 1 : 0.75 });
+if (Bb.corte) { var Eb = Bb.papel === "tubo" || Bb.papel === "conexao" ? 0 : Bb.papel === "anel" ? 1 : Bb.mov ? 2 : 3;
+Db.clippingPlanes = [Bb.mov ? L(Bb.mov, Bb.corte) : new m.Plane().setFromNormalAndCoplanarPoint(new p(-Bb.corte.n[0], -Bb.corte.n[1], -Bb.corte.n[2]), new p(Bb.corte.p[0], Bb.corte.p[1], Bb.corte.p[2]))];
+Db.onBeforeCompile = function (Fb) { Fb.fragmentShader = Fb.fragmentShader.replace("#include <tonemapping_fragment>", "if(!gl_FrontFacing)gl_FragColor.rgb=vec3(" + J[Eb] + ");\n#include <tonemapping_fragment>"); };
+Db.customProgramCacheKey = function () { return "corte" + Eb; };
+}
+return (I[Cb] = Db);
+}
+function N(Bb) {
+var Cb = new m.BufferGeometry(); Cb.setAttribute("position", new m.BufferAttribute(new Float32Array(Bb.pos), 3)); Cb.setIndex(Bb.idx.length > 65535 || Bb.pos.length > 196600 ? new m.BufferAttribute(new Uint32Array(Bb.idx), 1) : new m.BufferAttribute(new Uint16Array(Bb.idx), 1));
+if (Bb.nrm) Cb.setAttribute("normal", new m.BufferAttribute(new Float32Array(Bb.nrm), 3)); else if (Bb.papel === "louca" && Cb.toNonIndexed) { var Db = O(Bb); Cb.setAttribute("position", new m.BufferAttribute(Db.p, 3)); Cb.setAttribute("normal", new m.BufferAttribute(Db.n, 3)); Cb.setIndex(null); } else Cb.computeVertexNormals();
+var Eb = new m.Mesh(Cb, M(Bb)); Eb.castShadow = Eb.receiveShadow = true; return Eb;
+}
+function O(Bb) {
+var Cb = Bb.pos, Db = Bb.idx, Eb = Db.length / 3, Fb = new Float32Array(Eb * 3), Gb = {}, Hb, Ib, Jb, Kb = new Float32Array(Eb * 9), Lb = new Float32Array(Eb * 9), Mb = [];
+for (Hb = 0; Hb < Eb; Hb++) { var Nb = Db[Hb * 3] * 3, Ob = Db[Hb * 3 + 1] * 3, Pb = Db[Hb * 3 + 2] * 3, Qb = Cb[Ob] - Cb[Nb], Rb = Cb[Ob + 1] - Cb[Nb + 1], Sb = Cb[Ob + 2] - Cb[Nb + 2], Tb = Cb[Pb] - Cb[Nb], Ub = Cb[Pb + 1] - Cb[Nb + 1], Vb = Cb[Pb + 2] - Cb[Nb + 2]; Fb[Hb * 3] = Rb * Vb - Sb * Ub; Fb[Hb * 3 + 1] = Sb * Tb - Qb * Vb; Fb[Hb * 3 + 2] = Qb * Ub - Rb * Tb;
+for (Ib = 0; Ib < 3; Ib++) { Jb = Db[Hb * 3 + Ib] * 3; var Wb = Math.round(Cb[Jb] * 2e4) + "," + Math.round(Cb[Jb + 1] * 2e4) + "," + Math.round(Cb[Jb + 2] * 2e4); Mb.push(Wb); (Gb[Wb] = Gb[Wb] || []).push(Hb); Kb[Hb * 9 + Ib * 3] = Cb[Jb]; Kb[Hb * 9 + Ib * 3 + 1] = Cb[Jb + 1]; Kb[Hb * 9 + Ib * 3 + 2] = Cb[Jb + 2]; } }
+for (Hb = 0; Hb < Eb; Hb++) { var Xb = Fb[Hb * 3], Yb = Fb[Hb * 3 + 1], Zb = Fb[Hb * 3 + 2], _b = Math.sqrt(Xb * Xb + Yb * Yb + Zb * Zb) || 1; for (Ib = 0; Ib < 3; Ib++) { var $b = 0, ac = 0, bc = 0; Gb[Mb[Hb * 3 + Ib]].forEach(function (dc) { var ec = Fb[dc * 3], fc = Fb[dc * 3 + 1], gc = Fb[dc * 3 + 2], hc = Math.sqrt(ec * ec + fc * fc + gc * gc) || 1; if ((ec * Xb + fc * Yb + gc * Zb) / hc / _b > 0.82) { $b += ec; ac += fc; bc += gc; } }); var cc = Math.sqrt($b * $b + ac * ac + bc * bc) || 1; Lb[Hb * 9 + Ib * 3] = $b / cc; Lb[Hb * 9 + Ib * 3 + 1] = ac / cc; Lb[Hb * 9 + Ib * 3 + 2] = bc / cc; } }
+return { p: Kb, n: Lb };
+}
+function P(Bb, Cb, Db, Eb) { var Fb = { tF: H.tF, res: H.res, t: H.t }; Object.keys(Db || {}).forEach(function (Gb) { Fb[Gb] = { value: Db[Gb] }; }); return new m.ShaderMaterial({ vertexShader: Bb, fragmentShader: Cb, uniforms: Fb, transparent: true, side: m.DoubleSide, depthWrite: !(Eb && Eb.semZ), polygonOffset: !!(Eb && Eb.frente), polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); }
+function Q(Bb, Cb, Db, Eb, Fb) { var Gb = q.createElement("canvas"); Gb.width = Bb; Gb.height = Cb; Db(Gb.getContext("2d"), Bb, Cb); var Hb = new m.CanvasTexture(Gb); Hb.wrapS = Hb.wrapT = m.RepeatWrapping; Hb.encoding = m.sRGBEncoding; Hb.repeat.set(Eb, Fb); Hb.anisotropy = 8; r.push(Hb); return Hb; }
+function R(Bb, Cb, Db) { var Eb = 9, Fb, Gb, Hb; function Ib() { Eb = (Eb * 16807) % 2147483647; return Eb / 2147483647; } Bb.fillStyle = "#cdbfa6"; Bb.fillRect(0, 0, Cb, Db); for (Fb = 0; Fb < 90; Fb++) { var Jb = 40 + Ib() * 110, Kb = Ib() * Cb, Lb = Ib() * Db, Mb = Bb.createRadialGradient(Kb, Lb, 0, Kb, Lb, Jb), Nb = Ib() > 0.5 ? "255,246,226," : "120,104,80,"; Mb.addColorStop(0, "rgba(" + Nb + "0.07)"); Mb.addColorStop(1, "rgba(" + Nb + "0)"); Bb.fillStyle = Mb; Bb.fillRect(0, 0, Cb, Db); } Gb = Bb.getImageData(0, 0, Cb, Db); Hb = Gb.data; for (Fb = 0; Fb < Hb.length; Fb += 4) { var Ob = (Ib() - 0.5) * 16; Hb[Fb] += Ob; Hb[Fb + 1] += Ob; Hb[Fb + 2] += Ob; } Bb.putImageData(Gb, 0, 0); }
+function S(Bb, Cb, Db) { Bb.fillStyle = "#eef1ef"; Bb.fillRect(0, 0, Cb, Db); Bb.strokeStyle = "#b9c3c0"; Bb.lineWidth = 5; Bb.strokeRect(0, 0, Cb, Db); }
+function T(Bb, Cb, Db) { var Eb = 5, Fb; function Gb() { Eb = (Eb * 16807) % 2147483647; return Eb / 2147483647; } Bb.fillStyle = "#b3b3ae"; Bb.fillRect(0, 0, Cb, Db); for (Fb = 0; Fb < 2600; Fb++) { var Hb = 110 + Gb() * 110 | 0; Bb.fillStyle = "rgba(" + Hb + "," + Hb + "," + (Hb - 4) + ",.5)"; var Ib = 0.5 + Gb() * Gb() * 5; Bb.beginPath(); Bb.ellipse(Gb() * Cb, Gb() * Db, Ib * 1.3, Ib, Gb() * 3, 0, 7); Bb.fill(); } }
+var U = null, V = {}, W = 0, X = 0, Y = null, Z = null, _ = null, $ = null, aa = {}, ba = null, ca = [], da = [], ea = [], fa = null, ga = null, ha = null, ia = null, ja = 0.028, ka = null, la = 0, ma = false, na = 0, oa = null, pa = 0, qa = null, ra = 0, sa = 0, ta = 0, ua = 0, va = 0, wa = false, xa = true;
+function ya() { [x, y].forEach(function (Bb) { if (!Bb) return; v.remove(Bb); Bb.traverse(function (Cb) { if (Cb.geometry) Cb.geometry.dispose(); if (Cb.material && Cb.material.uniforms) Cb.material.dispose(); }); }); Object.keys(I).forEach(function (Bb) { I[Bb].dispose(); }); I = {}; K = {}; x = y = null; ca = []; da = []; ea = []; }
+function za(Bb, Cb, Db) { var Eb = Z.cena; return new p(Eb.origem[0] + Bb * Eb.eixo[0] + Db * Eb.normal[0], Eb.origem[1] + Cb, Eb.origem[2] + Bb * Eb.eixo[2] + Db * Eb.normal[2]); }
+function Aa(Bb) {
+ya(); Z = Bb; var Cb = Bb.cena, Db = Cb.geo; Bb.cenario.geo = Db; x = new m.Group(); y = new m.Group(); v.add(x, y);
+var Eb = new m.Box3(); V = { cesto: new m.Group(), tampa: new m.Group(), alca: new m.Group() }; V.cesto.add(V.alca); x.add(V.cesto, V.tampa); Cb.malhas.forEach(function (Fb) { var Gb = N(Fb); (Fb.papel === "alca" ? V.alca : Fb.mov ? V[Fb.mov] : x).add(Gb); Gb.geometry.computeBoundingBox(); Eb.union(Gb.geometry.boundingBox); });
+Bb.caixaTudo = Eb;
+oa = new m.Group(); oa.matrixAutoUpdate = false; oa.matrix.makeBasis(new p(Cb.eixo[0], 0, Cb.eixo[2]), new p(0, 1, 0), new p(Cb.normal[0], 0, Cb.normal[2])).setPosition(Cb.origem[0], Cb.origem[1], Cb.origem[2]); y.add(oa);
+Ia(Cb, Eb); Ca(); La(); Ea(); Ta(aa); Qa(); Ka(Eb); mb(); if (!Bb.mantemVista) $a(Va || "caixa", true);
+}
+function Ba(Bb, Cb, Db) { var Eb = Math.max(0, Math.min(1, (Db - Bb) / (Cb - Bb))); return Eb * Eb * (3 - 2 * Eb); }
+function Ca() {
+var Bb = Z.cena.cesto; if (!Bb) return; var Cb = 17, Db = [], Eb = [], Fb = [], Gb, Hb, Ib = b("HidSimCaixa"), Jb = { rAro: Bb.r * 1000, yAro: Bb.aro * 1000, yFundo: Bb.fundo * 1000 }; function Kb() { Cb = (Cb * 16807) % 2147483647; return Cb / 2147483647; }
+function Lb(ic) { return Ib ? Ib.planta(Jb, ic, Jb.yFundo + 12, 1) / 1000 : 0.1; }
+var Mb = [[0.0032, 0.0011, 0.0011, [0.80, 0.77, 0.66]], [0.0030, 0.0010, 0.0010, [0.74, 0.70, 0.56]], [0.0052, 0.0040, 0.0014, [0.13, 0.20, 0.05]], [0.0046, 0.0042, 0.0032, [0.62, 0.20, 0.035]], [0.0022, 0.0020, 0.0016, [0.055, 0.035, 0.022]], [0.0090, 0.0030, 0.0009, [0.36, 0.26, 0.10]], [0.0060, 0.0050, 0.0036, [0.60, 0.50, 0.33]]];
+for (Gb = 0; Gb < 260; Gb++) {
+var Nb = Mb[Math.floor(Kb() * Mb.length)], Ob = Kb() * 6.283, Pb = Lb(Ob) * Math.sqrt(Kb()) * 0.93, Qb = new m.IcosahedronGeometry(1, 1), Rb = Qb.attributes.position, Sb = new m.Matrix4().compose(new p(Math.cos(Ob) * Pb, Bb.fundo + 0.0058 + Nb[2] + 0.010 * Kb() * Kb(), Math.sin(Ob) * Pb), new m.Quaternion().setFromEuler(new m.Euler((Kb() - 0.5) * 0.9, Kb() * 6.3, (Kb() - 0.5) * 0.9)), new p(Nb[0], Nb[2], Nb[1])), Tb = new p(), Ub = Db.length / 3, Vb = 0.75 + 0.5 * Kb();
+for (Hb = 0; Hb < Rb.count; Hb++) { Tb.set(Rb.getX(Hb), Rb.getY(Hb), Rb.getZ(Hb)).multiplyScalar(0.84 + 0.16 * Math.sin(Rb.getX(Hb) * 5 + Gb) * Math.sin(Rb.getZ(Hb) * 4 + Gb * 2)).applyMatrix4(Sb); Db.push(Tb.x, Tb.y, Tb.z); Eb.push(Nb[3][0] * Vb, Nb[3][1] * Vb, Nb[3][2] * Vb); Fb.push(Ub + Hb); }
+}
+hc(Db, Eb, Fb, 0.55, "restos");
+Db = []; Eb = []; Fb = []; var Wb = 16, Xb = 60, Yb; for (Gb = 0; Gb <= Wb; Gb++) for (Yb = 0; Yb < Xb; Yb++) { var Zb = Yb / Xb * 6.2832, _b = Gb / Wb, $b = Lb(Zb) * 0.985 * _b, ac = Math.cos(Zb) * $b, bc = Math.sin(Zb) * $b, cc = 0.030 + 0.011 * Math.sin(ac * 95 + 1) * Math.sin(bc * 82 + 2) + 0.006 * Math.sin(ac * 210 + bc * 160) + 0.003 * Math.sin(ac * 520) * Math.sin(bc * 470) - 0.016 * Math.pow(_b, 6), dc = 0.5 + 0.5 * Math.sin(ac * 130 + 3) * Math.sin(bc * 150); Db.push(ac, Bb.fundo + 0.005 + cc, bc); Eb.push(0.60 + 0.16 * dc, 0.47 + 0.20 * dc, 0.24 + 0.20 * dc); if (Gb < Wb) { Hb = Gb * Xb + Yb; var ec = Gb * Xb + (Yb + 1) % Xb; Fb.push(Hb, ec, Hb + Xb, ec, ec + Xb, Hb + Xb); } }
+hc(Db, Eb, Fb, 0.34, "bolo");
+var fc = new m.SphereGeometry(0.0021, 8, 6); Da = []; for (Gb = 0; Gb < 26; Gb++) { var gc = new m.Mesh(fc, new m.MeshStandardMaterial({ color: A("#dfeaec"), roughness: 0.05, transparent: true, opacity: 0.75 })); gc.visible = false; x.add(gc); Da.push({ m: gc, t: -Kb() * 1.1, x: (Kb() - 0.5) * 0.17, z: -Kb() * 0.08 }); }
+function hc(ic, jc, kc, lc, mc) { var nc = new m.BufferGeometry(), oc = [], pc; for (pc = 0; pc < ic.length; pc += 3) { var qc = za(ic[pc], ic[pc + 1], ic[pc + 2]); oc.push(qc.x, qc.y, qc.z); } nc.setAttribute("position", new m.Float32BufferAttribute(oc, 3)); nc.setAttribute("color", new m.Float32BufferAttribute(jc, 3)); nc.setIndex(kc); nc.computeVertexNormals(); var rc = new m.MeshStandardMaterial({ vertexColors: true, roughness: lc, side: m.DoubleSide, envMapIntensity: 0.7 }); rc.clippingPlanes = [L("cesto", { p: Z.cena.origem, n: Z.cena.normal })]; I[mc] = rc; var sc = new m.Mesh(nc, rc); sc.castShadow = sc.receiveShadow = true; V.cesto.add(sc); V[mc] = sc; }
+}
+var Da = [];
+function Ea() {
+if (!Z || !Z.cena.cesto || !V.cesto) return; var Bb = W, Cb = Z.cena.normal, Db = Z.cena.cesto, Eb = Ba(0, 0.26, Bb), Fb = Ba(0, 0.10, Bb), Gb = Ba(0.24, 0.92, Bb), Hb = Ba(0.55, 0.92, Bb), Ib = Gb * 0.56;
+V.tampa.position.set(-Cb[0] * 0.47 * Eb, 0.035 * Fb - 0.029 * Ba(0.2, 0.28, Bb), -Cb[2] * 0.47 * Eb); V.cesto.position.y = Ib;
+if (K.tampa) K.tampa.p.forEach(function (Nb) { Nb.constant = K.tampa.d0 - 0.47 * Eb + 0.6 * Ba(0.06, 0.26, Bb); }); if (K.cesto) K.cesto.p.forEach(function (Nb) { Nb.constant = K.cesto.d0 + 0.17 * Hb; });
+var Jb = za(0, Db.pino, 0), Kb = new p(Cb[0], 0, Cb[2]), Lb = new m.Quaternion().setFromAxisAngle(Kb, Math.PI / 2 * 0.94 * (1 - Ba(0.20, 0.34, Bb))), Mb = Jb.clone().applyQuaternion(Lb); V.alca.quaternion.copy(Lb); V.alca.position.copy(Jb).sub(Mb);
+if (V.bolo) { V.bolo.visible = Bb > 0.24 && X > 0; } if (V.restos) V.restos.visible = !Fa;
+if (fa && fa.m) fa.m.material.uniforms.tM.value = Bb > 0.27 ? fa.mv : fa.mc;
+}
+var Fa = false;
+function Ga(Bb) {
+if (W === X && !(X && va < Ha)) { Da.forEach(function (Hb) { Hb.m.visible = false; }); return; } var Cb = W, Db = Bb / 4.2; W = X > W ? Math.min(1, W + Db) : Math.max(0, W - Db); if (!X) Fa = true; if (X && W > 0.95) ja = 0.002; Ea(); if (X && Cb < 1 && W >= 1) Ha = va + 7;
+var Eb = Z.cena.cesto, Fb = Eb.fundo + Ba(0.24, 0.92, W) * 0.56, Gb = X && W > 0.55; Da.forEach(function (Hb) { Hb.t += Bb; if (Hb.t > 1.1 && Gb) Hb.t = -Math.random() * (W < 1 ? 0.25 : 1.6); var Ib = Fb - 4.9 * Hb.t * Hb.t; Hb.m.visible = Gb && Hb.t > 0 && Ib > Z.cena.geo.nivel + ra; if (Hb.m.visible) { Hb.m.position.copy(za(Hb.x, Ib, Hb.z)); Hb.m.scale.set(1, 1 + Hb.t * 3.2, 1); Hb.cai = true; } else if (Hb.cai && Hb.t > 0) { Hb.cai = false; if (Y) Y.pingo(); } });
+}
+var Ha = 0;
+function Ia(Bb, Cb) {
+var Db = new m.Group(), Eb = Bb.geo, Fb = 0, Gb = -40, Hb = {}; Db.matrixAutoUpdate = false; Db.matrix.copy(oa.matrix); x.add(Db); if (U) U.descartar(); U = null;
+var Ib = new m.Matrix4().copy(oa.matrix).invert(), Jb = c(Bb.fontes).filter(function (_b) { return _b.topo; }), Kb = o.piso;
+var Lb = new m.Shape(), Mb = [-0.5, 0.62], Nb = [], Ob;
+Lb.moveTo(-30, -6); Lb.lineTo(30, -6); Lb.lineTo(30, Fb); if (Kb) { var Pb = new p(Kb.x1, Kb.y, 0).applyMatrix4(Ib); Lb.lineTo(Pb.x, Fb); Lb.lineTo(Pb.x, Pb.y - 0.1); Lb.lineTo(-30, Pb.y - 0.1); Hb.x = Mb[0] = Pb.x; Hb.y = Pb.y; } else Lb.lineTo(-30, Fb); Lb.closePath();
+Z.cenario.trechos.concat(Z.cenario.saida).forEach(function (_b) { var $b = new p(_b.a[0], _b.a[1], _b.a[2]).applyMatrix4(Ib), ac = new p(_b.b[0], _b.b[1], _b.b[2]).applyMatrix4(Ib), bc = b("HidSim").dInterno(_b.material, _b.dn) || 0.05; Ob = Math.max(Math.abs($b.z), Math.abs(ac.z)); if (_b.vertical || Ob > 0.1 || _b.L < 0.15) return; Nb.push([$b.x, $b.y, ac.x, ac.y, bc / 2 + 0.002]); });
+Nb.sort(function (_b, $b) { return Math.min(Math.abs(_b[0]), Math.abs(_b[2])) - Math.min(Math.abs($b[0]), Math.abs($b[2])); });
+var Qb = b("HidSimSolo").criar(m, u, { doc: q, fino: o.fino, tubos: Nb.slice(0, 10), caixa: { meia: Eb.D / 2, fundo: -Eb.fundo + Eb.parede }, calcada: Mb, z: 0.62, grama: Kb ? [[Mb[1], 30]] : [[-30, Mb[0]], [Mb[1], 30]], forma: Lb, topo: Kb ? Hb.y - 0.1 : 0, x0: Kb ? Hb.x : null }); Db.add(Qb.grupo); U = Qb;
+if (Kb) { var Rb = new m.Mesh(new m.PlaneGeometry(34 - Hb.x, 2.1), new m.MeshStandardMaterial({ map: Q(512, 512, R, 1 / 1.4, 1 / 1.4), roughness: 0.95, envMapIntensity: 0.6 })); Ja(Rb); Rb.position.set((34 + Hb.x) / 2, 1.05, -3.4); Rb.receiveShadow = true; Db.add(Rb); }
+if (Kb) {
+var Sb = new m.MeshStandardMaterial({ map: Q(512, 512, T, 1 / 0.5, 1 / 0.5), roughness: 0.95, depthWrite: false }), Tb = new m.Shape(); r.push(Sb); Tb.moveTo(-30, Hb.y - 0.1); Tb.lineTo(Hb.x, Hb.y - 0.1); Tb.lineTo(Hb.x, Hb.y); Tb.lineTo(-30, Hb.y); Tb.closePath(); var Ub = new m.Mesh(new m.ShapeGeometry(Tb), Sb); Ub.renderOrder = -9; Db.add(Ub);
+var Vb = new m.MeshStandardMaterial({ map: Q(128, 128, S, 1 / 0.6, 1 / 0.6), roughness: 0.35, color: A("#c9c2b4") }); r.push(Vb); var Wb = new m.Mesh(new m.PlaneGeometry(30 + Hb.x, 3.2), Vb); Ja(Wb); Wb.rotation.x = -Math.PI / 2; Wb.position.set((Hb.x - 30) / 2, Hb.y, -1.6); Wb.receiveShadow = true; Wb.renderOrder = -8; Db.add(Wb);
+var Xb = new m.Mesh(new m.PlaneGeometry(30 + Hb.x, 3), new m.MeshStandardMaterial({ map: Q(128, 128, S, 1 / 0.3, 1 / 0.3), roughness: 0.3, color: A("#c3d3d2") })); Ja(Xb); Xb.position.set((Hb.x - 30) / 2, Hb.y + 1.5, -2.4); Xb.receiveShadow = true; Db.add(Xb);
+var Yb = new m.Mesh(new m.BoxGeometry(0.15, 3, 2.4), new m.MeshStandardMaterial({ color: A("#cfcabd"), roughness: 0.9 })); Yb.position.set(Hb.x - 0.075, Hb.y + 1.5, -1.2); Yb.receiveShadow = true; Db.add(Yb);
+}
+var Zb = new m.MeshStandardMaterial({ color: A("#dfe3e6"), metalness: 1, roughness: 0.13 }); r.push(Zb);
+Jb.forEach(function (_b) { if (!_b.ralo) return; var $b = new p(_b.ralo[0] - _b.frente[0] * 0.19, _b.topo[1] - 0.004, _b.ralo[2] - _b.frente[2] * 0.19), ac = new p(_b.ralo[0], _b.topo[1] + 0.20, _b.ralo[2]), bc = $b.clone().lerp(ac, 0.5); bc.y = ac.y + 0.055;
+var cc = new m.CatmullRomCurve3([$b, new p($b.x, ac.y - 0.02, $b.z), bc, ac.clone().add(new p(0, 0.012, 0)), ac.clone().add(new p(0, -0.03, 0))], false, "catmullrom", 0.35), dc = new m.Mesh(new m.TubeGeometry(cc, 40, 0.0105, 16), Zb), ec = new m.Mesh(new m.CylinderGeometry(0.021, 0.024, 0.03, 24), Zb); ec.position.copy($b).add(new p(0, 0.012, 0)); var fc = new m.Mesh(new m.CylinderGeometry(0.0125, 0.0125, 0.02, 20), Zb); fc.position.copy(ac).add(new p(0, -0.03, 0)); [dc, ec, fc].forEach(function (gc) { gc.castShadow = true; x.add(gc); }); _b.bica = ac.clone().add(new p(0, -0.04, 0)); });
+}
+function Ja(Bb) { var Cb = Bb.geometry.attributes.position, Db = Bb.geometry.attributes.uv, Eb; for (Eb = 0; Eb < Cb.count; Eb++) Db.setXY(Eb, Cb.getX(Eb), Cb.getY(Eb)); }
+function Ka(Bb) { var Cb = Bb.getCenter(new p()), Db = Z.cena.normal, Eb = Z.cena.eixo, Fb = Bb.getSize(new p()).length() / 2; B.position.set(Cb.x + Db[0] * 6 - Eb[0] * 3, Cb.y + 6.5, Cb.z + Db[2] * 6 - Eb[2] * 3); B.target.position.copy(Cb); var Gb = B.shadow.camera; Gb.left = Gb.bottom = -Fb; Gb.right = Gb.top = Fb; Gb.near = 1; Gb.far = 20; Gb.updateProjectionMatrix(); }
+function La() {
+var Bb = b("HidSim"), Cb = Z.cenario, Db = Z.cena.geo, Eb = new p(Z.cena.normal[0], 0, Z.cena.normal[2]);
+_ = Bb.onda(Cb); var Fb = { id: "cx", Q: 0, no: Cb.saida.length ? Cb.saida[0].de : null }; $ = Cb.saida.length ? { f: Fb, o: Bb.onda({ trechos: Cb.saida, fontes: [Fb] }) } : null;
+Cb.trechos.concat(Cb.saida).forEach(function (Gb) {
+var Hb = Bb.dInterno(Gb.material, Gb.dn); if (Hb == null) return; var Ib = new p(Gb.a[0], Gb.a[1], Gb.a[2]), Jb = new p(Gb.b[0], Gb.b[1], Gb.b[2]), Kb = Cb.saida.indexOf(Gb) >= 0, Lb = Jb.clone().sub(Ib), Mb = Lb.length(); Lb.divideScalar(Mb);
+var Nb = Eb.clone().sub(Lb.clone().multiplyScalar(Eb.dot(Lb))); if (Nb.length() < 0.35) return; Nb.normalize(); if (Gb.vertical && Lb.y > 0) return;
+var Ob = Math.max(4, Math.min(140, Math.ceil(Mb / 0.02))), Pb = new m.BufferGeometry(), Qb = Gb.vertical ? 7 : 2, Rb = new Float32Array((Ob + 1) * Qb * 3), Sb = new Float32Array((Ob + 1) * Qb * 4), Tb = [], Ub, Vb; Pb.setAttribute("position", new m.BufferAttribute(Rb, 3)); Pb.setAttribute("q", new m.BufferAttribute(Sb, 4)); Pb.setAttribute("normal", new m.BufferAttribute(new Float32Array(Rb.length), 3));
+for (Ub = 0; Ub < Ob; Ub++) for (Vb = 0; Vb < Qb - 1; Vb++) { var Wb = Ub * Qb + Vb; Tb.push(Wb, Wb + 1, Wb + Qb, Wb + 1, Wb + Qb + 1, Wb + Qb); } Pb.setIndex(Tb);
+var Xb = { m: Gb.vertical ? 2 : 0, r: Hb / 2, vel: 0.5, oleo: 0, sabao: 0, cheio: 0 }, Yb = { t: Gb, sai: Kb, a: Ib, d: Lb, L: Mb, N: Ob, M: Qb, D: Hb, lado: Nb, cima: new p().crossVectors(Nb, Lb).normalize(), g: Pb, lam: new Float32Array(Ob + 1), m1: new m.Mesh(Pb, P(i, j, Xb)), m2: null }; if (Yb.cima.y < 0) Yb.cima.negate();
+Yb.m1.frustumCulled = false; Yb.m1.renderOrder = 5; y.add(Yb.m1);
+if (!Gb.vertical) { var Zb = new m.BufferGeometry(); Zb.setAttribute("position", new m.BufferAttribute(new Float32Array(Rb.length), 3)); Zb.setAttribute("q", new m.BufferAttribute(new Float32Array(Sb.length), 4)); Zb.setAttribute("normal", new m.BufferAttribute(new Float32Array(Rb.length), 3)); Zb.setIndex(Tb); var _b = {}; Object.keys(Xb).forEach(function ($b) { _b[$b] = Xb[$b]; }); _b.m = 1; Yb.m2 = new m.Mesh(Zb, P(i, j, _b)); Yb.m2.frustumCulled = false; Yb.m2.renderOrder = 4; y.add(Yb.m2); }
+ca.push(Yb);
+});
+ha = Ma(26, { m: 0, r: Db.entrada.r, vel: 0.5, oleo: 0, sabao: 0, cheio: 0 }); ha.t = Ma(26, { m: 1, r: Db.entrada.r, vel: 0.5, oleo: 0, sabao: 0, cheio: 0 }); oa.add(ha.m, ha.t.m);
+ha.s = Ma(14, { m: 0, r: Db.saida.r, vel: 0.4, oleo: 0, sabao: 0, cheio: 0 }); ha.s.t = Ma(14, { m: 1, r: Db.saida.r, vel: 0.4, oleo: 0, sabao: 0, cheio: 0 }); oa.add(ha.s.m, ha.s.t.m);
+c(Z.cena.fontes).forEach(function (Gb) {
+if (!Gb.bica) return; var Hb = Gb.bica.y - Gb.ralo[1], Ib = new m.CylinderGeometry(0.0052, 0.0036, Hb, 14, 30, true), Jb = new Float32Array(Ib.attributes.position.count * 4), Kb = Ib.attributes.position, Lb; for (Lb = 0; Lb < Kb.count; Lb++) { Jb[Lb * 4] = Hb / 2 - Kb.getY(Lb); Jb[Lb * 4 + 1] = Math.atan2(Kb.getZ(Lb), Kb.getX(Lb)) / 3; Jb[Lb * 4 + 2] = 1; } Ib.setAttribute("q", new m.BufferAttribute(Jb, 4));
+var Mb = new m.Mesh(Ib, P(i, j, { m: 3, r: 0.005, vel: 1, oleo: 0, sabao: 0, cheio: 0 })); Mb.position.set(Gb.ralo[0], Gb.ralo[1] + Hb / 2, Gb.ralo[2]); Mb.visible = false; Mb.renderOrder = 7; y.add(Mb);
+var Nb = new m.CircleGeometry(0.085, 40), Ob = new Float32Array(Nb.attributes.position.count * 3); for (Lb = 0; Lb < Nb.attributes.position.count; Lb++) Ob[Lb * 3 + 2] = 0.9; Nb.rotateX(-Math.PI / 2); Nb.setAttribute("q", new m.BufferAttribute(Ob, 3)); var Pb = new m.Mesh(Nb, P(g, h, {})); Pb.position.set(Gb.ralo[0], Gb.ralo[1] + 0.004, Gb.ralo[2]); Pb.visible = false; Pb.renderOrder = 6; y.add(Pb); da.push({ id: Gb.id, m: Mb, p: Pb, k: 0 });
+});
+}
+function Ma(Bb, Cb) { var Db = new m.BufferGeometry(), Eb = [], Fb; Db.setAttribute("position", new m.BufferAttribute(new Float32Array((Bb + 1) * 6), 3)); Db.setAttribute("q", new m.BufferAttribute(new Float32Array((Bb + 1) * 8), 4)); Db.setAttribute("normal", new m.BufferAttribute(new Float32Array((Bb + 1) * 6), 3)); for (Fb = 0; Fb < Bb; Fb++) Eb.push(Fb * 2, Fb * 2 + 1, Fb * 2 + 2, Fb * 2 + 1, Fb * 2 + 3, Fb * 2 + 2); Db.setIndex(Eb); var Gb = new m.Mesh(Db, P(i, j, Cb, { frente: 1 })); Gb.frustumCulled = false; Gb.renderOrder = 9; return { m: Gb, N: Bb, g: Db }; }
+function Na(Bb, Cb) {
+var Db = Bb.t, Eb = !!(ba && ba.trechos[Db.id] && ba.trechos[Db.id].situacao === "cheio"), Fb = Bb.sai ? $.o : _, Gb, Hb, Ib = Bb.g.attributes.position.array, Jb = Bb.g.attributes.q.array, Kb = Bb.D / 2, Lb = 0, Mb, Nb, Ob = new p(), Pb = Bb.m2 && Bb.m2.geometry.attributes.position.array, Qb = Bb.m2 && Bb.m2.geometry.attributes.q.array;
+var Rb = Db.vertical || Bb.sai ? null : ca.filter(function (ic) { return !ic.sai && !ic.t.vertical && ic.t.de === Db.para; })[0], Sb = Rb ? Math.min(1, Fb.lamina(Rb.t.id, 0) * Rb.D / Bb.D) : 0, Tb = Math.min(0.3, Bb.L * 0.6);
+var Ub = Z.cena.chegada, Vb = Ub && !Bb.sai && !Db.vertical && String(Db.trecho) === String(Ub.trecho) ? Ub.rec : 0, Wb = Vb > 0.02 ? Math.max(0, Z.cena.geo.entrada.r - Kb) : 0;
+for (Gb = 0; Gb <= Bb.N; Gb++) {
+Mb = Gb / Bb.N; var Xb = Fb.lamina(Db.id, Mb), Yb = Mb * Bb.L; if (Eb && Xb > 0.6) Xb = Math.min(1, Xb + (Xb - 0.6) * 1.2);
+if (Sb > Xb && Xb > 0.004 && Bb.L - Yb < Tb) { var Zb = 1 - (Bb.L - Yb) / Tb; Xb += (Sb - Xb) * Zb * Zb * (3 - 2 * Zb); }
+if (!Db.vertical && Xb > 0.004) Xb = Math.min(1, Xb + (Xb < 0.97 ? 0.018 * Math.sin(Yb * 31 - va * 9) * Math.sin(Yb * 11 + va * 4) : 0)); Bb.lam[Gb] = Xb; Lb = Math.max(Lb, Xb);
+Ob.copy(Bb.a).addScaledVector(Bb.d, Yb); if (Wb && Bb.L - Yb < Vb) { var _b = 1 - (Bb.L - Yb) / Vb; Ob.addScaledVector(Bb.cima, -Wb * _b * _b * (3 - 2 * _b)); }
+if (Db.vertical) for (Hb = 0; Hb < Bb.M; Hb++) { var $b = (Hb / (Bb.M - 1) * 2 - 1) * Kb, ac = Gb * Bb.M + Hb, bc = Bb.cima; Ib[ac * 3] = Ob.x + bc.x * $b; Ib[ac * 3 + 1] = Ob.y + bc.y * $b; Ib[ac * 3 + 2] = Ob.z + bc.z * $b; Jb[ac * 4] = Yb; Jb[ac * 4 + 1] = $b; Jb[ac * 4 + 2] = Xb; Jb[ac * 4 + 3] = 0; }
+else {
+Nb = Xb * Bb.D; var cc = Gb * 2, dc = Nb - Kb, ec = Math.sqrt(Math.max(0, Kb * Kb - dc * dc));
+[[-Kb, 0], [dc, Nb]].forEach(function (ic, jc) { var kc = cc + jc; Ib[kc * 3] = Ob.x + Bb.cima.x * ic[0]; Ib[kc * 3 + 1] = Ob.y + Bb.cima.y * ic[0]; Ib[kc * 3 + 2] = Ob.z + Bb.cima.z * ic[0]; Jb[kc * 4] = Yb; Jb[kc * 4 + 1] = ic[1]; Jb[kc * 4 + 2] = Xb;
+Pb[kc * 3] = Ob.x + Bb.cima.x * dc - Bb.lado.x * ec * jc; Pb[kc * 3 + 1] = Ob.y + Bb.cima.y * dc - Bb.lado.y * ec * jc; Pb[kc * 3 + 2] = Ob.z + Bb.cima.z * dc - Bb.lado.z * ec * jc; Qb[kc * 4] = Yb; Qb[kc * 4 + 1] = 0; Qb[kc * 4 + 2] = Xb; Qb[kc * 4 + 3] = ec * jc; });
+}
+}
+var fc = 0, gc = 0, hc = 0; if (Bb.sai) { fc = 0; gc = Math.min(1, ua * 0.7 + (qa && qa.emulsao > 60 ? 0.3 : 0)); } else Db.fontes.forEach(function (ic) { if (!aa[ic]) return; var jc = Z.cenario.fontes.filter(function (kc) { return kc.id === ic; })[0]; hc += jc.Q; if (b("HidSim").sabao(jc.aparelho)) gc += jc.Q; else if (xa) fc += jc.Q; }); if (!Bb.sai && hc) { fc /= hc; gc /= hc; }
+[Bb.m1, Bb.m2].forEach(function (ic) { if (!ic) return; ic.visible = Lb > 0.002; var jc = ic.material.uniforms, kc = Math.min(1, Cb * 1.5); jc.oleo.value += (fc - jc.oleo.value) * kc; jc.sabao.value += (gc - jc.sabao.value) * kc; jc.vel.value = Math.max(0.35, ba && ba.trechos[Db.id] && ba.trechos[Db.id].v || 0.5); ic.geometry.attributes.position.needsUpdate = ic.geometry.attributes.q.needsUpdate = true; });
+}
+function Oa() {
+var Bb = Z.cena.geo, Cb = Bb.entrada, Db = Bb.saida, Eb = b("HidSim"), Fb, Gb = sa > 0.002 ? 1 : 0, Hb = ca.filter(function (ac) { return !ac.sai && !Z.cenario.trechos.some(function (bc) { return bc.de === ac.t.para; }); })[0], Ib = Hb ? Hb.lam[Hb.N] : 0, Jb = Hb && ba.trechos[Hb.t.id] && ba.trechos[Hb.t.id].v || 0.5, Kb = Hb ? Hb.D : Cb.r * 2, Lb = Cb.y - Cb.r, Mb = Bb.nivel + ra, Nb = ha.g.attributes.position.array, Ob = ha.g.attributes.q.array, Pb = ha.N, Qb = 8, Rb, Sb, Tb;
+for (Fb = 0; Fb <= Pb; Fb++) { if (Fb <= Qb) { Rb = Cb.ponta + (-Bb.R - Cb.ponta) * Fb / Qb; Sb = Lb; Tb = Math.max(Lb + Ib * Kb, Mb > Lb && Ib > 0.01 ? Math.min(Mb, Lb + 2 * Cb.r) : 0 - 9); } else { var Ub = (Fb - Qb) / (Pb - Qb) * 0.16; Rb = -Bb.R + Jb * Ub; Sb = Lb - 4.9 * Ub * Ub; Tb = Lb + Ib * Kb * (1 - Ub * 1.6) - 4.9 * Ub * Ub; var Vb = Mb - 0.012; if (Sb < Vb) Sb = Vb; if (Tb < Sb) Tb = Sb; }
+Nb[Fb * 6] = Nb[Fb * 6 + 3] = Rb; Nb[Fb * 6 + 1] = Sb; Nb[Fb * 6 + 4] = Tb; Nb[Fb * 6 + 2] = Nb[Fb * 6 + 5] = 0; Ob[Fb * 8] = Ob[Fb * 8 + 4] = Rb; Ob[Fb * 8 + 1] = 0; Ob[Fb * 8 + 5] = Tb - Sb; Ob[Fb * 8 + 2] = Ob[Fb * 8 + 6] = Math.max(0, (Tb - Sb) / (2 * Cb.r)); }
+ha.m.visible = Ib > 0.004; ha.g.attributes.position.needsUpdate = ha.g.attributes.q.needsUpdate = true; if (Hb) ["oleo", "sabao", "vel"].forEach(function (ac) { ha.m.material.uniforms[ac].value = Hb.m1.material.uniforms[ac].value; });
+var Wb = ca.filter(function (ac) { return ac.sai; })[0], Xb = Wb ? Wb.lam[0] * Wb.D : Math.max(0, ra * 0.7), Yb = Bb.R - 0.006, Zb = Math.max(Db.ponta, Yb + 0.01); Nb = ha.s.g.attributes.position.array; Ob = ha.s.g.attributes.q.array;
+for (Fb = 0; Fb <= 14; Fb++) { var _b = Fb / 14, $b = 0.5 - 0.5 * Math.cos(_b * Math.PI); Rb = Yb + (Zb - Yb) * _b; Sb = Db.y - Db.r; Tb = Sb + ra * (1 - $b) + Xb * $b; Nb[Fb * 6] = Nb[Fb * 6 + 3] = Rb; Nb[Fb * 6 + 1] = Sb; Nb[Fb * 6 + 4] = Tb; Ob[Fb * 8] = Ob[Fb * 8 + 4] = Rb; Ob[Fb * 8 + 5] = Tb - Sb; Ob[Fb * 8 + 2] = Ob[Fb * 8 + 6] = (Tb - Sb) / (2 * Db.r); } ha.s.m.visible = ra > 0.002; ha.s.g.attributes.position.needsUpdate = ha.s.g.attributes.q.needsUpdate = true; if (Wb) ha.s.m.material.uniforms.sabao.value = Wb.m1.material.uniforms.sabao.value;
+Pa(ha, ha.t, Cb); Pa(ha.s, ha.s.t, Db);
+}
+function Pa(Bb, Cb, Db) {
+var Eb = Bb.g.attributes.position.array, Fb = Bb.g.attributes.q.array, Gb = Cb.g.attributes.position.array, Hb = Cb.g.attributes.q.array, Ib, Jb, Kb; Cb.m.visible = Bb.m.visible; if (!Bb.m.visible) return; if (Cb !== Bb) ["oleo", "sabao", "vel"].forEach(function (Lb) { Cb.m.material.uniforms[Lb].value = Bb.m.material.uniforms[Lb].value; });
+for (Ib = 0; Ib <= Bb.N; Ib++) { Jb = Eb[Ib * 6 + 4] - (Db.y - Db.r); Kb = Math.sqrt(Math.max(0, Db.r * Db.r - Math.pow(Math.min(Jb, 2 * Db.r) - Db.r, 2))); if (Jb < 0) Kb = Math.min(0.02, Db.r * 0.5); Gb[Ib * 6] = Gb[Ib * 6 + 3] = Eb[Ib * 6]; Gb[Ib * 6 + 1] = Gb[Ib * 6 + 4] = Eb[Ib * 6 + 4]; Gb[Ib * 6 + 2] = 0; Gb[Ib * 6 + 5] = -Kb; Hb[Ib * 8] = Hb[Ib * 8 + 4] = Fb[Ib * 8]; Hb[Ib * 8 + 2] = Hb[Ib * 8 + 6] = Fb[Ib * 8 + 2]; Hb[Ib * 8 + 7] = Kb; }
+Cb.g.attributes.position.needsUpdate = Cb.g.attributes.q.needsUpdate = true; Cb.m.renderOrder = 4;
+}
+function Qa() {
+la++; ma = false; na = 0; var Bb = Z.cena.geo, Cb = Bb.D / 58;
+if (!ka) { try { ka = new Worker((o.base || "js/") + "hidsimworker.js"); ka.onmessage = function (Db) { ma = false; if (Db.data.n === la) Sa(Db.data); }; ka.onerror = function () { ka = null; if (Ab.aoErro) Ab.aoErro("A água da caixa não pôde ser simulada neste navegador. O cálculo ao lado continua valendo."); }; } catch (Db) { ka = null; } }
+if (ka) { ma = true; ka.postMessage({ criar: { geo: Bb, h: Cb, oleo: ja, n: la } }); }
+}
+function Ra(Bb, Cb) { var Db = Cb && Bb.lc || Bb.l; var Eb = new Uint8Array(Bb.nx * Bb.ny * 4), Fb, Gb, Hb, Ib; for (Fb = 0; Fb < Bb.ny; Fb++) for (Gb = 0; Gb < Db[Fb].length; Gb += 2) for (Hb = Db[Fb][Gb]; Hb < Db[Fb][Gb + 1]; Hb++) Eb[(Fb * Bb.nx + Hb) * 4] = 255; Ib = new m.DataTexture(Eb, Bb.nx, Bb.ny, m.RGBAFormat); Ib.minFilter = Ib.magFilter = m.LinearFilter; Ib.needsUpdate = true; r.push(Ib); return Ib; }
+function Sa(Bb) {
+if (s || !Z) return; qa = Bb.conta; var Cb = Z.cena.geo.R, Db, Eb, Fb = Bb.nx, Gb = 10;
+if (!fa || fa.nx !== Bb.nx || fa.ny !== Bb.ny || fa.dono !== oa) {
+var Hb = new m.DataTexture(Bb.campo, Bb.nx, Bb.ny, m.RGBAFormat), Ib = new m.DataTexture(new Float32Array(Fb * 4), Fb, 1, m.RGBAFormat, m.FloatType); Hb.minFilter = Hb.magFilter = m.LinearFilter; Ib.minFilter = Ib.magFilter = m.NearestFilter;
+var Jb = -Cb, Kb = Z.cena.geo.saida.x + 0.045, Lb = Z.cena.geo.fundo, Mb = Z.cena.geo.topo, Nb = new m.PlaneGeometry(Kb - Jb, Mb - Lb); Nb.translate((Jb + Kb) / 2, (Lb + Mb) / 2, 0.0002);
+var Ob = new m.Mesh(Nb, P("varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", f, { tC: Hb, tT: Ib, tM: null, mc: new m.Vector4(Z.cena.geo.vao.x0, Z.cena.geo.vao.y0, Z.cena.geo.vao.nx * Z.cena.geo.vao.d, Z.cena.geo.vao.ny * Z.cena.geo.vao.d), cx: new m.Vector4(Bb.x0, Bb.y0, Bb.x1, Bb.y1), px: new m.Vector2(1 / Bb.nx, 1 / Bb.ny), R: Cb, nt: Fb }, { semZ: 1 })); Ob.renderOrder = 8; oa.add(Ob);
+var Pb = new m.BufferGeometry(), Qb = []; for (Db = 0; Db < Fb - 1; Db++) for (Eb = 0; Eb < Gb; Eb++) { var Rb = Db * (Gb + 1) + Eb; Qb.push(Rb, Rb + 1, Rb + Gb + 1, Rb + 1, Rb + Gb + 2, Rb + Gb + 1); } Pb.setIndex(Qb.length > 65535 ? new m.BufferAttribute(new Uint32Array(Qb), 1) : Qb); Pb.setAttribute("position", new m.BufferAttribute(new Float32Array(Fb * (Gb + 1) * 3), 3)); Pb.setAttribute("q", new m.BufferAttribute(new Float32Array(Fb * (Gb + 1) * 3), 3));
+var Sb = new m.Mesh(Pb, P(g, h, {})); Sb.frustumCulled = false; Sb.renderOrder = 6; oa.add(Sb); fa = { nx: Bb.nx, ny: Bb.ny, dono: oa, tc: Hb, tt: Ib, m: Ob, mt: Sb, mv: Ra(Z.cena.geo.vao), mc: Ra(Z.cena.geo.vao, true) }; Ea();
+}
+fa.tc.image.data = Bb.campo; fa.tc.needsUpdate = true; var Tb = fa.tt.image.data, Ub = new Float32Array(Fb), Vb = new Float32Array(Fb), Wb = Z.cena.geo.sifao, Xb = (Bb.x1 - Bb.x0) / Fb, Yb;
+for (Db = 0; Db < Fb; Db++) { Tb[Db * 4] = Bb.topo[Db] < -1e6 ? -99 : Bb.topo[Db]; Tb[Db * 4 + 1] = Bb.espuma[Db]; var Zb = -1e9, _b = 0, $b = 0; for (Yb = -3; Yb <= 3; Yb++) { Eb = Math.max(0, Math.min(Fb - 1, Db + Yb)); if (Bb.topo[Eb] > -1e6) { $b += Bb.topo[Eb]; _b++; } } Ub[Db] = _b ? $b / _b : Zb; var ac = Math.round((Ub[Db] - Bb.y0) / (Bb.y1 - Bb.y0) * Bb.ny) - 3; Vb[Db] = ac > 0 && _b ? Bb.campo[(ac * Fb + Db) * 4 + 1] / 255 : 0; }
+fa.tt.needsUpdate = true;
+var bc = Math.max(0, Math.floor((Wb.x - Wb.r - 0.012 - Bb.x0) / Xb)), cc = fa.mt.geometry.attributes.position.array, dc = fa.mt.geometry.attributes.q.array;
+for (Db = 0; Db < Fb; Db++) { var ec = Bb.x0 + (Db + 0.5) * Xb, fc = Math.sqrt(Math.max(0, Cb * Cb - ec * ec)), gc = (Wb.rz || Wb.r) / Wb.r * Math.sqrt(Math.max(0, Math.pow(Wb.r - Wb.esp, 2) - Math.pow(ec - Wb.x, 2))), hc = ec > Wb.x - Wb.r && ec < Cb; for (Eb = 0; Eb <= Gb; Eb++) { var ic = -fc * Eb / Gb, jc = hc && -ic > gc, kc = jc ? bc : Db, lc = (Db * (Gb + 1) + Eb) * 3, mc = Bb.espuma[kc] * (1 - 0.25 * Math.pow(Eb / Gb, 3)); cc[lc] = ec; cc[lc + 1] = Ub[kc] < -1e6 || ec > Cb || ec < -Cb ? Z.cena.geo.fundo - 0.002 : Ub[kc] + mc - 0.0004; cc[lc + 2] = Math.abs(ec) < Cb ? ic : 0; dc[lc] = Vb[kc]; dc[lc + 1] = mc > 0.003 ? 1 : 0; dc[lc + 2] = Math.min(1, sa * 0.8); } }
+fa.mt.geometry.attributes.position.needsUpdate = fa.mt.geometry.attributes.q.needsUpdate = true;
+}
+function Ta(Bb) { aa = {}; Object.keys(Bb || {}).forEach(function (Cb) { if (Bb[Cb]) aa[Cb] = true; }); if (Z) ba = b("HidSim").calcular(Z.cenario, aa); return ba; }
+var Ua = -1, Va = null, Wa = new p(), Xa = 0.0, Ya = 0.12, Za = 2, _a = null;
+function $a(Bb, Cb) {
+Va = Bb; if (!Z) return; var Db = Z.cena, Eb = Db.geo, Fb = Z.caixaTudo, Gb, Hb, Ib = F / G, Jb = Math.tan(w.fov * Math.PI / 360), Kb = function (Ub, Vb) { return Math.max(Vb / 2 / Jb, Ub / 2 / Jb / Ib); };
+if (Bb === "caixa") { Gb = za(0.01, (Eb.fundo + Eb.topo) / 2 + (F < 560 ? 0.055 : 0.01), 0); Hb = Kb(0.52, 0.53) + 0.1; Xa = -0.16; Ya = 0.20; }
+else if (Bb === "limpeza") { Gb = za(0, 0.085, 0); Hb = Kb(0.72, 1.24) + 0.1; Xa = -0.30; Ya = 0.40; }
+else if (Bb === "ramal") { var Lb = Z.cenario.trechos.filter(function (Ub) { return !Ub.vertical && Ub.L > 0.3; }), Mb = Lb.filter(function (Ub) { return !Z.cenario.trechos.some(function (Vb) { return Vb.de === Ub.para; }); })[0] || Lb[0]; var Nb = Math.min(Mb.L + 0.06, 0.95), Ob = Nb / Mb.L * 0.5, Pb = Eb.R + 0.05; Gb = new p(Mb.b[0] + (Mb.a[0] - Mb.b[0]) * Ob, Mb.b[1] + (Mb.a[1] - Mb.b[1]) * Ob + 0.02, Mb.b[2] + (Mb.a[2] - Mb.b[2]) * Ob); Gb.x += Z.cena.eixo[0] * Pb * 0.3; Gb.z += Z.cena.eixo[2] * Pb * 0.3; Hb = Kb(Nb + 0.34, 0.34); Xa = 0.10; Ya = 0.20; }
+else if (Bb === "no") { var Qb = Db.conexoes && Db.conexoes.nos || []; if (!Qb.length) return; if (!Cb || Ua < 0) Ua = (Ua + 1) % Qb.length; Gb = new p(Qb[Ua].p[0], Qb[Ua].p[1], Qb[Ua].p[2]); Hb = Kb(0.44, 0.40); Xa = 0.30; var Rb = za(0, 0, 0), Sb = -((Gb.x - Rb.x) * Db.normal[0] + (Gb.z - Rb.z) * Db.normal[2]); Ya = Math.min(0.26, Math.atan(0.05 / Math.max(0.05, Sb))); }
+else { Gb = Fb.getCenter(new p()); var Tb = Fb.getSize(new p()); Gb.y += Tb.y * 0.2; Hb = Kb(Math.sqrt(Tb.x * Tb.x + Tb.z * Tb.z) * 1.04, Tb.y * 1.12) + Tb.z * 0.3; Xa = 0.08; Ya = 0.14; }
+_a = { f: Gb, d: Hb }; if (Cb || (a.matchMedia && a.matchMedia("(prefers-reduced-motion: reduce)").matches)) { Wa.copy(Gb); Za = Hb; _a = null; }
+}
+var ab = {}, bb = u.domElement; function cb() { return Object.keys(ab); }
+function db(Bb) { bb.setPointerCapture && bb.setPointerCapture(Bb.pointerId); ab[Bb.pointerId] = [Bb.clientX, Bb.clientY, Bb.button]; _a = null; }
+function eb(Bb) {
+var Cb = ab[Bb.pointerId]; if (!Cb) return; var Db = Bb.clientX - Cb[0], Eb = Bb.clientY - Cb[1], Fb = cb();
+if (Fb.length === 2) { var Gb = ab[Fb[0] === String(Bb.pointerId) ? Fb[1] : Fb[0]], Hb = Math.hypot(Cb[0] - Gb[0], Cb[1] - Gb[1]), Ib = Math.hypot(Bb.clientX - Gb[0], Bb.clientY - Gb[1]); if (Hb > 5) Za = fb(Za * Hb / Ib); gb(Db / 2, Eb / 2); } else if (Cb[2] === 2 || Cb[2] === 1 || Bb.shiftKey) gb(Db, Eb); else { Xa = Math.max(-1.13, Math.min(1.13, Xa - Db * 0.006)); Ya = Math.max(-0.25, Math.min(1.25, Ya + Eb * 0.005)); }
+Cb[0] = Bb.clientX; Cb[1] = Bb.clientY;
+}
+function fb(Bb) { return Math.max(0.16, Math.min(14, Bb)); }
+function gb(Bb, Cb) { var Db = 2 * Za * Math.tan(w.fov * Math.PI / 360) / G, Eb = new p().setFromMatrixColumn(w.matrix, 0), Fb = new p().setFromMatrixColumn(w.matrix, 1); Wa.addScaledVector(Eb, -Bb * Db).addScaledVector(Fb, Cb * Db); }
+function hb(Bb) { delete ab[Bb.pointerId]; } function ib(Bb) { Bb.preventDefault(); _a = null; Za = fb(Za * Math.exp(Bb.deltaY * 0.0012)); } function jb(Bb) { Bb.preventDefault(); }
+bb.addEventListener("pointerdown", db); bb.addEventListener("pointermove", eb); bb.addEventListener("pointerup", hb); bb.addEventListener("pointercancel", hb); bb.addEventListener("wheel", ib, { passive: false }); bb.addEventListener("contextmenu", jb);
+var kb = q.createElement("div"), lb = []; kb.className = "hs-nomes"; n.appendChild(kb);
+function mb() {
+kb.textContent = ""; lb = []; var Bb = Z.cena.geo, Cb = (-Bb.R + Bb.sifao.x - Bb.sifao.r) / 2;
+[["caixa", "Entrada", -Bb.R - 0.085, Bb.entrada.y + Bb.entrada.r + 0.022, "b"], ["caixa", "Gordura boiando", Cb, null, "o"], ["caixa", "Cesto de limpeza", -Bb.R * 0.42, Bb.nivel - 0.125, "b"], ["caixa", "Sifão", Bb.sifao.x, Bb.nivel - 0.10, "b"], ["caixa", "Água", Cb, Bb.nivel - 0.195, "a"], ["caixa", "A água sai por baixo", Bb.sifao.x - Bb.sifao.r - 0.004, Bb.sifao.y - 0.022, "a"], ["caixa", "Saída", Bb.R + 0.10, Bb.saida.y + Bb.saida.r + 0.018, "b"]].forEach(function (Db) { nb(Db[1], za(Db[2], Db[3] == null ? Bb.nivel - ja / 2 : Db[3], 0), Db[0], Db[4]); });
+Ua = -1; (Z.cena.conexoes && Z.cena.conexoes.nos || []).forEach(function (Db, Eb) { nb(Db.nome, new p(Db.p[0], Db.p[1] + 0.085, Db.p[2]), "no" + Eb, "b"); });
+Z.cenario.fontes.forEach(function (Db) { var Eb = Z.cena.fontes.filter(function (Gb) { return Gb.id === Db.id; })[0], Fb = Eb && Eb.topo ? new p(Eb.topo[0], Eb.topo[1] + 0.34, Eb.topo[2]) : new p(Db.ponto[0], Db.ponto[1] + 0.12, Db.ponto[2]); nb(Db.nome, Fb, "tudo", "b"); });
+}
+function nb(Bb, Cb, Db, Eb) { var Fb = q.createElement("span"); Fb.textContent = Bb; Fb.className = "hs-n hs-n-" + Eb; kb.appendChild(Fb); lb.push({ e: Fb, p: Cb, em: Db }); }
+function ob() { var Bb = new p(), Cb = Za < 1.1; lb.forEach(function (Db) { Bb.copy(Db.p).project(w); var Eb = Ab.nomes && Bb.z < 1 && Math.abs(Bb.x) < 0.97 && Math.abs(Bb.y) < 0.96 && (Db.em.slice(0, 2) === "no" ? Va === "no" && Db.em === "no" + Ua && Za < 2 : Db.em === "caixa" ? Va !== "no" && Cb && W < 0.05 : !Cb); Db.e.style.display = Eb ? "" : "none"; if (Eb) Db.e.style.transform = "translate(-50%,-50%) translate(" + ((Bb.x + 1) / 2 * n.clientWidth).toFixed(1) + "px," + ((1 - Bb.y) / 2 * n.clientHeight).toFixed(1) + "px)"; }); }
+function pb(Bb) { F = Math.max(2, n.clientWidth); G = Math.max(2, n.clientHeight); var Cb = Math.min(o.pixel || a.devicePixelRatio || 1, 2) * D; u.setPixelRatio(Cb); u.setSize(F, G, false); w.aspect = F / G; w.updateProjectionMatrix(); if (E) E.dispose(); E = new m.WebGLRenderTarget(Math.round(F * Cb), Math.round(G * Cb), { type: m.HalfFloatType, samples: 2 }); H.tF.value = E.texture; H.res.value.set(Math.round(F * Cb), Math.round(G * Cb)); if (Bb !== true && Z && Va && !cb().length) $a(Va, true); }
+function qb(Bb) {
+if (!Z) return; va += Bb; H.t.value = va; Ga(Bb);
+sa = _.passo(Bb, aa); var Cb = b("HidSim"), Db = Cb.dInterno("pvc_esgoto", Z.cena.geo.dnSaida), Eb = Cb.carga(sa / 1000, Db), Fb = 0, Gb = 0; ra += (Eb - ra) * Math.min(1, Bb * 2.2);
+Z.cenario.fontes.forEach(function (Jb) { if (!aa[Jb.id]) return; if (Cb.sabao(Jb.aparelho)) Fb += Jb.Q; else Gb += Jb.Q; }); var Hb = Fb + Gb; if (sa > 0.01) { pa += ((Hb ? Fb / Hb : pa) - pa) * Math.min(1, Bb * 0.8); } ua = sa > 0.01 ? pa : ua * Math.exp(-Bb * 0.05); ta = sa > 0.01 && xa ? 0.05 * (1 - pa) : 0;
+if ($) { $.f.Q = sa; $.o.passo(Bb, { cx: true }); }
+ca.forEach(function (Jb) { Na(Jb, Bb); }); Oa();
+da.forEach(function (Jb) { Jb.k += ((aa[Jb.id] ? 1 : 0) - Jb.k) * Math.min(1, Bb * 5); Jb.m.visible = Jb.p.visible = Jb.k > 0.03; Jb.m.scale.set(0.4 + 0.6 * Jb.k, 1, 0.4 + 0.6 * Jb.k); Jb.p.scale.setScalar(0.3 + 0.7 * Jb.k); });
+na = Math.min(0.06, na + Bb); if (ka && !ma && na > 0.012) { ma = true; var Ib = ba && ba.pior; ka.postMessage({ passo: na, c: { Q: sa > 0.004 ? sa : 0, v: Ib && Ib.v || 0.5, largura: Z.cena.geo.litros / 1000 / (Z.cena.geo.nivel - Z.cena.geo.fundo) / (2 * Z.cena.geo.R), oleo: ta, sabao: ua * 0.85, sobe: ra, colher: X && W > 0.3 && W < 0.98 ? 2.4 : 0 } }); na = 0; } rb();
+}
+function rb() { if (!Y) return; var Bb = Math.max.apply(null, [0].concat(ca.map(function (Fb) { return Fb.lam[Fb.N >> 1]; }))), Cb = da.filter(function (Fb) { return Fb.k > 0.1; }).length, Db = Za < 1.3 ? 1 : 0.55, Eb = ba && ba.pior && /acima|cheio/.test(ba.pior.situacao) && sa > 0.05; Y.nivel({ torneira: Math.min(1, Cb * 0.28) * (Za > 1.3 ? 1 : 0.45), tubo: Math.min(1, Bb * 1.5) * Db, caixa: Math.min(1, Math.sqrt(sa) * 0.95) * Db, gole: Eb ? 0.9 : ra > 0.03 ? 0.30 : 0, espuma: ua * Math.min(1, sa * 4) }); }
+function sb() {
+if (!Z) return; if (_a) { Wa.lerp(_a.f, 0.1); Za += (_a.d - Za) * 0.1; if (Math.abs(Za - _a.d) < 0.002 && Wa.distanceTo(_a.f) < 0.002) _a = null; }
+var Bb = Z.cena.normal, Cb = Z.cena.eixo, Db = Math.cos(Ya), Eb = Math.sin(Xa) * Db, Fb = Math.cos(Xa) * Db;
+var Gb = za(0, 0, 0), Hb = Math.max(Za, (0.22 - (Wa.x - Gb.x) * Bb[0] - (Wa.z - Gb.z) * Bb[2]) / Math.max(0.2, Fb)); w.zoom = Hb / Za;
+w.position.set(Wa.x + (Cb[0] * Eb + Bb[0] * Fb) * Hb, Wa.y + Math.sin(Ya) * Hb, Wa.z + (Cb[2] * Eb + Bb[2] * Fb) * Hb); w.near = Math.max(0.01, Hb * 0.08); w.updateProjectionMatrix(); w.lookAt(Wa); w.updateMatrixWorld(); if (U) { var Ib = Wa.clone().sub(za(0, 0, 0)); U.perto(Ib.x * Cb[0] + Ib.z * Cb[2], 2.1 * Za * Math.tan(w.fov * Math.PI / 360) * F / G); }
+y.visible = false; u.setRenderTarget(E); u.render(v, w); u.setRenderTarget(null); y.visible = true; u.shadowMap.autoUpdate = false; u.render(v, w); u.shadowMap.autoUpdate = true; ob();
+}
+var tb = 16; function ub(Bb) { tb += (Math.min(200, Bb) - tb) * 0.04; if (tb > 42 && D > 0.55) { D *= 0.8; tb = 24; pb(true); } }
+var vb = 0, wb = 0; function xb(Bb) { if (s) return; t = a.requestAnimationFrame(xb); if (n.clientWidth < 2) return; if (vb && Bb - vb < 1000) ub(Bb - vb); var Cb = Math.min(0.05, vb ? (Bb - vb) / 1000 : 0.016); vb = Bb; if (!wa) qb(Cb); sb(); wb++; if (Ab.aoQuadro && wb % 6 === 0) Ab.aoQuadro(yb()); }
+function yb() { var Bb = {}; ca.forEach(function (Cb) { Bb[Cb.t.id] = Cb.lam[Cb.N >> 1]; }); return { calc: ba, chega: sa, sobe: ra, laminas: Bb, demo: qa, volumes: _ ? _.volumes() : null, tempo: va }; }
+var zb = a.ResizeObserver ? new a.ResizeObserver(function () { pb(); }) : null; if (zb) zb.observe(n); pb();
+var Ab = { nomes: o.nomes !== false, aoQuadro: null, aoErro: null, projeto: Aa, ligar: Ta, vista: $a, estado: yb,
+gordura: function (Bb) { ja = 0.012 + 0.085 * Math.max(0, Math.min(1, Bb)); if (Z) { Fa = false; if (V.restos) V.restos.visible = true; Qa(); mb(); } }, comOleo: function (Bb) { xa = !!Bb; }, pausar: function (Bb) { wa = !!Bb; }, recomecar: function () { ua = pa = 0; Qa(); },
+limpar: function (Bb) { X = Bb ? 1 : 0; if (Bb) Fa = false; if (Z) $a(Bb ? "limpeza" : "caixa"); }, limpando: function () { return X > 0; }, som: function (Bb) { if (!Y) { var Cb = b("HidSimSom"); Y = Cb ? Cb.criar(a) : null; } return Y ? Y.ligar(Bb) : false; }, _som: function () { return Y; }, _limpeza: function (Bb) { X = Bb > 0 ? 1 : 0; W = Bb; Fa = false; Ea(); },
+_nitido: function () { D = 1; pb(true); },
+adiantar: function (Bb, Cb) { for (var Db = 0; Db < Bb * 30 - 0.01; Db++) qb(1 / 30); if (!Cb) sb(); },
+destruir: function () { s = true; a.cancelAnimationFrame(t); if (ka) ka.terminate(); if (Y) Y.destruir(); if (U) U.descartar(); U = null; if (zb) zb.disconnect(); ya(); r.forEach(function (Bb) { Bb.dispose && Bb.dispose(); }); if (E) E.dispose(); if (v.environment) v.environment.dispose(); u.dispose(); if (u.forceContextLoss) u.forceContextLoss(); n.textContent = ""; } };
+t = a.requestAnimationFrame(xb); return Ab;
+}
+var l = { VERSAO: 1, criar: k };
+a.HidSimVista = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
+})(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
+} catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/hidsimui.js ==== */
+try {
+(function (a) {
+"use strict";
+function b(E, F) { if (a[E]) return a[E]; if (typeof require === "function") { try { return require(F); } catch (G) {} } return null; }
+function c(E) { return Array.isArray(E) ? E : []; }
+function d(E) { return String(E == null ? "" : E).replace(/[&<>"']/g, function (F) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[F]; }); }
+function e(E, F) { return Number(E).toFixed(F).replace(".", ","); }
+var f = 20;
+var g = ["Tirar o cesto para limpar", "Pôr o cesto de volta"];
+var h = 0.005;
+function i() { return b("HidSim", "./hidsim.js"); }
+function j(E, F, G) { var H, I; for (H = 0; H < G.length; H++) { if (G[H] <= E.dn) continue; I = i().tubo({ Q: E.Q, dn: G[H], material: F, i: E.i }); if (I.ok && (I.situacao === "ok" || I.situacao === "limite")) return G[H]; } return null; }
+function k(E, F) {
+var G = E.pior; if (!G || !(E.Q > 0)) return { tom: "nada", titulo: "Tudo fechado", texto: "A caixa está cheia até o fundo do tubo de saída. Ela nunca esvazia: é essa água parada que segura a gordura em cima. Abra uma pia." };
+var H = Math.round(G.hD * 100), I = G.situacao === "acima" || G.situacao === "cheio" ? j(G, F || "pvc_esgoto", i().dns()) : null, J = I ? " Para esta vazão, o primeiro que passa é o DN " + I + "." : "";
+var K = G.Qnorma != null ? "a norma aceita até " + e(G.Qnorma, 2) + " L/s no DN " + G.dn + " com " + e(G.i, 1) + " % de caimento" : "";
+if (G.situacao === "cheio") return { tom: "ruim", titulo: "O tubo DN " + G.dn + " encheu", texto: "Passam " + e(G.Q, 2) + " L/s e ele leva no máximo " + e(G.Qcheio, 2) + " L/s (" + K + "). Sem espaço para o ar, a água se acumula no ramal" + (l(E) >= h ? " até " + e(l(E) * 100, 1) + " cm acima do tubo" : "") + " e pode puxar a água do sifão das pias." + J };
+if (G.situacao === "acima") return { tom: "ruim", titulo: "DN " + G.dn + " é pequeno para isto", texto: "Passam " + e(G.Q, 2) + " L/s; " + K + ". A água já ocupa " + H + " % da altura e falta espaço para o ar." + J };
+if (G.situacao === "limite") return { tom: "meio", titulo: "DN " + G.dn + " no limite", texto: "Passam " + e(G.Q, 2) + " L/s; " + K + ". Mais um aparelho aberto já passa do limite." };
+if (G.situacao === "sem-limite") return { tom: "meio", titulo: "Caimento fora da tabela", texto: "Passam " + e(G.Q, 2) + " L/s e a água ocupa " + H + " % da altura do DN " + G.dn + ". A tabela da norma não traz o caimento de " + e(G.i, 1) + " % para este tubo: não dá para dizer se passa." };
+return { tom: "bom", titulo: "O tubo dá conta", texto: "No trecho mais cheio (DN " + G.dn + ") passam " + e(G.Q, 2) + " L/s; " + K + ". Sobra espaço para o ar." };
+}
+function l(E) { var F = 0; Object.keys(E.trechos).forEach(function (G) { F = Math.max(F, E.trechos[G].alturaRepresa || 0); }); return F; }
+function m(E, F, G) {
+if (G) return { tom: "nada", titulo: "A limpeza da caixa", texto: "A tampa sai e o cesto sobe pela alça, trazendo a gordura que endureceu e a sobra de comida. Esse resíduo vai embalado para o lixo comum, nunca para o ralo. Depois o cesto volta para o lugar, encaixado no sifão. De quanto em quanto tempo limpar depende da gordura que a casa gera." };
+var H = 0, I = 0; E.fontes.forEach(function (J) { if (!F[J.id]) return; if (i().sabao(J.aparelho)) H++; else I++; });
+if (H) return { tom: "ruim", titulo: "Sabão na caixa de gordura", texto: "O sabão quebra a gordura em gotas tão finas que ela para de boiar. A água fica leitosa e leva a gordura embora pelo sifão; mais à frente ela esfria e gruda no tubo. A espuma enche a caixa. A máquina de lavar tem de ir para a caixa sifonada." };
+if (I) return { tom: "bom", titulo: "A gordura fica, a água passa", texto: "A gordura é mais leve e sobe. A boca do sifão fica lá embaixo, então só sai a água limpa do fundo." + (I > 2 ? " Com muitas pias abertas a água passa depressa e remexe a camada." : "") };
+return { tom: "nada", titulo: "Gordura parada em cima", texto: "Sem água entrando, a camada endurece na superfície. A limpeza é tirar essa placa antes que ela chegue na boca do sifão." };
+}
+function n(E) {
+if (E.getElementById("hs-estilo")) return; var F = E.createElement("style"); F.id = "hs-estilo";
+F.textContent = [
+".hs{grid-template-rows:minmax(0,1fr) auto;--hs-t:#16242c;--hs-s:#50626c;--hs-l:#cfd8dc;--hs-f:#fff;--hs-c:#0b6e8a;display:grid;grid-template-columns:minmax(0,1fr) 348px;height:100%;min-height:0;color:var(--hs-t);background:var(--hs-f);font:15px/1.45 'IBM Plex Sans','Segoe UI',Arial,sans-serif}",
+".hs *{box-sizing:border-box}.hs-3d{position:relative;min-height:0;min-width:0;background:#dfe6ea;overflow:hidden}.hs-3d canvas{cursor:grab}.hs-3d canvas:active{cursor:grabbing}",
+".hs-nomes{position:absolute;inset:0;pointer-events:none;overflow:hidden}.hs-n{position:absolute;left:0;top:0;white-space:nowrap;font-size:13px;font-weight:600;padding:2px 8px;border-radius:3px;background:rgba(255,255,255,.90);color:#16242c}.hs-n-o{background:#f3d27c}.hs-n-a{background:#c9e6ec}",
+".hs-dm{grid-column:1;padding:10px 16px 12px;border-top:1px solid var(--hs-l)}.hs-dm p{margin:0;max-width:75ch}.hs-dm b.t{display:block;font-size:18px;line-height:1.25}.hs-dm[data-tom=ruim] b.t{color:#b3261e}.hs-dm[data-tom=bom] b.t{color:#0b6e4f}",
+".hs-v{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 24px)}",
+".hs button{font:inherit;color:inherit;min-height:44px;padding:0 14px;border:1px solid var(--hs-l);border-radius:4px;background:#fff;cursor:pointer}.hs button:hover{border-color:var(--hs-c)}.hs button:focus-visible,.hs input:focus-visible{outline:3px solid #0b6e8a66;outline-offset:1px}.hs button[aria-pressed=true]{background:var(--hs-c);border-color:var(--hs-c);color:#fff}",
+".hs-p{grid-column:2;grid-row:1/3;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px;border-left:1px solid var(--hs-l)}.hs-p h3{margin:0 0 8px;font-size:15px;font-weight:600}.hs-p p{margin:0}",
+".hs-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.hs-g button{padding:0 4px}.hs-g .w2{grid-column:span 2}.hs-g .w4{grid-column:span 4}",
+".hs-r{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--hs-s)}.hs-r input{flex:1;min-width:0;accent-color:var(--hs-c);height:28px}",
+".hs-q{border-top:1px solid var(--hs-l);padding-top:14px}.hs-k{display:block;font-size:13px;color:var(--hs-s);margin-bottom:4px}.hs-q b.t{display:block;font-size:20px;line-height:1.2;margin-bottom:4px}.hs-q[data-tom=ruim] b.t{color:#b3261e}.hs-q[data-tom=meio] b.t{color:#8a5a00}.hs-q[data-tom=bom] b.t{color:#0b6e4f}",
+".hs-tb{display:grid;grid-template-columns:104px minmax(0,1fr);gap:14px;align-items:center;margin:12px 0}.hs-tb svg{display:block;width:104px;height:104px}.hs-tb dl{margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;font-size:14px}.hs-tb dt{color:var(--hs-s)}.hs-tb dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}",
+".hs-o{font-size:13px;color:var(--hs-s)}.hs-av{background:#fdecea;color:#7c1d17;padding:10px 12px;border-radius:4px;font-size:14px}",
+"@media(max-width:820px){.hs{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(240px,46%) auto minmax(0,1fr)}.hs-dm{padding:8px 12px;font-size:14px}.hs-dm b.t{font-size:16px}.hs-p{grid-column:1;grid-row:3;border-left:0;border-top:1px solid var(--hs-l);padding:12px}.hs-v{left:8px;top:8px;gap:4px}.hs-v button{padding:0 10px;font-size:14px}}"
+].join("\n"); E.head.appendChild(F);
+}
+function o(E) {
+var F = 44, G = 4, H = E && E.hD > 0 ? E.hD : 0, I = 2 * F * H, J = 52 + F - I, K = Math.sqrt(Math.max(0, F * F - Math.pow(F - I, 2))), L = E && /acima|cheio/.test(E.situacao), M;
+M = H >= 0.999 ? "M" + (52 - F) + " 52a" + F + " " + F + " 0 1 0 " + 2 * F + " 0a" + F + " " + F + " 0 1 0 " + -2 * F + " 0" : H > 0 ? "M" + (52 - K) + " " + J + "A" + F + " " + F + " 0 " + (H > 0.5 ? 1 : 0) + " 0 " + (52 + K) + " " + J + "Z" : "";
+return '<svg viewBox="0 0 104 104" role="img" aria-label="Tubo visto de frente: água em ' + Math.round(H * 100) + ' % da altura"><circle cx="52" cy="52" r="' + (F + G / 2) + '" fill="#f4f6f6" stroke="#5f7079" stroke-width="' + G + '"/>' + (M ? '<path d="' + M + '" fill="' + (L ? "#c9483e" : "#3a9db8") + '"/>' : "") + '<path d="M8 52H96" stroke="#16242c" stroke-dasharray="4 4"/><text x="52" y="' + (H > 0.42 && H < 0.62 ? 32 : 47) + '" text-anchor="middle" font-size="15" font-weight="600" fill="' + (H > 0.75 ? "#fff" : "#16242c") + '">' + Math.round(H * 100) + " %</text></svg>";
+}
+function p(E, F) {
+var G = E.ownerDocument, H = {}, I = null, J = null, K = null, L = null, M = ""; n(G);
+E.innerHTML = '<div class="hs"><div class="hs-3d"><div class="hs-v"><button type="button" data-vista="caixa" aria-pressed="true">Caixa em corte</button><button type="button" data-vista="ramal" aria-pressed="false">Tubo</button><button type="button" data-vista="no" aria-pressed="false" title="Cada clique mostra a próxima conexão do projeto, da caixa para trás">Conexões</button><button type="button" data-vista="tudo" aria-pressed="false">Tudo</button><button type="button" data-nomes aria-pressed="true">Nomes</button><button type="button" data-som aria-pressed="false">Som</button></div></div><div class="hs-dm" data-demo></div><div class="hs-p"></div></div>';
+var N = E.querySelector(".hs-3d"), O = E.querySelector(".hs-v"), P = E.querySelector(".hs-p");
+function Q() {
+var Z; try { Z = F.projeto(I); } catch (_) { Z = { erro: _ && _.message }; } if (!Z || Z.erro || !Z.cena || !Z.cena.ok) { P.innerHTML = '<p class="hs-av">' + d(Z && (Z.erro || Z.cena && Z.cena.motivo) || "Não consegui montar esta caixa em corte.") + "</p>"; return false; }
+J = Z; if (!K) { K = b("HidSimVista", "./hidsimvista.js").criar(F.THREE, N, { base: F.base, piso: F.piso, pixel: F.pixel }); N.appendChild(O); K.aoQuadro = T; K.aoErro = function (_) { var $ = P.querySelector("[data-erro]"); if ($) { $.hidden = false; $.textContent = _; } }; }
+K.projeto({ cenario: Z.cenario, cena: Z.cena, mantemVista: !!L }); L = true; return true;
+}
+function R() {
+var Z = J.cenario, _ = Z.fontes.filter(function (ba) { return !i().sabao(ba.aparelho); }), $ = Z.fontes.filter(function (ba) { return i().sabao(ba.aparelho); });
+function aa(ba, ca) { return '<button type="button" id="hs-f-' + d(ba.id) + '" class="' + ca + '" data-fonte="' + d(ba.id) + '" aria-pressed="' + !!H[ba.id] + '">' + d(ba.nome) + "</button>"; }
+P.innerHTML = '<section><h3>Abrir</h3><div class="hs-g">' + _.map(function (ba) { return aa(ba, _.length > 4 || ba.nome.length > 8 ? "w2" : ""); }).join("") + (_.length > 1 ? '<button type="button" class="w2" data-todas="1">Abrir todas</button><button type="button" class="w2" data-todas="0">Fechar tudo</button>' : "") + $.map(function (ba) { return aa(ba, "w4"); }).join("") + "</div></section>" +
+(F.dns ? '<section><h3>Trocar o tubo para comparar</h3><div class="hs-g">' + F.dns.map(function (ba) { return '<button type="button" id="hs-dn-' + d(ba[0] || "p") + '" class="' + (ba[0] ? "" : "w2") + '" data-dn="' + d(ba[0] || "") + '" aria-pressed="' + (String(I || "") === String(ba[0] || "")) + '">' + d(ba[1]) + "</button>"; }).join("") + "</div></section>" : "") +
+'<label class="hs-r" for="hs-gord">Gordura acumulada<input id="hs-gord" type="range" min="0" max="100" value="' + (F._g == null ? f : F._g) + '"></label>' + (J.cena.cesto ? '<div class="hs-g"><button type="button" class="w4" id="hs-cesto" data-cesto aria-pressed="' + K.limpando() + '">' + g[K.limpando() ? 1 : 0] + "</button></div>" : "") +
+'<p class="hs-av" data-erro hidden></p><section class="hs-q" data-calc></section>' + (c(Z.avisos).concat(c(J.cena.avisos)).length ? '<section class="hs-q"><span class="hs-k">Avisos deste projeto</span>' + c(Z.avisos).concat(c(J.cena.avisos)).map(function (ba) { return "<p>" + d(ba) + "</p>"; }).join("") + "</section>" : "");
+M = ""; S();
+}
+function S() {
+var Z = K.ligar(H), _ = k(Z), $ = m(J.cenario, H, K.limpando()), aa = Z.Q > 0 ? Z.pior : null, ba = Z.caixa || {}, ca = P.querySelector("[data-calc]"), da = E.querySelector("[data-demo]");
+ca.setAttribute("data-tom", _.tom); da.setAttribute("data-tom", $.tom);
+ca.innerHTML = '<span class="hs-k">Cálculo</span><b class="t" role="status">' + d(_.titulo) + "</b><p>" + d(_.texto) + '</p><div class="hs-tb">' + o(aa) + "<dl>" + [["Água no tubo", aa ? e(Z.pior.Q, 2) + " L/s" : "0"], ["Velocidade", aa ? e(aa.v, 2) + " m/s" : "0"], ["Chega na caixa", '<span data-chega>0,00 L/s</span>', 1], ["Nível sobe", ba.sobe ? e(ba.sobe * 100, 1) + " cm" : "0"], ["Água na caixa", ba.litros ? e(ba.litros, 1) + " L" : "—"], ["Troca a água em", ba.tempo ? Math.round(ba.tempo) + " s" : "—"]].map(function (ea) { return "<dt>" + d(ea[0]) + "</dt><dd>" + (ea[2] ? ea[1] : d(ea[1])) + "</dd>"; }).join("") + '</dl></div><p class="hs-o">Vazão de cada aparelho e limite de meia seção: NBR 8160:1999, Tabelas B.4 e B.6. Altura da água: Manning, n da mesma norma e diâmetro interno da NBR 5688. A linha tracejada é a metade do tubo.</p>';
+da.innerHTML = '<span class="hs-k">Demonstração, não é cálculo</span><b class="t">' + d($.titulo) + "</b><p>" + d($.texto) + "</p>";
+}
+function T(Z) { var _ = e(Z.chega, 2) + " L/s", $ = P.querySelector("[data-chega]"); if ($ && _ !== M) { $.textContent = _; M = _; } }
+var U = false, V = O.querySelector("[data-som]"); function W(Z) { var _ = !!K.som(Z); V.setAttribute("aria-pressed", _); return _; }
+function X(Z) {
+var _ = Z.target.closest ? Z.target.closest("button") : null, $; if (!_ || !J) return;
+if (_.hasAttribute("data-som")) { U = true; W(V.getAttribute("aria-pressed") !== "true"); return; }
+if (!U && (_.hasAttribute("data-fonte") || _.hasAttribute("data-todas") || _.hasAttribute("data-cesto"))) { U = true; W(true); }
+if (_.hasAttribute("data-cesto")) { var aa = !K.limpando(); K.limpar(aa); _.setAttribute("aria-pressed", aa); _.textContent = g[aa ? 1 : 0]; Array.prototype.forEach.call(O.querySelectorAll("[data-vista]"), function (ea) { ea.setAttribute("aria-pressed", !aa && ea.getAttribute("data-vista") === "caixa"); }); if (aa) { F._g = 0; P.querySelector("#hs-gord").value = 0; } S(); return; }
+if (_.hasAttribute("data-fonte")) { $ = _.getAttribute("data-fonte"); H[$] = !H[$]; _.setAttribute("aria-pressed", !!H[$]); S(); }
+else if (_.hasAttribute("data-todas")) { var ba = _.getAttribute("data-todas") === "1"; J.cenario.fontes.forEach(function (ea) { if (!ba) H[ea.id] = false; else H[ea.id] = !i().sabao(ea.aparelho); }); Array.prototype.forEach.call(P.querySelectorAll("[data-fonte]"), function (ea) { ea.setAttribute("aria-pressed", !!H[ea.getAttribute("data-fonte")]); }); S(); }
+else if (_.hasAttribute("data-dn")) { I = _.getAttribute("data-dn") || null; var ca = _.id; if (Q()) { R(); var da = G.getElementById(ca); if (da) da.focus(); } }
+else if (_.hasAttribute("data-vista")) { Array.prototype.forEach.call(O.querySelectorAll("[data-vista]"), function (ea) { ea.setAttribute("aria-pressed", ea === _); }); K.vista(_.getAttribute("data-vista")); }
+else if (_.hasAttribute("data-nomes")) { K.nomes = !K.nomes; _.setAttribute("aria-pressed", K.nomes); }
+}
+function Y(Z) { if (Z.target.id === "hs-gord" && K) { F._g = +Z.target.value; K.gordura(F._g / 100); } }
+E.addEventListener("click", X); E.addEventListener("change", Y);
+c(F.inicial).forEach(function (Z) { H[Z] = true; });
+if (Q()) { K.gordura((F._g == null ? f : F._g) / 100); R(); }
+return { vista: K, ligadas: H, destruir: function () { E.removeEventListener("click", X); E.removeEventListener("change", Y); if (K) K.destruir(); E.textContent = ""; } };
+}
+function q() { var E = a.BIM, F = null; try { F = E && E.editarEstado ? E.editarEstado() : null; } catch (G) { F = null; } return F && F.estado ? { estado: F.estado, avaliarFam: E.familiaAvaliar } : null; }
+function r(E) { var F = String(E == null ? "" : E).replace(/^edit:/, ""), G = q(); if (!G || !F) return null; var H = c(G.estado.familias).filter(function (I) { return String(I.id) === F; })[0]; return H && H.famId === "hid-caixa-gordura" ? H : null; }
+function s(E) { try { if (a.UI && a.UI.toast) { a.UI.toast(E, "aviso"); return; } } catch (F) {} try { a.BimShell.status(E); } catch (F) {} }
+function t(E, F, G) {
+var H = JSON.parse(JSON.stringify(E)), I = {}; F.trechos.forEach(function (J) { if (!J.vertical && J.L > 0.15) I[J.trecho] = 1; }); c(H.instalacoes && H.instalacoes.trechos).forEach(function (J) { if (I[J.id]) J.dn = Number(G); }); return H;
+}
+var u = null;
+function v() { if (!u) return; var E = u; u = null; E.m.destruir(); if (E.j.parentNode) E.j.parentNode.removeChild(E.j); a.removeEventListener("keydown", E.k, true); if (E.foco && E.foco.focus) E.foco.focus(); }
+function w(E) {
+var F = a.document, G = q(), H = G && i().doModelo({ estado: G.estado, avaliarFam: G.avaliarFam, caixaId: E }); if (!G) return false;
+if (!H.ok) { s(H.motivo); return false; } v();
+var I = (function () { var J = F.querySelector('script[src*="js/"]'), K = J ? J.getAttribute("src") : "js/"; return K.slice(0, K.indexOf("js/") + 3); })();
+return x(I).then(function (J) {
+var K = F.createElement("div"), L = F.activeElement; K.setAttribute("role", "dialog"); K.setAttribute("aria-modal", "true"); K.setAttribute("aria-label", "Simular em corte"); K.style.cssText = "position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#fff";
+K.innerHTML = '<div style="display:flex;align-items:center;gap:12px;padding:6px 8px 6px 16px;background:#14323f;color:#fff;font:600 16px/1.3 \'Segoe UI\',Arial,sans-serif"><span style="flex:1">Simular em corte: caixa de gordura</span><button type="button" data-fechar style="min-height:44px;padding:0 16px;border:1px solid #7fa3b1;border-radius:4px;background:none;color:#fff;font:inherit;cursor:pointer">Fechar</button></div><div style="flex:1;min-height:0" data-miolo></div>';
+F.body.appendChild(K);
+var M = p(K.querySelector("[data-miolo]"), { THREE: J, base: I, dns: [["", "Do projeto"], ["40", "DN 40"], ["50", "DN 50"], ["75", "DN 75"]], inicial: H.fontes.filter(function (O) { return !i().sabao(O.aparelho); }).slice(0, 1).map(function (O) { return O.id; }), projeto: function (O) { var P = O ? t(G.estado, H, O) : G.estado, Q = i().doModelo({ estado: P, avaliarFam: G.avaliarFam, caixaId: E }); return Q.ok ? { cenario: Q, cena: b("HidSimCena", "./hidsimcena.js").montar({ estado: P, avaliarFam: G.avaliarFam, cenario: Q }) } : { erro: Q.motivo }; } });
+var N = function (O) { if (O.key === "Escape") { O.stopPropagation(); O.preventDefault(); v(); } }; u = { j: K, m: M, k: N, foco: L }; a.addEventListener("keydown", N, true);
+K.querySelector("[data-fechar]").onclick = v; K.querySelector("[data-fechar]").focus(); return true;
+}, function () { s("O desenho 3D não carregou. Abra a tela do BIM e tente de novo."); return false; });
+}
+function x(E) { var F = new URL(E + "../bim/vendor/three.module.js", a.document.baseURI).href; return new Function("u", "return import(u)")(F); }
+var y = "hid-simular-corte", z = "Abre a caixa de gordura no eixo e mostra a água, a gordura e o tubo com as pias deste projeto: uma, duas ou todas. Não altera o modelo.";
+function A(E) { var F = r(E && E.uid); return F ? [{ id: y, rotulo: "Simular em corte", topo: true, fn: function () { w(F.id); } }] : []; }
+function B() {
+var E = q(), F = [], G; try { F = c(a.BIM && a.BIM.selecao ? a.BIM.selecao().uids : []); } catch (H) { F = []; }
+G = F.map(r).filter(Boolean); if (!G.length && E) G = c(E.estado.familias).filter(function (H) { return H.famId === "hid-caixa-gordura"; });
+if (G.length === 1) { w(G[0].id); return true; }
+s(G.length ? "Há " + G.length + " caixas de gordura. Selecione a que você quer simular." : "Não há caixa de gordura no modelo. Ponha uma em Hidrossanitário › Aparelho e ligue as pias nela."); return true;
+}
+function C(E, F) {
+F = F || a.BimRibbon; if (!F || !E) return false;
+if (!(F.comando && F.comando(y))) try { F.acrescentar("instalacoes", "Instalações", "Verificar e documentar", [{ id: "hid-simular-corte", rotulo: "Simular\nem corte", icone: "corte", dica: z }]); } catch (G) {}
+E[y] = B; try { if (a.BimDisciplinas && a.BimDisciplinas.declarar) a.BimDisciplinas.declarar([y], "hidraulica"); } catch (G) {} return true;
+}
+var D = { VERSAO: 1, montar: p, abrir: w, fechar: v, itensMenu: A, registrar: C, veredito: k, demonstra: m, comDn: t, _secao: o, _aberta: function () { return u && u.m; } };
+(function () { var E = a.HidKitUI, F; if (!E || E._hidSimEmbrulho || typeof E.registrar !== "function") return; E._hidSimEmbrulho = true; F = E.registrar; E.registrar = function (G, H) { var I = F.apply(this, arguments); try { C(G, H); } catch (J) {} return I; }; })();
+a.HidSimUI = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/hidpontasui.js ==== */

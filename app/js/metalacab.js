@@ -1,4 +1,4 @@
-/*RA:5fea7f10fcd85d3c3c8bb99eee688a62:7246c7f805aa84c8ad13cbe3e6a0bb37*/
+/*RA:3009b089cbf494b4e698d849d700ee6e:e9818210e3a2ae0018a7b9aeb09a0e65*/
 (function (a) {
 "use strict";
 function b(G, H) {
@@ -17,7 +17,7 @@ var e = [
 ];
 var f = "#a3a7aa", g = "#6b7076", h = "#c6cacf", i = "7035";
 var j = [{ id: "", nome: "Herdar do projeto" }, { id: "epoxi", nome: "Epóxi (fundo + acabamento)" }, { id: "alquidico", nome: "Alquídico (zarcão + esmalte)" }];
-var k = [{ id: "fosco", nome: "Fosco" }, { id: "acetinado", nome: "Acetinado" }];
+var k = [{ id: "fosco", nome: "Fosco" }, { id: "acetinado", nome: "Acetinado" }, { id: "semibrilho", nome: "Semibrilho" }, { id: "brilhante", nome: "Brilhante" }];
 var l = [
 { ral: "7035", nome: "Cinza claro", hex: "#cbd0cc" }, { ral: "7040", nome: "Cinza janela", hex: "#9da3a6" }, { ral: "7037", nome: "Cinza poeira", hex: "#7d7f7d" },
 { ral: "7011", nome: "Cinza ferro", hex: "#434b4d" }, { ral: "7016", nome: "Cinza antracite", hex: "#293133" }, { ral: "7021", nome: "Cinza preto", hex: "#2f3234" },
@@ -44,7 +44,7 @@ if (K && m[K]) { J.ral = K; J.cor = m[K].hex; }
 else if (n(G.cor)) J.cor = c(G.cor).trim().toLowerCase();
 else { J.ral = i; J.cor = m[i].hex; }
 J.sistema = G.sistema === "epoxi" || G.sistema === "alquidico" ? G.sistema : null;
-J.brilho = G.brilho === "acetinado" ? "acetinado" : "fosco";
+J.brilho = k.some(function (L) { return L.id === G.brilho; }) ? G.brilho : "fosco";
 } else if (I === "galvanizado") J.cor = f;
 else if (I === "inox") J.cor = h;
 else J.cor = g;
@@ -74,7 +74,7 @@ var H = parseInt(c(G.cor).slice(1), 16);
 if (G.tipo === "galvanizado") return { cor: parseInt(f.slice(1), 16), rug: 0.58, met: 0.8 };
 if (G.tipo === "inox") return { cor: parseInt(h.slice(1), 16), rug: 0.38, met: 1 };
 if (G.tipo === "bruto") return { cor: parseInt(g.slice(1), 16), rug: 0.7, met: 0.5 };
-return { cor: H, rug: G.brilho === "acetinado" ? 0.38 : 0.7, met: 0.05 };
+return { cor: H, rug: { acetinado: 0.38, semibrilho: 0.26, brilhante: 0.14 }[G.brilho] || 0.7, met: 0.05 };
 }
 function x(G, H) {
 H = H || {};

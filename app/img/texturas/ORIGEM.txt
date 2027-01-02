@@ -387,3 +387,13 @@ rocha_laminada
   licença: CC0 · tamanho físico de uma repetição: 1.0 m (estimado)
   arquivos: cor 1024 px, normal e rugosidade 512 px (revestimentos com volume, 2026-12-24)
   obs. da origem: superfície de pedra laminada sem junta; cor levada a cinza-claro quase neutro (a cor é a da pedra)
+
+madeira_macica
+  fonte: RA Engenharia, calculada por tools/gerar-madeira-atlas.py (sem foto e sem IA de imagem)
+  licença: própria · tamanho físico de uma repetição: 1.0 m
+  três faixas na mesma imagem: face larga, lateral e topo. 2048 px nos três mapas: o sulco do verniz some em 1024 (por isso passa dos 250 KB)
+
+madeira_macica_avermelhada
+  fonte: RA Engenharia, calculada por tools/gerar-madeira-atlas.py (a mesma madeira com verniz avermelhado)
+  licença: própria · tamanho físico de uma repetição: 1.0 m
+  só a cor é própria; o relevo e o brilho são os de madeira_macica

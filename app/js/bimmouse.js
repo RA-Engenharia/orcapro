@@ -1,4 +1,4 @@
-/*RA:05a9a810ed8cf46e294f49fdd610655b:e497f2da5c1d9539a5cdccecd2b48a8e*/
+/*RA:dbf9d66b75bc2d11b35d68abf43f1a31:26a6e8a9abd44f040f57237c6ca9bd65*/
 (function (a) {
 "use strict";
 function b(w) { w = +w; return isFinite(w) ? w : 0; }
@@ -102,6 +102,7 @@ function D(R) { try { if (w._ctl && w._ctl.agir) w._ctl.agir(R); } catch (S) { i
 var E = "", F = 0;
 function G(R) {
 if (!w.alive || w._visitante) return;
+if (y.BimMouseNavUI && y.BimMouseNavUI.tomou && y.BimMouseNavUI.tomou(R)) return;
 var S = R.target || {}, T = (y.BimPrevia && y.BimPrevia.hidro && y.BimPrevia.hidro()) ? y.BimInstTipos : null, U = String(R.key == null ? "" : R.key).toUpperCase(), V = Date.now();
 var W = V - F < 1200 ? E + U : "";
 E = /^[A-Z]$/.test(U) ? U : ""; F = V;

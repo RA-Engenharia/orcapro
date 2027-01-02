@@ -1,4 +1,4 @@
-/*RA:81e795da5472aa914df02f68ff51d4ba:ed5b3a2aad76300ce2cbe7ff1f06013c*/
+/*RA:3579d2309f081035753059cdd931a26e:4fe0af5f3df8051bc157bd677fdb6310*/
 (function (a) {
 "use strict";
 var b = 4;
@@ -74,143 +74,144 @@ x = x || {};
 var y = x.win || (typeof window !== "undefined" ? window : null);
 var z = x.doc || (typeof document !== "undefined" ? document : null);
 if (!y || !z || !v || !w) return { dispor: function () {}, gate: function () { return false; } };
-if (y.__bimAbrirDispor) { try { y.__bimAbrirDispor(); } catch (ba) {} }
+if (y.__bimAbrirDispor) { try { y.__bimAbrirDispor(); } catch (ca) {} }
 var A = { ticks: 0, barrou: 0, caixas: 0, passos: 0, desceu: 0, anotou: 0, subiu: 0, abriu: 0 };
 var B = v.renderer.domElement, C = false, D = null, E = 0, F = false, G = new w.Raycaster(), H = new w.Vector2();
 G.layers.enableAll();
-function I() { try { var ba = y.BimApresentacaoUI && y.BimApresentacaoUI.Apres; return !!(ba && ba.ativa); } catch (ca) { return false; } }
-function J() { return { manual: C, passeio: !!(v.fly && v.fly.on), apresentacao: I() }; }
-function K() { var ba = v.host; return ba && ba.closest ? (ba.closest(".bim-revit") || ba) : ba; }
-function L() { var ba = K(); return !!(ba && ba.isConnected && ba.getClientRects().length); }
-function M(ba) { for (var ca = ba; ca; ca = ca.parent) { if (ca.visible === false) return false; if (ca === v.modelRoot) break; } return true; }
-function N(ba, ca, da) {
+function I() { try { var ca = y.BimApresentacaoUI && y.BimApresentacaoUI.Apres; return !!(ca && ca.ativa); } catch (da) { return false; } }
+function J() { return { manual: C, passeio: !!(v.fly && v.fly.on), apresentacao: I() || K() }; }
+function K() { try { return !!(y.BimMouseNavUI && y.BimMouseNavUI.ligado()); } catch (ca) { return false; } }
+function L() { var ca = v.host; return ca && ca.closest ? (ca.closest(".bim-revit") || ca) : ca; }
+function M() { var ca = L(); return !!(ca && ca.isConnected && ca.getClientRects().length); }
+function N(ca) { for (var da = ca; da; da = da.parent) { if (da.visible === false) return false; if (da === v.modelRoot) break; } return true; }
+function O(ca, da, ea) {
 if (!v._partes || !v._partes.total()) return null;
-var ea = B.getBoundingClientRect(); if (!ea.width || !ea.height) return null;
-if (da) H.set(0, 0); else H.set(((ba - ea.left) / ea.width) * 2 - 1, -((ca - ea.top) / ea.height) * 2 + 1);
+var fa = B.getBoundingClientRect(); if (!fa.width || !fa.height) return null;
+if (ea) H.set(0, 0); else H.set(((ca - fa.left) / fa.width) * 2 - 1, -((da - fa.top) / fa.height) * 2 + 1);
 G.setFromCamera(H, v.camera);
-var fa = G.intersectObjects(v.modelRoot.children, true), ga = v.renderer.clippingPlanes || [];
-for (var ha = 0; ha < fa.length; ha++) {
-var ia = fa[ha], ja = ia.object;
-if (!ja.isMesh || !M(ja)) continue;
-var ka = false; for (var la = 0; la < ga.length; la++) if (ga[la].distanceToPoint(ia.point) < -1e-6) { ka = true; break; }
-if (ka) continue;
-if (!ja.userData || ja.userData.expressID == null) continue;
-var ma = ja.userData.parte ? v._partes.de(ja) : null;
-if (!ma) return null;
-if (v.fly && v.fly.on && ia.distance > c) return null;
-return { pt: ma, mesh: ja, dist: ia.distance };
+var ga = G.intersectObjects(v.modelRoot.children, true), ha = v.renderer.clippingPlanes || [];
+for (var ia = 0; ia < ga.length; ia++) {
+var ja = ga[ia], ka = ja.object;
+if (!ka.isMesh || !N(ka)) continue;
+var la = false; for (var ma = 0; ma < ha.length; ma++) if (ha[ma].distanceToPoint(ja.point) < -1e-6) { la = true; break; }
+if (la) continue;
+if (!ka.userData || ka.userData.expressID == null) continue;
+var na = ka.userData.parte ? v._partes.de(ka) : null;
+if (!na) return null;
+if (v.fly && v.fly.on && ja.distance > c) return null;
+return { pt: na, mesh: ka, dist: ja.distance };
 }
 return null;
 }
-function O() { return !!(v.fly && v.fly.on && z.pointerLockElement === B); }
-function P(ba) {
+function P() { return !!(v.fly && v.fly.on && z.pointerLockElement === B); }
+function Q(ca) {
 D = null; A.desceu++;
-if (!v.alive || v._visitante || !L() || ba.button !== 0) { A.motivo = "viva/tela/botao " + [v.alive, v._visitante, L(), ba.button].join(); return; }
-if (!i(J(), ba)) { A.motivo = "modo"; return; }
+if (!v.alive || v._visitante || !M() || ca.button !== 0) { A.motivo = "viva/tela/botao " + [v.alive, v._visitante, M(), ca.button].join(); return; }
+if (!i(J(), ca)) { A.motivo = "modo"; return; }
 if (v.medir && v.medir.on) { A.motivo = "trena"; return; }
-var ca = N(ba.clientX, ba.clientY, O());
-A.motivo = ca ? "achou" : "sem alvo (centro=" + O() + ", lock=" + !!z.pointerLockElement + ")";
-if (ca) { D = { id: ba.pointerId, x: ba.clientX, y: ba.clientY, pt: ca.pt }; A.anotou++; }
+var da = O(ca.clientX, ca.clientY, P());
+A.motivo = da ? "achou" : "sem alvo (centro=" + P() + ", lock=" + !!z.pointerLockElement + ")";
+if (da) { D = { id: ca.pointerId, x: ca.clientX, y: ca.clientY, pt: da.pt }; A.anotou++; }
 }
-function Q(ba) {
-var ca = D; D = null; A.subiu++;
-if (!ca || ca.id !== ba.pointerId) return;
-if (!j(ca.x, ca.y, ba.clientX, ba.clientY)) return;
-var da = N(ba.clientX, ba.clientY, O());
-if (!da || da.pt !== ca.pt) return;
-ba.stopImmediatePropagation(); ba.preventDefault();
-var ea = v._partes.abrir(da.pt, null); A.abriu++;
-if (v._hint) v._hint((ea ? "Aberta: " : "Fechada: ") + (da.pt.nome || "peça") + " — " + da.pt.rotulo);
+function R(ca) {
+var da = D; D = null; A.subiu++;
+if (!da || da.id !== ca.pointerId) return;
+if (!j(da.x, da.y, ca.clientX, ca.clientY)) return;
+var ea = O(ca.clientX, ca.clientY, P());
+if (!ea || ea.pt !== da.pt) return;
+ca.stopImmediatePropagation(); ca.preventDefault();
+var fa = v._partes.abrir(ea.pt, null); A.abriu++;
+if (v._hint) v._hint((fa ? "Aberta: " : "Fechada: ") + (ea.pt.nome || "peça") + " — " + ea.pt.rotulo);
 }
-function R() { D = null; }
-function S(ba) {
-if (!v.alive || !L() || !i(J(), ba)) return;
-if (N(ba.clientX, ba.clientY, O())) { ba.stopImmediatePropagation(); ba.preventDefault(); }
+function S() { D = null; }
+function T(ca) {
+if (!v.alive || !M() || !i(J(), ca)) return;
+if (O(ca.clientX, ca.clientY, P())) { ca.stopImmediatePropagation(); ca.preventDefault(); }
 }
-function T(ba) {
+function U(ca) {
 if (!h(J()) || !v.alive) { if (F) { B.style.cursor = ""; F = false; } return; }
-var ca = (y.performance && performance.now) ? performance.now() : Date.now();
-if (ca - E < 70 || ba.buttons) return;
-E = ca;
-var da = N(ba.clientX, ba.clientY, O());
-if (da && !F) { B.style.cursor = "pointer"; F = true; }
-else if (!da && F) { B.style.cursor = ""; F = false; }
+var da = (y.performance && performance.now) ? performance.now() : Date.now();
+if (da - E < 70 || ca.buttons) return;
+E = da;
+var ea = O(ca.clientX, ca.clientY, P());
+if (ea && !F) { B.style.cursor = "pointer"; F = true; }
+else if (!ea && F) { B.style.cursor = ""; F = false; }
 }
-function U(ba) {
-if (!v.alive || v._visitante || ba.ctrlKey || ba.altKey || ba.metaKey || ba.shiftKey || ba.repeat) return;
-if (String(ba.key || "").toLowerCase() !== "o") return;
-var ca = ba.target || {}, da = z.activeElement || {};
-function ea(fa) { return /^(INPUT|TEXTAREA|SELECT)$/.test(fa.tagName || "") || !!fa.isContentEditable; }
-if (ea(ca) || ea(da) || !L() || z.getElementById("modal-bg")) return;
+function V(ca) {
+if (!v.alive || v._visitante || ca.ctrlKey || ca.altKey || ca.metaKey || ca.shiftKey || ca.repeat) return;
+if (String(ca.key || "").toLowerCase() !== "o") return;
+var da = ca.target || {}, ea = z.activeElement || {};
+function fa(ga) { return /^(INPUT|TEXTAREA|SELECT)$/.test(ga.tagName || "") || !!ga.isContentEditable; }
+if (fa(da) || fa(ea) || !M() || z.getElementById("modal-bg")) return;
 if (!v._partes || !v._partes.total()) return;
-ba.preventDefault(); _();
+ca.preventDefault(); $();
 }
-var V = null, W = null, X = -1;
-function Y() {
-var ba = v._partes ? v._partes.versao() : 0;
-if (W && X === ba) return W;
-W = []; X = ba;
-(v._partes ? v._partes.lista() : []).forEach(function (ca) {
-if (ca.categoria !== "porta" && ca.categoria !== "janela") return;
-var da = new w.Box3();
-ca.folhas.forEach(function (ea) { ea.malhas.forEach(function (fa) {
-if (!fa.geometry) return; if (!fa.geometry.boundingBox) fa.geometry.computeBoundingBox();
-da.union(fa.geometry.boundingBox.clone().applyMatrix4(fa.userData._matFechada || fa.matrix));
-}); });
-if (da.isEmpty()) return;
-W.push({ pt: ca, x0: da.min.x, x1: da.max.x, z0: da.min.z, z1: da.max.z, y0: da.min.y, y1: da.max.y, aberta: false });
-});
-return W;
-}
+var W = null, X = null, Y = -1;
 function Z() {
-if (!v.fly || !v.fly.on) { V = null; return; }
+var ca = v._partes ? v._partes.versao() : 0;
+if (X && Y === ca) return X;
+X = []; Y = ca;
+(v._partes ? v._partes.lista() : []).forEach(function (da) {
+if (da.categoria !== "porta" && da.categoria !== "janela") return;
+var ea = new w.Box3();
+da.folhas.forEach(function (fa) { fa.malhas.forEach(function (ga) {
+if (!ga.geometry) return; if (!ga.geometry.boundingBox) ga.geometry.computeBoundingBox();
+ea.union(ga.geometry.boundingBox.clone().applyMatrix4(ga.userData._matFechada || ga.matrix));
+}); });
+if (ea.isEmpty()) return;
+X.push({ pt: da, x0: ea.min.x, x1: ea.max.x, z0: ea.min.z, z1: ea.max.z, y0: ea.min.y, y1: ea.max.y, aberta: false });
+});
+return X;
+}
+function _() {
+if (!v.fly || !v.fly.on) { W = null; return; }
 A.ticks++;
-var ba = v.camera.position;
-if (V && Math.abs(ba.x - V.x) + Math.abs(ba.z - V.z) > f) V = null;
-if (V) {
-var ca = Y(), da = 0;
-ca.forEach(function (fa) { fa.aberta = fa.pt.t > 0.5 && fa.pt.alvo > 0; da++; });
-A.caixas = da; A.passos++;
-if (da) {
-var ea = m(V, { x: ba.x, y: ba.y, z: ba.z }, ca, d);
-if (ea.barrou) { A.barrou++; ba.x = ea.x; ba.z = ea.z; if (v._hint && !v._freioAviso) { v._freioAviso = 1; v._hint("Porta fechada: clique nela para abrir (Alt+clique, ou o botão Portas) e passe."); setTimeout(function () { v._freioAviso = 0; }, 4000); } }
+var ca = v.camera.position;
+if (W && Math.abs(ca.x - W.x) + Math.abs(ca.z - W.z) > f) W = null;
+if (W) {
+var da = Z(), ea = 0;
+da.forEach(function (ga) { ga.aberta = ga.pt.t > 0.5 && ga.pt.alvo > 0; ea++; });
+A.caixas = ea; A.passos++;
+if (ea) {
+var fa = m(W, { x: ca.x, y: ca.y, z: ca.z }, da, d);
+if (fa.barrou) { A.barrou++; ca.x = fa.x; ca.z = fa.z; if (v._hint && !v._freioAviso) { v._freioAviso = 1; v._hint("Porta fechada: clique nela para abrir (Alt+clique, ou o botão Portas) e passe."); setTimeout(function () { v._freioAviso = 0; }, 4000); } }
 }
 }
-V = { x: ba.x, y: ba.y, z: ba.z };
+W = { x: ca.x, y: ca.y, z: ca.z };
 }
-v._tickExtra.push(Z);
-function _(ba) {
-C = ba == null ? !C : !!ba;
+v._tickExtra.push(_);
+function $(ca) {
+C = ca == null ? !C : !!ca;
 if (!h(J()) && F) { B.style.cursor = ""; F = false; }
 s();
 if (v._hint) v._hint(C ? "Abrir portas ligado: clique numa porta, portão ou gaveta para abrir ou fechar (O desliga)." : "Abrir portas desligado: o clique volta a selecionar.");
 return C;
 }
-function $(ba) {
-var ca = v._partes ? v._partes.todas(!!ba) : 0;
-if (v._hint) v._hint(ca ? ((ba ? "Abrindo " : "Fechando ") + ca + " parte(s) móvel(is).") : (ba ? "Tudo já está aberto." : "Tudo já está fechado."));
-return ca;
+function aa(ca) {
+var da = v._partes ? v._partes.todas(!!ca) : 0;
+if (v._hint) v._hint(da ? ((ca ? "Abrindo " : "Fechando ") + da + " parte(s) móvel(is).") : (ca ? "Tudo já está aberto." : "Tudo já está fechado."));
+return da;
 }
-B.addEventListener("pointerdown", P, true);
-B.addEventListener("pointerup", Q, true);
-B.addEventListener("pointercancel", R, true);
-B.addEventListener("dblclick", S, true);
-B.addEventListener("pointermove", T, { passive: true });
-y.addEventListener("keydown", U, true);
-function aa() {
-B.removeEventListener("pointerdown", P, true); B.removeEventListener("pointerup", Q, true);
-B.removeEventListener("pointercancel", R, true); B.removeEventListener("dblclick", S, true);
-B.removeEventListener("pointermove", T, { passive: true }); y.removeEventListener("keydown", U, true);
-var ba = v._tickExtra.indexOf(Z); if (ba >= 0) v._tickExtra.splice(ba, 1);
-if (y.__bimAbrirDispor === aa) y.__bimAbrirDispor = null;
+B.addEventListener("pointerdown", Q, true);
+B.addEventListener("pointerup", R, true);
+B.addEventListener("pointercancel", S, true);
+B.addEventListener("dblclick", T, true);
+B.addEventListener("pointermove", U, { passive: true });
+y.addEventListener("keydown", V, true);
+function ba() {
+B.removeEventListener("pointerdown", Q, true); B.removeEventListener("pointerup", R, true);
+B.removeEventListener("pointercancel", S, true); B.removeEventListener("dblclick", T, true);
+B.removeEventListener("pointermove", U, { passive: true }); y.removeEventListener("keydown", V, true);
+var ca = v._tickExtra.indexOf(_); if (ca >= 0) v._tickExtra.splice(ca, 1);
+if (y.__bimAbrirDispor === ba) y.__bimAbrirDispor = null;
 if (p && p.S === v) p = null;
 o = [];
 }
-y.__bimAbrirDispor = aa;
+y.__bimAbrirDispor = ba;
 p = {
-S: v, dispor: aa, alternar: _, todas: $, estado: J, atualizar: s,
-gate: function (ba) { return !!(D && D.id === ba.pointerId); },
-alvoEm: N, caixas: Y, diag: A, resetFreio: function () { var ba = v.camera.position; V = v.fly && v.fly.on ? { x: ba.x, y: ba.y, z: ba.z } : null; }
+S: v, dispor: ba, alternar: $, todas: aa, estado: J, atualizar: s,
+gate: function (ca) { return !!(D && D.id === ca.pointerId); },
+alvoEm: O, caixas: Z, diag: A, resetFreio: function () { var ca = v.camera.position; W = v.fly && v.fly.on ? { x: ca.x, y: ca.y, z: ca.z } : null; }
 };
 return p;
 }

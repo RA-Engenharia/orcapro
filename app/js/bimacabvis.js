@@ -1,4 +1,4 @@
-/*RA:cc04b7705d2623953a07fabd2fdf5cbc:a4e60df17cd2232efeff818e8febd04d*/
+/*RA:8d9acb7bdb1e30c7b968ed7ddd1bee26:c339c8b62cf9b665f4ef17691737dcad*/
 (function (a) {
 "use strict";
 var b = { "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a", "é": "e", "ê": "e", "è": "e", "ë": "e", "í": "i", "ì": "i", "î": "i", "ï": "i",
@@ -49,7 +49,7 @@ var f = {}, g = {};
 e.forEach(function (p) { f[p.id] = p; g[c(p.rotulo)] = p; });
 function h(p) {
 var q = c(p); if (!q) return null;
-return g[q] || f[String(p).trim()] || null;
+return g[q] || f[String(p).trim()] || (a.BimPinturaPeca ? a.BimPinturaPeca.entrada(p) : null);
 }
 var i = [
 [/deck|cumaru/, "ac-deck-cumaru"],
@@ -89,6 +89,7 @@ return null;
 function l(p) { p = p < 0 ? 0 : (p > 1 ? 1 : p); return p <= 0.04045 ? p / 12.92 : Math.pow((p + 0.055) / 1.055, 2.4); }
 function m(p, q) {
 var r = p && q && p.slug ? q[p.slug] : null;
+if (r && p.tom) return p.tom.slice();
 if (!r || r.natural) return [1, 1, 1];
 var s = d(p.cor), t = [];
 for (var u = 0; u < 3; u++) { var v = l(s[u]) / Math.max(l(r.media[u]), 0.002); t.push(v < 0.02 ? 0.02 : (v > 6 ? 6 : v)); }

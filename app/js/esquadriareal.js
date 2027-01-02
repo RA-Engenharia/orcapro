@@ -1,4 +1,4 @@
-/*RA:f6a1c8ff42c746e587256f0d6bc92eb5:1226abe6cb3bf5a474461d42ad81590f*/
+/*RA:fd93e7842b28f821ea6315fd4fea6055:f5c4a2ef0746af9b159e615e92e8013e*/
 (function (a) {
 "use strict";
 function b() { return { v: [], f: [], l: [] }; }
@@ -131,6 +131,7 @@ h(ra, wa[0].slice().reverse()); h(ra, wa[wa.length - 1]);
 function v(ra, sa, ta, ua, va, wa) {
 var xa = { id: ra, nome: sa, forma: "malha", x: 0, y: 0, z: 0, v: va.v, f: va.f, suave: true, linhas: va.l, material: ta, cor: "", esq: true };
 if (ua) xa.parte = ua;
+if (va.pega) xa.pega = va.pega; if (va.dobras) xa.dobras = va.dobras;
 if (wa) Object.keys(wa).forEach(function (ya) { xa[ya] = wa[ya]; });
 return xa;
 }
@@ -145,12 +146,14 @@ p(ra, { x0: -sa / 2, x1: sa / 2, y0: 0, y1: ta }, [[Ga, Ha], [Ga + ya, Ha], [Ga 
 });
 }
 function z(ra, sa, ta, ua, va, wa) {
+(ra.dobras = ra.dobras || []).push({ x: sa, z: ua + va * 0.004, s: va, m1: wa, ys: [0.20, ta / 2, ta - 0.20] });
 [0.20, ta / 2, ta - 0.20].forEach(function (xa) {
 t(ra, [sa, xa - 0.044, ua + va * 0.004], "y", 1, [[0, 0], [0.006, 0], [0.006, 0.0285], [0.0053, 0.0285], [0.0053, 0.0295], [0.006, 0.0295], [0.006, 0.0585], [0.0053, 0.0585], [0.0053, 0.0595], [0.006, 0.0595], [0.006, 0.088], [0, 0.088]], 10);
 j(ra, sa, sa + wa * 0.0022, xa - 0.044, xa + 0.044, ua - va * 0.030, ua + va * 0.002, 0, true);
 });
 }
 function A(ra, sa, ta, ua, va, wa) {
+ra.pega = { x: sa, y: ta, zA: ua, zB: va, dir: wa, borda: sa - wa * 0.065 };
 [[Math.max(ua, va), 1], [Math.min(ua, va), -1]].forEach(function (xa) {
 var ya = xa[0], za = xa[1], Aa = 0.026;
 t(ra, [sa, ta, ya], "z", za, [[0, 0], [Aa, 0], [Aa, 0.005], [Aa - 0.003, 0.008], [0, 0.008]], 20, 2);
@@ -161,7 +164,7 @@ t(ra, [sa, ta - 0.063, ya + za * 0.007], "z", za, [[0.0082, 0], [0.0082, 0.002],
 j(ra, sa - 0.0035, sa + 0.0035, ta - 0.082, ta - 0.066, ya + za * 0.0068, ya + za * 0.009, 0, true);
 });
 }
-function B(ra, sa, ta, ua, va, wa) { var xa = (ua + va) / 2; j(ra, sa, sa + wa * 0.0014, ta - 0.115, ta + 0.055, xa - 0.011, xa + 0.011, 0, true); }
+function B(ra, sa, ta, ua, va, wa) { if (ra.pega) ra.pega.borda = sa; var xa = (ua + va) / 2; j(ra, sa, sa + wa * 0.0014, ta - 0.115, ta + 0.055, xa - 0.011, xa + 0.011, 0, true); }
 function C(ra, sa, ta, ua, va, wa, xa, ya) {
 var za = Math.max(2, Math.round((ta.y1 - ta.y0) / xa)), Aa = (ta.y1 - ta.y0) / za, Ba = ua + wa * va / 2, Ca = ua - wa * va / 2, Da = Ca - Ba, Ea = Math.min(0.007, Aa * 0.2), Fa;
 for (Fa = 0; Fa < za; Fa++) {
@@ -294,7 +297,7 @@ Da = [v("be", "Batente e guarnição", za, "", Ea), v("dobe0", "Dobradiças", w,
 var Ha = b(), Ia = Ga[3], Ja = Ia < 0 ? -sa / 2 + 0.003 : 0.0015, Ka = Ia < 0 ? -0.0015 : sa / 2 - 0.003, La = Ka - Ja;
 L(Da, ra, Ga[0], "Folha " + Ga[2], Aa, Ga[1], { x0: Ja, x1: Ka, y0: 0.008, y1: ta - 0.004, z0: Ba, z1: Ca, fora: -xa }, ya, Ia < 0 ? function (Na) { j(Na, -0.020, 0.020, 0.008, ta - 0.004, Ba, Ba + xa * 0.010, 0.002); } : null);
 var Ma = ya >= 2 && ya <= 4 ? Math.min(0.11, La * 0.2) / 2 : 0.065;
-A(Ha, Ia * (0.0015 + Ma), 1.05, Ba + (Ia < 0 ? 0 : 0), Ca, Ia);
+A(Ha, Ia * (0.0015 + Ma), 1.05, Ba + (Ia < 0 ? 0 : 0), Ca, Ia); Ha.pega.borda = Ia * 0.0015;
 Da.push(v(Ga[4], "Maçaneta da folha " + Ga[2], w, Ga[1], Ha));
 });
 return Da;
@@ -387,10 +390,12 @@ function $(ra) {
 if (!ra || !ra.esquadria || !P[ra.esquadria]) return null;
 var sa = Z ? Z.get(ra) : ra._esq; if (sa) return sa.solidos;
 var ta;
-try { ta = P[ra.esquadria](ra.valores || {}); } catch (ua) { ta = null; }
-if (ta) ta = ta.filter(function (ua) { return ua.f.length; });
-if (!ta || !ta.length || ta.some(function (ua) { return ua.v.some(function (va) { return !isFinite(va); }); })) ta = null;
-if (ta) ta.forEach(function (ua) { ua.linhas = _(ua.linhas); });
+try { ta = P[ra.esquadria](ra.valores || {}); } catch (va) { ta = null; }
+if (ta) ta = ta.filter(function (va) { return va.f.length; });
+if (!ta || !ta.length || ta.some(function (va) { return va.v.some(function (wa) { return !isFinite(wa); }); })) ta = null;
+if (ta) ta.forEach(function (va) { va.linhas = _(va.linhas); });
+var ua = a.FerragemPorta || (typeof require === "function" ? (function () { try { return require("./ferragemporta.js"); } catch (va) { return null; } })() : null);
+if (ta && ua) { try { ta = ua.trocar(ta, ra) || ta; } catch (va) { } }
 sa = { solidos: ta, planta: null }; if (Z) Z.set(ra, sa); else ra._esq = sa;
 return ta;
 }

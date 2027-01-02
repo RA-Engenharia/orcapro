@@ -1,4 +1,4 @@
-/*RA:eaa6339c330322c25dc2a4a68303a13c:2290ed07724fda15f693708d0a42eb60*/
+/*RA:e0b35e752695a764961de5ff60ecf2dd:80b21ba2aa5d33274a1f0f1a00d9d669*/
 (function (a) {
 "use strict";
 var b = [
@@ -229,16 +229,16 @@ conectores: [
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Chuveiro" }
 }
 ];
-function c(n, o) {
-if (!n.previa || o || n.previa === "modelador") return true;
-var p = a.BimPrevia;
-return !!(p && typeof p[n.previa] === "function" && p[n.previa]());
+function c(o, p) {
+if (!o.previa || p || o.previa === "modelador") return true;
+var q = a.BimPrevia;
+return !!(q && typeof q[o.previa] === "function" && q[o.previa]());
 }
 var d = { Especie: "Tatajuba (Bagassa guianensis)", Massa_especifica: 1000 };
 var e = { Especie: "Pinus elliottii tratado em autoclave (CCA)", Massa_especifica: 600 };
-function f(n, o, p, q) {
-var r = { Base: o / 100, Altura: p / 100 }; Object.keys(q).forEach(function (s) { r[s] = q[s]; });
-return { id: n, nome: String(o).replace(".", ",") + " × " + String(p).replace(".", ",") + " cm (" + (q === e ? "Pinus CCA" : "Tatajuba") + ")", valores: r };
+function f(o, p, q, r) {
+var s = { Base: p / 100, Altura: q / 100 }; Object.keys(r).forEach(function (t) { s[t] = r[t]; });
+return { id: o, nome: String(p).replace(".", ",") + " × " + String(q).replace(".", ",") + " cm (" + (r === e ? "Pinus CCA" : "Tatajuba") + ")", valores: s };
 }
 var g = [
 { nome: "Base", tipoDado: "comprimento", escopo: "tipo", valor: 0.07, grupo: "Seção", descricao: "Largura b da seção" },
@@ -249,7 +249,7 @@ descricao: "kg/m³ — NBR 6120:2019 Tab. 1: tatajuba 10 kN/m³; Pinus como con�
 { nome: "Material", tipoDado: "material", escopo: "tipo", valor: "Madeira", grupo: "Material" },
 { nome: "Cota_base", tipoDado: "comprimento", escopo: "instancia", valor: 0, grupo: "Restrições", descricao: "Cota da face de baixo em relação ao nível" }
 ];
-function h(n) { return JSON.parse(JSON.stringify(g)).concat(n); }
+function h(o) { return JSON.parse(JSON.stringify(g)).concat(o); }
 b.push(
 {
 id: "ra-madeira-viga", previa: "modelador", nome: "Peça serrada horizontal (madeira)", categoria: "viga", hospedagem: "livre",
@@ -464,24 +464,24 @@ solidos: [
 quantitativo: { unidade: "m2", quantidade: "Largura * Altura", codigo: "", fonte: "", descricao: "Janela basculante em alumínio com vidro" }
 }
 );
-function i(n, o, p, q, r, s) {
+function i(o, p, q, r, s, t) {
 return {
-id: n, previa: "modelador", nome: o, categoria: "acessorio_tubo", hospedagem: "livre", mep: { peca: p },
-descricao: q + " Origem no eixo do tubo, X ao longo dele; colocado num tubo, DIVIDE o trecho. Envelope de modelagem (25 mm + 1,4 × DN: 60 mm no DN 25) — medida usual de catálogo, conferir o modelo comprado.",
+id: o, previa: "modelador", nome: p, categoria: "acessorio_tubo", hospedagem: "livre", mep: { peca: q },
+descricao: r + " Origem no eixo do tubo, X ao longo dele; colocado num tubo, DIVIDE o trecho. Envelope de modelagem (25 mm + 1,4 × DN: 60 mm no DN 25) — medida usual de catálogo, conferir o modelo comprado.",
 parametros: [
 { nome: "DN", tipoDado: "numero", escopo: "instancia", valor: 25, grupo: "Conexões", descricao: "DN do tubo em mm (vem do tubo em que ele entra)" },
 { nome: "Comprimento", tipoDado: "comprimento", escopo: "tipo", formula: "0.025 + DN * 0.0014", grupo: "Dimensões", descricao: "Face a face (envelope)" },
 { nome: "Material", tipoDado: "material", escopo: "tipo", valor: "Metal", grupo: "Materiais" }
 ],
-tipos: r,
+tipos: s,
 solidos: [
 { id: "corpo", nome: "Corpo", forma: "cilindro", eixo: "x", x: "-Comprimento/2", y: "0", z: "0", raio: "DN/1000*0.85", altura: "Comprimento", material: "Material" }
-].concat(s || []),
+].concat(t || []),
 conectores: [
-{ id: "e", nome: "Face 1 (entrada)", sistema: "agua_fria", dn: "DN", x: "-Comprimento/2", y: "0", z: "0", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, bidirecional: !/retencao/.test(n), origemPos: "catalogo", aConferir: /retencao/.test(n) ? "sentido do fluxo: só passa da entrada para a saída; na de pé com crivo a entrada é a ponta do crivo" : "" },
-{ id: "s", nome: "Face 2 (saída)", sistema: "agua_fria", dn: "DN", x: "Comprimento/2", y: "0", z: "0", papel: "saida", dir: { x: 1, y: 0, z: 0 }, bidirecional: !/retencao/.test(n), origemPos: "catalogo", aConferir: /retencao/.test(n) ? "sentido do fluxo: só passa da entrada para a saída" : "" }
+{ id: "e", nome: "Face 1 (entrada)", sistema: "agua_fria", dn: "DN", x: "-Comprimento/2", y: "0", z: "0", papel: "entrada", dir: { x: -1, y: 0, z: 0 }, bidirecional: !/retencao/.test(o), origemPos: "catalogo", aConferir: /retencao/.test(o) ? "sentido do fluxo: só passa da entrada para a saída; na de pé com crivo a entrada é a ponta do crivo" : "" },
+{ id: "s", nome: "Face 2 (saída)", sistema: "agua_fria", dn: "DN", x: "Comprimento/2", y: "0", z: "0", papel: "saida", dir: { x: 1, y: 0, z: 0 }, bidirecional: !/retencao/.test(o), origemPos: "catalogo", aConferir: /retencao/.test(o) ? "sentido do fluxo: só passa da entrada para a saída" : "" }
 ],
-quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: o }
+quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: p }
 };
 }
 var j = [
@@ -603,424 +603,445 @@ conectores: [{ id: "el", nome: "Eletroduto (entrada)", sistema: "eletrica", dn: 
 quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Quadro de distribuição" }
 }
 );
-b.forEach(function (n) {
-if (n.id !== "ra-valvula-retencao") return;
-n.parametros.push({ nome: "Retencao_ficha", tipoDado: "inteiro", escopo: "tipo", valor: 0, grupo: "Dimensões", descricao: "1 = face a face da ficha Amanco Wavin FTC000021 (DN25 e DN32)" });
-n.parametros.forEach(function (o) { if (o.nome === "Comprimento") o.formula = "se(Retencao_ficha; se(DN > 25; 0.096; 0.0865); 0.025 + DN * 0.0014)"; });
+b.forEach(function (o) {
+if (o.id !== "ra-valvula-retencao") return;
+o.parametros.push({ nome: "Retencao_ficha", tipoDado: "inteiro", escopo: "tipo", valor: 0, grupo: "Dimensões", descricao: "1 = face a face da ficha Amanco Wavin FTC000021 (DN25 e DN32)" });
+o.parametros.forEach(function (p) { if (p.nome === "Comprimento") p.formula = "se(Retencao_ficha; se(DN > 25; 0.096; 0.0865); 0.025 + DN * 0.0014)"; });
 });
 (function () {
-b.forEach(function (n) { if (/^ra-registro-(gaveta|esfera|pressao)$/.test(n.id)) n.oculta = true; });
+b.forEach(function (o) { if (/^ra-registro-(gaveta|esfera|pressao)$/.test(o.id)) o.oculta = true; });
 })();
 (function () {
-var n = a.FamiliasPiscina || null;
-if (!n && typeof require === "function") { try { n = require("./familiaspiscina.js"); } catch (o) { n = null; } }
-if (n && n.lista) n.lista().forEach(function (o) { b.push(o); });
+var o = a.FamiliasPiscina || null;
+if (!o && typeof require === "function") { try { o = require("./familiaspiscina.js"); } catch (p) { o = null; } }
+if (o && o.lista) o.lista().forEach(function (p) { b.push(p); });
 })();
 (function () {
-var n = [
+var o = a.FamiliasHidroReal || null;
+if (!o && typeof require === "function") { try { o = require("./familiashidroreal.js"); } catch (p) { o = null; } }
+if (o && o.lista) o.lista().forEach(function (p) { b.push(p); });
+})();
+(function () {
+var o = a.FamiliasFerragem || null;
+if (!o && typeof require === "function") { try { o = require("./familiasferragem.js"); } catch (p) { o = null; } }
+if (o && o.lista) o.lista().forEach(function (p) { b.push(p); });
+})();
+(function () {
+var o = [
 { nome: "Aberto", tipoDado: "simnao", escopo: "instancia", valor: false, grupo: "Abertura", descricao: "Posição para o 3D: aberto. Não muda o quantitativo." },
 { nome: "Abertura", tipoDado: "numero", escopo: "instancia", valor: 0, grupo: "Abertura", descricao: "Fração aberta de 0 (fechado) a 1 (aberto), quando 'Aberto' está desligado" }
 ];
-var o = function (q, r, s) { return { x: q, y: r, z: s }; };
-var p = {
+var p = function (r, s, t) { return { x: r, y: s, z: t }; };
+var q = {
 "ra-porta-giro": {
-partes: [{ id: "folha", nome: "Folha da porta", tipo: "giro", solidos: ["fo", "ma"], eixo: o("Sinal_mao*(-Largura/2 + 0.003)", "0.008", "Lado_folha*(Espessura_parede - Espessura_folha)/2"), angulo: "90", sentido: "-Lado_folha*Sinal_mao" }]
+partes: [{ id: "folha", nome: "Folha da porta", tipo: "giro", solidos: ["fo", "ma"], eixo: p("Sinal_mao*(-Largura/2 + 0.003)", "0.008", "Lado_folha*(Espessura_parede - Espessura_folha)/2"), angulo: "90", sentido: "-Lado_folha*Sinal_mao" }]
 },
 "ra-porta-giro-2f": {
 extra: [{ nome: "Abre_para_fora", tipoDado: "simnao", escopo: "instancia", valor: false, grupo: "Construção" }],
 partes: [
-{ id: "folha_e", nome: "Folha esquerda", tipo: "giro", solidos: ["fe"], eixo: o("-Largura/2 + 0.003", "0.008", "0"), angulo: "90", sentido: "se(Abre_para_fora; -1; 1)" },
-{ id: "folha_d", nome: "Folha direita", tipo: "giro", solidos: ["fd"], eixo: o("Largura/2 - 0.003", "0.008", "0"), angulo: "90", sentido: "se(Abre_para_fora; 1; -1)" }
+{ id: "folha_e", nome: "Folha esquerda", tipo: "giro", solidos: ["fe"], eixo: p("-Largura/2 + 0.003", "0.008", "0"), angulo: "90", sentido: "se(Abre_para_fora; -1; 1)" },
+{ id: "folha_d", nome: "Folha direita", tipo: "giro", solidos: ["fd"], eixo: p("Largura/2 - 0.003", "0.008", "0"), angulo: "90", sentido: "se(Abre_para_fora; 1; -1)" }
 ]
 },
 "ra-porta-correr": {
-partes: [{ id: "folha1", nome: "Folha 1 (corre sobre a folha 2)", tipo: "correr", solidos: ["f1"], vetor: o("Sinal_mao", "0", "0"), curso: "(Largura - 2*Marco)/2 - 0.02" }]
+partes: [{ id: "folha1", nome: "Folha 1 (corre sobre a folha 2)", tipo: "correr", solidos: ["f1"], vetor: p("Sinal_mao", "0", "0"), curso: "(Largura - 2*Marco)/2 - 0.02" }]
 },
 "ra-janela-correr": {
-partes: [{ id: "folha1", nome: "Folha 1 (corre sobre a folha 2)", tipo: "correr", solidos: ["v1"], vetor: o("Sinal_mao", "0", "0"), curso: "(Largura - 2*Marco)/2 - 0.02" }]
+partes: [{ id: "folha1", nome: "Folha 1 (corre sobre a folha 2)", tipo: "correr", solidos: ["v1"], vetor: p("Sinal_mao", "0", "0"), curso: "(Largura - 2*Marco)/2 - 0.02" }]
 },
 "ra-janela-basculante": {
 extra: [{ nome: "Abre_para_fora", tipoDado: "simnao", escopo: "instancia", valor: false, grupo: "Construção", descricao: "Lado: ligado = a folha projeta para fora; desligado = para dentro" }, { nome: "Maxim_ar", tipoDado: "simnao", escopo: "tipo", valor: false, grupo: "Construção", descricao: "Ligado: maxim-ar (cada folha gira pela borda de CIMA e projeta para fora); desligado: basculante (gira pelo meio)" }],
 partes: [
-{ id: "folha_inf", nome: "Báscula inferior", tipo: "basculante", solidos: ["v1"], eixo: o("0", "Peitoril + Marco + se(Maxim_ar; (Altura - 2*Marco)/2 - 0.005; ((Altura - 2*Marco)/2 - 0.005)/2)", "0"), angulo: "70", sentido: "se(Abre_para_fora; 1; -1)" },
-{ id: "folha_sup", nome: "Báscula superior", tipo: "basculante", solidos: ["v2"], eixo: o("0", "Peitoril + Altura/2 + 0.005 + se(Maxim_ar; (Altura - 2*Marco)/2 - 0.005; ((Altura - 2*Marco)/2 - 0.005)/2)", "0"), angulo: "70", sentido: "se(Abre_para_fora; 1; -1)" }
+{ id: "folha_inf", nome: "Báscula inferior", tipo: "basculante", solidos: ["v1"], eixo: p("0", "Peitoril + Marco + se(Maxim_ar; (Altura - 2*Marco)/2 - 0.005; ((Altura - 2*Marco)/2 - 0.005)/2)", "0"), angulo: "70", sentido: "se(Abre_para_fora; 1; -1)" },
+{ id: "folha_sup", nome: "Báscula superior", tipo: "basculante", solidos: ["v2"], eixo: p("0", "Peitoril + Altura/2 + 0.005 + se(Maxim_ar; (Altura - 2*Marco)/2 - 0.005; ((Altura - 2*Marco)/2 - 0.005)/2)", "0"), angulo: "70", sentido: "se(Abre_para_fora; 1; -1)" }
 ]
 }
 };
-b.forEach(function (q) {
-var r = p[q.id]; if (!r) return;
-q.partesMoveis = JSON.parse(JSON.stringify(r.partes));
-q.parametros = q.parametros.concat(JSON.parse(JSON.stringify(r.extra || [])), JSON.parse(JSON.stringify(n)));
+b.forEach(function (r) {
+var s = q[r.id]; if (!s) return;
+r.partesMoveis = JSON.parse(JSON.stringify(s.partes));
+r.parametros = r.parametros.concat(JSON.parse(JSON.stringify(s.extra || [])), JSON.parse(JSON.stringify(o)));
 });
 })();
 var k = {};
 function l() {
-b.forEach(function (n) {
-if ((n.categoria !== "porta" && n.categoria !== "janela") || n.geometria) return;
-var o = k[n.id] = k[n.id] || { solidos: [], partes: [] };
-o.solidos.push(JSON.stringify(n.solidos)); if (n.partesMoveis) o.partes.push(JSON.stringify(n.partesMoveis));
+b.forEach(function (o) {
+if ((o.categoria !== "porta" && o.categoria !== "janela") || o.geometria) return;
+var p = k[o.id] = k[o.id] || { solidos: [], partes: [] };
+p.solidos.push(JSON.stringify(o.solidos)); if (o.partesMoveis) p.partes.push(JSON.stringify(o.partesMoveis));
 });
 }
 l();
 (function () {
-function n(G) { return String(G); }
-function o(G, H, I, J, K, L, M, N, O, P) { var Q = { id: G, nome: H, forma: "caixa", x: n(I), y: n(J), z: n(K), dx: n(L), dy: n(M), dz: n(N), material: O }; if (P) Q.visivel = P; return Q; }
-function p(G, H, I, J, K, L, M, N, O, P) { var Q = { id: G, nome: H, forma: "cilindro", eixo: I, x: n(J), y: n(K), z: n(L), raio: n(M), altura: n(N), material: O }; if (P) Q.visivel = P; return Q; }
-function q(G, H, I, J, K, L, M, N, O, P, Q) {
-var R = { id: G, nome: H, forma: "revolucao", eixo: I, x: n(J), y: n(K), z: n(L), perfil: M.map(function (S) { return [n(S[0]), n(S[1])]; }), segmentos: O || 20, material: N };
-if (P) R.fechar = "perfil"; if (Q) R.visivel = Q; return R;
+function o(H) { return String(H); }
+function p(H, I, J, K, L, M, N, O, P, Q) { var R = { id: H, nome: I, forma: "caixa", x: o(J), y: o(K), z: o(L), dx: o(M), dy: o(N), dz: o(O), material: P }; if (Q) R.visivel = Q; return R; }
+function q(H, I, J, K, L, M, N, O, P, Q) { var R = { id: H, nome: I, forma: "cilindro", eixo: J, x: o(K), y: o(L), z: o(M), raio: o(N), altura: o(O), material: P }; if (Q) R.visivel = Q; return R; }
+function r(H, I, J, K, L, M, N, O, P, Q, R) {
+var S = { id: H, nome: I, forma: "revolucao", eixo: J, x: o(K), y: o(L), z: o(M), perfil: N.map(function (T) { return [o(T[0]), o(T[1])]; }), segmentos: P || 20, material: O };
+if (Q) S.fechar = "perfil"; if (R) S.visivel = R; return S;
 }
-function r(G, H, I, J, K, L, M, N, O, P, Q) { var R = { id: G, nome: H, forma: "extrusao", plano: I, x: n(J), y: n(K), z: n(L), altura: n(M), contorno: N.map(function (S) { return [n(S[0]), n(S[1])]; }), material: O }; if (P) R.visivel = P; if (Q) R.rot = n(Q); return R; }
-function s(G, H, I, J, K, L) { var M = { nome: G, tipoDado: H, escopo: I, valor: J, grupo: K }; if (L) M.descricao = L; return M; }
-function t(G, H, I, J, K) { var L = { nome: G, tipoDado: H, escopo: "tipo", formula: I, grupo: J }; if (K) L.descricao = K; return L; }
-function u(G) { for (var H = 0; H < b.length; H++) if (b[H].id === G) return b[H]; return null; }
-function v(G, H) { for (var I = 0; I < G.tipos.length; I++) if (G.tipos[I].id === H) return G.tipos[I]; return null; }
-function w(G, H, I) { var J = v(G, H); Object.keys(I).forEach(function (K) { J.valores[K] = I[K]; }); }
-var x = [
-t("Placa_L", "comprimento", "se(Modulos <= 3; 0.073; 0.124)", "Dimensões", "Largura da placa: 4×2 em pé 73 mm, 4×4 124 mm"),
-t("Placa_A", "comprimento", "se(Modulos <= 3; 0.115; 0.118)", "Dimensões", "Altura da placa: 4×2 em pé 115 mm, 4×4 118 mm"),
-t("Caixa_L", "comprimento", "se(Modulos <= 3; 0.0508; 0.1016)", "Dimensões", "Caixa de embutir 4″×2″ (50,8 × 101,6 mm) ou 4″×4″ (101,6 × 101,6 mm)"),
-t("Caixa_A", "comprimento", "0.1016", "Dimensões"),
-s("Fonte_cota", "texto", "tipo", "Placa 4×2 115×73 mm (medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus; o varejo publica 120×83: conferir na ficha do modelo comprado). Caixa 4″×2″ = 101,6×50,8 mm e 4″×4″ = 101,6×101,6 mm (nominal em polegadas). Placa 4×4 124×118 mm (Pial Plus, varejo Telhanorte 632392). Módulo e tecla 42×22×35 mm, furo e rebaixo: fichas DT-065 e DT-019 da Tramontina; suporte e perfil da placa: ficha DT-003. A profundidade do rebaixo da tomada não tem cota na ficha: proporção da foto, a conferir.", "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"),
-s("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/medida informada · C prática de modelagem, a conferir")
+function s(H, I, J, K, L, M, N, O, P, Q, R) { var S = { id: H, nome: I, forma: "extrusao", plano: J, x: o(K), y: o(L), z: o(M), altura: o(N), contorno: O.map(function (T) { return [o(T[0]), o(T[1])]; }), material: P }; if (Q) S.visivel = Q; if (R) S.rot = o(R); return S; }
+function t(H, I, J, K, L, M) { var N = { nome: H, tipoDado: I, escopo: J, valor: K, grupo: L }; if (M) N.descricao = M; return N; }
+function u(H, I, J, K, L) { var M = { nome: H, tipoDado: I, escopo: "tipo", formula: J, grupo: K }; if (L) M.descricao = L; return M; }
+function v(H) { for (var I = 0; I < b.length; I++) if (b[I].id === H) return b[I]; return null; }
+function w(H, I) { for (var J = 0; J < H.tipos.length; J++) if (H.tipos[J].id === I) return H.tipos[J]; return null; }
+function x(H, I, J) { var K = w(H, I); Object.keys(J).forEach(function (L) { K.valores[L] = J[L]; }); }
+var y = [
+u("Placa_L", "comprimento", "se(Modulos <= 3; 0.073; 0.124)", "Dimensões", "Largura da placa: 4×2 em pé 73 mm, 4×4 124 mm"),
+u("Placa_A", "comprimento", "se(Modulos <= 3; 0.115; 0.118)", "Dimensões", "Altura da placa: 4×2 em pé 115 mm, 4×4 118 mm"),
+u("Caixa_L", "comprimento", "se(Modulos <= 3; 0.0508; 0.1016)", "Dimensões", "Caixa de embutir 4″×2″ (50,8 × 101,6 mm) ou 4″×4″ (101,6 × 101,6 mm)"),
+u("Caixa_A", "comprimento", "0.1016", "Dimensões"),
+t("Fonte_cota", "texto", "tipo", "Placa 4×2 115×73 mm (medida informada pelo Rogério em 28/10/2026 para Tramontina Liz e Pial Plus; o varejo publica 120×83: conferir na ficha do modelo comprado). Caixa 4″×2″ = 101,6×50,8 mm e 4″×4″ = 101,6×101,6 mm (nominal em polegadas). Placa 4×4 124×118 mm (Pial Plus, varejo Telhanorte 632392). Módulo e tecla 42×22×35 mm, furo e rebaixo: fichas DT-065 e DT-019 da Tramontina; suporte e perfil da placa: ficha DT-003. A profundidade do rebaixo da tomada não tem cota na ficha: proporção da foto, a conferir.", "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"),
+t("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/medida informada · C prática de modelagem, a conferir")
 ];
-function y(G, H, I) {
-return [{ id: "ponto", nome: G ? "Interruptor com suporte, placa e caixa" : "Tomada 2P+T com suporte, placa e caixa", forma: "gerada", gerador: "ele_ponto", x: "0", y: "Altura_montagem", z: "0", material: "Material",
-p: { n: "Modulos", t: n(G), furo: n(H), esq: n(I), pl: "Placa_L", pa: "Placa_A", cl: "Caixa_L", ca: "Caixa_A", prof: "0.045" },
+function z(H, I, J) {
+return [{ id: "ponto", nome: H ? "Interruptor com suporte, placa e caixa" : "Tomada 2P+T com suporte, placa e caixa", forma: "gerada", gerador: "ele_ponto", x: "0", y: "Altura_montagem", z: "0", material: "Material",
+p: { n: "Modulos", t: o(H), furo: o(I), esq: o(J), pl: "Placa_L", pa: "Placa_A", cl: "Caixa_L", ca: "Caixa_A", prof: "0.045" },
 env: { x: "0", y: "0 - Placa_A/2", z: "0.00475", dx: "Placa_L", dy: "Placa_A", dz: "0.0095" } }];
 }
-function z(G, H, I) {
-return [s("Tensao_nominal", "texto", "tipo", "250 V~", "Propriedades físicas", "Ficha " + G + " da Tramontina"), s("Condutor_maximo", "texto", "tipo", I, "Propriedades físicas", "Seção que o borne aceita, ficha " + G), s("Grau_protecao", "texto", "tipo", "IP20", "Propriedades físicas", "Ficha " + G + ": uso abrigado, sem proteção contra água"),
-s("Temperatura_trabalho", "texto", "tipo", "habitual 25 °C, máxima 35 °C", "Propriedades físicas", "Ficha " + G), s("Material_descricao", "texto", "tipo", "Termoplástico (suporte e placa)", "Propriedades físicas", "Ficha DT-003"), s("Norma", "texto", "tipo", H, "Propriedades físicas"),
-s("Peso_kg", "numero", "tipo", 0, "Propriedades físicas", "0 = as fichas lidas não trazem o peso do conjunto")];
+function A(H, I, J) {
+return [t("Tensao_nominal", "texto", "tipo", "250 V~", "Propriedades físicas", "Ficha " + H + " da Tramontina"), t("Condutor_maximo", "texto", "tipo", J, "Propriedades físicas", "Seção que o borne aceita, ficha " + H), t("Grau_protecao", "texto", "tipo", "IP20", "Propriedades físicas", "Ficha " + H + ": uso abrigado, sem proteção contra água"),
+t("Temperatura_trabalho", "texto", "tipo", "habitual 25 °C, máxima 35 °C", "Propriedades físicas", "Ficha " + H), t("Material_descricao", "texto", "tipo", "Termoplástico (suporte e placa)", "Propriedades físicas", "Ficha DT-003"), t("Norma", "texto", "tipo", I, "Propriedades físicas"),
+t("Peso_kg", "numero", "tipo", 0, "Propriedades físicas", "0 = as fichas lidas não trazem o peso do conjunto")];
 }
 (function () {
-var G = u("ra-tomada");
-G.parametros = G.parametros.concat(x, [s("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir no exemplar da norma")], z("DT-065", "ABNT NBR NM 60884-1 e ABNT NBR 14136", "4 mm²"));
-G.tipos.push({ id: "t20x2", nome: "2P+T 20 A, 2 módulos", valores: { Corrente_A: 20, Modulos: 2 } },
+var H = v("ra-tomada");
+H.parametros = H.parametros.concat(y, [t("Pino_mm", "numero", "tipo", 4.0, "Elétrica", "Diâmetro do pino do plugue: 4,0 mm (10 A) ou 4,8 mm (20 A) — NBR 14136, valor a conferir no exemplar da norma")], A("DT-065", "ABNT NBR NM 60884-1 e ABNT NBR 14136", "4 mm²"));
+H.tipos.push({ id: "t20x2", nome: "2P+T 20 A, 2 módulos", valores: { Corrente_A: 20, Modulos: 2 } },
 { id: "t10x3", nome: "2P+T 10 A, 3 módulos", valores: { Modulos: 3 } },
 { id: "t10x4", nome: "2P+T 10 A, 4 módulos (placa 4×4)", valores: { Modulos: 4 } },
 { id: "t20x6", nome: "2P+T 20 A, 6 módulos (placa 4×4)", valores: { Corrente_A: 20, Modulos: 6 } });
-G.tipos.forEach(function (H) { H.valores.Pino_mm = (H.valores.Corrente_A === 20) ? 4.8 : 4.0; });
-G.parametros.push(t("Furo_mm", "numero", "se(Pino_mm > 4.4; 5; 4.3)", "Elétrica", "Diâmetro do furo da tomada: 4,30 mm na de 10 A e 5,00 mm na de 20 A (ficha DT-065 da Tramontina)"));
-G.solidos = y(0, "Furo_mm", 1);
-G.descricao += " Peças: caixa de embutir 4″×2″/4″×4″, suporte, espelho, parafusos e módulo com o rebaixo hexagonal e os três furos (Ø 4,3 mm a 10 A e 5,0 mm a 20 A).";
+H.tipos.forEach(function (I) { I.valores.Pino_mm = (I.valores.Corrente_A === 20) ? 4.8 : 4.0; });
+H.parametros.push(u("Furo_mm", "numero", "se(Pino_mm > 4.4; 5; 4.3)", "Elétrica", "Diâmetro do furo da tomada: 4,30 mm na de 10 A e 5,00 mm na de 20 A (ficha DT-065 da Tramontina)"));
+H.solidos = z(0, "Furo_mm", 1);
+H.descricao += " Peças: caixa de embutir 4″×2″/4″×4″, suporte, espelho, parafusos e módulo com o rebaixo hexagonal e os três furos (Ø 4,3 mm a 10 A e 5,0 mm a 20 A).";
 })();
 (function () {
-var G = u("ra-interruptor");
-G.parametros = G.parametros.concat(x, [s("Esquema", "numero", "tipo", 1, "Elétrica", "Código do esquema para o desenho da tecla: 1 simples (um traço) · 2 paralelo e 3 intermediário (dois traços) · 4 misto (o primeiro em paralelo) · 5 bipolar (I e 0)")], z("DT-019", "ABNT NBR NM 60669-1", "2,5 mm² (módulo de 10 A)"));
-var H = { simples: 1, paralelo: 2, intermediario: 3, misto: 4, bipolar: 5 };
-G.tipos.forEach(function (I) { I.valores.Esquema = H[I.valores.Tipo_interruptor || "simples"]; });
-G.tipos.push({ id: "s4", nome: "Simples, 4 módulos (placa 4×4)", valores: { Modulos: 4, Esquema: 1 } },
+var H = v("ra-interruptor");
+H.parametros = H.parametros.concat(y, [t("Esquema", "numero", "tipo", 1, "Elétrica", "Código do esquema para o desenho da tecla: 1 simples (um traço) · 2 paralelo e 3 intermediário (dois traços) · 4 misto (o primeiro em paralelo) · 5 bipolar (I e 0)")], A("DT-019", "ABNT NBR NM 60669-1", "2,5 mm² (módulo de 10 A)"));
+var I = { simples: 1, paralelo: 2, intermediario: 3, misto: 4, bipolar: 5 };
+H.tipos.forEach(function (J) { J.valores.Esquema = I[J.valores.Tipo_interruptor || "simples"]; });
+H.tipos.push({ id: "s4", nome: "Simples, 4 módulos (placa 4×4)", valores: { Modulos: 4, Esquema: 1 } },
 { id: "p4", nome: "Paralelo (three-way), 4 módulos (placa 4×4)", valores: { Tipo_interruptor: "paralelo", Modulos: 4, Esquema: 2 } });
-G.solidos = y(1, 0, "Esquema");
-G.descricao += " Peças: caixa de embutir, suporte, espelho, parafusos e a tecla de cada módulo, com o relevo do esquema (simples um traço, paralelo e intermediário dois, bipolar I e 0).";
+H.solidos = z(1, 0, "Esquema");
+H.descricao += " Peças: caixa de embutir, suporte, espelho, parafusos e a tecla de cada módulo, com o relevo do esquema (simples um traço, paralelo e intermediário dois, bipolar I e 0).";
 })();
 (function () {
-var G = u("ra-luminaria");
-G.parametros = G.parametros.concat([
-s("Forma_cod", "numero", "tipo", 1, "Dimensões", "Forma: 1 quadrado/painel · 2 redondo · 3 spot PAR20"),
-s("Inst_cod", "numero", "tipo", 1, "Dimensões", "Instalação: 1 embutir · 2 sobrepor"),
-s("Altura_corpo", "comprimento", "tipo", 0.03, "Dimensões", "Altura do corpo: na de sobrepor desce do teto; na de embutir entra no forro. 30 mm é o envelope da família (o conector fica no topo); os tipos de catálogo trazem a altura da ficha"),
-t("Larg_moldura", "comprimento", "Lado * se(Lado > 0.4; 0.08; se(Inst_cod = 1; 0.1; se(Forma_cod = 2; 0.075; 0.067)))", "Dimensões", "Largura da moldura branca: proporção medida na foto do produto Taschibra (painel grande 8 %, embutir 10 %, sobrepor 7,5 % no redondo e 6,7 % no quadrado); a ficha não publica"),
-s("Nicho", "comprimento", "tipo", 0, "Dimensões", "Recorte no forro (embutir), da ficha; 0 = a ficha do tipo não traz e a peça sai com 93 % do lado"),
-s("Fonte_cota", "texto", "tipo", "Medida de catálogo de uso corrente (SINAPI 06/2026 orça plafon quadrado/circular, spot PAR20 e painel 60×60); espessura de moldura e driver: prática de modelagem (C), sem ficha — conferir o modelo comprado.", "Fonte"),
-s("Nivel_fonte", "texto", "tipo", "C", "Fonte")
+var H = v("ra-luminaria");
+H.parametros = H.parametros.concat([
+t("Forma_cod", "numero", "tipo", 1, "Dimensões", "Forma: 1 quadrado/painel · 2 redondo · 3 spot PAR20"),
+t("Inst_cod", "numero", "tipo", 1, "Dimensões", "Instalação: 1 embutir · 2 sobrepor"),
+t("Altura_corpo", "comprimento", "tipo", 0.03, "Dimensões", "Altura do corpo: na de sobrepor desce do teto; na de embutir entra no forro. 30 mm é o envelope da família (o conector fica no topo); os tipos de catálogo trazem a altura da ficha"),
+u("Larg_moldura", "comprimento", "Lado * se(Lado > 0.4; 0.08; se(Inst_cod = 1; 0.1; se(Forma_cod = 2; 0.075; 0.067)))", "Dimensões", "Largura da moldura branca: proporção medida na foto do produto Taschibra (painel grande 8 %, embutir 10 %, sobrepor 7,5 % no redondo e 6,7 % no quadrado); a ficha não publica"),
+t("Nicho", "comprimento", "tipo", 0, "Dimensões", "Recorte no forro (embutir), da ficha; 0 = a ficha do tipo não traz e a peça sai com 93 % do lado"),
+t("Fonte_cota", "texto", "tipo", "Medida de catálogo de uso corrente (SINAPI 06/2026 orça plafon quadrado/circular, spot PAR20 e painel 60×60); espessura de moldura e driver: prática de modelagem (C), sem ficha — conferir o modelo comprado.", "Fonte"),
+t("Nivel_fonte", "texto", "tipo", "C", "Fonte")
 ]);
-w(G, "pq24s", { Inst_cod: 2 });
-w(G, "pc12s", { Forma_cod: 2, Inst_cod: 2 });
-w(G, "pc12e", { Forma_cod: 2 });
-w(G, "spote", { Forma_cod: 3 });
+x(H, "pq24s", { Inst_cod: 2 });
+x(H, "pc12s", { Forma_cod: 2, Inst_cod: 2 });
+x(H, "pc12e", { Forma_cod: 2 });
+x(H, "spote", { Forma_cod: 3 });
 (function () {
-var L = "Propriedades físicas", M = " (vazio = tipo da SINAPI, sem marca: vale a ficha do produto comprado)";
-G.parametros.push(s("Material_corpo", "texto", "tipo", "", L, "Material" + M), s("Grau_protecao", "texto", "tipo", "", L, "Grau de proteção IP" + M), s("Tensao_ficha", "texto", "tipo", "", L, "Tensão de operação" + M), s("Fator_potencia", "texto", "tipo", "", L, "Fator de potência" + M),
-s("Eficacia_lm_W", "texto", "tipo", "", L, "Eficiência luminosa (lm/W)" + M), s("Vida_util_h", "numero", "tipo", 0, L, "Vida útil declarada (h); 0 = sem ficha"), s("Garantia", "texto", "tipo", "", L, "Garantia do fabricante" + M),
-s("Peso_kg", "numero", "tipo", 0, L, "Peso da peça (kg); 0 = a página do fabricante não traz, e a soma de peso acusa a falta"), s("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante (uma por temperatura de cor)"));
+var M = "Propriedades físicas", N = " (vazio = tipo da SINAPI, sem marca: vale a ficha do produto comprado)";
+H.parametros.push(t("Material_corpo", "texto", "tipo", "", M, "Material" + N), t("Grau_protecao", "texto", "tipo", "", M, "Grau de proteção IP" + N), t("Tensao_ficha", "texto", "tipo", "", M, "Tensão de operação" + N), t("Fator_potencia", "texto", "tipo", "", M, "Fator de potência" + N),
+t("Eficacia_lm_W", "texto", "tipo", "", M, "Eficiência luminosa (lm/W)" + N), t("Vida_util_h", "numero", "tipo", 0, M, "Vida útil declarada (h); 0 = sem ficha"), t("Garantia", "texto", "tipo", "", M, "Garantia do fabricante" + N),
+t("Peso_kg", "numero", "tipo", 0, M, "Peso da peça (kg); 0 = a página do fabricante não traz, e a soma de peso acusa a falta"), t("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante (uma por temperatura de cor)"));
 })();
-var H = "https://www.taschibra.com.br/pt_BR/produto/teto/", I = { Material_corpo: "Alumínio", Grau_protecao: "IP20", Tensao_ficha: "100-240 V (autovolt), 50/60 Hz", Fator_potencia: "0,5", Eficacia_lm_W: "70", Vida_util_h: 20000, Garantia: "1 ano" };
-G.tipos.push(
-{ id: "lux18re", nome: "Plafon redondo LED 18 W, de embutir (Taschibra Lux Ø 220, nicho 205)", valores: { Modelo: "plafon_circular", Instalacao: "embutir", Potencia_W: "18", Lado: 0.22, Altura_corpo: 0.015, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 1, Nicho: 0.205, Codigo_fabricante: "18111/18280/18112", Fonte_cota: "Taschibra painel LED 18 W Lux redondo embutir: Ø 220 mm, altura 15 mm, nicho 205 mm, 1260 lm (data/iluminacao-catalogo.json pa-tb-lux18-red-emb) " + H + "painelplafon-embutir-led/painel-led-18w-lux-redondo-embutir-3000k/18111", Nivel_fonte: "A" } },
-{ id: "lux18rs", nome: "Plafon redondo LED 18 W, de sobrepor (Taschibra Lux Ø 210)", valores: { Modelo: "plafon_circular", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.026, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 2, Codigo_fabricante: "18129/18288/18130", Fonte_cota: "Taschibra painel LED 18 W Lux redondo sobrepor: Ø 210 mm, altura 26 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-red-sob) " + H + "painelplafon-sobrepor-led/painel-led-18w-lux-redondo-sobrepor-3000k/18129", Nivel_fonte: "A" } },
-{ id: "lux18qs", nome: "Plafon quadrado LED 18 W, de sobrepor (Taschibra Lux 210)", valores: { Modelo: "plafon_quadrada", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.025, Fluxo_lm: 1260, Forma_cod: 1, Inst_cod: 2, Codigo_fabricante: "18137/18138", Fonte_cota: "Taschibra painel LED 18 W Lux quadrado sobrepor: 210 mm, altura 25 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-qua-sob) " + H + "painelplafon-sobrepor-led/painel-led-18w-lux-quadrado-sobrepor-3000k/18137", Nivel_fonte: "A" } });
-["lux18re", "lux18rs", "lux18qs"].forEach(function (L) { w(G, L, I); });
-function J(L, M, N, O, P, Q) {
-return { id: L, nome: M, forma: "gerada", gerador: N, x: "0", y: "Altura_montagem", z: "0", material: "Material", visivel: Q, p: O,
-env: { x: "0", y: P ? "0 - Altura_corpo" : "0 - 0.0036", z: "0", dx: "Lado", dy: "Altura_corpo", dz: "Lado" } };
+var I = "https://www.taschibra.com.br/pt_BR/produto/teto/", J = { Material_corpo: "Alumínio", Grau_protecao: "IP20", Tensao_ficha: "100-240 V (autovolt), 50/60 Hz", Fator_potencia: "0,5", Eficacia_lm_W: "70", Vida_util_h: 20000, Garantia: "1 ano" };
+H.tipos.push(
+{ id: "lux18re", nome: "Plafon redondo LED 18 W, de embutir (Taschibra Lux Ø 220, nicho 205)", valores: { Modelo: "plafon_circular", Instalacao: "embutir", Potencia_W: "18", Lado: 0.22, Altura_corpo: 0.015, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 1, Nicho: 0.205, Codigo_fabricante: "18111/18280/18112", Fonte_cota: "Taschibra painel LED 18 W Lux redondo embutir: Ø 220 mm, altura 15 mm, nicho 205 mm, 1260 lm (data/iluminacao-catalogo.json pa-tb-lux18-red-emb) " + I + "painelplafon-embutir-led/painel-led-18w-lux-redondo-embutir-3000k/18111", Nivel_fonte: "A" } },
+{ id: "lux18rs", nome: "Plafon redondo LED 18 W, de sobrepor (Taschibra Lux Ø 210)", valores: { Modelo: "plafon_circular", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.026, Fluxo_lm: 1260, Forma_cod: 2, Inst_cod: 2, Codigo_fabricante: "18129/18288/18130", Fonte_cota: "Taschibra painel LED 18 W Lux redondo sobrepor: Ø 210 mm, altura 26 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-red-sob) " + I + "painelplafon-sobrepor-led/painel-led-18w-lux-redondo-sobrepor-3000k/18129", Nivel_fonte: "A" } },
+{ id: "lux18qs", nome: "Plafon quadrado LED 18 W, de sobrepor (Taschibra Lux 210)", valores: { Modelo: "plafon_quadrada", Instalacao: "sobrepor", Potencia_W: "18", Lado: 0.21, Altura_corpo: 0.025, Fluxo_lm: 1260, Forma_cod: 1, Inst_cod: 2, Codigo_fabricante: "18137/18138", Fonte_cota: "Taschibra painel LED 18 W Lux quadrado sobrepor: 210 mm, altura 25 mm, 1260 lm (data/iluminacao-catalogo.json pl-tb-lux18-qua-sob) " + I + "painelplafon-sobrepor-led/painel-led-18w-lux-quadrado-sobrepor-3000k/18137", Nivel_fonte: "A" } });
+["lux18re", "lux18rs", "lux18qs"].forEach(function (M) { x(H, M, J); });
+function K(M, N, O, P, Q, R) {
+return { id: M, nome: N, forma: "gerada", gerador: O, x: "0", y: "Altura_montagem", z: "0", material: "Material", visivel: R, p: P,
+env: { x: "0", y: Q ? "0 - Altura_corpo" : "0 - 0.0036", z: "0", dx: "Lado", dy: "Altura_corpo", dz: "Lado" } };
 }
-function K(L, M) { return { red: n(L), W: "Lado", H: "Altura_corpo", emb: n(M), nicho: "Nicho", b: "Larg_moldura" }; }
-G.solidos = [
-J("plafon_qe", "Painel quadrado de embutir", "ele_plafon", K(0, 1), false, "Forma_cod = 1 e Inst_cod = 1"),
-J("plafon_qs", "Plafon quadrado de sobrepor", "ele_plafon", K(0, 0), true, "Forma_cod = 1 e Inst_cod = 2"),
-J("plafon_re", "Painel redondo de embutir", "ele_plafon", K(1, 1), false, "Forma_cod = 2 e Inst_cod = 1"),
-J("plafon_rs", "Plafon redondo de sobrepor", "ele_plafon", K(1, 0), true, "Forma_cod = 2 e Inst_cod = 2"),
-J("spot_e", "Spot de embutir", "ele_spot", { W: "Lado", H: "Altura_corpo", red: "1", nicho: "Nicho", rec: "0" }, false, "Forma_cod = 3")
+function L(M, N) { return { red: o(M), W: "Lado", H: "Altura_corpo", emb: o(N), nicho: "Nicho", b: "Larg_moldura" }; }
+H.solidos = [
+K("plafon_qe", "Painel quadrado de embutir", "ele_plafon", L(0, 1), false, "Forma_cod = 1 e Inst_cod = 1"),
+K("plafon_qs", "Plafon quadrado de sobrepor", "ele_plafon", L(0, 0), true, "Forma_cod = 1 e Inst_cod = 2"),
+K("plafon_re", "Painel redondo de embutir", "ele_plafon", L(1, 1), false, "Forma_cod = 2 e Inst_cod = 1"),
+K("plafon_rs", "Plafon redondo de sobrepor", "ele_plafon", L(1, 0), true, "Forma_cod = 2 e Inst_cod = 2"),
+K("spot_e", "Spot de embutir", "ele_spot", { W: "Lado", H: "Altura_corpo", red: "1", nicho: "Nicho", rec: "0" }, false, "Forma_cod = 3")
 ];
-G.descricao += " Peças: moldura, difusor, corpo, molas e driver (embutir); corpo, friso e difusor (sobrepor); aro, articulação, refletor facetado e LED (spot).";
+H.descricao += " Peças: moldura, difusor, corpo, molas e driver (embutir); corpo, friso e difusor (sobrepor); aro, articulação, refletor facetado e LED (spot).";
 })();
 (function () {
-var G = u("ra-quadro-distribuicao");
-G.parametros = G.parametros.concat([
-s("Embutir_cod", "numero", "tipo", 1, "Dimensões", "1 = de embutir (aba/moldura em volta) · 0 = de sobrepor/QDL"),
-s("Material_porta", "material", "tipo", "Vidro", "Materiais", "Porta transparente/fumê (linha Easy9 brasileira)"),
-t("Cap_fileira", "inteiro", "piso((Largura - 0.05)/0.018)", "Elétrica", "Disjuntores DIN por fileira (módulo de 18 mm, 25 mm de cada lado para o canal)"),
-s("Fonte_cota", "texto", "tipo", "Quadro PVC de embutir 6 disj. 200×250×90 mm: medida usual de catálogo (SINAPI 06/2026), conferir o modelo. Interior: trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C). Schneider Easy9 no varejo: 8 módulos 208×208×90 e 16 módulos 335×335×90 mm (Telhanorte 1456040/1456075).", "Fonte"),
-s("Nivel_fonte", "texto", "tipo", "B", "Fonte")
+var H = v("ra-quadro-distribuicao");
+H.parametros = H.parametros.concat([
+t("Embutir_cod", "numero", "tipo", 1, "Dimensões", "1 = de embutir (aba/moldura em volta) · 0 = de sobrepor/QDL"),
+t("Material_porta", "material", "tipo", "Vidro", "Materiais", "Porta transparente/fumê (linha Easy9 brasileira)"),
+u("Cap_fileira", "inteiro", "piso((Largura - 0.05)/0.018)", "Elétrica", "Disjuntores DIN por fileira (módulo de 18 mm, 25 mm de cada lado para o canal)"),
+t("Fonte_cota", "texto", "tipo", "Quadro PVC de embutir 6 disj. 200×250×90 mm: medida usual de catálogo (SINAPI 06/2026), conferir o modelo. Interior: trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C). Schneider Easy9 no varejo: 8 módulos 208×208×90 e 16 módulos 335×335×90 mm (Telhanorte 1456040/1456075).", "Fonte"),
+t("Nivel_fonte", "texto", "tipo", "B", "Fonte")
 ]);
-w(G, "pvc6", { Embutir_cod: 1, Fonte_cota: "Quadro de PVC de embutir, 6 disjuntores, 200 × 250 × 90 mm: medida usual de catálogo (SINAPI 06/2026 orça o QD de PVC de embutir sem barramento) — conferir o modelo comprado. Trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
-w(G, "qdl12", { Embutir_cod: 0, Fonte_cota: "QDL de PVC, 12 disjuntores, 320 × 300 × 90 mm: medida usual de catálogo (SINAPI 06/2026 orça o QDL de PVC) — conferir o modelo comprado. Trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
-w(G, "aco24e", { Embutir_cod: 1, Fonte_cota: "Quadro de chapa de aço galvanizado de embutir com barramento, 24 disjuntores, 100 A, 400 × 500 × 120 mm: medida usual de catálogo (SINAPI 06/2026 orça o QD de chapa de aço com barramento trifásico) — conferir o modelo comprado. Trilho DIN e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
-G.tipos.push(
+x(H, "pvc6", { Embutir_cod: 1, Fonte_cota: "Quadro de PVC de embutir, 6 disjuntores, 200 × 250 × 90 mm: medida usual de catálogo (SINAPI 06/2026 orça o QD de PVC de embutir sem barramento) — conferir o modelo comprado. Trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
+x(H, "qdl12", { Embutir_cod: 0, Fonte_cota: "QDL de PVC, 12 disjuntores, 320 × 300 × 90 mm: medida usual de catálogo (SINAPI 06/2026 orça o QDL de PVC) — conferir o modelo comprado. Trilho DIN 35 mm e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
+x(H, "aco24e", { Embutir_cod: 1, Fonte_cota: "Quadro de chapa de aço galvanizado de embutir com barramento, 24 disjuntores, 100 A, 400 × 500 × 120 mm: medida usual de catálogo (SINAPI 06/2026 orça o QD de chapa de aço com barramento trifásico) — conferir o modelo comprado. Trilho DIN e disjuntor de 1 módulo (18 mm): prática de modelagem (C).", Nivel_fonte: "B" });
+H.tipos.push(
 { id: "easy9-8", nome: "Schneider Easy9 de embutir, 8 módulos, porta transparente (208 × 208 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 8, Largura: 0.208, Altura: 0.208, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 de embutir, 1 fileira de 8 módulos, porta fumê: a ficha EZ9E3408 (22/12/2025) traz 210 × 208 × 96,3 mm (altura × largura × profundidade). O tipo segue com 208 × 208 × 90 mm, a medida do varejo (Telhanorte 1456040), porque a boca do eletroduto depende da altura e não pode andar em projeto salvo; a diferença é de 2 mm na altura e 6,3 mm na profundidade. Altura da porta e forma da pega: proporção da foto da ficha.", Nivel_fonte: "B" } },
 { id: "easy9-16", nome: "Schneider Easy9 de embutir, 16 módulos, porta transparente (335 × 335 × 90)", valores: { Material_quadro: "pvc", Instalacao: "embutir", Disjuntores: 16, Largura: 0.335, Altura: 0.335, Profundidade: 0.09, Embutir_cod: 1, Fonte_cota: "Schneider Easy9 de embutir, 1 fileira de 16 módulos: 335 × 335 × 90 mm (varejo Telhanorte 1456075, que mostra a porta opaca branca). A ficha do fabricante para este tamanho não foi encontrada: conferir a medida e a porta antes de comprar. A forma é a do quadro de 8 módulos da mesma linha (ficha EZ9E3408).", Nivel_fonte: "B" } });
-G.parametros.push(
-s("Modelo_cod", "numero", "tipo", 1, "Dimensões", "Forma do produto: 1 = PVC com porta que abre para cima · 2 = chapa de aço · 3 = porta inteira de lado a lado (Easy9)"),
-s("Modulos_fileira", "inteiro", "tipo", 6, "Elétrica", "Módulos por fileira do produto"),
-t("Fileiras", "inteiro", "max(1; piso((Disjuntores + Cap_fileira - 1)/Cap_fileira))", "Elétrica", "Fileiras de trilho (disjuntores ÷ módulos por fileira)"),
-s("Porta_fume", "numero", "tipo", 1, "Materiais", "1 = porta transparente fumê, que deixa ver os disjuntores · 0 = porta fechada, da cor da frente"),
-s("Frente_esp", "comprimento", "tipo", 0.03, "Dimensões", "Quanto a frente fica para fora da parede"),
-s("Moldura", "comprimento", "tipo", 0.006, "Dimensões", "Quanto a frente passa da caixa, de cada lado, e tampa o corte da parede; 0 = de sobrepor"),
-s("Sem_marca", "numero", "tipo", 1, "Dimensões", "1 = tipo da SINAPI, sem fabricante: a peça sai sem marca gravada"));
-var H = "Propriedades físicas", I = " (vazio = sem ficha lida)";
-G.parametros.push(s("Material_corpo", "texto", "tipo", "", H, "Material e cor do corpo" + I), s("Norma", "texto", "tipo", "", H, "Normas do produto na ficha" + I), s("Grau_protecao", "texto", "tipo", "", H, "Grau de proteção" + I),
-s("Corrente_A", "numero", "tipo", 0, H, "Corrente nominal do quadro (A); 0 = sem ficha lida"), s("Tensao", "texto", "tipo", "", H, "Tensão de emprego e de isolamento" + I), s("Tensao_impulso_kV", "numero", "tipo", 0, H, "Tensão suportável de impulso Uimp (kV); 0 = sem ficha lida"),
-s("Temperatura", "texto", "tipo", "", H, "Temperatura de uso" + I), s("Resistencia_calor", "texto", "tipo", "", H, "Ensaio de fio incandescente" + I), s("Classe_isolacao", "texto", "tipo", "", H, "Classe de isolação elétrica" + I), s("Entradas", "texto", "tipo", "", H, "Entradas de eletroduto" + I),
-s("Garantia", "texto", "tipo", "", H, "Garantia do fabricante" + I), s("Situacao_produto", "texto", "tipo", "", H, "Se o produto ainda é vendido pelo fabricante" + I), s("Peso_kg", "numero", "tipo", 0, H, "Peso (kg); 0 = sem ficha, e a soma de peso acusa a falta"),
-s("Fonte_propriedades", "texto", "tipo", "", H, "Documento de onde saíram as propriedades"), s("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante"));
-G.parametros.forEach(function (J) {
-if (J.nome === "Cap_fileira") { J.formula = "max(1; min(piso((Largura - 0.02)/0.0177); Modulos_fileira))"; J.descricao = "Disjuntores DIN por fileira: os módulos do produto, se couberem na largura (17,7 mm cada)"; }
-if (J.nome === "Material_porta") J.descricao = "Material da porta no quantitativo; no desenho manda Porta_fume";
+H.parametros.push(
+t("Modelo_cod", "numero", "tipo", 1, "Dimensões", "Forma do produto: 1 = PVC com porta que abre para cima · 2 = chapa de aço · 3 = porta inteira de lado a lado (Easy9)"),
+t("Modulos_fileira", "inteiro", "tipo", 6, "Elétrica", "Módulos por fileira do produto"),
+u("Fileiras", "inteiro", "max(1; piso((Disjuntores + Cap_fileira - 1)/Cap_fileira))", "Elétrica", "Fileiras de trilho (disjuntores ÷ módulos por fileira)"),
+t("Porta_fume", "numero", "tipo", 1, "Materiais", "1 = porta transparente fumê, que deixa ver os disjuntores · 0 = porta fechada, da cor da frente"),
+t("Frente_esp", "comprimento", "tipo", 0.03, "Dimensões", "Quanto a frente fica para fora da parede"),
+t("Moldura", "comprimento", "tipo", 0.006, "Dimensões", "Quanto a frente passa da caixa, de cada lado, e tampa o corte da parede; 0 = de sobrepor"),
+t("Sem_marca", "numero", "tipo", 1, "Dimensões", "1 = tipo da SINAPI, sem fabricante: a peça sai sem marca gravada"));
+var I = "Propriedades físicas", J = " (vazio = sem ficha lida)";
+H.parametros.push(t("Material_corpo", "texto", "tipo", "", I, "Material e cor do corpo" + J), t("Norma", "texto", "tipo", "", I, "Normas do produto na ficha" + J), t("Grau_protecao", "texto", "tipo", "", I, "Grau de proteção" + J),
+t("Corrente_A", "numero", "tipo", 0, I, "Corrente nominal do quadro (A); 0 = sem ficha lida"), t("Tensao", "texto", "tipo", "", I, "Tensão de emprego e de isolamento" + J), t("Tensao_impulso_kV", "numero", "tipo", 0, I, "Tensão suportável de impulso Uimp (kV); 0 = sem ficha lida"),
+t("Temperatura", "texto", "tipo", "", I, "Temperatura de uso" + J), t("Resistencia_calor", "texto", "tipo", "", I, "Ensaio de fio incandescente" + J), t("Classe_isolacao", "texto", "tipo", "", I, "Classe de isolação elétrica" + J), t("Entradas", "texto", "tipo", "", I, "Entradas de eletroduto" + J),
+t("Garantia", "texto", "tipo", "", I, "Garantia do fabricante" + J), t("Situacao_produto", "texto", "tipo", "", I, "Se o produto ainda é vendido pelo fabricante" + J), t("Peso_kg", "numero", "tipo", 0, I, "Peso (kg); 0 = sem ficha, e a soma de peso acusa a falta"),
+t("Fonte_propriedades", "texto", "tipo", "", I, "Documento de onde saíram as propriedades"), t("Codigo_fabricante", "texto", "tipo", "", "Catálogo e preço", "Referência do fabricante"));
+H.parametros.forEach(function (K) {
+if (K.nome === "Cap_fileira") { K.formula = "max(1; min(piso((Largura - 0.02)/0.0177); Modulos_fileira))"; K.descricao = "Disjuntores DIN por fileira: os módulos do produto, se couberem na largura (17,7 mm cada)"; }
+if (K.nome === "Material_porta") K.descricao = "Material da porta no quantitativo; no desenho manda Porta_fume";
 });
-w(G, "pvc6", { Modelo_cod: 1, Modulos_fileira: 6 });
-w(G, "qdl12", { Modelo_cod: 1, Modulos_fileira: 12, Moldura: 0 });
-w(G, "aco24e", { Modelo_cod: 2, Modulos_fileira: 12, Porta_fume: 0, Frente_esp: 0, Moldura: 0.022 });
-w(G, "easy9-8", { Modelo_cod: 3, Modulos_fileira: 8, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0,
+x(H, "pvc6", { Modelo_cod: 1, Modulos_fileira: 6 });
+x(H, "qdl12", { Modelo_cod: 1, Modulos_fileira: 12, Moldura: 0 });
+x(H, "aco24e", { Modelo_cod: 2, Modulos_fileira: 12, Porta_fume: 0, Frente_esp: 0, Moldura: 0.022 });
+x(H, "easy9-8", { Modelo_cod: 3, Modulos_fileira: 8, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0,
 Material_corpo: "Plástico autoextinguível, branco RAL 9003", Norma: "IEC 60670-1 e IEC 60670-24", Grau_protecao: "IP40 com a porta fechada; IK06", Corrente_A: 63, Tensao: "400 V (emprego); 500 V (isolamento)", Tensao_impulso_kV: 2.5,
 Temperatura: "-5 a 60 °C", Resistencia_calor: "650 °C por 30 s (IEC 60695-2-11)", Classe_isolacao: "Classe II", Entradas: "Furos pré-cortados nas quatro faces da caixa", Garantia: "18 meses", Peso_kg: 0.51, Codigo_fabricante: "EZ9E3408",
 Situacao_produto: "Fora de linha desde 26/01/2022, sem substituto indicado na página do fabricante: conferir estoque antes de especificar",
 Fonte_propriedades: "Ficha técnica EZ9E3408, Schneider Electric, emissão de 22/12/2025, p. 1 e 2; entradas e situação na página do produto no site do fabricante no Brasil. O peso é o da peça embalada (único que a ficha traz)" });
-w(G, "easy9-16", { Modelo_cod: 3, Modulos_fileira: 16, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0 });
-G.solidos = [{ id: "caixa", nome: "Quadro com a frente, a porta e um disjuntor por posição", forma: "gerada", gerador: "ele_quadro_cheio", x: "0", y: "Altura_montagem", z: "0", material: "Material",
+x(H, "easy9-16", { Modelo_cod: 3, Modulos_fileira: 16, Frente_esp: 0.032, Moldura: 0.007, Sem_marca: 0 });
+H.solidos = [{ id: "caixa", nome: "Quadro com a frente, a porta e um disjuntor por posição", forma: "gerada", gerador: "ele_quadro_cheio", x: "0", y: "Altura_montagem", z: "0", material: "Material",
 p: { mod: "Modelo_cod", W: "Largura", H: "Altura", D: "Profundidade", df: "Frente_esp", sob: "Moldura", t: "se(Modelo_cod = 2; 0.0012; 0.0025)", rows: "Fileiras", cap: "Cap_fileira", nd: "Disjuntores", fume: "Porta_fume", mudo: "Sem_marca" },
 env: { x: "0", y: "0 - Altura/2", z: "Profundidade/2", dx: "Largura", dy: "Altura", dz: "Profundidade" } }];
-G.descricao += " Peças: a caixa com os discos de eletroduto, o trilho, a frente com a janela dos disjuntores, a porta e um disjuntor de 1 módulo por posição.";
+H.descricao += " Peças: a caixa com os discos de eletroduto, o trilho, a frente com a janela dos disjuntores, a porta e um disjuntor de 1 módulo por posição.";
 })();
-var A = "Kits de porta de madeira: folha 210 × 60/70/80/90 (Dalcomad, Moldufama, Uniportas, Conejo — docs/arquitetura/esquadrias/REGRAS-PORTAS.md, nível B). Espessura da folha (35 mm), do batente (50 mm), guarnição, dobradiça e alavanca: prática de modelagem (C): a NBR 15930 não está na biblioteca. Conferir o kit comprado.";
-var B = "Grade comercial de esquadria de alumínio: Sasazaki Alumifort correr 120×100, 150×100, 150×120; Atlântica Fortiline 100×100 (docs/arquitetura/esquadrias/REGRAS-JANELAS.md, nível B). Espessura de perfil (marco, folha, trilho): prática de modelagem (C), sem ficha de perfil — conferir a linha do fabricante.";
-function C(G) { return [s("Fonte_cota", "texto", "tipo", G, "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"), s("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/kit publicado · C prática de modelagem, a conferir")]; }
-function D(G, H) {
-var I = [];
-[["1", 1], ["2", -1]].forEach(function (J) {
-var K = "(Espessura_parede/2 + Guarnicao_esp/2)*" + J[1];
-I.push(o("gi_e" + J[0], "Guarnição esquerda (lado " + J[0] + ")", "-(" + G + "/2 + Guarnicao_larg/2)", 0, K, "Guarnicao_larg", H, "Guarnicao_esp", "Material_batente"));
-I.push(o("gi_d" + J[0], "Guarnição direita (lado " + J[0] + ")", "(" + G + "/2 + Guarnicao_larg/2)", 0, K, "Guarnicao_larg", H, "Guarnicao_esp", "Material_batente"));
-I.push(o("gi_s" + J[0], "Guarnição superior (lado " + J[0] + ")", 0, H, K, G + " + 2*Guarnicao_larg", "Guarnicao_larg", "Guarnicao_esp", "Material_batente"));
+var B = "Kits de porta de madeira: folha 210 × 60/70/80/90 (Dalcomad, Moldufama, Uniportas, Conejo — docs/arquitetura/esquadrias/REGRAS-PORTAS.md, nível B). Espessura da folha (35 mm), do batente (50 mm), guarnição, dobradiça e alavanca: prática de modelagem (C): a NBR 15930 não está na biblioteca. Conferir o kit comprado.";
+var C = "Grade comercial de esquadria de alumínio: Sasazaki Alumifort correr 120×100, 150×100, 150×120; Atlântica Fortiline 100×100 (docs/arquitetura/esquadrias/REGRAS-JANELAS.md, nível B). Espessura de perfil (marco, folha, trilho): prática de modelagem (C), sem ficha de perfil — conferir a linha do fabricante.";
+function D(H) { return [t("Fonte_cota", "texto", "tipo", H, "Fonte", "De onde vem a cota deste tipo; o que é prática de modelagem está dito"), t("Nivel_fonte", "texto", "tipo", "B", "Fonte", "A ficha lida · B varejo/kit publicado · C prática de modelagem, a conferir")]; }
+function E(H, I) {
+var J = [];
+[["1", 1], ["2", -1]].forEach(function (K) {
+var L = "(Espessura_parede/2 + Guarnicao_esp/2)*" + K[1];
+J.push(p("gi_e" + K[0], "Guarnição esquerda (lado " + K[0] + ")", "-(" + H + "/2 + Guarnicao_larg/2)", 0, L, "Guarnicao_larg", I, "Guarnicao_esp", "Material_batente"));
+J.push(p("gi_d" + K[0], "Guarnição direita (lado " + K[0] + ")", "(" + H + "/2 + Guarnicao_larg/2)", 0, L, "Guarnicao_larg", I, "Guarnicao_esp", "Material_batente"));
+J.push(p("gi_s" + K[0], "Guarnição superior (lado " + K[0] + ")", 0, I, L, H + " + 2*Guarnicao_larg", "Guarnicao_larg", "Guarnicao_esp", "Material_batente"));
 });
-return I;
+return J;
 }
-var E = [t("Guarnicao_larg", "comprimento", "Batente", "Dimensões", "Largura da guarnição (alizar) = a do batente: ela cobre o batente e NÃO passa do vão (contrato de test-bim-b6: a família cabe no vão) — prática (C)"), s("Guarnicao_esp", "comprimento", "tipo", 0.012, "Dimensões", "Espessura da guarnição: 12 mm — prática (C)")];
+var F = [u("Guarnicao_larg", "comprimento", "Batente", "Dimensões", "Largura da guarnição (alizar) = a do batente: ela cobre o batente e NÃO passa do vão (contrato de test-bim-b6: a família cabe no vão) — prática (C)"), t("Guarnicao_esp", "comprimento", "tipo", 0.012, "Dimensões", "Espessura da guarnição: 12 mm — prática (C)")];
 (function () {
-var G = u("ra-porta-giro");
-G.idsLegado = ["bd,be,bs,fo,ma"];
-G.parametros = G.parametros.concat(E, C(A));
-var H = "Lado_folha*(Espessura_parede - Espessura_folha)/2", I = "Sinal_mao*(-Largura/2 + 0.003)";
-var J = [
-o("be", "Batente esquerdo", "-(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
-o("bd", "Batente direito", "(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
-o("bs", "Batente superior", 0, "Altura", 0, "Largura", "Batente", "Espessura_parede", "Material_batente")
-].concat(D("Largura", "Altura"));
-J.push(o("fo", "Folha", 0, 0.008, H, "Largura - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
-[0.15, 1.00, 1.85].forEach(function (K, L) { J.push(p("dob" + L, "Dobradiça " + (L + 1), "y", I, K, H, 0.005, 0.09, "Metal cromado")); });
-J.push(p("mr", "Roseta (fechadura)", "z", "Sinal_mao*(Largura/2 - 0.07)", 1.05, H + " - (Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
-J.push(p("ma", "Maçaneta (alavanca, lado 1)", "x", "Sinal_mao*(Largura/2 - 0.07) - 0.055*(1 + Sinal_mao)", 1.05, H + " + Lado_folha*(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
-J.push(p("mb", "Alavanca (lado 2)", "x", "Sinal_mao*(Largura/2 - 0.07) - 0.055*(1 + Sinal_mao)", 1.05, H + " - Lado_folha*(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
-G.solidos = J;
-G.partesMoveis[0].solidos = ["fo", "ma", "mr", "mb"];
-G.descricao += " Peças: batente, guarnição dos dois lados, folha, 3 dobradiças, roseta e alavanca nas duas faces.";
+var H = v("ra-porta-giro");
+H.idsLegado = ["bd,be,bs,fo,ma"];
+H.parametros = H.parametros.concat(F, D(B));
+var I = "Lado_folha*(Espessura_parede - Espessura_folha)/2", J = "Sinal_mao*(-Largura/2 + 0.003)";
+var K = [
+p("be", "Batente esquerdo", "-(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
+p("bd", "Batente direito", "(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
+p("bs", "Batente superior", 0, "Altura", 0, "Largura", "Batente", "Espessura_parede", "Material_batente")
+].concat(E("Largura", "Altura"));
+K.push(p("fo", "Folha", 0, 0.008, I, "Largura - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
+[0.15, 1.00, 1.85].forEach(function (L, M) { K.push(q("dob" + M, "Dobradiça " + (M + 1), "y", J, L, I, 0.005, 0.09, "Metal cromado")); });
+K.push(q("mr", "Roseta (fechadura)", "z", "Sinal_mao*(Largura/2 - 0.07)", 1.05, I + " - (Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
+K.push(q("ma", "Maçaneta (alavanca, lado 1)", "x", "Sinal_mao*(Largura/2 - 0.07) - 0.055*(1 + Sinal_mao)", 1.05, I + " + Lado_folha*(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
+K.push(q("mb", "Alavanca (lado 2)", "x", "Sinal_mao*(Largura/2 - 0.07) - 0.055*(1 + Sinal_mao)", 1.05, I + " - Lado_folha*(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
+H.solidos = K;
+H.partesMoveis[0].solidos = ["fo", "ma", "mr", "mb"];
+H.descricao += " Peças: batente, guarnição dos dois lados, folha, 3 dobradiças, roseta e alavanca nas duas faces.";
 })();
 (function () {
-var G = u("ra-porta-giro-2f");
-G.idsLegado = ["bd,be,bs,fd,fe"];
-G.parametros = G.parametros.concat(E, C(A));
-var H = [
-o("be", "Batente esquerdo", "-(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
-o("bd", "Batente direito", "(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
-o("bs", "Batente superior", 0, "Altura", 0, "Largura", "Batente", "Espessura_parede", "Material_batente")
-].concat(D("Largura", "Altura"));
-H.push(o("fe", "Folha esquerda", "-Largura/4", 0.008, 0, "Largura/2 - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
-H.push(o("fd", "Folha direita", "Largura/4", 0.008, 0, "Largura/2 - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
-[0.15, 1.00, 1.85].forEach(function (I, J) {
-H.push(p("dobe" + J, "Dobradiça esquerda " + (J + 1), "y", "-Largura/2 + 0.003", I, 0, 0.005, 0.09, "Metal cromado"));
-H.push(p("dobd" + J, "Dobradiça direita " + (J + 1), "y", "Largura/2 - 0.003", I, 0, 0.005, 0.09, "Metal cromado"));
+var H = v("ra-porta-giro-2f");
+H.idsLegado = ["bd,be,bs,fd,fe"];
+H.parametros = H.parametros.concat(F, D(B));
+var I = [
+p("be", "Batente esquerdo", "-(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
+p("bd", "Batente direito", "(Largura + Batente)/2", 0, 0, "Batente", "Altura + Batente", "Espessura_parede", "Material_batente"),
+p("bs", "Batente superior", 0, "Altura", 0, "Largura", "Batente", "Espessura_parede", "Material_batente")
+].concat(E("Largura", "Altura"));
+I.push(p("fe", "Folha esquerda", "-Largura/4", 0.008, 0, "Largura/2 - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
+I.push(p("fd", "Folha direita", "Largura/4", 0.008, 0, "Largura/2 - 0.006", "Altura - 0.012", "Espessura_folha", "Material_folha"));
+[0.15, 1.00, 1.85].forEach(function (J, K) {
+I.push(q("dobe" + K, "Dobradiça esquerda " + (K + 1), "y", "-Largura/2 + 0.003", J, 0, 0.005, 0.09, "Metal cromado"));
+I.push(q("dobd" + K, "Dobradiça direita " + (K + 1), "y", "Largura/2 - 0.003", J, 0, 0.005, 0.09, "Metal cromado"));
 });
-H.push(p("mre", "Roseta (folha esquerda)", "z", -0.07, 1.05, "-(Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
-H.push(p("mrd", "Roseta (folha direita)", "z", 0.07, 1.05, "-(Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
-H.push(p("mae", "Alavanca (folha esquerda, lado 1)", "x", -0.125, 1.05, "Espessura_folha/2 + 0.016", 0.008, 0.115, "Metal cromado"));
-H.push(p("mbe", "Alavanca (folha esquerda, lado 2)", "x", -0.125, 1.05, "-(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
-H.push(p("mad", "Alavanca (folha direita, lado 1)", "x", 0.01, 1.05, "Espessura_folha/2 + 0.016", 0.008, 0.115, "Metal cromado"));
-H.push(p("mbd", "Alavanca (folha direita, lado 2)", "x", 0.01, 1.05, "-(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
-G.solidos = H;
-G.partesMoveis[0].solidos = ["fe", "mre", "mae", "mbe"];
-G.partesMoveis[1].solidos = ["fd", "mrd", "mad", "mbd"];
-G.descricao += " Peças: batente, guarnição dos dois lados, duas folhas, 6 dobradiças, roseta e alavanca em cada folha.";
+I.push(q("mre", "Roseta (folha esquerda)", "z", -0.07, 1.05, "-(Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
+I.push(q("mrd", "Roseta (folha direita)", "z", 0.07, 1.05, "-(Espessura_folha + 0.016)/2", 0.027, "Espessura_folha + 0.016", "Metal cromado"));
+I.push(q("mae", "Alavanca (folha esquerda, lado 1)", "x", -0.125, 1.05, "Espessura_folha/2 + 0.016", 0.008, 0.115, "Metal cromado"));
+I.push(q("mbe", "Alavanca (folha esquerda, lado 2)", "x", -0.125, 1.05, "-(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
+I.push(q("mad", "Alavanca (folha direita, lado 1)", "x", 0.01, 1.05, "Espessura_folha/2 + 0.016", 0.008, 0.115, "Metal cromado"));
+I.push(q("mbd", "Alavanca (folha direita, lado 2)", "x", 0.01, 1.05, "-(Espessura_folha/2 + 0.016)", 0.008, 0.115, "Metal cromado"));
+H.solidos = I;
+H.partesMoveis[0].solidos = ["fe", "mre", "mae", "mbe"];
+H.partesMoveis[1].solidos = ["fd", "mrd", "mad", "mbd"];
+H.descricao += " Peças: batente, guarnição dos dois lados, duas folhas, 6 dobradiças, roseta e alavanca em cada folha.";
 })();
 (function () {
-var G = u("ra-porta-correr");
-G.idsLegado = ["f1,f2,md,me,ms"];
-G.parametros = G.parametros.concat([s("Perfil_folha", "comprimento", "tipo", 0.04, "Dimensões", "Largura do perfil da folha de correr — prática (C)")], C("Porta de correr 2 folhas em alumínio e vidro: vão 1,60/2,00/2,40 × 2,10 — grade da família (dimensões de obra, sem tabela de fabricante lida). Perfil da folha (40 mm), trilho e puxador: prática de modelagem (C), sem ficha — conferir a linha do fabricante."));
-G.parametros[G.parametros.length - 1].valor = "C";
-var H = [
-o("me", "Marco esquerdo", "-(Largura - Marco)/2", 0, 0, "Marco", "Altura", "Espessura_parede", "Material_marco"),
-o("md", "Marco direito", "(Largura - Marco)/2", 0, 0, "Marco", "Altura", "Espessura_parede", "Material_marco"),
-o("ms", "Marco superior", 0, "Altura - Marco", 0, "Largura - 2*Marco", "Marco", "Espessura_parede", "Material_marco"),
-o("f1", "Folha 1", "-Sinal_mao*(Largura - 2*Marco)/4", 0.01, "Lado_folha*Espessura_folha", "(Largura - 2*Marco)/2 + 0.04", "Altura - Marco - 0.02", "Espessura_folha", "Material_folha"),
-o("f2", "Folha 2", "Sinal_mao*(Largura - 2*Marco)/4", 0.01, "-Lado_folha*Espessura_folha", "(Largura - 2*Marco)/2 + 0.04", "Altura - Marco - 0.02", "Espessura_folha", "Material_folha")
+var H = v("ra-porta-correr");
+H.idsLegado = ["f1,f2,md,me,ms"];
+H.parametros = H.parametros.concat([t("Perfil_folha", "comprimento", "tipo", 0.04, "Dimensões", "Largura do perfil da folha de correr — prática (C)")], D("Porta de correr 2 folhas em alumínio e vidro: vão 1,60/2,00/2,40 × 2,10 — grade da família (dimensões de obra, sem tabela de fabricante lida). Perfil da folha (40 mm), trilho e puxador: prática de modelagem (C), sem ficha — conferir a linha do fabricante."));
+H.parametros[H.parametros.length - 1].valor = "C";
+var I = [
+p("me", "Marco esquerdo", "-(Largura - Marco)/2", 0, 0, "Marco", "Altura", "Espessura_parede", "Material_marco"),
+p("md", "Marco direito", "(Largura - Marco)/2", 0, 0, "Marco", "Altura", "Espessura_parede", "Material_marco"),
+p("ms", "Marco superior", 0, "Altura - Marco", 0, "Largura - 2*Marco", "Marco", "Espessura_parede", "Material_marco"),
+p("f1", "Folha 1", "-Sinal_mao*(Largura - 2*Marco)/4", 0.01, "Lado_folha*Espessura_folha", "(Largura - 2*Marco)/2 + 0.04", "Altura - Marco - 0.02", "Espessura_folha", "Material_folha"),
+p("f2", "Folha 2", "Sinal_mao*(Largura - 2*Marco)/4", 0.01, "-Lado_folha*Espessura_folha", "(Largura - 2*Marco)/2 + 0.04", "Altura - Marco - 0.02", "Espessura_folha", "Material_folha")
 ];
-[["1", "-Sinal_mao*(Largura - 2*Marco)/4", "Lado_folha*Espessura_folha"], ["2", "Sinal_mao*(Largura - 2*Marco)/4", "-Lado_folha*Espessura_folha"]].forEach(function (I) {
-var J = "(Largura - 2*Marco)/2 + 0.04", K = "Altura - Marco - 0.02", L = "Espessura_folha + 0.004";
-H.push(o("pe" + I[0], "Perfil da folha " + I[0] + " (montante esquerdo)", I[1] + " - (" + J + " - Perfil_folha)/2", 0.01, I[2], "Perfil_folha", K, L, "Material_marco"));
-H.push(o("pd" + I[0], "Perfil da folha " + I[0] + " (montante direito)", I[1] + " + (" + J + " - Perfil_folha)/2", 0.01, I[2], "Perfil_folha", K, L, "Material_marco"));
-H.push(o("pi" + I[0], "Perfil da folha " + I[0] + " (travessa inferior)", I[1], 0.01, I[2], J, "Perfil_folha", L, "Material_marco"));
-H.push(o("ps" + I[0], "Perfil da folha " + I[0] + " (travessa superior)", I[1], "0.01 + " + K + " - Perfil_folha", I[2], J, "Perfil_folha", L, "Material_marco"));
-H.push(o("pu" + I[0], "Concha da folha " + I[0], I[1] + " + Sinal_mao*" + (I[0] === "1" ? "1" : "-1") + "*((" + J + ")/2 - Perfil_folha - 0.03)", 1.0, I[2] + " + Lado_folha*" + (I[0] === "1" ? "1" : "-1") + "*(Espessura_folha/2 + 0.003)", 0.03, 0.12, 0.006, "Metal cromado"));
+[["1", "-Sinal_mao*(Largura - 2*Marco)/4", "Lado_folha*Espessura_folha"], ["2", "Sinal_mao*(Largura - 2*Marco)/4", "-Lado_folha*Espessura_folha"]].forEach(function (J) {
+var K = "(Largura - 2*Marco)/2 + 0.04", L = "Altura - Marco - 0.02", M = "Espessura_folha + 0.004";
+I.push(p("pe" + J[0], "Perfil da folha " + J[0] + " (montante esquerdo)", J[1] + " - (" + K + " - Perfil_folha)/2", 0.01, J[2], "Perfil_folha", L, M, "Material_marco"));
+I.push(p("pd" + J[0], "Perfil da folha " + J[0] + " (montante direito)", J[1] + " + (" + K + " - Perfil_folha)/2", 0.01, J[2], "Perfil_folha", L, M, "Material_marco"));
+I.push(p("pi" + J[0], "Perfil da folha " + J[0] + " (travessa inferior)", J[1], 0.01, J[2], K, "Perfil_folha", M, "Material_marco"));
+I.push(p("ps" + J[0], "Perfil da folha " + J[0] + " (travessa superior)", J[1], "0.01 + " + L + " - Perfil_folha", J[2], K, "Perfil_folha", M, "Material_marco"));
+I.push(p("pu" + J[0], "Concha da folha " + J[0], J[1] + " + Sinal_mao*" + (J[0] === "1" ? "1" : "-1") + "*((" + K + ")/2 - Perfil_folha - 0.03)", 1.0, J[2] + " + Lado_folha*" + (J[0] === "1" ? "1" : "-1") + "*(Espessura_folha/2 + 0.003)", 0.03, 0.12, 0.006, "Metal cromado"));
 });
-H.push(o("tr1", "Trilho inferior da folha 1", 0, 0, "Lado_folha*Espessura_folha", "Largura - 2*Marco", 0.012, 0.014, "Material_marco"));
-H.push(o("tr2", "Trilho inferior da folha 2", 0, 0, "-Lado_folha*Espessura_folha", "Largura - 2*Marco", 0.012, 0.014, "Material_marco"));
-G.solidos = H;
-G.partesMoveis[0].solidos = ["f1", "pe1", "pd1", "pi1", "ps1", "pu1"];
-G.descricao += " Peças: marco, duas folhas de vidro com perfil de alumínio, trilhos inferiores e puxadores.";
+I.push(p("tr1", "Trilho inferior da folha 1", 0, 0, "Lado_folha*Espessura_folha", "Largura - 2*Marco", 0.012, 0.014, "Material_marco"));
+I.push(p("tr2", "Trilho inferior da folha 2", 0, 0, "-Lado_folha*Espessura_folha", "Largura - 2*Marco", 0.012, 0.014, "Material_marco"));
+H.solidos = I;
+H.partesMoveis[0].solidos = ["f1", "pe1", "pd1", "pi1", "ps1", "pu1"];
+H.descricao += " Peças: marco, duas folhas de vidro com perfil de alumínio, trilhos inferiores e puxadores.";
 })();
 (function () {
-var G = u("ra-janela-correr");
-G.idsLegado = ["md,me,mi,ms,pi,v1,v2"];
-G.parametros = G.parametros.concat([s("Perfil_folha", "comprimento", "tipo", 0.03, "Dimensões", "Largura do perfil da folha de correr — prática (C)")], C(B));
-var H = [
-o("mi", "Marco inferior", 0, "Peitoril", 0, "Largura", "Marco", 0.08, "Material_marco"),
-o("ms", "Marco superior", 0, "Peitoril + Altura - Marco", 0, "Largura", "Marco", 0.08, "Material_marco"),
-o("me", "Marco esquerdo", "-(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.08, "Material_marco"),
-o("md", "Marco direito", "(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.08, "Material_marco"),
-o("v1", "Folha 1 (vidro)", "-Sinal_mao*(Largura - 2*Marco)/4", "Peitoril + Marco", "Lado_folha*0.015", "(Largura - 2*Marco)/2 + 0.02", "Altura - 2*Marco", 0.008, "Material_vidro"),
-o("v2", "Folha 2 (vidro)", "Sinal_mao*(Largura - 2*Marco)/4", "Peitoril + Marco", "-Lado_folha*0.015", "(Largura - 2*Marco)/2 + 0.02", "Altura - 2*Marco", 0.008, "Material_vidro"),
-o("pi", "Pingadeira", 0, "Peitoril - 0.02", "Espessura_parede/2", "Largura + 0.06", 0.02, 0.06, "Granito", "Com_pingadeira")
+var H = v("ra-janela-correr");
+H.idsLegado = ["md,me,mi,ms,pi,v1,v2"];
+H.parametros = H.parametros.concat([t("Perfil_folha", "comprimento", "tipo", 0.03, "Dimensões", "Largura do perfil da folha de correr — prática (C)")], D(C));
+var I = [
+p("mi", "Marco inferior", 0, "Peitoril", 0, "Largura", "Marco", 0.08, "Material_marco"),
+p("ms", "Marco superior", 0, "Peitoril + Altura - Marco", 0, "Largura", "Marco", 0.08, "Material_marco"),
+p("me", "Marco esquerdo", "-(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.08, "Material_marco"),
+p("md", "Marco direito", "(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.08, "Material_marco"),
+p("v1", "Folha 1 (vidro)", "-Sinal_mao*(Largura - 2*Marco)/4", "Peitoril + Marco", "Lado_folha*0.015", "(Largura - 2*Marco)/2 + 0.02", "Altura - 2*Marco", 0.008, "Material_vidro"),
+p("v2", "Folha 2 (vidro)", "Sinal_mao*(Largura - 2*Marco)/4", "Peitoril + Marco", "-Lado_folha*0.015", "(Largura - 2*Marco)/2 + 0.02", "Altura - 2*Marco", 0.008, "Material_vidro"),
+p("pi", "Pingadeira", 0, "Peitoril - 0.02", "Espessura_parede/2", "Largura + 0.06", 0.02, 0.06, "Granito", "Com_pingadeira")
 ];
-[["1", "-Sinal_mao*(Largura - 2*Marco)/4", "Lado_folha*0.015"], ["2", "Sinal_mao*(Largura - 2*Marco)/4", "-Lado_folha*0.015"]].forEach(function (I) {
-var J = "(Largura - 2*Marco)/2 + 0.02", K = "Altura - 2*Marco";
-H.push(o("fe" + I[0], "Perfil da folha " + I[0] + " (montante esquerdo)", I[1] + " - (" + J + " - Perfil_folha)/2", "Peitoril + Marco", I[2], "Perfil_folha", K, 0.02, "Material_marco"));
-H.push(o("fd" + I[0], "Perfil da folha " + I[0] + " (montante direito)", I[1] + " + (" + J + " - Perfil_folha)/2", "Peitoril + Marco", I[2], "Perfil_folha", K, 0.02, "Material_marco"));
-H.push(o("fi" + I[0], "Perfil da folha " + I[0] + " (travessa inferior)", I[1], "Peitoril + Marco", I[2], J, "Perfil_folha", 0.02, "Material_marco"));
-H.push(o("fs" + I[0], "Perfil da folha " + I[0] + " (travessa superior)", I[1], "Peitoril + Altura - Marco - Perfil_folha", I[2], J, "Perfil_folha", 0.02, "Material_marco"));
+[["1", "-Sinal_mao*(Largura - 2*Marco)/4", "Lado_folha*0.015"], ["2", "Sinal_mao*(Largura - 2*Marco)/4", "-Lado_folha*0.015"]].forEach(function (J) {
+var K = "(Largura - 2*Marco)/2 + 0.02", L = "Altura - 2*Marco";
+I.push(p("fe" + J[0], "Perfil da folha " + J[0] + " (montante esquerdo)", J[1] + " - (" + K + " - Perfil_folha)/2", "Peitoril + Marco", J[2], "Perfil_folha", L, 0.02, "Material_marco"));
+I.push(p("fd" + J[0], "Perfil da folha " + J[0] + " (montante direito)", J[1] + " + (" + K + " - Perfil_folha)/2", "Peitoril + Marco", J[2], "Perfil_folha", L, 0.02, "Material_marco"));
+I.push(p("fi" + J[0], "Perfil da folha " + J[0] + " (travessa inferior)", J[1], "Peitoril + Marco", J[2], K, "Perfil_folha", 0.02, "Material_marco"));
+I.push(p("fs" + J[0], "Perfil da folha " + J[0] + " (travessa superior)", J[1], "Peitoril + Altura - Marco - Perfil_folha", J[2], K, "Perfil_folha", 0.02, "Material_marco"));
 });
-H.push(o("tr1", "Trilho da folha 1", 0, "Peitoril + Marco", "Lado_folha*0.015", "Largura - 2*Marco", 0.012, 0.01, "Material_marco"));
-H.push(o("tr2", "Trilho da folha 2", 0, "Peitoril + Marco", "-Lado_folha*0.015", "Largura - 2*Marco", 0.012, 0.01, "Material_marco"));
-H.push(o("fc", "Fecho concha", 0, "Peitoril + Altura/2", "Lado_folha*0.027", 0.03, 0.06, 0.008, "Metal cromado"));
-G.solidos = H;
-G.partesMoveis[0].solidos = ["v1", "fe1", "fd1", "fi1", "fs1", "fc"];
-G.descricao += " Peças: marco, duas folhas (vidro e perfil), trilhos, fecho e pingadeira.";
+I.push(p("tr1", "Trilho da folha 1", 0, "Peitoril + Marco", "Lado_folha*0.015", "Largura - 2*Marco", 0.012, 0.01, "Material_marco"));
+I.push(p("tr2", "Trilho da folha 2", 0, "Peitoril + Marco", "-Lado_folha*0.015", "Largura - 2*Marco", 0.012, 0.01, "Material_marco"));
+I.push(p("fc", "Fecho concha", 0, "Peitoril + Altura/2", "Lado_folha*0.027", 0.03, 0.06, 0.008, "Metal cromado"));
+H.solidos = I;
+H.partesMoveis[0].solidos = ["v1", "fe1", "fd1", "fi1", "fs1", "fc"];
+H.descricao += " Peças: marco, duas folhas (vidro e perfil), trilhos, fecho e pingadeira.";
 })();
 (function () {
-var G = u("ra-janela-basculante");
-G.idsLegado = ["md,me,mi,ms,v1,v2"];
-G.parametros = G.parametros.concat([s("Perfil_folha", "comprimento", "tipo", 0.025, "Dimensões", "Largura do perfil da báscula — prática (C)")], C("Janela basculante / maxim-ar: 0,60×0,60 a 1,00×0,60 (grade da família); maxim-ar 1,00×1,00 Esquadrivax e Atlântica (docs/arquitetura/esquadrias/REGRAS-JANELAS.md, nível B). Espessura de perfil da báscula e do batente: prática de modelagem (C), sem ficha — conferir a linha do fabricante."));
-var H = [
-o("mi", "Marco inferior", 0, "Peitoril", 0, "Largura", "Marco", 0.06, "Material_marco"),
-o("ms", "Marco superior", 0, "Peitoril + Altura - Marco", 0, "Largura", "Marco", 0.06, "Material_marco"),
-o("me", "Marco esquerdo", "-(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.06, "Material_marco"),
-o("md", "Marco direito", "(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.06, "Material_marco"),
-o("v1", "Báscula inferior", 0, "Peitoril + Marco", 0, "Largura - 2*Marco", "(Altura - 2*Marco)/2 - 0.005", 0.006, "Material_vidro"),
-o("v2", "Báscula superior", 0, "Peitoril + Altura/2 + 0.005", 0, "Largura - 2*Marco", "(Altura - 2*Marco)/2 - 0.005", 0.006, "Material_vidro")
+var H = v("ra-janela-basculante");
+H.idsLegado = ["md,me,mi,ms,v1,v2"];
+H.parametros = H.parametros.concat([t("Perfil_folha", "comprimento", "tipo", 0.025, "Dimensões", "Largura do perfil da báscula — prática (C)")], D("Janela basculante / maxim-ar: 0,60×0,60 a 1,00×0,60 (grade da família); maxim-ar 1,00×1,00 Esquadrivax e Atlântica (docs/arquitetura/esquadrias/REGRAS-JANELAS.md, nível B). Espessura de perfil da báscula e do batente: prática de modelagem (C), sem ficha — conferir a linha do fabricante."));
+var I = [
+p("mi", "Marco inferior", 0, "Peitoril", 0, "Largura", "Marco", 0.06, "Material_marco"),
+p("ms", "Marco superior", 0, "Peitoril + Altura - Marco", 0, "Largura", "Marco", 0.06, "Material_marco"),
+p("me", "Marco esquerdo", "-(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.06, "Material_marco"),
+p("md", "Marco direito", "(Largura - Marco)/2", "Peitoril", 0, "Marco", "Altura", 0.06, "Material_marco"),
+p("v1", "Báscula inferior", 0, "Peitoril + Marco", 0, "Largura - 2*Marco", "(Altura - 2*Marco)/2 - 0.005", 0.006, "Material_vidro"),
+p("v2", "Báscula superior", 0, "Peitoril + Altura/2 + 0.005", 0, "Largura - 2*Marco", "(Altura - 2*Marco)/2 - 0.005", 0.006, "Material_vidro")
 ];
-[["1", "Peitoril + Marco", "inferior"], ["2", "Peitoril + Altura/2 + 0.005", "superior"]].forEach(function (I) {
-var J = "(Altura - 2*Marco)/2 - 0.005", K = "Largura - 2*Marco", L = I[1];
-H.push(r("be" + I[0], "Moldura da báscula " + I[2] + " (montante esquerdo)", "frente", "-(" + K + ")/2", L, -0.01, 0.02, [[0, 0], ["Perfil_folha", 0], ["Perfil_folha", J], [0, J]], "Material_marco"));
-H.push(r("bd" + I[0], "Moldura da báscula " + I[2] + " (montante direito)", "frente", "(" + K + ")/2 - Perfil_folha", L, -0.01, 0.02, [[0, 0], ["Perfil_folha", 0], ["Perfil_folha", J], [0, J]], "Material_marco"));
-H.push(r("bi" + I[0], "Moldura da báscula " + I[2] + " (travessa inferior)", "frente", "-(" + K + ")/2 + Perfil_folha", L, -0.01, 0.02, [[0, 0], [K + " - 2*Perfil_folha", 0], [K + " - 2*Perfil_folha", "Perfil_folha"], [0, "Perfil_folha"]], "Material_marco"));
-H.push(r("bs" + I[0], "Moldura da báscula " + I[2] + " (travessa superior)", "frente", "-(" + K + ")/2 + Perfil_folha", L + " + " + J + " - Perfil_folha", -0.01, 0.02, [[0, 0], [K + " - 2*Perfil_folha", 0], [K + " - 2*Perfil_folha", "Perfil_folha"], [0, "Perfil_folha"]], "Material_marco"));
+[["1", "Peitoril + Marco", "inferior"], ["2", "Peitoril + Altura/2 + 0.005", "superior"]].forEach(function (J) {
+var K = "(Altura - 2*Marco)/2 - 0.005", L = "Largura - 2*Marco", M = J[1];
+I.push(s("be" + J[0], "Moldura da báscula " + J[2] + " (montante esquerdo)", "frente", "-(" + L + ")/2", M, -0.01, 0.02, [[0, 0], ["Perfil_folha", 0], ["Perfil_folha", K], [0, K]], "Material_marco"));
+I.push(s("bd" + J[0], "Moldura da báscula " + J[2] + " (montante direito)", "frente", "(" + L + ")/2 - Perfil_folha", M, -0.01, 0.02, [[0, 0], ["Perfil_folha", 0], ["Perfil_folha", K], [0, K]], "Material_marco"));
+I.push(s("bi" + J[0], "Moldura da báscula " + J[2] + " (travessa inferior)", "frente", "-(" + L + ")/2 + Perfil_folha", M, -0.01, 0.02, [[0, 0], [L + " - 2*Perfil_folha", 0], [L + " - 2*Perfil_folha", "Perfil_folha"], [0, "Perfil_folha"]], "Material_marco"));
+I.push(s("bs" + J[0], "Moldura da báscula " + J[2] + " (travessa superior)", "frente", "-(" + L + ")/2 + Perfil_folha", M + " + " + K + " - Perfil_folha", -0.01, 0.02, [[0, 0], [L + " - 2*Perfil_folha", 0], [L + " - 2*Perfil_folha", "Perfil_folha"], [0, "Perfil_folha"]], "Material_marco"));
 });
-H.push(o("ba", "Batente de vedação", 0, "Peitoril + Altura/2 - 0.003", 0, "Largura - 2*Marco", 0.006, 0.014, "Material_marco"));
-H.push(p("fe", "Fecho (trinco)", "z", 0, "Peitoril + Altura/2 + 0.0", 0.012, 0.01, 0.014, "Metal cromado"));
-G.solidos = H;
-G.partesMoveis[0].solidos = ["v1", "be1", "bd1", "bi1", "bs1"];
-G.partesMoveis[1].solidos = ["v2", "be2", "bd2", "bi2", "bs2"];
-G.descricao += " Peças: marco, duas básculas com moldura de perfil, batente de vedação e fecho.";
+I.push(p("ba", "Batente de vedação", 0, "Peitoril + Altura/2 - 0.003", 0, "Largura - 2*Marco", 0.006, 0.014, "Material_marco"));
+I.push(q("fe", "Fecho (trinco)", "z", 0, "Peitoril + Altura/2 + 0.0", 0.012, 0.01, 0.014, "Metal cromado"));
+H.solidos = I;
+H.partesMoveis[0].solidos = ["v1", "be1", "bd1", "bi1", "bs1"];
+H.partesMoveis[1].solidos = ["v2", "be2", "bd2", "bi2", "bs2"];
+H.descricao += " Peças: marco, duas básculas com moldura de perfil, batente de vedação e fecho.";
 })();
-var F = "Pilar e viga de concreto moldado em fôrma são PRISMAS de seção retangular constante (NBR 6118): essa é a forma real do elemento, não um bloco genérico no lugar de um produto. Não há ficha de fabricante a imitar; a seção é de projeto (parâmetros Base e Altura/Profundidade) e o chanfro das arestas é opcional (Chanfro).";
+var G = "Pilar e viga de concreto moldado em fôrma são PRISMAS de seção retangular constante (NBR 6118): essa é a forma real do elemento, não um bloco genérico no lugar de um produto. Não há ficha de fabricante a imitar; a seção é de projeto (parâmetros Base e Altura/Profundidade) e o chanfro das arestas é opcional (Chanfro).";
 (function () {
-var G = u("ra-pilar-ret");
-G.justificativaForma = F;
-G.parametros.push(s("Chanfro", "comprimento", "tipo", 0, "Dimensões", "Chanfro a 45° nas quatro arestas verticais (0 = sem chanfro). Desconta o volume e a fôrma."),
-s("Fonte_cota", "texto", "tipo", "Seção de projeto (NBR 6118:2014, 13.2.3: lado mínimo 19 cm, até 14 cm com coeficiente de majoração). Prisma por natureza: sem ficha de fabricante.", "Fonte"), s("Nivel_fonte", "texto", "tipo", "A", "Fonte"));
-G.parametros.forEach(function (H) {
-if (H.nome === "Volume") H.formula = "(Base * Profundidade - 2 * Chanfro^2) * Altura";
-if (H.nome === "Area_forma") H.formula = "(2 * (Base + Profundidade) - 8 * Chanfro + 4 * Chanfro * raiz(2)) * Altura";
+var H = v("ra-pilar-ret");
+H.justificativaForma = G;
+H.parametros.push(t("Chanfro", "comprimento", "tipo", 0, "Dimensões", "Chanfro a 45° nas quatro arestas verticais (0 = sem chanfro). Desconta o volume e a fôrma."),
+t("Fonte_cota", "texto", "tipo", "Seção de projeto (NBR 6118:2014, 13.2.3: lado mínimo 19 cm, até 14 cm com coeficiente de majoração). Prisma por natureza: sem ficha de fabricante.", "Fonte"), t("Nivel_fonte", "texto", "tipo", "A", "Fonte"));
+H.parametros.forEach(function (I) {
+if (I.nome === "Volume") I.formula = "(Base * Profundidade - 2 * Chanfro^2) * Altura";
+if (I.nome === "Area_forma") I.formula = "(2 * (Base + Profundidade) - 8 * Chanfro + 4 * Chanfro * raiz(2)) * Altura";
 });
-G.tipos.push({ id: "p2525", nome: "25 × 25", valores: { Base: 0.25, Profundidade: 0.25 } }, { id: "p3030", nome: "30 × 30", valores: { Base: 0.30, Profundidade: 0.30 } },
+H.tipos.push({ id: "p2525", nome: "25 × 25", valores: { Base: 0.25, Profundidade: 0.25 } }, { id: "p3030", nome: "30 × 30", valores: { Base: 0.30, Profundidade: 0.30 } },
 { id: "p2020c", nome: "20 × 20, chanfro 2 cm", valores: { Base: 0.20, Profundidade: 0.20, Chanfro: 0.02 } });
-G.solidos = [
-o("c", "Pilar", 0, 0, 0, "Base", "Altura", "Profundidade", "Material", "Chanfro = 0"),
-r("cc", "Pilar com chanfro", "planta", 0, 0, 0, "Altura", [["-Base/2 + Chanfro", "-Profundidade/2"], ["Base/2 - Chanfro", "-Profundidade/2"], ["Base/2", "-Profundidade/2 + Chanfro"], ["Base/2", "Profundidade/2 - Chanfro"], ["Base/2 - Chanfro", "Profundidade/2"], ["-Base/2 + Chanfro", "Profundidade/2"], ["-Base/2", "Profundidade/2 - Chanfro"], ["-Base/2", "-Profundidade/2 + Chanfro"]], "Material", "Chanfro > 0")
+H.solidos = [
+p("c", "Pilar", 0, 0, 0, "Base", "Altura", "Profundidade", "Material", "Chanfro = 0"),
+s("cc", "Pilar com chanfro", "planta", 0, 0, 0, "Altura", [["-Base/2 + Chanfro", "-Profundidade/2"], ["Base/2 - Chanfro", "-Profundidade/2"], ["Base/2", "-Profundidade/2 + Chanfro"], ["Base/2", "Profundidade/2 - Chanfro"], ["Base/2 - Chanfro", "Profundidade/2"], ["-Base/2 + Chanfro", "Profundidade/2"], ["-Base/2", "Profundidade/2 - Chanfro"], ["-Base/2", "-Profundidade/2 + Chanfro"]], "Material", "Chanfro > 0")
 ];
 })();
 (function () {
-var G = u("ra-viga-ret");
-G.justificativaForma = F;
-G.parametros.push(s("Chanfro", "comprimento", "tipo", 0, "Dimensões", "Chanfro a 45° nas quatro arestas longitudinais (0 = sem chanfro). Desconta o volume."),
-s("Fonte_cota", "texto", "tipo", "Seção de projeto (NBR 6118:2014, 13.2.2: largura mínima 12 cm). Prisma por natureza: sem ficha de fabricante.", "Fonte"), s("Nivel_fonte", "texto", "tipo", "A", "Fonte"));
-G.parametros.forEach(function (I) { if (I.nome === "Volume") I.formula = "(Base * Altura - 2 * Chanfro^2) * Comprimento"; });
-G.tipos.push({ id: "v1430", nome: "14 × 30", valores: { Base: 0.14, Altura: 0.30 } }, { id: "v1960", nome: "19 × 60", valores: { Base: 0.19, Altura: 0.60 } },
+var H = v("ra-viga-ret");
+H.justificativaForma = G;
+H.parametros.push(t("Chanfro", "comprimento", "tipo", 0, "Dimensões", "Chanfro a 45° nas quatro arestas longitudinais (0 = sem chanfro). Desconta o volume."),
+t("Fonte_cota", "texto", "tipo", "Seção de projeto (NBR 6118:2014, 13.2.2: largura mínima 12 cm). Prisma por natureza: sem ficha de fabricante.", "Fonte"), t("Nivel_fonte", "texto", "tipo", "A", "Fonte"));
+H.parametros.forEach(function (J) { if (J.nome === "Volume") J.formula = "(Base * Altura - 2 * Chanfro^2) * Comprimento"; });
+H.tipos.push({ id: "v1430", nome: "14 × 30", valores: { Base: 0.14, Altura: 0.30 } }, { id: "v1960", nome: "19 × 60", valores: { Base: 0.19, Altura: 0.60 } },
 { id: "v1440c", nome: "14 × 40, chanfro 2 cm", valores: { Base: 0.14, Altura: 0.40, Chanfro: 0.02 } });
-var H = function (I, J, K) { return [["-(" + I + ")/2 + " + K, 0], ["(" + I + ")/2 - " + K, 0], ["(" + I + ")/2", K], ["(" + I + ")/2", J + " - " + K], ["(" + I + ")/2 - " + K, J], ["-(" + I + ")/2 + " + K, J], ["-(" + I + ")/2", J + " - " + K], ["-(" + I + ")/2", K]]; };
-G.solidos = [
-o("c", "Viga", "Comprimento/2", "Topo - Altura", 0, "Comprimento", "Altura", "Base", "Material", "Chanfro = 0"),
-r("cc", "Viga com chanfro", "frente", 0, "Topo - Altura", 0, "Comprimento", H("Base", "Altura", "Chanfro"), "Material", "Chanfro > 0", 90)
+var I = function (J, K, L) { return [["-(" + J + ")/2 + " + L, 0], ["(" + J + ")/2 - " + L, 0], ["(" + J + ")/2", L], ["(" + J + ")/2", K + " - " + L], ["(" + J + ")/2 - " + L, K], ["-(" + J + ")/2 + " + L, K], ["-(" + J + ")/2", K + " - " + L], ["-(" + J + ")/2", L]]; };
+H.solidos = [
+p("c", "Viga", "Comprimento/2", "Topo - Altura", 0, "Comprimento", "Altura", "Base", "Material", "Chanfro = 0"),
+s("cc", "Viga com chanfro", "frente", 0, "Topo - Altura", 0, "Comprimento", I("Base", "Altura", "Chanfro"), "Material", "Chanfro > 0", 90)
 ];
 })();
-["ra-madeira-viga", "ra-madeira-pilar"].forEach(function (G) {
-var H = u(G);
-H.justificativaForma = "Peça de madeira serrada é um PRISMA de seção retangular (bitola comercial/de projeto, NBR 7190): essa é a forma real da peça; não há forma de catálogo a imitar. A seção é o tipo (Base × Altura).";
+["ra-madeira-viga", "ra-madeira-pilar"].forEach(function (H) {
+var I = v(H);
+I.justificativaForma = "Peça de madeira serrada é um PRISMA de seção retangular (bitola comercial/de projeto, NBR 7190): essa é a forma real da peça; não há forma de catálogo a imitar. A seção é o tipo (Base × Altura).";
 });
 })();
 l();
 (function () {
-function n(r) { for (var s = 0; s < b.length; s++) if (b[s].id === r) return b[s]; return null; }
-var o = n("ra-porta-giro"), p = n("ra-porta-giro-2f"), q = "se(Abre_para_fora; 1; -1)";
-o.partesMoveis[0].eixo.z = "Lado_folha*Espessura_parede/2";
-p.partesMoveis.forEach(function (r) { r.eixo.z = q + "*Espessura_parede/2"; });
-p.solidos.forEach(function (r) { if (/^(fe|fd|dobe\d|dobd\d|mre|mrd|mae|mbe|mad|mbd)$/.test(r.id)) r.z = q + "*(Espessura_parede - Espessura_folha)/2 + (" + r.z + ")"; });
+function o(s) { for (var t = 0; t < b.length; t++) if (b[t].id === s) return b[t]; return null; }
+var p = o("ra-porta-giro"), q = o("ra-porta-giro-2f"), r = "se(Abre_para_fora; 1; -1)";
+p.partesMoveis[0].eixo.z = "Lado_folha*Espessura_parede/2";
+q.partesMoveis.forEach(function (s) { s.eixo.z = r + "*Espessura_parede/2"; });
+q.solidos.forEach(function (s) { if (/^(fe|fd|dobe\d|dobd\d|mre|mrd|mae|mbe|mad|mbd)$/.test(s.id)) s.z = r + "*(Espessura_parede - Espessura_folha)/2 + (" + s.z + ")"; });
 })();
 (function () {
-var n = a.FamiliasEsq || null;
-if (!n && typeof require === "function") { try { n = require("./familiasesq.js"); } catch (o) { n = null; } }
-if (n && n.lista) n.lista(function (o) { for (var p = 0; p < b.length; p++) if (b[p].id === o) return b[p]; return null; }).forEach(function (o) { b.push(o); });
+var o = a.FamiliasEsq || null;
+if (!o && typeof require === "function") { try { o = require("./familiasesq.js"); } catch (p) { o = null; } }
+if (o && o.lista) o.lista(function (p) { for (var q = 0; q < b.length; q++) if (b[q].id === p) return b[q]; return null; }).forEach(function (p) { b.push(p); });
 })();
-var m = {
-registrar: function (n) {
-(n || []).forEach(function (o) {
-if (!o || !o.id) return;
-for (var p = 0; p < b.length; p++) if (b[p].id === o.id) { b[p] = o; return; }
-b.push(o);
+(function () {
+var o = a.FerragemPorta || null, p = { "ra-porta-giro": 1, "ra-porta-giro-2f": 1, "ra-porta-aluminio-vidro": 1, "ra-porta-aluminio-veneziana": 1, "ra-porta-aluminio-lambril": 1 };
+if (!o && typeof require === "function") { try { o = require("./ferragemporta.js"); } catch (q) { o = null; } }
+if (!o) return;
+b.forEach(function (q) { if (q.categoria !== "porta" || !(p[q.id] || p[q.esquadria]) || (q.parametros || []).some(function (r) { return r.nome === "Ferragem"; })) return; q.parametros = q.parametros.concat(o.parametros()); });
+})();
+var m = {};
+var n = {
+registrar: function (o) {
+(o || []).forEach(function (p) {
+if (!p || !p.id) return;
+if (Object.prototype.hasOwnProperty.call(m, p.id)) { p.oculta = true; p.substituidaPor = m[p.id]; }
+for (var q = 0; q < b.length; q++) if (b[q].id === p.id) { b[q] = p; return; }
+b.push(p);
 });
 },
-baseDePartes: function (n) {
-if (!n || n.geometria || (n.categoria !== "porta" && n.categoria !== "janela")) return null;
-var o = (n.solidos || []).map(function (v) { return String(v.id); }).sort().join(",");
-for (var p = 0; p < b.length; p++) {
-var q = b[p];
-if (!q.partesMoveis || q.categoria !== n.categoria || q.hospedagem !== n.hospedagem) continue;
-var r = (q.solidos || []).map(function (v) { return String(v.id); }).sort().join(",") === o, s = (q.idsLegado || []).indexOf(o) >= 0;
-if (r || s) {
-var t = JSON.parse(JSON.stringify({ partesMoveis: q.partesMoveis, parametros: q.parametros })), u = {};
-(n.solidos || []).forEach(function (v) { u[String(v.id)] = 1; });
-if (!r) t.partesMoveis.forEach(function (v) { v.solidos = (v.solidos || []).filter(function (w) { return u[String(w)]; }); });
-return t;
+aposentar: function (o) {
+b.forEach(function (p) { var q = o && Object.prototype.hasOwnProperty.call(o, p.id) ? o[p.id] : null; if (q && b.some(function (r) { return r.id === q; })) { p.oculta = true; p.substituidaPor = q; m[p.id] = q; } });
+},
+baseDePartes: function (o) {
+if (!o || o.geometria || (o.categoria !== "porta" && o.categoria !== "janela")) return null;
+var p = (o.solidos || []).map(function (w) { return String(w.id); }).sort().join(",");
+for (var q = 0; q < b.length; q++) {
+var r = b[q];
+if (!r.partesMoveis || r.categoria !== o.categoria || r.hospedagem !== o.hospedagem) continue;
+var s = (r.solidos || []).map(function (w) { return String(w.id); }).sort().join(",") === p, t = (r.idsLegado || []).indexOf(p) >= 0;
+if (s || t) {
+var u = JSON.parse(JSON.stringify({ partesMoveis: r.partesMoveis, parametros: r.parametros })), v = {};
+(o.solidos || []).forEach(function (w) { v[String(w.id)] = 1; });
+if (!s) u.partesMoveis.forEach(function (w) { w.solidos = (w.solidos || []).filter(function (x) { return v[String(x)]; }); });
+return u;
 }
 }
 return null;
 },
-legado: function (n) { return k[n] || null; },
-lista: function (n) { return JSON.parse(JSON.stringify(b.filter(function (o) { return c(o, n); }))); },
-listaMenu: function (n) { return JSON.parse(JSON.stringify(b.filter(function (o) { return c(o, n) && !o.oculta; }))); },
-resumo: function (n, o) { for (var p = 0; p < b.length; p++) if (b[p].id === n && c(b[p], o)) return { nome: b[p].nome, categoria: b[p].categoria }; return null; },
-obter: function (n, o) { for (var p = 0; p < b.length; p++) if (b[p].id === n && c(b[p], o)) return JSON.parse(JSON.stringify(b[p])); return null; }
+legado: function (o) { return k[o] || null; },
+lista: function (o) { return JSON.parse(JSON.stringify(b.filter(function (p) { return c(p, o); }))); },
+listaMenu: function (o) { return JSON.parse(JSON.stringify(b.filter(function (p) { return c(p, o) && !p.oculta; }))); },
+resumo: function (o, p) { for (var q = 0; q < b.length; q++) if (b[q].id === o && c(b[q], p)) return { nome: b[q].nome, categoria: b[q].categoria }; return null; },
+obter: function (o, p) { for (var q = 0; q < b.length; q++) if (b[q].id === o && c(b[q], p)) return JSON.parse(JSON.stringify(b[q])); return null; }
 };
-a.FamiliasRA = m;
-if (typeof module !== "undefined" && module.exports) module.exports = m;
+a.FamiliasRA = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

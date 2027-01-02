@@ -87,62 +87,63 @@ M = M || {}; if (!c() || !e() || !d()) return null;
 var N = M.estado || {}, O = M.rede || e().rede(N, M.avaliarFam), P = d(), Q = A(M.niveis); if (!Q.length) Q = [{ id: "", nome: "Modelo", cota: -Infinity, metros: 0, vazio: 0, agua: 0, n: 0, semPeso: 0 }];
 var R = b("HidFotos", "./hidfotos.js"), S = e().trechosSemTubo ? e().trechosSemTubo(O) : {}, T = {}, U = {}, V = {}, W = [], X = {}, Y = [], Z = [];
 var _ = { n: 0, comPeso: 0, metros: 0, vazio: 0, agua: 0 };
-function $(ca) { if (!V[ca]) { V[ca] = { id: ca, nome: ca === "aparelhos" ? "Aparelhos, caixas e equipamentos" : e().SISTEMAS[ca].nome, n: 0, comPeso: 0, metros: 0, vazio: 0, agua: 0 }; W.push(ca); } return V[ca]; }
-function aa(ca, da, ea, fa, ga, ha, ia, ja, ka, la, ma) {
-var na = $(da), oa = fa != null; _.n++; na.n++;
-if (oa) { _.comPeso++; na.comPeso++; } else { var pa = ea + "|" + ka; if (!X[pa]) { X[pa] = { nome: ea, motivo: ka, n: 0 }; Y.push(pa); } X[pa].n++; }
-[_, na].forEach(function (ra) { ra.vazio += fa || 0; ra.agua += ga || 0; ra.metros += ha || 0; });
-ia.forEach(function (ra) { var sa = ra[0], ta = ra[1]; sa.vazio += (fa || 0) * ta; sa.agua += (ga || 0) * ta; sa.metros += (ha || 0) * ta; sa.n += ta; if (!oa) sa.semPeso++; });
-var qa = U[ca]; if (qa && la) { if (oa && qa.kg != null) qa.kg += fa; else { qa.kg = null; qa.motivo = qa.motivo || ka; } return; }
-U[ca] = { kg: oa ? fa : null, agua: ga || 0, refs: ja || [], motivo: oa ? "" : ka, nome: ea, porMetro: !!ma };
+function $(da) { if (!V[da]) { V[da] = { id: da, nome: da === "aparelhos" ? "Aparelhos, caixas e equipamentos" : e().SISTEMAS[da].nome, n: 0, comPeso: 0, metros: 0, vazio: 0, agua: 0 }; W.push(da); } return V[da]; }
+function aa(da, ea, fa, ga, ha, ia, ja, ka, la, ma, na) {
+var oa = $(ea), pa = ga != null; _.n++; oa.n++;
+if (pa) { _.comPeso++; oa.comPeso++; } else { var qa = fa + "|" + la; if (!X[qa]) { X[qa] = { nome: fa, motivo: la, n: 0 }; Y.push(qa); } X[qa].n++; }
+[_, oa].forEach(function (sa) { sa.vazio += ga || 0; sa.agua += ha || 0; sa.metros += ia || 0; });
+ja.forEach(function (sa) { var ta = sa[0], ua = sa[1]; ta.vazio += (ga || 0) * ua; ta.agua += (ha || 0) * ua; ta.metros += (ia || 0) * ua; ta.n += ua; if (!pa) ta.semPeso++; });
+var ra = U[da]; if (ra && ma) { if (pa && ra.kg != null) ra.kg += ga; else { ra.kg = null; ra.motivo = ra.motivo || la; } return; }
+U[da] = { kg: pa ? ga : null, agua: ha || 0, refs: ka || [], motivo: pa ? "" : la, nome: fa, porMetro: !!na };
 }
-function ba(ca) { return f(ca.lista).reduce(function (da, ea) { return !da || ea.g > da.g ? ea : da; }, null); }
-f(O.trechos).forEach(function (ca) {
-if (!z(ca.sistema)) return;
-var da = [ca.material, ca.dn, ca.pn || ""].join("|"), ea = T[da] || (T[da] = w(ca, P.tubo(ca.material, ca.dn))), fa = S[g(ca.id)] ? 0 : h(ca.comprimento) || 0, ga;
-var ha = Math.min(ca.p1.y, ca.p2.y), ia = Math.max(ca.p1.y, ca.p2.y);
-if (ia - ha < 1e-6) ga = [[B(Q, ha), 1]];
-else { ga = []; Q.forEach(function (ja, ka) { var la = ka ? ja.cota - m : -Infinity, ma = ka + 1 < Q.length ? Q[ka + 1].cota - m : Infinity, na = Math.min(ia, ma) - Math.max(ha, la); if (na > 1e-9) ga.push([ja, na / (ia - ha)]); }); }
-if (!fa) { U[ca.id] = { kg: 0, agua: 0, refs: [], motivo: "", nome: "junta direta, sem tubo" }; return; }
-aa(ca.id, ca.sistema, "Tubo DN " + ca.dn + " " + ((e().MATERIAIS[ca.material] || {}).nome || ca.material), ea.motivo ? null : ea.kgm * fa, ea.motivo || y[ca.sistema] || !ea.aguaKgm ? 0 : ea.aguaKgm * fa, fa, ga, ea.refs, ea.motivo, false, true);
+function ba(da) { var ea = b("FamiliaFicha", "./familiaficha.js"), fa = null, ga = "ficha|" + da.famId; if (!ea) return null; if (!(ga in T)) T[ga] = ea.achar(da.famId); try { fa = ea.massa(T[ga], da.tipoId, da.inst); } catch (ha) { fa = null; } return fa && fa.kg ? { g: fa.kg * l, refs: [["ficha da família", fa.ref]] } : null; }
+function ca(da) { return f(da.lista).reduce(function (ea, fa) { return !ea || fa.g > ea.g ? fa : ea; }, null); }
+f(O.trechos).forEach(function (da) {
+if (!z(da.sistema)) return;
+var ea = [da.material, da.dn, da.pn || ""].join("|"), fa = T[ea] || (T[ea] = w(da, P.tubo(da.material, da.dn))), ga = S[g(da.id)] ? 0 : h(da.comprimento) || 0, ha;
+var ia = Math.min(da.p1.y, da.p2.y), ja = Math.max(da.p1.y, da.p2.y);
+if (ja - ia < 1e-6) ha = [[B(Q, ia), 1]];
+else { ha = []; Q.forEach(function (ka, la) { var ma = la ? ka.cota - m : -Infinity, na = la + 1 < Q.length ? Q[la + 1].cota - m : Infinity, oa = Math.min(ja, na) - Math.max(ia, ma); if (oa > 1e-9) ha.push([ka, oa / (ja - ia)]); }); }
+if (!ga) { U[da.id] = { kg: 0, agua: 0, refs: [], motivo: "", nome: "junta direta, sem tubo" }; return; }
+aa(da.id, da.sistema, "Tubo DN " + da.dn + " " + ((e().MATERIAIS[da.material] || {}).nome || da.material), fa.motivo ? null : fa.kgm * ga, fa.motivo || y[da.sistema] || !fa.aguaKgm ? 0 : fa.aguaKgm * ga, ga, ha, fa.refs, fa.motivo, false, true);
 });
-f(O.conexoes).forEach(function (ca) {
-if (!z(ca.sistema)) return;
-var da = e().partesConexao ? e().partesConexao(ca) : [ca];
-da.forEach(function (ea, fa) {
-var ga = ["cx", ea.material, ea.tipo, ea.dn, ea.dn2 || "", ea.chave || ""].join("|"), ha = T[ga];
-if (!ha) {
-var ia = ea.dn2 && g(ea.dn2) !== g(ea.dn) ? ea.dn2 : null, ja = R && R.daPeca ? R.daPeca({ material: ea.material, tipo: ea.tipo, dn: ea.dn, dn2: ia }) : null;
-var ka = (ea.chave && P.conexao(ea.tipo, ea.material, ea.chave)) || (ia ? P.conexao(ea.tipo, ea.material, ea.dn + "x" + ia) || (/^(reducao|bucha_longa|luva_reducao)$/.test(ea.tipo) ? P.conexao("bucha", ea.material, ea.dn + "x" + ia) : null) : P.conexao(ea.tipo, ea.material, ea.dn));
-ha = T[ga] = v({ classe: "conexao", obj: ea, ficha: ka, foto: ja && ja.codigo ? ja : null });
+f(O.conexoes).forEach(function (da) {
+if (!z(da.sistema)) return;
+var ea = e().partesConexao ? e().partesConexao(da) : [da];
+ea.forEach(function (fa, ga) {
+var ha = ["cx", fa.material, fa.tipo, fa.dn, fa.dn2 || "", fa.chave || ""].join("|"), ia = T[ha];
+if (!ia) {
+var ja = fa.dn2 && g(fa.dn2) !== g(fa.dn) ? fa.dn2 : null, ka = R && R.daPeca ? R.daPeca({ material: fa.material, tipo: fa.tipo, dn: fa.dn, dn2: ja }) : null;
+var la = (fa.chave && P.conexao(fa.tipo, fa.material, fa.chave)) || (ja ? P.conexao(fa.tipo, fa.material, fa.dn + "x" + ja) || (/^(reducao|bucha_longa|luva_reducao)$/.test(fa.tipo) ? P.conexao("bucha", fa.material, fa.dn + "x" + ja) : null) : P.conexao(fa.tipo, fa.material, fa.dn));
+ia = T[ha] = v({ classe: "conexao", obj: fa, ficha: la, foto: ka && ka.codigo ? ka : null });
 }
-var la = ba(ha);
-aa(ca.id, ea.sistema || ca.sistema, (ea.nome || ea.tipo) + " DN " + ea.dn + (ea.dn2 && g(ea.dn2) !== g(ea.dn) ? " x " + ea.dn2 : ""), la ? la.g / l : null, 0, 0, [[B(Q, ca.y), 1]], la && la.refs, ha.motivo, fa > 0);
+var ma = ca(ia);
+aa(da.id, fa.sistema || da.sistema, (fa.nome || fa.tipo) + " DN " + fa.dn + (fa.dn2 && g(fa.dn2) !== g(fa.dn) ? " x " + fa.dn2 : ""), ma ? ma.g / l : null, 0, 0, [[B(Q, da.y), 1]], ma && ma.refs, ia.motivo, ga > 0);
 });
 });
-f(O.acessorios).forEach(function (ca) {
-if (!z(ca.sistema)) return;
-var da = v({ classe: "acessorio", obj: ca, ficha: P.acessorio(ca.acessorio, ca.variante, ca.dn) }), ea = ba(da);
-aa(ca.id, ca.sistema, ca.nome + " DN " + ca.dn, ea ? ea.g / l : null, 0, 0, [[B(Q, ca.centro.y), 1]], ea && ea.refs, da.motivo);
+f(O.acessorios).forEach(function (da) {
+if (!z(da.sistema)) return;
+var ea = v({ classe: "acessorio", obj: da, ficha: P.acessorio(da.acessorio, da.variante, da.dn) }), fa = ca(ea);
+aa(da.id, da.sistema, da.nome + " DN " + da.dn, fa ? fa.g / l : null, 0, 0, [[B(Q, da.centro.y), 1]], fa && fa.refs, ea.motivo);
 });
-f(O.pecas).forEach(function (ca) {
-if (!z(ca.sistema)) return;
-var da = v({ classe: "peca", obj: ca, ficha: P.peca(ca.peca, ca.dn) }), ea = ba(da);
-aa(ca.id, ca.sistema, ((e().PECAS || {})[ca.peca] || {}).nome || ca.peca, ea ? ea.g / l : null, 0, 0, [[B(Q, h(ca.y) || 0), 1]], ea && ea.refs, da.motivo);
+f(O.pecas).forEach(function (da) {
+if (!z(da.sistema)) return;
+var ea = v({ classe: "peca", obj: da, ficha: P.peca(da.peca, da.dn) }), fa = ca(ea);
+aa(da.id, da.sistema, ((e().PECAS || {})[da.peca] || {}).nome || da.peca, fa ? fa.g / l : null, 0, 0, [[B(Q, h(da.y) || 0), 1]], fa && fa.refs, ea.motivo);
 });
-f(N.familias).forEach(function (ca) {
-if (!ca || !/^hid-/.test(g(ca.famId)) || !P.familia(ca.famId)) return;
-var da = null; try { da = M.avaliarFam(ca.famId, ca.tipoId, ca.inst || {}); } catch (oa) { da = null; }
-var ea = (da && da.valores) || {}, fa = v({ classe: "familia", obj: ca, famId: ca.famId, tipoId: ca.tipoId, valores: ea }), ga = ba(fa), ha = h(ea.Volume_L) || h(ea.Volume_boiler_L) || 0;
-var ia = "nome|" + ca.famId + "|" + ca.tipoId, ja = (T[ia] || (T[ia] = x(ca))) + (ha ? ", " + j(ha, 0) + " L" : ""), ka = B(Q, h(ca.y) || 0), la = ha ? ha / l * n() : 0;
-aa(ca.id, "aparelhos", ja, ga ? ga.g / l : null, la, 0, [[ka, 1]], ga && ga.refs, fa.motivo);
-if (la) {
-var ma = h(ea.Diametro_base) || h(ea.Diametro), na = ma ? Math.PI * ma * ma / 4 : null;
-Z.push({ id: ca.id, nome: ja, fabricante: g(ea.Fabricante), litros: ha, nivel: ka.nome, x: h(ca.x), y: h(ca.y), z: h(ca.z), agua: la, vazio: ga ? ga.g / l : null, base_m2: na, kNm2: na ? o(la + (ga ? ga.g / l : 0)) / na : null });
+f(N.familias).forEach(function (da) {
+if (!da || !/^hid-/.test(g(da.famId)) || !P.familia(da.famId)) return;
+var ea = null; try { ea = M.avaliarFam(da.famId, da.tipoId, da.inst || {}); } catch (pa) { ea = null; }
+var fa = (ea && ea.valores) || {}, ga = v({ classe: "familia", obj: da, famId: da.famId, tipoId: da.tipoId, valores: fa }), ha = ca(ga) || ba(da), ia = h(fa.Volume_L) || h(fa.Volume_boiler_L) || 0;
+var ja = "nome|" + da.famId + "|" + da.tipoId, ka = (T[ja] || (T[ja] = x(da))) + (ia ? ", " + j(ia, 0) + " L" : ""), la = B(Q, h(da.y) || 0), ma = ia ? ia / l * n() : 0;
+aa(da.id, "aparelhos", ka, ha ? ha.g / l : null, ma, 0, [[la, 1]], ha && ha.refs, ga.motivo);
+if (ma) {
+var na = h(fa.Diametro_base) || h(fa.Diametro), oa = na ? Math.PI * na * na / 4 : null;
+Z.push({ id: da.id, nome: ka, fabricante: g(fa.Fabricante), litros: ia, nivel: la.nome, x: h(da.x), y: h(da.y), z: h(da.z), agua: ma, vazio: ha ? ha.g / l : null, base_m2: oa, kNm2: oa ? o(ma + (ha ? ha.g / l : 0)) / oa : null });
 }
 });
-return { porId: U, sistemas: W.map(function (ca) { return V[ca]; }), niveis: Q.filter(function (ca) { return ca.n > 0; }), reservatorios: Z, total: _,
-faltam: Y.map(function (ca) { return X[ca]; }).sort(function (ca, da) { return da.n - ca.n; }) };
+return { porId: U, sistemas: W.map(function (da) { return V[da]; }), niveis: Q.filter(function (da) { return da.n > 0; }), reservatorios: Z, total: _,
+faltam: Y.map(function (da) { return X[da]; }).sort(function (da, ea) { return ea.n - da.n; }) };
 }
 var D = ["Cheio = peça mais a água. Esgoto e pluvial entram com a seção plena; a água dentro das conexões e dos sifões não está somada.",
 "Peso próprio das instalações: não substitui a sobrecarga de uso nem o peso do enchimento, do shaft e das abraçadeiras."];

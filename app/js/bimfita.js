@@ -1,4 +1,4 @@
-/*RA:ba9e70fc2605483f0a4e1cb3065b0e32:6c818c3e3df2fb437d98af46c8a1d8e5*/
+/*RA:d5e6fe0c3706ef78a0a3a6b65bc000e8:e8a69fe47d2bb2a09cec30d95a8304e3*/
 (function (a) {
 "use strict";
 function b(ua) { return Object.prototype.toString.call(ua) === "[object Array]" ? ua : []; }
@@ -119,14 +119,14 @@ var B = [
 ];
 var C = [
 { nome: "Explodida", ids: ["explodir", "explodir-montar", "cotas-vivas"] },
-{ nome: "Navegar", ids: ["home", "zoom-janela", "zoom-anterior", "fx-recuperar-vista", "orbita", "voo", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
+{ nome: "Navegar", ids: ["home", "zoom-janela", "zoom-anterior", "fx-recuperar-vista", "orbita", "voo", "nav-mouse", "pessoa", "mesa", "imersivo", "vistas", "atalhos", "travar-vista"] },
 { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "cores-categoria", "cores-categoria-paleta", "foco-categorias", "cotas-ocultar", "ambientes-3d", "alv-ver"] },
 { nome: "Estilo e projeção", ids: ["estilo", "ceu", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
 ];
 var D = [
 { nome: "Gráficos da vista", ids: ["visual-pronto", "modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
 "estilos-objeto", "vista-ocultos", "vista-recortar", "vista-regiao"] },
-{ nome: "Apresentação", ids: ["cena", "twvivo", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
+{ nome: "Apresentação", ids: ["cena", "twvivo", "twjanelas", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
 { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
 { nome: "Elevações e outras vistas", ids: ["elevacao-vista", "elevacao-interior", "vista-desenho", "duplicar-vista", "salvar-vista-3d"] },
 { nome: "Janelas", ids: ["fx-alternar-janelas", "fx-fechar-inativas", "fx-guia-vistas", "lado-a-lado", "fx-tema-desenho", "tela-revit", "fx-interface", "nova-vista", "max-3d", "janela-3d", "navegador-org"] }
@@ -195,7 +195,7 @@ itens: ["cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limp
 dica: "Etiqueta os tubos da planta aberta (sistema, DN e inclinação): todos, só os que faltam, arrumar as etiquetas, seta de escoamento e cota de fundo.",
 itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
 { nome: "Ventilação", ids: ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
-{ nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-vista-calculo", "legenda-mep", "tabela-mep"] },
+{ nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-vista-calculo", "hid-simular-corte", "legenda-mep", "tabela-mep"] },
 { nome: "Automação", ids: ["tracar-auto", "tracar-ambiente", "tracar-projeto", "tracar-zero", "montar-barrilete", "hid-equipar", "hid-equipar-auditar"] }
 ];
 var O = [
@@ -408,7 +408,7 @@ var na = { "abrir-opbim": 1, "salvar-modelo": 1, "fx-modificar": 2, "desfazer": 
 var oa = { "fx-medir": "medir", "fx-cota": "p7-cota-alinhada" };
 var pa = { "salvar-modelo": "Salvar no projeto", "desfazer": "Desfazer", "refazer": "Refazer" };
 var qa = { "desfazer": "Ctrl+Z", "refazer": "Ctrl+Y", "fx-modificar": "Esc", "fx-excluir": "Delete", "medir": "M",
-"caixa-corte": "C", "fx-ocultar": "H", "fx-isolar": "I", "home": "F", "grade": "G", "atalhos": "?", "fx-copiar-area": "Ctrl+C", "fx-colar": "Ctrl+V" };
+"caixa-corte": "C", "fx-ocultar": "H", "fx-isolar": "I", "home": "F", "nav-mouse": "N", "grade": "G", "atalhos": "?", "fx-copiar-area": "Ctrl+C", "fx-colar": "Ctrl+V" };
 var ra = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista",
 DR: "porta", WN: "janela", SB: "piso", CL: "pilar", GR: "eixo", LL: "niveis", TX: "p7-texto", DL: "p7-linha-detalhe",
 VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos", ZR: "zoom-janela", ZP: "zoom-anterior" };

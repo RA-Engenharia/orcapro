@@ -1,4 +1,4 @@
-/*RA:1faf9c122ff11fc814778bdbc62a0aa0:57b748b2a96bb1da64bc0112731ee5b6*/
+/*RA:c4372e22f4fc2ab58762635059a13e60:419f633752e146ac475a378e6aa13bc6*/
 (function (a) {
 "use strict";
 var b = {
@@ -90,7 +90,7 @@ G.forEach(function (X) { var Y = E.tipo(X); (I[Y] || I.outro).push(X); });
 var J = h(H.mPorPx), K = k(J);
 if (!I.editor.length && !I.vao.length && !I.inst.length) { E.status(K + " — esta peça não se move pelas setas (a peça do IFC importado não tem op de mover)."); return true; }
 var L = G.filter(function (X) { return E.fixo(X); });
-if (L.length) { q(); E.status(K + " — " + L.length + " peça(s) fixada(s) não andam: use Desafixar antes."); return true; }
+if (L.length) { q(); E.status(K + " — " + L.length + " peça(s) fixada(s) não andam: use Desafixar antes."); if (E.presa) E.presa(L); return true; }
 var M = n(H, F);
 if (M.erro) { E.status(K + " — " + M.erro); return true; }
 var N = D.ctrlKey || D.metaKey ? J.fino : D.shiftKey ? J.grande : J.base;
@@ -157,6 +157,7 @@ if (G && G.pode && G.pode(D)) return "inst";
 if (H && H.tipoNoEstado && I && H.tipoNoEstado(I, D.slice(5))) return "editor";
 return "outro";
 },
+presa: function (D) { if (a.BimPecaPresa) a.BimPecaPresa.avisar(D, null, null, true); },
 fixo: function (D) {
 var E = a.BimPrecisao, F = v(); if (!/^edit:/.test(D) || !E || !E.fixado || !F) return false;
 return !!E.fixado(F, D.slice(5));

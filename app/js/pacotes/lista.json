@@ -1,31 +1,31 @@
 {
  "gerador": "tools/construir-pacotes-js.js",
- "fonte": "f69fb16721ab1df4ff11fe684238dbac",
+ "fonte": "9f072ae14494b04c88e5cf6cdd3ac569",
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=ce5ffb0430",
+  "js/pacotes/bim.js?v=e337d6a2da",
   "js/infarvoresmodelo-pacote.js?v=edae570ef0",
   "js/infarvorestex-pacote.js?v=0826a53f94",
   "js/nativ3d-pacote.js?v=581319e091",
-  "js/bim-pacote.js?v=15f9231ebe",
+  "js/bim-pacote.js?v=9e44e3d3ea",
   "js/metalcalcvista-pacote.js?v=65e7ab8025",
-  "js/pacotes/hidro.js?v=62d64a8ab3",
-  "js/pacotes/hidficha.js?v=2ad1a446d7",
-  "js/pacotes/pesocarga.js?v=993e66a927"
+  "js/pacotes/hidro.js?v=bef963d852",
+  "js/pacotes/hidficha.js?v=fbb4556bad",
+  "js/pacotes/pesocarga.js?v=97237cde6a"
  ],
  "tamanhos": {
-  "js/pacotes/nucleo-1.js": 5658105,
-  "js/pacotes/nucleo-2.js": 5646988,
-  "js/pacotes/bim.js?v=ce5ffb0430": 36290860,
+  "js/pacotes/nucleo-1.js": 5658226,
+  "js/pacotes/nucleo-2.js": 5649852,
+  "js/pacotes/bim.js?v=e337d6a2da": 40142267,
   "js/infarvoresmodelo-pacote.js?v=edae570ef0": 7995,
   "js/infarvorestex-pacote.js?v=0826a53f94": 11596,
   "js/nativ3d-pacote.js?v=581319e091": 15583,
-  "js/bim-pacote.js?v=15f9231ebe": 1273869,
+  "js/bim-pacote.js?v=9e44e3d3ea": 1327509,
   "js/metalcalcvista-pacote.js?v=65e7ab8025": 170904,
-  "js/pacotes/hidro.js?v=62d64a8ab3": 12448723,
-  "js/pacotes/hidficha.js?v=2ad1a446d7": 105252,
-  "js/pacotes/pesocarga.js?v=993e66a927": 36323
+  "js/pacotes/hidro.js?v=bef963d852": 12597894,
+  "js/pacotes/hidficha.js?v=fbb4556bad": 105595,
+  "js/pacotes/pesocarga.js?v=97237cde6a": 36473
  },
  "pulados": [
   "venda/perfis-clientes.js"

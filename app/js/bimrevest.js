@@ -1,4 +1,4 @@
-/*RA:fd6f329479468ab0104c8c85f7aac4ae:ffa988b1861de4499257398893ce47cf*/
+/*RA:84af9d14f670b21b0784a9e148a3be4e:c67fa4da75f6ce3fdb1f964b956cc140*/
 (function (a) {
 "use strict";
 var b = Math.PI, c = 90000, d = c;
@@ -545,7 +545,7 @@ folhaclara: ["#83ab4c", "#96bb5a", "#729c42", "#a7c76b"],
 buxo: ["#4c7331", "#587f38", "#40662a", "#658c40"],
 primavera: ["#c2256b", "#d23a80", "#ab1d5c", "#dd5a96"]
 };
-var ga = { madeira_carvalho: "v", madeira_escura_imbuia: "v", madeira_angelim_pedra: "v", madeira_nogueira: "h", madeira_clara_freijo: "h", madeira_deck: "h", pvc_amadeirado_caramelo: "h" };
+var ga = { madeira_carvalho: "v", madeira_escura_imbuia: "v", madeira_angelim_pedra: "v", madeira_nogueira: "h", madeira_macica: "h", madeira_macica_avermelhada: "h", madeira_clara_freijo: "h", madeira_deck: "h", pvc_amadeirado_caramelo: "h" };
 var ha = "rev-pedra", ia = "rev-madeira", ja = "rev-tijolo", ka = "rev-placa", la = "rev-verde";
 function ma(ab) { ab.slug = ab.slug || "rocha_bruta"; ab.rug = ab.rug == null ? 0.92 : ab.rug; return ab; }
 var na = [

@@ -1,4 +1,4 @@
-/*RA:4c5942f5d35193a730d32096217a8f6d:eb88b8827a52e73123ffac511eea50af*/
+/*RA:df3258d31c00ea03f8c550ad249643e1:bc5b4943a9d5e5903a9eb98b797447f2*/
 (function (a) {
 "use strict";
 function b(v) { return Array.isArray(v) ? v : []; }
@@ -67,11 +67,11 @@ function s(v) { return p(n(c(v).replace(/[A-Za-z]+_[A-Za-z_]+/g, function (w) { 
 function t(v, w, x) {
 if (!v) return null;
 var y = i(v, w), z = d("Familia", "./familia.js"), A = null;
-try { A = z && y ? z.avaliar(v, y.id) : null; } catch (Q) { A = null; }
+try { A = z && y ? z.avaliar(v, y.id) : null; } catch (S) { A = null; }
 var B = (A && A.valores) || (y && y.valores) || {}, C = b(v.parametros);
 var D = d("FamFotos", "./famfotos.js"), E = j(v, x ? y && y.id : "");
 var F = [], G = [], H = {}, I = [], J = [];
-function K(Q, R, S) { if (R != null && c(R).trim() !== "") F.push(S ? [Q, c(R), S] : [Q, c(R)]); }
+function K(S, T, U) { if (T != null && c(T).trim() !== "") F.push(U ? [S, c(T), U] : [S, c(T)]); }
 var L = (z && z.CATEGORIAS) || {};
 K("Categoria", L[v.categoria] || v.categoria);
 K("Tipo", y && y.nome);
@@ -79,36 +79,44 @@ K("Fabricante", B.Fabricante);
 K("Linha", B.Linha);
 K("Código do fabricante", B.Codigo);
 if (y && /^\d{4,6}$/.test(c(y.codigo)) && /^SINAPI/i.test(c(y.fonte))) K("Código SINAPI", y.codigo);
-C.forEach(function (Q) {
-if (/^Material/.test(Q.nome)) { var R = q(B, Q); if (typeof R === "string") K(o(Q), R); }
+C.forEach(function (S) {
+if (/^Material/.test(S.nome)) { var T = q(B, S); if (typeof T === "string") K(o(S), T); }
 });
 var M = k.test(v.id);
 if (B.Norma) K("Norma", B.Norma);
 else if (M) K("Norma", "ABNT NBR 5688 (fabricação) e NBR 8160 (instalação)", "Catálogo Tigre de esgoto 2016, p. 38");
 if (M) K("Temperatura máxima de trabalho", "45 °C", "Catálogo Tigre de esgoto 2016, p. 38");
-if (+B.Peso_kg > 0) { var N = C.filter(function (Q) { return Q.nome === "Peso_kg"; })[0]; K("Peso", e(B.Peso_kg, 2) + " kg", N && N.formula ? "calculado" : ""); }
-C.forEach(function (Q) {
-if (!Q || l.test(Q.nome) || Q.escopo === "instancia" || Q.grupo === "Forma 3D") return;
-var R = q(B, Q); if (R == null || R === "") return;
-if (r(Q)) { var S = Q.tipoDado === "comprimento" ? R * 1000 : +R; if (S > 0) G.push([o(Q), e(S) + " mm", p(Q.descricao)]); return; }
-var T = Q.tipoDado === "simnao" ? (R && R !== "nao" ? "Sim" : "Não") : typeof R === "number" ? e(R, 3) : c(R);
-if (typeof R === "number" && R === 0) return;
-var U = Q.grupo === "RA_Hidro" ? "Hidráulica" : c(Q.grupo) || "Dados"; if (!H[U]) { H[U] = []; I.push(U); }
-H[U].push([o(Q), T, p(Q.descricao)]);
+if (+B.Peso_kg > 0) { var N = C.filter(function (S) { return S.nome === "Peso_kg"; })[0]; K("Peso", e(B.Peso_kg, 2) + " kg", N && N.formula ? "calculado" : ""); }
+C.forEach(function (S) {
+if (!S || l.test(S.nome) || S.escopo === "instancia" || S.grupo === "Forma 3D") return;
+var T = q(B, S); if (T == null || T === "") return;
+if (r(S)) { var U = S.tipoDado === "comprimento" ? T * 1000 : +T; if (U > 0) G.push([o(S), e(U) + " mm", p(S.descricao)]); return; }
+var V = S.tipoDado === "simnao" ? (T && T !== "nao" ? "Sim" : "Não") : typeof T === "number" ? e(T, 3) : c(T);
+if (typeof T === "number" && T === 0) return;
+var W = S.grupo === "RA_Hidro" ? "Hidráulica" : c(S.grupo) || "Dados"; if (!H[W]) { H[W] = []; I.push(W); }
+H[W].push([o(S), V, p(S.descricao)]);
 });
 if (B.Cotas_ficha) G.push(["Cotas publicadas no catálogo", c(B.Cotas_ficha), ""]);
 if (B.A_conferir && B.A_conferir !== "nao" && B.Conferir) J.push(s(B.Conferir));
 if (B.Cotas_a_conferir) J.push(s(B.Cotas_a_conferir));
-var O = d("FamDesenho", "./famdesenho.js"), P = null;
-try { P = O && A ? O.svg(A, C) : null; } catch (Q) { P = null; }
+var O = d("FamiliaFicha", "./familiaficha.js"), P = null; try { P = O && y ? O.materiais(v, y.id, A) : null; } catch (S) { P = null; }
+if (b(P).length) {
+H["Materiais"] = P.map(function (S) {
+var T = S.densidade ? e(S.densidade, 0) + " kg/m³" : S.gramatura ? e(S.gramatura, 0) + " g/m²" : "";
+return [S.pecas.join(", ") || S.uso || "Peça", S.nome + (T ? ", " + T : "") + (S.atacadoPor ? ". Não usar com: " + S.atacadoPor.join(", ") : ""), [S.fonte, S.fonteQuimica].filter(function (U, V, W) { return U && W.indexOf(U) === V; }).join("; ")];
+});
+if (I.indexOf("Materiais") < 0) I.unshift("Materiais");
+}
+var Q = d("FamDesenho", "./famdesenho.js"), R = null;
+try { R = Q && A ? Q.svg(A, C) : null; } catch (S) { R = null; }
 return {
 id: v.id, titulo: v.nome, classe: "familia-biblioteca", sistema: null, figura: null,
 foto: E ? { src: E.foto, desenho: null, titulo: E.produto } : null,
 origem: E ? { texto: D.origem(E), url: E.url || "" } : null,
 produtoFoto: E ? E.produto : "",
 texto: h(v), ident: F, medidas: null, coef: [], projeto: [], avisos: [],
-desenhoSvg: P ? P.svg : "", cotas: P ? P.cotas : [], cortado: !!(P && P.cortado), parametros: G,
-grupos: I.map(function (Q) { return { nome: Q, linhas: H[Q] }; }), aConferir: J, tipoId: y ? y.id : ""
+desenhoSvg: R ? R.svg : "", cotas: R ? R.cotas : [], cortado: !!(R && R.cortado), parametros: G,
+grupos: I.map(function (S) { return { nome: S, linhas: H[S] }; }), aConferir: J, tipoId: y ? y.id : ""
 };
 }
 var u = { VERSAO: 1, TEXTOS: f, limpar: g, descricao: h, foto: j, montar: t };

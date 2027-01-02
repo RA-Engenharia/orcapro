@@ -1,4 +1,4 @@
-/*RA:55406263c2d90b5e290689359cc404e0:338fb4cd2e8de770a83a6127f32b2047*/
+/*RA:16fb6a070ac7edd45bc918929958fa2d:9c69cd53fd97bc6cc654dcb390392f60*/
 (function (a) {
 "use strict";
 var b = 9.80665;
@@ -206,6 +206,7 @@ return { ok: true, kg: $, kN: $ * b / 1000, fonte: "ifc", massaFonte: k(Z.massaF
 volume: l(Z.volume) || null, volFonte: l(Z.volume) > 0 ? "ifc" : "" };
 }
 var aa = G(W, X);
+if (aa && aa.seHouverVolume && !i[Y]) aa = null;
 if (i[Y] || aa) {
 var ba = aa && aa.porMetro ? null : ((X && X.pesosPeca) || {})[u(W)], ca = aa && aa.porMetro ? null : w(W, X);
 if (ba && l(ba.kg) > 0) {
@@ -214,7 +215,7 @@ return { ok: true, kg: da, kN: da * b / 1000, fonte: "peca", refPeca: k(ba.ref) 
 }
 if (aa) {
 if (aa.kg != null && l(aa.kg) === 0) return { ok: false, naoFisico: true, motivo: k(aa.ref) || "sem peça" };
-if (l(aa.kg) > 0) return { ok: true, kg: l(aa.kg), kN: l(aa.kg) * b / 1000, fonte: "catalogo", refPeca: k(aa.ref), estimado: false, solo: false, antigo: ca };
+if (l(aa.kg) > 0) return { ok: true, kg: l(aa.kg), kN: l(aa.kg) * b / 1000, fonte: "catalogo", refPeca: k(aa.ref), estimado: !!aa.estimado, solo: false, antigo: ca };
 return { ok: false, porPeca: !aa.porMetro, antigo: ca, motivo: (k(aa.motivo) || "o catálogo carregado não traz o peso desta peça") + (ca ? "; " + y(ca) + ". Informe de novo o desta" : "") };
 }
 if (ca) return { ok: false, porPeca: true, antigo: ca, motivo: y(ca) + ". Informe de novo o desta (catálogo do fabricante)" };

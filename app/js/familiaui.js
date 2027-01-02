@@ -1,4 +1,4 @@
-/*RA:3766eb00138cea0f65a0142219a57587:2ee90317fa58aa3108e87b052d329617*/
+/*RA:66823c716e9d07982ebf702e9b1c2ce1:0aabe55f59503bc6d635db3df2bf7986*/
 (function (a) {
 "use strict";
 function b() { return a.Familia; }
@@ -57,24 +57,25 @@ return Object.prototype.hasOwnProperty.call(j, i) ? j[i] : null;
 },
 _completarGuardada: function (i, j) {
 if (!i || !j || !i.tipos || !j.tipos) return i;
-var k = {}, l = {}, m = {}; i.tipos.forEach(function (z) { if (z && z.id) k[z.id] = 1; }); (i.parametros || []).forEach(function (z) { if (z && z.nome) l[z.nome] = 1; });
-(j.parametros || []).forEach(function (z) { if (z && z.nome) m[z.nome] = 1; });
-var n = Object.keys(l).every(function (z) { return m[z]; });
-var o = n ? (j.parametros || []).filter(function (z) { return z && z.nome && !l[z.nome]; }) : [];
-var p = {}; Object.keys(l).forEach(function (z) { p[z] = 1; }); o.forEach(function (z) { p[z.nome] = 1; });
-var q = j.tipos.filter(function (z) { return z && z.id && !k[z.id] && Object.keys(z.valores || {}).every(function (A) { return p[A]; }); });
-var r = ["solidos", "conectores", "quantitativo", "sistemas"], s = n && r.some(function (z) { return j[z] !== undefined && JSON.stringify(i[z]) !== JSON.stringify(j[z]); });
-var t = {}; (j.parametros || []).forEach(function (z) { if (z && z.nome && z.formula) t[z.nome] = z; });
-var u = n && (i.parametros || []).some(function (z) { return z && z.formula && t[z.nome] && t[z.nome].formula !== z.formula; });
-var v = {}, w = {}, x = []; o.forEach(function (z) { v[z.nome] = 1; }); j.tipos.forEach(function (z) { if (z && z.id) w[z.id] = z.valores || {}; });
-if (n) (i.parametros || []).forEach(function (z) { if (z && z.nome && !z.formula) (j.parametros || []).forEach(function (A) { if (A && A.nome === z.nome && JSON.stringify(A.valor) === JSON.stringify(z.valor)) v[z.nome] = 1; }); });
-i.tipos.forEach(function (z, A) { var B = z && z.id && w[z.id]; if (B) Object.keys(B).forEach(function (C) { if (v[C] && !(z.valores && Object.prototype.hasOwnProperty.call(z.valores, C))) x.push([A, C, B[C]]); }); });
+var k = {}, l = {}, m = {}; i.tipos.forEach(function (A) { if (A && A.id) k[A.id] = 1; }); (i.parametros || []).forEach(function (A) { if (A && A.nome) l[A.nome] = 1; });
+(j.parametros || []).forEach(function (A) { if (A && A.nome) m[A.nome] = 1; });
+var n = Object.keys(l).every(function (A) { return m[A]; });
+var o = n ? (j.parametros || []).filter(function (A) { return A && A.nome && !l[A.nome]; }) : [];
+var p = {}; Object.keys(l).forEach(function (A) { p[A] = 1; }); o.forEach(function (A) { p[A.nome] = 1; });
+var q = j.tipos.filter(function (A) { return A && A.id && !k[A.id] && Object.keys(A.valores || {}).every(function (B) { return p[B]; }); });
+var r = ["solidos", "conectores", "quantitativo", "sistemas"], s = n && r.some(function (A) { return j[A] !== undefined && JSON.stringify(i[A]) !== JSON.stringify(j[A]); });
+var t = {}; (j.parametros || []).forEach(function (A) { if (A && A.nome && A.formula) t[A.nome] = A; });
+var u = n && (i.parametros || []).some(function (A) { return A && A.formula && t[A.nome] && t[A.nome].formula !== A.formula; });
+var v = {}, w = {}, x = []; o.forEach(function (A) { v[A.nome] = 1; }); j.tipos.forEach(function (A) { if (A && A.id) w[A.id] = A.valores || {}; });
+if (n) (i.parametros || []).forEach(function (A) { if (A && A.nome && !A.formula) (j.parametros || []).forEach(function (B) { if (B && B.nome === A.nome && JSON.stringify(B.valor) === JSON.stringify(A.valor)) v[A.nome] = 1; }); });
+i.tipos.forEach(function (A, B) { var C = A && A.id && w[A.id]; if (C) Object.keys(C).forEach(function (D) { if (v[D] && !(A.valores && Object.prototype.hasOwnProperty.call(A.valores, D))) x.push([B, D, C[D]]); }); });
 if (!q.length && !o.length && !s && !u && !x.length) return i;
 var y = JSON.parse(JSON.stringify(i));
-if (u) y.parametros.forEach(function (z) { var A = z && z.formula && t[z.nome]; if (A && A.formula !== z.formula) { z.formula = A.formula; if (A.descricao) z.descricao = A.descricao; } });
-if (s) r.forEach(function (z) { if (j[z] !== undefined) y[z] = JSON.parse(JSON.stringify(j[z])); });
+if (s) { var z = {}; j.tipos.forEach(function (A) { if (A && A.corAntes) z[A.id] = A.corAntes; }); y.tipos.forEach(function (A) { var B = A && z[A.id]; if (B && A.valores && !A.corAntes) Object.keys(B).forEach(function (C) { if (A.valores[C] === B[C][0]) A.valores[C] = B[C][1]; }); }); }
+if (u) y.parametros.forEach(function (A) { var B = A && A.formula && t[A.nome]; if (B && B.formula !== A.formula) { A.formula = B.formula; if (B.descricao) A.descricao = B.descricao; } });
+if (s) r.forEach(function (A) { if (j[A] !== undefined) y[A] = JSON.parse(JSON.stringify(j[A])); });
 if (o.length) y.parametros = (y.parametros || []).concat(JSON.parse(JSON.stringify(o)));
-x.forEach(function (z) { var A = y.tipos[z[0]]; A.valores = A.valores || {}; A.valores[z[1]] = z[2]; });
+x.forEach(function (A) { var B = y.tipos[A[0]]; B.valores = B.valores || {}; B.valores[A[1]] = A[2]; });
 if (q.length) y.tipos = y.tipos.concat(JSON.parse(JSON.stringify(q)));
 return y;
 },

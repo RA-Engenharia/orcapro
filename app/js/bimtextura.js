@@ -1,4 +1,4 @@
-/*RA:a528042d00ccdd6991347404b8ae7afb:34156e85c3d26e73a424840bc5deee4d*/
+/*RA:442dcd6c9ca56599c51754c0f1a40af7:233a6700fd78a5ae8a78ccf286fca4e4*/
 (function (a) {
 "use strict";
 var b = "img/texturas/";
@@ -48,6 +48,8 @@ telha_metalica: { m: 0.76, asp: 1.0, media: [0.585, 0.591, 0.602], metal: 0.6, f
 terra: { m: 2.0, asp: 1.0, media: [0.480, 0.381, 0.265], natural: 1, fonte: "ambientCG Ground067", nome: "Terra", cat: "externo" },
 areia: { m: 2.0, asp: 1.0, media: [0.708, 0.601, 0.453], natural: 1, fonte: "ambientCG Ground079L", nome: "Areia", cat: "externo" },
 asfalto: { m: 2.5, asp: 1.0, media: [0.338, 0.321, 0.281], natural: 1, fonte: "ambientCG Asphalt033", nome: "Asfalto", cat: "externo" },
+madeira_macica: { m: 1.0, asp: 1.0, fibra: "u", corte: { larga: [0.4771, 0.9971], lateral: [0.2007, 0.4707], topo: [0.0044, 0.1943] }, media: [0.708, 0.564, 0.408], natural: 1, fonte: "RA (calculada) — tronco em 3D cortado em tábua", nome: "Madeira maciça envernizada (natural)", cat: "madeira" },
+madeira_macica_avermelhada: { relevo: "madeira_macica", m: 1.0, asp: 1.0, fibra: "u", corte: { larga: [0.4771, 0.9971], lateral: [0.2007, 0.4707], topo: [0.0044, 0.1943] }, media: [0.595, 0.265, 0.113], natural: 1, fonte: "RA (calculada) — o mesmo tronco com verniz avermelhado", nome: "Madeira maciça envernizada (avermelhada)", cat: "madeira" },
 madeira_carvalho: { m: 1.0, asp: 1.0, fibra: "v", media: [0.633, 0.495, 0.344], natural: 1, fonte: "Poly Haven oak_veneer_01", nome: "Carvalho (folheado, MDF)", cat: "madeira" },
 madeira_nogueira: { m: 1.0, asp: 1.0, fibra: "u", media: [0.536, 0.495, 0.448], natural: 1, fonte: "Poly Haven natural_walnut_veneer", nome: "Nogueira (folheado, MDF)", cat: "madeira" },
 tecido_linho: { m: 0.4, asp: 1.0, fibra: "u", media: [0.730, 0.730, 0.730], fonte: "ambientCG Fabric036", nome: "Tecido linho", cat: "tecido" },
@@ -83,7 +85,7 @@ var d = [
 { id: "cobertura", nome: "Telhas" },
 { id: "externo", nome: "Terreno e pavimento" }
 ];
-var e = { novosMB: 15, totalMB: 19, mapaKB: 250 };
+var e = { novosMB: 15, totalMB: 19, mapaKB: 250, mapaNossoKB: 520 };
 var f = [
 { re: /vidro|glass|cristal temperado/i, classe: "vidro" },
 { re: /alum[ií]nio|inox/i, classe: "metal" },
@@ -108,8 +110,8 @@ var f = [
 ];
 var g = { "á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a", "é": "e", "ê": "e", "è": "e", "ë": "e", "í": "i", "ì": "i", "î": "i", "ï": "i",
 "ó": "o", "ò": "o", "ô": "o", "õ": "o", "ö": "o", "ú": "u", "ù": "u", "û": "u", "ü": "u", "ç": "c", "ñ": "n" };
-function h(J) {
-return String(J == null ? "" : J).toLowerCase().replace(/[áàâãäéêèëíìîïóòôõöúùûüçñ]/g, function (K) { return g[K] || K; })
+function h(K) {
+return String(K == null ? "" : K).toLowerCase().replace(/[áàâãäéêèëíìîïóòôõöúùûüçñ]/g, function (L) { return g[L] || L; })
 .replace(/[_\-\/]+/g, " ").replace(/\s+/g, " ").trim();
 }
 var i = [
@@ -150,6 +152,7 @@ var i = [
 { re: /\bdeck/, slug: "madeira_deck" },
 { re: /lambri|forro.{0,20}madeira|macho ?femea/, slug: "forro_madeira_lambri" },
 { re: /tabua|siding|mata ?junta|ripad/, slug: "madeira_tabua_vertical_avela" },
+{ re: /madeira macica.{0,25}(vermelh|mogno|cerej)/, slug: "madeira_macica_avermelhada" }, { re: /(madeira macica|solid wood)(?!.{0,40}(\bipe\b|cumaru|jatoba|imbuia|tabaco|wenge|escur|pintad))/, slug: "madeira_macica" },
 { re: /nogueira|walnut/, slug: "madeira_nogueira" },
 { re: /\bmdf\b.{0,12}(carvalho|oak)|(carvalho|oak).{0,12}(folhead|veneer)|folhead.{0,12}(carvalho|oak)/, slug: "madeira_carvalho" },
 { re: /imbuia|mogno|\bipe\b|cumaru|jatoba|tabaco|nogueira|walnut|mahogany|dark wood|madeira escura|wenge|cerejeira|cherry/, slug: "madeira_escura_imbuia" },
@@ -176,193 +179,199 @@ var i = [
 { re: /ferro|\baco\b|metalic|metal|steel|galvaniz|chapa/, slug: "metal_preto_fosco" },
 { re: /pedra|stone|moledo|rocha|\brock/, slug: "pedra_moledo_clara" }
 ];
-function j(J) {
-var K = h(J);
-if (!K) return null;
-for (var L = 0; L < i.length; L++) {
-var M = i[L].re.exec(K);
-if (M) return { slug: i[L].slug || "", classe: i[L].classe || "", termo: M[0], regra: L };
+function j(K) {
+var L = h(K);
+if (!L) return null;
+for (var M = 0; M < i.length; M++) {
+var N = i[M].re.exec(L);
+if (N) return { slug: i[M].slug || "", classe: i[M].classe || "", termo: N[0], regra: M };
 }
 return null;
 }
-function k(J) { return h(J); }
-function l(J) { var K = +J; return isFinite(K) ? K : 0; }
-function m(J) { return String(J == null ? "" : J).trim(); }
-function n(J, K, L) { return J < K ? K : (J > L ? L : J); }
-function o(J) { return Object.prototype.hasOwnProperty.call(c, m(J)); }
-function p(J, K) {
-K = K || {};
-var L = Array.isArray(J) ? J : [];
-var M = { slug: "", escala: 0, asp: 1, fonte: "", classe: "", material: "" };
-var N = K.alfa == null ? 1 : l(K.alfa);
-var O, P, Q;
-var R = K.trocas;
-if (R && typeof R === "object") {
-for (O = 0; O < L.length; O++) {
-Q = m((L[O] || {}).n);
-var S = Q ? R[k(Q)] : null;
-if (!S) continue;
-if (S === "#cor") return { slug: "", escala: 0, asp: 1, fonte: "troca", classe: "", material: Q };
-if (S === "#vidro") return { slug: "", escala: 0, asp: 1, fonte: "troca", classe: "vidro", material: Q };
-if (!o(S)) continue;
-if (N < 0.95) return M;
-return { slug: S, escala: c[S].m, asp: c[S].asp || 1, fonte: "troca", classe: "", material: Q };
+function k(K) { return h(K); }
+function l(K) { var L = +K; return isFinite(L) ? L : 0; }
+function m(K) { return String(K == null ? "" : K).trim(); }
+function n(K, L, M) { return K < L ? L : (K > M ? M : K); }
+function o(K) { return Object.prototype.hasOwnProperty.call(c, m(K)); }
+function p(K, L) {
+L = L || {};
+var M = Array.isArray(K) ? K : [];
+var N = { slug: "", escala: 0, asp: 1, fonte: "", classe: "", material: "" };
+var O = L.alfa == null ? 1 : l(L.alfa);
+var P, Q, R;
+var S = L.trocas;
+if (S && typeof S === "object") {
+for (P = 0; P < M.length; P++) {
+R = m((M[P] || {}).n);
+var T = R ? S[k(R)] : null;
+if (!T) continue;
+if (T === "#cor") return { slug: "", escala: 0, asp: 1, fonte: "troca", classe: "", material: R };
+if (T === "#vidro") return { slug: "", escala: 0, asp: 1, fonte: "troca", classe: "vidro", material: R };
+if (!o(T)) continue;
+if (O < 0.95) return N;
+return { slug: T, escala: c[T].m, asp: c[T].asp || 1, fonte: "troca", classe: "", material: R };
 }
 }
-for (O = 0; O < L.length; O++) {
-P = L[O] || {};
-if (P.tx && o(P.tx)) {
-if (N < 0.95) return M;
-var T = l(P.esc);
-return { slug: m(P.tx), escala: (T > 0.01 && T < 100) ? T : c[m(P.tx)].m, asp: c[m(P.tx)].asp || 1,
-fonte: "propriedade", classe: "", material: m(P.n) };
+for (P = 0; P < M.length; P++) {
+Q = M[P] || {};
+if (Q.tx && o(Q.tx)) {
+if (O < 0.95) return N;
+var U = l(Q.esc);
+return { slug: m(Q.tx), escala: (U > 0.01 && U < 100) ? U : c[m(Q.tx)].m, asp: c[m(Q.tx)].asp || 1,
+fonte: "propriedade", classe: "", material: m(Q.n) };
 }
 }
-if (K.dic === "v2") {
-for (O = 0; O < L.length; O++) {
-Q = m((L[O] || {}).n);
-var U = Q ? j(Q) : null;
-if (!U) continue;
-if (U.classe) return { slug: "", escala: 0, asp: 1, fonte: "palavra", classe: U.classe, material: Q, termo: U.termo };
-if (N < 0.95) return M;
-return { slug: U.slug, escala: c[U.slug].m, asp: c[U.slug].asp || 1, fonte: "palavra", classe: "", material: Q, termo: U.termo };
+if (L.dic === "v2") {
+for (P = 0; P < M.length; P++) {
+R = m((M[P] || {}).n);
+var V = R ? j(R) : null;
+if (!V) continue;
+if (V.classe) return { slug: "", escala: 0, asp: 1, fonte: "palavra", classe: V.classe, material: R, termo: V.termo };
+if (O < 0.95) return N;
+return { slug: V.slug, escala: c[V.slug].m, asp: c[V.slug].asp || 1, fonte: "palavra", classe: "", material: R, termo: V.termo };
 }
-return M;
-}
-for (O = 0; O < L.length; O++) {
-Q = m((L[O] || {}).n);
-if (!Q) continue;
-for (var V = 0; V < f.length; V++) {
-if (!f[V].re.test(Q)) continue;
-if (f[V].classe) return { slug: "", escala: 0, asp: 1, fonte: "palavra", classe: f[V].classe, material: Q };
-if (N < 0.95) return M;
-var W = f[V].slug;
-return { slug: W, escala: c[W].m, asp: c[W].asp || 1, fonte: "palavra", classe: "", material: Q };
-}
-}
-return M;
-}
-function q(J) {
-if (!J) return "";
-if (J.slug) return J.slug + "@" + l(J.escala).toFixed(3);
-return J.classe ? ("#" + J.classe) : "";
-}
-function r(J) { J = n(l(J), 0, 1); return J <= 0.04045 ? J / 12.92 : Math.pow((J + 0.055) / 1.055, 2.4); }
-function s(J) { var K = Math.max(J[0], J[1], J[2]), L = Math.min(J[0], J[1], J[2]); return K > 0.001 ? (K - L) / K : 0; }
-function t(J, K) {
-var L = c[m(K)];
-if (!L || !J) return [1, 1, 1];
-var M = [l(J[0]), l(J[1]), l(J[2])];
-if (L.natural && s(M) < 0.1) return [1, 1, 1];
-var N = [];
-for (var O = 0; O < 3; O++) N.push(n(r(M[O]) / Math.max(r(L.media[O]), 0.002), 0.2, 5));
 return N;
 }
-function u(J, K, L, M, N, O, P, Q, R, S) {
-var T = P > 0 ? P : 1, U = T * (Q > 0 ? Q : 1);
-var V = Math.sqrt(M * M + O * O), W, X, Y, Z, _;
-if (V < 0.05) {
-W = 1; X = 0; Y = 0; Z = 0; _ = N >= 0 ? -1 : 1;
+for (P = 0; P < M.length; P++) {
+R = m((M[P] || {}).n);
+if (!R) continue;
+for (var W = 0; W < f.length; W++) {
+if (!f[W].re.test(R)) continue;
+if (f[W].classe) return { slug: "", escala: 0, asp: 1, fonte: "palavra", classe: f[W].classe, material: R };
+if (O < 0.95) return N;
+var X = f[W].slug;
+return { slug: X, escala: c[X].m, asp: c[X].asp || 1, fonte: "palavra", classe: "", material: R };
+}
+}
+return N;
+}
+function q(K) {
+if (!K) return "";
+if (K.slug) return K.slug + "@" + l(K.escala).toFixed(3);
+return K.classe ? ("#" + K.classe) : "";
+}
+function r(K) { K = n(l(K), 0, 1); return K <= 0.04045 ? K / 12.92 : Math.pow((K + 0.055) / 1.055, 2.4); }
+function s(K) { var L = Math.max(K[0], K[1], K[2]), M = Math.min(K[0], K[1], K[2]); return L > 0.001 ? (L - M) / L : 0; }
+function t(K, L) {
+var M = c[m(L)];
+if (!M || !K) return [1, 1, 1];
+var N = [l(K[0]), l(K[1]), l(K[2])];
+if (M.natural && s(N) < 0.1) return [1, 1, 1];
+var O = [];
+for (var P = 0; P < 3; P++) O.push(n(r(N[P]) / Math.max(r(M.media[P]), 0.002), 0.2, 5));
+return O;
+}
+function u(K, L, M, N, O, P, Q, R, S, T) {
+var U = Q > 0 ? Q : 1, V = U * (R > 0 ? R : 1);
+var W = Math.sqrt(N * N + P * P), X, Y, Z, _, $;
+if (W < 0.05) {
+X = 1; Y = 0; Z = 0; _ = 0; $ = O >= 0 ? -1 : 1;
 } else {
-W = O / V; X = -M / V;
-Y = N * X; Z = O * W - M * X; _ = -N * W;
+X = P / W; Y = -N / W;
+Z = O * Y; _ = P * X - N * Y; $ = -O * X;
 }
-R[S] = (J * W + L * X) / T;
-R[S + 1] = (J * Y + K * Z + L * _) / U;
-return R;
+S[T] = (K * X + M * Y) / U;
+S[T + 1] = (K * Z + L * _ + M * $) / V;
+return S;
 }
-function v(J, K, L, M, N, O, P, Q) {
-var R = (J.length / 3) | 0, S = (Q | 0) * 2;
-var T = P || new Float32Array(R * 2);
-var U = O || [0, 0, 0], V = L || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-for (var W = 0; W < R; W++) {
-var X = J[W * 3], Y = J[W * 3 + 1], Z = J[W * 3 + 2];
-var _ = V[3] * X + V[7] * Y + V[11] * Z + V[15]; if (!_) _ = 1;
-var $ = (V[0] * X + V[4] * Y + V[8] * Z + V[12]) / _ - U[0];
-var aa = (V[1] * X + V[5] * Y + V[9] * Z + V[13]) / _ - U[1];
-var ba = (V[2] * X + V[6] * Y + V[10] * Z + V[14]) / _ - U[2];
-var ca = K ? K[W * 3] : 0, da = K ? K[W * 3 + 1] : 1, ea = K ? K[W * 3 + 2] : 0;
-var fa = V[0] * ca + V[4] * da + V[8] * ea, ga = V[1] * ca + V[5] * da + V[9] * ea, ha = V[2] * ca + V[6] * da + V[10] * ea;
-var ia = Math.sqrt(fa * fa + ga * ga + ha * ha); if (ia > 1e-12) { fa /= ia; ga /= ia; ha /= ia; }
-u($, aa, ba, fa, ga, ha, M, N, T, S + W * 2);
+function v(K, L, M, N, O, P, Q, R) {
+var S = (K.length / 3) | 0, T = (R | 0) * 2;
+var U = Q || new Float32Array(S * 2);
+var V = P || [0, 0, 0], W = M || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+for (var X = 0; X < S; X++) {
+var Y = K[X * 3], Z = K[X * 3 + 1], _ = K[X * 3 + 2];
+var $ = W[3] * Y + W[7] * Z + W[11] * _ + W[15]; if (!$) $ = 1;
+var aa = (W[0] * Y + W[4] * Z + W[8] * _ + W[12]) / $ - V[0];
+var ba = (W[1] * Y + W[5] * Z + W[9] * _ + W[13]) / $ - V[1];
+var ca = (W[2] * Y + W[6] * Z + W[10] * _ + W[14]) / $ - V[2];
+var da = L ? L[X * 3] : 0, ea = L ? L[X * 3 + 1] : 1, fa = L ? L[X * 3 + 2] : 0;
+var ga = W[0] * da + W[4] * ea + W[8] * fa, ha = W[1] * da + W[5] * ea + W[9] * fa, ia = W[2] * da + W[6] * ea + W[10] * fa;
+var ja = Math.sqrt(ga * ga + ha * ha + ia * ia); if (ja > 1e-12) { ga /= ja; ha /= ja; ia /= ja; }
+u(aa, ba, ca, ga, ha, ia, N, O, U, T + X * 2);
 }
-return T;
+return U;
 }
-function w(J) {
-var K = 0, L = 0, M = 0, N = 0;
-for (var O = 0; O < (J || []).length; O++) {
-var P = J[O]; if (!P || P.length < 16) continue;
-K += l(P[12]); L += l(P[13]); M += l(P[14]); N++;
+function w(K, L, M, N, O) {
+var P = L > 0 ? L : 1, Q = P * (M > 0 ? M : 1), R = (O | 0) * 2, S = N || new Float32Array(K.length);
+for (var T = 0; T < K.length; T += 2) { S[R + T] = K[T] / P; S[R + T + 1] = K[T + 1] / Q; }
+return S;
 }
-if (!N) return [0, 0, 0];
-return [Math.round(K / N), Math.round(L / N), Math.round(M / N)];
+function x(K) {
+var L = 0, M = 0, N = 0, O = 0;
+for (var P = 0; P < (K || []).length; P++) {
+var Q = K[P]; if (!Q || Q.length < 16) continue;
+L += l(Q[12]); M += l(Q[13]); N += l(Q[14]); O++;
 }
-function x(J) {
-J = J || {};
-var K = l(J.memoria);
-if (K && K < 4) return true;
-if (J.toque && l(J.telaMax) && l(J.telaMax) < 1000) return true;
+if (!O) return [0, 0, 0];
+return [Math.round(L / O), Math.round(M / O), Math.round(N / O)];
+}
+function y(K) {
+K = K || {};
+var L = l(K.memoria);
+if (L && L < 4) return true;
+if (K.toque && l(K.telaMax) && l(K.telaMax) < 1000) return true;
 return false;
 }
-function y(J) {
-J = J || {};
-if (J.frota === false) return { ligado: false, motivo: "desligado para todas as instalações" };
-if (J.pref === "1") return { ligado: true, motivo: "ligado por você neste aparelho" };
-if (J.pref === "0") return { ligado: false, motivo: "desligado por você neste aparelho" };
-if (x(J.aparelho)) return { ligado: false, motivo: "aparelho com pouca memória: ligue na fita se quiser" };
-if (J.temPropriedade) return { ligado: true, motivo: "o modelo traz as texturas dos materiais" };
+function z(K) {
+K = K || {};
+if (K.frota === false) return { ligado: false, motivo: "desligado para todas as instalações" };
+if (K.pref === "1") return { ligado: true, motivo: "ligado por você neste aparelho" };
+if (K.pref === "0") return { ligado: false, motivo: "desligado por você neste aparelho" };
+if (y(K.aparelho)) return { ligado: false, motivo: "aparelho com pouca memória: ligue na fita se quiser" };
+if (K.temPropriedade) return { ligado: true, motivo: "o modelo traz as texturas dos materiais" };
 return { ligado: false, motivo: "o modelo não traz textura: ligue na fita para adivinhar pelo nome do material" };
 }
-function z(J, K) {
-var L = m(J);
-if (!o(L)) return null;
-var M = b + (c[L].pasta || L) + "/";
-return K ? { cor: M + "cor.jpg" } : { cor: M + "cor.jpg", normal: M + "normal.jpg", rugosidade: M + "rugosidade.jpg" };
+function A(K, L) {
+var M = m(K);
+if (!o(M)) return null;
+var N = b + (c[M].pasta || M) + "/";
+var O = c[M].relevo ? b + c[M].relevo + "/" : N;
+return L ? { cor: N + "cor.jpg" } : { cor: N + "cor.jpg", normal: O + "normal.jpg", rugosidade: O + "rugosidade.jpg" };
 }
-function A() {
-var J = [{ id: "", nome: "Sem textura", itens: [{ slug: "#cor", nome: "Só a cor do material" }] }];
-d.forEach(function (K) {
-var L = Object.keys(c).filter(function (M) { return c[M].cat === K.id; })
-.map(function (M) { return { slug: M, nome: c[M].nome || M }; })
-.sort(function (M, N) { return M.nome < N.nome ? -1 : (M.nome > N.nome ? 1 : 0); });
-if (K.id === "metal") L.push({ slug: "#vidro", nome: "Vidro (transparente, sem textura)" });
-if (L.length) J.push({ id: K.id, nome: K.nome, itens: L });
-});
-return J;
-}
-function B(J) {
-if (J === "#cor") return "Só a cor do material";
-if (J === "#vidro") return "Vidro";
-return o(J) ? (c[J].nome || J) : "";
-}
-function C(J) {
-var K = {};
-if (!J || typeof J !== "object") return K;
-Object.keys(J).forEach(function (L) {
-var M = h(L), N = m(J[L]);
-if (!M || M.length > 200) return;
-if (N === "#cor" || N === "#vidro" || o(N)) K[M] = N;
+function B() {
+var K = [{ id: "", nome: "Sem textura", itens: [{ slug: "#cor", nome: "Só a cor do material" }] }];
+d.forEach(function (L) {
+var M = Object.keys(c).filter(function (N) { return c[N].cat === L.id; })
+.map(function (N) { return { slug: N, nome: c[N].nome || N }; })
+.sort(function (N, O) { return N.nome < O.nome ? -1 : (N.nome > O.nome ? 1 : 0); });
+if (L.id === "metal") M.push({ slug: "#vidro", nome: "Vidro (transparente, sem textura)" });
+if (M.length) K.push({ id: L.id, nome: L.nome, itens: M });
 });
 return K;
 }
-function D(J) {
-var K = Array.isArray(J) ? J : [];
-for (var L = 0; L < K.length; L++) { var M = m((K[L] || {}).n); if (M) return M; }
-return "";
+function C(K) {
+if (K === "#cor") return "Só a cor do material";
+if (K === "#vidro") return "Vidro";
+return o(K) ? (c[K].nome || K) : "";
 }
-var E = ["linha", "sombreado", "textura", "realista"];
-var F = { linha: "Linha oculta", sombreado: "Sombreado", textura: "Textura", realista: "Realista" };
-function G(J) { return E.indexOf(m(J)) >= 0; }
-function H(J) {
-var K = G(J) ? m(J) : "sombreado";
-var L = { estilo: K, nome: F[K], texturas: false, pbr: false, arestas: false, fundoBranco: false, luzNeutra: false, semTom: false,
-facesClaras: false, sombras: false, env: null };
-if (K === "linha") { L.arestas = true; L.fundoBranco = true; L.luzNeutra = true; L.semTom = true; L.facesClaras = true; }
-else if (K === "textura") { L.texturas = true; L.env = 0.55; }
-else if (K === "realista") { L.texturas = true; L.pbr = true; L.sombras = true; L.env = 1.0; }
+function D(K) {
+var L = {};
+if (!K || typeof K !== "object") return L;
+Object.keys(K).forEach(function (M) {
+var N = h(M), O = m(K[M]);
+if (!N || N.length > 200) return;
+if (O === "#cor" || O === "#vidro" || o(O)) L[N] = O;
+});
 return L;
 }
-var I = {
+function E(K) {
+var L = Array.isArray(K) ? K : [];
+for (var M = 0; M < L.length; M++) { var N = m((L[M] || {}).n); if (N) return N; }
+return "";
+}
+var F = ["linha", "sombreado", "textura", "realista"];
+var G = { linha: "Linha oculta", sombreado: "Sombreado", textura: "Textura", realista: "Realista" };
+function H(K) { return F.indexOf(m(K)) >= 0; }
+function I(K) {
+var L = H(K) ? m(K) : "sombreado";
+var M = { estilo: L, nome: G[L], texturas: false, pbr: false, arestas: false, fundoBranco: false, luzNeutra: false, semTom: false,
+facesClaras: false, sombras: false, env: null };
+if (L === "linha") { M.arestas = true; M.fundoBranco = true; M.luzNeutra = true; M.semTom = true; M.facesClaras = true; }
+else if (L === "textura") { M.texturas = true; M.env = 0.55; }
+else if (L === "realista") { M.texturas = true; M.pbr = true; M.sombras = true; M.env = 1.0; }
+return M;
+}
+var J = {
 PASTA: b,
 BIB: c,
 REGRAS: f,
@@ -371,26 +380,26 @@ escolher: p,
 chave: q,
 tinta: t,
 uvPlanar: u,
-uvDeMalha: v,
-ancoraDe: w,
-aparelhoFraco: x,
-padrao: y,
-arquivos: z,
+uvDeMalha: v, uvDePano: w,
+ancoraDe: x,
+aparelhoFraco: y,
+padrao: z,
+arquivos: A,
 CATEGORIAS: d,
 TETO: e,
 DIC: i,
-ESTILOS: E,
+ESTILOS: F,
 normalizar: h,
 casar: j,
 chaveMaterial: k,
-catalogo: A,
-nomeDe: B,
-limparTrocas: C,
-materialPrincipal: D,
-estiloValido: G,
-planoEstilo: H,
+catalogo: B,
+nomeDe: C,
+limparTrocas: D,
+materialPrincipal: E,
+estiloValido: H,
+planoEstilo: I,
 _lin: r
 };
-a.BimTextura = I;
-if (typeof module !== "undefined" && module.exports) module.exports = I;
+a.BimTextura = J;
+if (typeof module !== "undefined" && module.exports) module.exports = J;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,4 +1,4 @@
-/*RA:abff42a74b9f00ed5d3cacf3f2f04b98:bab33e82228b050dd027ab171acb0da4*/
+/*RA:4969df63970d595bf3547d2d81b4db18:adc7c57f235da44e0212fd3f0b919e8a*/
 (function (a) {
 "use strict";
 var b = "bim_materiais";
@@ -76,8 +76,8 @@ porId: function (s) { return s ? c().porId(this.lista(), s) : null; },
 porNome: function (s) { return c().porNome(this.lista(), s); },
 estado: function () { try { var s = e() && e().editarEstado ? e().editarEstado() : null; return s ? s.estado : null; } catch (t) { return null; } },
 opcoesProps: function () { return c().opcoesProps(this.lista()); },
-renderDe: function (s) { var t = s ? this.porNome(s) : null; return t && d() ? c().parametrosRender(t, d(), { nome: t.nome }) : null; },
-ifcOpts: function () { var s = this.lista(); return s.length ? c().ifcOpts(s) : null; },
+renderDe: function (s) { var t = s ? this.porNome(s) : null; return t && d() && !c().intocado(t, d()) ? c().parametrosRender(t, d(), { nome: t.nome }) : null; },
+ifcOpts: function () { var s = this.lista().filter(function (t) { return !c().intocado(t, d()); }); return s.length ? c().ifcOpts(s) : null; },
 materialDeUid: function (s) {
 var t = h(s); if (t.indexOf("edit:") !== 0) return null;
 var u = this.estado(); if (!u) return null;
@@ -109,21 +109,24 @@ this._THREE = u;
 function x(z, A) {
 w.st = z; w.mo = A;
 if (!f() || !A || !A.grupo || !c()) return { n: 0 };
-var B = c().materialDasPecas(z || {}), C = 0;
-A.grupo.children.forEach(function (D) {
-if (!D.isMesh || !D.material || D.userData.revest) return;
-if (D.userData._matProjOrig) { D.material = D.userData._matProjOrig; delete D.userData._matProjOrig; delete D.userData.matProj; }
-var E = B[String(D.userData.expressID)], F = E ? t.porId(E) : null; if (!F) return;
-var G = c().sombreamento(F), H = D.material, I = H.uuid + "|" + G.cor + "|" + G.opacidade;
-var J = v[I];
-if (!J) {
-J = H.clone();
-if (J.color) J.color.set(G.cor);
-if (J.map) J.map = null;
-if (G.opacidade < 1) { J.transparent = true; J.opacity = G.opacidade; J.depthWrite = false; } else { J.transparent = false; J.opacity = 1; J.depthWrite = true; }
-J.needsUpdate = true; v[I] = J;
+var B = c().materialDasPecas(z || {}), C = 0, D = {};
+t.lista().forEach(function (E) { if (c().daFamiliaOrigem(E) && !c().intocado(E, d())) D[c().chaveNome(E.nome)] = E; });
+A.grupo.children.forEach(function (E) {
+if (!E.isMesh || !E.material || E.userData.revest) return;
+if (E.userData._matProjOrig) { E.material = E.userData._matProjOrig; delete E.userData._matProjOrig; delete E.userData.matProj; }
+var F = B[String(E.userData.expressID)], G = F ? t.porId(F) : null;
+if (!G) { var H = E.material.userData && E.material.userData.nomeMaterial; G = H ? D[c().chaveNome(H)] : null; }
+if (!G) return;
+var I = c().sombreamento(G), J = E.material, K = J.uuid + "|" + I.cor + "|" + I.opacidade;
+var L = v[K];
+if (!L) {
+L = J.clone();
+if (L.color) L.color.set(I.cor);
+if (L.map) L.map = null;
+if (I.opacidade < 1) { L.transparent = true; L.opacity = I.opacidade; L.depthWrite = false; } else { L.transparent = false; L.opacity = 1; L.depthWrite = true; }
+L.needsUpdate = true; v[K] = L;
 }
-D.userData._matProjOrig = H; D.userData.matProj = F.id; D.material = J; C++;
+E.userData._matProjOrig = J; E.userData.matProj = G.id; E.material = L; C++;
 });
 t._ult3d = { n: C };
 t._aoMudarModelo();
@@ -151,6 +154,32 @@ importarRA: function (s) {
 var t = d() && d().material(s), u = t ? this.porNome(t.nome) : null;
 if (u) { this._sel = u.id; this.pintar(); l("\"" + u.nome + "\" já está no projeto."); return u; }
 return this._resultado(c().doRA(this.lista(), s, d(), { obraId: this.obraKey() }), "Importado da biblioteca RA.");
+},
+_selecao: function () {
+var s = [];
+try { var t = e() && e().precisao ? e().precisao() : null; s = t && t.selecao ? t.selecao().map(String) : []; } catch (v) { s = []; }
+if (!s.length) { try { var u = a.Gestao && a.Gestao._bimSelecao && a.Gestao._bimSelecao.uid; if (u && /^edit:/.test(u)) s = [String(u).slice(5)]; } catch (v) {} }
+return s;
+},
+daFamilia: function (s) {
+var t = this, u = a.FamiliaFicha, v = this.estado() || {}, w = {}, x = 0, y = 0, z = 0, A = 0, B = false, C = null, D = {}; s.forEach(function (G) { D[G] = 1; });
+var E = g(v.familias).filter(function (G) { return G && D[String(G.id)]; });
+if (!u || !E.length) { k("Selecione no modelo uma peça de família (registro, móvel, louça).", "aviso"); return null; }
+E.forEach(function (G) {
+var H = u.achar(G.famId), I = null, J; try { I = e().familiaAvaliar(G.famId, G.tipoId, G.inst || {}); } catch (K) { I = null; }
+J = u.materiais(H, G.tipoId, I); if (!J) { A++; return; }
+J.forEach(function (K) {
+var L = c().chaveNome(K.nome); if (w[L] || B) return; w[L] = 1;
+var M = c().daFamilia(t.lista(), K, H, d(), { obraId: t.obraKey() }); if (!M.ok) return;
+if (M.ja && !M.mudou) { z++; C = C || M.mat.id; return; }
+if (!t._gravar(M.mat)) { B = true; return; }
+if (M.ja) y++; else x++; C = M.mat.id;
+});
+});
+if (C) this._sel = C; this.pintar();
+var F = { novos: x, massas: y, ja: z, semFicha: A };
+if (!B) k(x || y || z ? [x ? x + (x > 1 ? " materiais trazidos" : " material trazido") : "", y ? y + " com a massa completada" : "", z ? z + " já estava(m) no projeto" : ""].filter(Boolean).join(", ") + "." : "Esta família ainda não traz a ficha de materiais.", x || y ? "ok" : "info");
+return F;
 },
 alterar: function (s, t) {
 var u = c().alterar(this.lista(), s, t, {});
@@ -227,7 +256,7 @@ var A = v.filter(function (I) { return x[I.id] > 0; }).length, B = v.filter(func
 var D = '<div data-mat="tela" class="mat-tela">';
 var E = function (I, J, K, L) { return '<button type="button" class="btn sm" data-mat-acao="' + I + '"' + (L || "") + ">" + (K ? j(K, 14) + " " : "") + i(J) + "</button>"; };
 var F = { icone: "paleta", titulo: "Materiais do projeto", sub: v.length + " material(is) nesta obra · " + A + " em uso no modelo",
-acoes: [E("importar-ra-sel", "Da biblioteca RA", "importar"), E("exportar", "Exportar .json", "exportar"), E("importar-json", "Importar .json", "importar"), E("substituir", "Substituir em todo o modelo", "ciclo")],
+acoes: [E("importar-ra-sel", "Da biblioteca RA", "importar"), E("da-familia", "Da peça selecionada", "importar", ' title="Traz os materiais da família selecionada no modelo, com a massa e a fonte da ficha"'), E("exportar", "Exportar .json", "exportar"), E("importar-json", "Importar .json", "importar"), E("substituir", "Substituir em todo o modelo", "ciclo")],
 primariaHtml: '<button type="button" class="btn sm primary" data-mat-acao="novo">+ Novo material</button>' };
 D += y ? y.cab(F) : "<h3>Materiais do projeto</h3>";
 var G = ['<input type="search" data-mat-busca placeholder="Buscar material" aria-label="Buscar material" value="' + i(this._busca) + '" style="min-width:150px">',
@@ -259,7 +288,7 @@ y.forEach(function (E) {
 var F = E.id === u._sel;
 z += '<tr class="lin' + (F ? " ativa" : "") + '" data-mat-sel="' + i(E.id) + '" tabindex="0" style="cursor:pointer' + (F ? ";background:var(--surface-2)" : "") + '">' +
 '<td><span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--linha);vertical-align:-1px;margin-right:6px;background:' + i(E.cor) + '"></span>' + i(E.nome) +
-(E.codigo ? "" : " " + (x ? x.pilula("pendente", "alerta") : "")) + '</td><td class="num">' + (t[E.id] || 0) + "</td></tr>";
+(E.codigo ? "" : " " + (x ? x.pilula("pendente", "alerta") : "")) + '</td><td class="num">' + (t[E.id] || (v.daFamiliaOrigem(E) ? "pelo nome" : 0)) + "</td></tr>";
 });
 if (!y.length) z += '<tr><td colspan="2" class="muted">' + (s.length ? "Nada com esse filtro." : "Nenhum material ainda.") + "</td></tr>";
 z += "</tbody></table>";
@@ -326,7 +355,7 @@ this._campo("Peso específico", '<input type="text" readonly value="' + (s.massa
 '<div style="grid-column:1/-1"><button type="button" class="btn sm" data-mat-acao="massa-tabela">Buscar na tabela da NBR 6120</button></div></div>';
 }
 var G = z + '<div data-mat-aba-corpo="' + this._aba + '" style="padding-top:12px">' + A + "</div>";
-x += w ? w.secao({ titulo: s.nome, sub: (t ? t + " peça(s) com este material" : "Sem uso no modelo") + (s.origem && /^ra:/.test(s.origem) ? " · da biblioteca RA" : ""), acoesHtml: y, corpoHtml: G, id: "mat-editor" }) : G;
+x += w ? w.secao({ titulo: s.nome, sub: (t ? t + " peça(s) com este material" : v.daFamiliaOrigem(s) ? "Vale pelo nome, em toda família que usa este material" : "Sem uso no modelo") + (s.origem && /^ra:/.test(s.origem) ? " · da biblioteca RA" : ""), acoesHtml: y, corpoHtml: G, id: "mat-editor" }) : G;
 return '<div data-mat="editor" data-mat-id="' + i(s.id) + '">' + x + "</div>";
 },
 _ligar: function (s) {
@@ -390,23 +419,22 @@ if (s === "duplicar" && v) return this.duplicar(v.id);
 if (s === "duplicar-ra") return this.duplicarRA(t.getAttribute("data-ra"));
 if (s === "importar-ra") return this.importarRA(t.getAttribute("data-ra"));
 if (s === "importar-ra-sel") { var w = document.getElementById("mat-sec-ra"); if (w && w.scrollIntoView) w.scrollIntoView({ block: "start" }); l("Escolha na Biblioteca RA: Usar traz o material; Duplicar cria uma cópia editável."); return null; }
+if (s === "da-familia") return this.daFamilia(this._selecao());
 if (s === "renomear" && v) { this._aba = "identidade"; this.pintar(); var x = this._corpo().querySelector("[data-mat-nome]"); if (x) { x.focus(); x.select(); } return null; }
 if (s === "apagar" && v) return this.apagar(v.id);
 if (s === "exportar") return this.exportar();
 if (s === "importar-json") { var y = this._corpo().querySelector("[data-mat-arquivo]"); if (y) y.click(); return null; }
 if (s === "forma") { this._forma = t.getAttribute("data-forma") === "cubo" ? "cubo" : "esfera"; this.pintar(); return null; }
 if (s === "aplicar-sel" && v) {
-var z = [];
-try { var A = e() && e().precisao ? e().precisao() : null; z = A && A.selecao ? A.selecao().map(String) : []; } catch (D) { z = []; }
-if (!z.length) { try { var B = a.Gestao && a.Gestao._bimSelecao && a.Gestao._bimSelecao.uid; if (B && /^edit:/.test(B)) z = [String(B).slice(5)]; } catch (D) {} }
+var z = this._selecao();
 if (!z.length) { k("Selecione peças criadas no OrçaPRO (o IFC importado tem o material dele).", "aviso"); return null; }
 if (this.aplicar(z, v.id)) l("\"" + v.nome + "\" em " + z.length + " peça(s) (Ctrl+Z desfaz)."); else k("O editor recusou.", "erro");
 this.pintar(); return null;
 }
 if (s === "massa-tabela" && v) {
-var C = c().massaPelaTabela(v.nome);
-if (!C) { k("O nome \"" + v.nome + "\" não casa com a tabela da NBR 6120: informe a massa do fabricante.", "aviso"); return null; }
-return this.alterar(v.id, { massa: C.massa, massaRef: C.ref });
+var A = c().massaPelaTabela(v.nome);
+if (!A) { k("O nome \"" + v.nome + "\" não casa com a tabela da NBR 6120: informe a massa do fabricante.", "aviso"); return null; }
+return this.alterar(v.id, { massa: A.massa, massaRef: A.ref });
 }
 if (s === "substituir") return this.dialogoSubstituir();
 return null;

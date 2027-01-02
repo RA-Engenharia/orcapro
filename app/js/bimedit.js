@@ -1,470 +1,474 @@
-/*RA:f689617222b9d5268e7f2ade715897b1:9f7a95f21929902850bef237b826ca1f*/
+/*RA:1c31a13e9a283dcd9ef856069d0e7aed:a047508b4cec1bdf20d11768f43f3756*/
 (function (a) {
 "use strict";
-function b(v, w) { var x = Number(v); return isFinite(x) ? x : w; }
-function c(v) { return Math.round(v * 10000) / 10000; }
-function d() {
-if (a.BimInst) return a.BimInst;
-if (typeof require === "function") { try { return require("./biminst.js"); } catch (v) {} }
-return null;
-}
+function b(w, x) { var y = Number(w); return isFinite(y) ? y : x; }
+function c() { if (a.CorAntesFam) return a.CorAntesFam; if (typeof require === "function") { try { return require("./corantesfam.js"); } catch (w) {} } return null; }
+function d(w) { return Math.round(w * 10000) / 10000; }
 function e() {
-if (a.BimVolume) return a.BimVolume;
-if (typeof require === "function") { try { return require("./bimvolume.js"); } catch (v) {} }
+if (a.BimInst) return a.BimInst;
+if (typeof require === "function") { try { return require("./biminst.js"); } catch (w) {} }
 return null;
 }
 function f() {
+if (a.BimVolume) return a.BimVolume;
+if (typeof require === "function") { try { return require("./bimvolume.js"); } catch (w) {} }
+return null;
+}
+function g() {
 if (a.BimAgua) return a.BimAgua;
-if (typeof require === "function") { try { return require("./bimagua.js"); } catch (v) {} }
+if (typeof require === "function") { try { return require("./bimagua.js"); } catch (w) {} }
 return null;
 }
-function g(v) {
-var w = {}, x = ["altura", "litros", "pct"].filter(function (y) { return v && v[y] != null && v[y] !== "" && isFinite(Number(v[y])); })[0];
-if (x) w[x] = Number(v[x]);
-return w;
-}
-function h() {
-if (a.BimParam) return a.BimParam;
-if (typeof require === "function") { try { return require("./bimparam.js"); } catch (v) {} }
-return null;
+function h(w) {
+var x = {}, y = ["altura", "litros", "pct"].filter(function (z) { return w && w[z] != null && w[z] !== "" && isFinite(Number(w[z])); })[0];
+if (y) x[y] = Number(w[y]);
+return x;
 }
 function i() {
-if (a.BimAmbiente) return a.BimAmbiente;
-if (typeof require === "function") { try { return require("./bimambiente.js"); } catch (v) {} }
+if (a.BimParam) return a.BimParam;
+if (typeof require === "function") { try { return require("./bimparam.js"); } catch (w) {} }
 return null;
 }
 function j() {
-if (a.BimEstrut) return a.BimEstrut;
-if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (v) {} }
+if (a.BimAmbiente) return a.BimAmbiente;
+if (typeof require === "function") { try { return require("./bimambiente.js"); } catch (w) {} }
 return null;
 }
 function k() {
+if (a.BimEstrut) return a.BimEstrut;
+if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (w) {} }
+return null;
+}
+function l() {
 if (a.BimCurva) return a.BimCurva;
-if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (v) {} }
+if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (w) {} }
 return null;
 }
-function l(v) {
-if (!v || !v.opcoes || !Array.isArray(v.opcoes.conjuntos) || !v.opcoes.conjuntos.length) return null;
+function m(w) {
+if (!w || !w.opcoes || !Array.isArray(w.opcoes.conjuntos) || !w.opcoes.conjuntos.length) return null;
 if (a.BimOpcoes) return a.BimOpcoes;
-if (typeof require === "function") { try { return require("./bimopcoes.js"); } catch (w) {} }
+if (typeof require === "function") { try { return require("./bimopcoes.js"); } catch (x) {} }
 return null;
 }
-function m() {
+function n() {
 if (a.BimForro) return a.BimForro;
-if (typeof require === "function") { try { return require("./bimforro.js"); } catch (v) {} }
+if (typeof require === "function") { try { return require("./bimforro.js"); } catch (w) {} }
 return null;
 }
-function n(v) {
-var w = v === "f" ? "BimFundacao" : "BimTelhado", x = v === "f" ? "./bimfundacao.js" : "./bimtelhado.js";
-if (a[w]) return a[w];
-if (typeof require === "function") { try { return require(x); } catch (y) {} }
+function o(w) {
+var x = w === "f" ? "BimFundacao" : "BimTelhado", y = w === "f" ? "./bimfundacao.js" : "./bimtelhado.js";
+if (a[x]) return a[x];
+if (typeof require === "function") { try { return require(y); } catch (z) {} }
 return null;
 }
-var o = { telhado: "t", borda: "t", fundacao: "f" };
-var p = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
-var q = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
-var r = {};
-function s(v) { return [b(v.comprimento, 0), b(v.altura, 0), b(v.espessura, 0)].join("|"); }
-function t(v, w) {
-if (!v) return null;
-var x = v._nichos;
-if (!x && v.id != null) { var y = r[String(v.id)]; if (y && y.geo === s(v)) x = y.z; }
-return x && Math.abs(b(w, 0) - x.av) < 1e-9 ? x : null;
+var p = { telhado: "t", borda: "t", fundacao: "f" };
+var q = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
+var r = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
+var s = {};
+function t(w) { return [b(w.comprimento, 0), b(w.altura, 0), b(w.espessura, 0)].join("|"); }
+function u(w, x) {
+if (!w) return null;
+var y = w._nichos;
+if (!y && w.id != null) { var z = s[String(w.id)]; if (z && z.geo === t(w)) y = z.z; }
+return y && Math.abs(b(x, 0) - y.av) < 1e-9 ? y : null;
 }
-var u = {
-nichoDe: t,
-parede: function (v, w, x, y, z) {
-var A = w.x - v.x, B = w.z - v.z;
-var C = Math.sqrt(A * A + B * B);
-if (!(C > 0.01)) return null;
-if (!(C <= 1e4) || !isFinite(v.x + v.z + w.x + w.z)) return null;
-x = b(x, 0.15); y = b(y, 2.8); z = b(z, 0);
-if (!(x > 0) || !(y > 0)) return null;
+var v = {
+nichoDe: u,
+parede: function (w, x, y, z, A) {
+var B = x.x - w.x, C = x.z - w.z;
+var D = Math.sqrt(B * B + C * C);
+if (!(D > 0.01)) return null;
+if (!(D <= 1e4) || !isFinite(w.x + w.z + x.x + x.z)) return null;
+y = b(y, 0.15); z = b(z, 2.8); A = b(A, 0);
+if (!(y > 0) || !(z > 0)) return null;
 return {
 tipo: "parede", ifc: "IFCWALL",
-cx: c((v.x + w.x) / 2), cy: c(z + y / 2), cz: c((v.z + w.z) / 2),
-comprimento: c(C), altura: c(y), espessura: c(x),
-rotY: c(Math.atan2(-B, A)),
-area: c(C * y),
-volume: c(C * y * x)
+cx: d((w.x + x.x) / 2), cy: d(A + z / 2), cz: d((w.z + x.z) / 2),
+comprimento: d(D), altura: d(z), espessura: d(y),
+rotY: d(Math.atan2(-C, B)),
+area: d(D * z),
+volume: d(D * z * y)
 };
 },
-paredeCurva: function (v, w, x, y, z, A) {
-var B = k(); return B ? B.parede(v, w, x, y, z, A) : null;
+paredeCurva: function (w, x, y, z, A, B) {
+var C = l(); return C ? C.parede(w, x, y, z, A, B) : null;
 },
-laje: function (v, w, x, y) {
-var z = Math.abs(w.x - v.x), A = Math.abs(w.z - v.z);
-if (!(z > 0.05) || !(A > 0.05)) return null;
-x = b(x, 0.10); y = b(y, 0);
-if (!(x > 0)) return null;
+laje: function (w, x, y, z) {
+var A = Math.abs(x.x - w.x), B = Math.abs(x.z - w.z);
+if (!(A > 0.05) || !(B > 0.05)) return null;
+y = b(y, 0.10); z = b(z, 0);
+if (!(y > 0)) return null;
 return {
 tipo: "laje", ifc: "IFCSLAB",
-cx: c((v.x + w.x) / 2), cy: c(y - x / 2), cz: c((v.z + w.z) / 2),
-comprimento: c(z), altura: c(x), espessura: c(A),
+cx: d((w.x + x.x) / 2), cy: d(z - y / 2), cz: d((w.z + x.z) / 2),
+comprimento: d(A), altura: d(y), espessura: d(B),
 rotY: 0,
-area: c(z * A),
-volume: c(z * A * x)
+area: d(A * B),
+volume: d(A * B * y)
 };
 },
-pilar: function (v, w, x, y) {
-if (!v || !isFinite(Number(v.x)) || !isFinite(Number(v.z))) return null;
-w = b(w, 0.20); x = b(x, 2.8); y = b(y, 0);
-if (!(w > 0.02) || !(x > 0)) return null;
+pilar: function (w, x, y, z) {
+if (!w || !isFinite(Number(w.x)) || !isFinite(Number(w.z))) return null;
+x = b(x, 0.20); y = b(y, 2.8); z = b(z, 0);
+if (!(x > 0.02) || !(y > 0)) return null;
 return {
 tipo: "pilar", ifc: "IFCCOLUMN",
-cx: c(v.x), cy: c(y + x / 2), cz: c(v.z),
-comprimento: c(w), altura: c(x), espessura: c(w),
+cx: d(w.x), cy: d(z + y / 2), cz: d(w.z),
+comprimento: d(x), altura: d(y), espessura: d(x),
 rotY: 0,
-area: c(w * w),
-volume: c(w * w * x),
-comprimentoPilar: c(x)
+area: d(x * x),
+volume: d(x * x * y),
+comprimentoPilar: d(y)
 };
 },
-eixoDaCaixa: function (v) {
-var w = Math.cos(v.rotY), x = Math.sin(v.rotY), y = v.comprimento / 2;
+eixoDaCaixa: function (w) {
+var x = Math.cos(w.rotY), y = Math.sin(w.rotY), z = w.comprimento / 2;
 return [
-{ x: c(v.cx - y * w), z: c(v.cz + y * x) },
-{ x: c(v.cx + y * w), z: c(v.cz - y * x) }
+{ x: d(w.cx - z * x), z: d(w.cz + z * y) },
+{ x: d(w.cx + z * x), z: d(w.cz - z * y) }
 ];
 },
-viga: function (v, w, x, y, z) {
-var A = w.x - v.x, B = w.z - v.z;
-var C = Math.sqrt(A * A + B * B);
-if (!(C > 0.05)) return null;
-x = b(x, 0.14); y = b(y, 0.40); z = b(z, 2.8);
-if (!(x > 0.02) || !(y > 0.02)) return null;
+viga: function (w, x, y, z, A) {
+var B = x.x - w.x, C = x.z - w.z;
+var D = Math.sqrt(B * B + C * C);
+if (!(D > 0.05)) return null;
+y = b(y, 0.14); z = b(z, 0.40); A = b(A, 2.8);
+if (!(y > 0.02) || !(z > 0.02)) return null;
 return {
 tipo: "viga", ifc: "IFCBEAM",
-cx: c((v.x + w.x) / 2), cy: c(z - y / 2), cz: c((v.z + w.z) / 2),
-comprimento: c(C), altura: c(y), espessura: c(x),
-rotY: c(Math.atan2(-B, A)),
-area: c(C * (2 * y + x)),
-volume: c(C * y * x),
-comprimentoViga: c(C)
+cx: d((w.x + x.x) / 2), cy: d(A - z / 2), cz: d((w.z + x.z) / 2),
+comprimento: d(D), altura: d(z), espessura: d(y),
+rotY: d(Math.atan2(-C, B)),
+area: d(D * (2 * z + y)),
+volume: d(D * z * y),
+comprimentoViga: d(D)
 };
 },
-cobertura: function (v, w, x) {
-x = x || {};
-var y = Math.min(v.x, w.x), z = Math.max(v.x, w.x), A = Math.min(v.z, w.z), B = Math.max(v.z, w.z);
-var C = z - y, D = B - A;
-if (!(C > 0.3) || !(D > 0.3)) return null;
-var E = x.aguas === 1 ? 1 : 2, F = b(x.inclinacao, 30) / 100, G = Math.max(0, b(x.beiral, 0.5)), H = b(x.espessura, 0.08), I = b(x.base, 2.8);
-if (!(F > 0) || F > 3 || !(H > 0)) return null;
-var J = x.cumeeira === "x" || x.cumeeira === "z" ? x.cumeeira : (C >= D ? "x" : "z");
-var K = J === "x" ? C : D, L = J === "x" ? D : C, M = J === "x" ? 0 : Math.PI / 2;
-var N = (y + z) / 2, O = (A + B) / 2, P = Math.atan(F), Q = [];
-function R(W, X, Y, Z) {
-var _ = Y / Math.cos(P);
-Q.push({ cx: c(N + W * Math.sin(M)), cy: c(X), cz: c(O + W * Math.cos(M)),
-comprimento: c(K + 2 * G), largura: c(_), espessura: c(H), rotY: c(M), rotX: c(Z * P), area: c((K + 2 * G) * _) });
+cobertura: function (w, x, y) {
+y = y || {};
+var z = Math.min(w.x, x.x), A = Math.max(w.x, x.x), B = Math.min(w.z, x.z), C = Math.max(w.z, x.z);
+var D = A - z, E = C - B;
+if (!(D > 0.3) || !(E > 0.3)) return null;
+var F = y.aguas === 1 ? 1 : 2, G = b(y.inclinacao, 30) / 100, H = Math.max(0, b(y.beiral, 0.5)), I = b(y.espessura, 0.08), J = b(y.base, 2.8);
+if (!(G > 0) || G > 3 || !(I > 0)) return null;
+var K = y.cumeeira === "x" || y.cumeeira === "z" ? y.cumeeira : (D >= E ? "x" : "z");
+var L = K === "x" ? D : E, M = K === "x" ? E : D, N = K === "x" ? 0 : Math.PI / 2;
+var O = (z + A) / 2, P = (B + C) / 2, Q = Math.atan(G), R = [];
+function S(X, Y, Z, _) {
+var $ = Z / Math.cos(Q);
+R.push({ cx: d(O + X * Math.sin(N)), cy: d(Y), cz: d(P + X * Math.cos(N)),
+comprimento: d(L + 2 * H), largura: d($), espessura: d(I), rotY: d(N), rotX: d(_ * Q), area: d((L + 2 * H) * $) });
 }
-var S;
-if (E === 2) {
-var T = L / 2 + G; S = I + (L / 2) * F;
-R(+T / 2, S - (T / 2) * F, T, +1);
-R(-T / 2, S - (T / 2) * F, T, -1);
+var T;
+if (F === 2) {
+var U = M / 2 + H; T = J + (M / 2) * G;
+S(+U / 2, T - (U / 2) * G, U, +1);
+S(-U / 2, T - (U / 2) * G, U, -1);
 } else {
-var U = L + 2 * G; S = I + L * F;
-R(0, I + (L / 2) * F, U, +1);
+var V = M + 2 * H; T = J + M * G;
+S(0, J + (M / 2) * G, V, +1);
 }
-var V = 0; Q.forEach(function (W) { V += W.area; });
-return { tipo: "cobertura", ifc: "IFCROOF", aguas: E, inclinacao: c(F * 100), beiral: c(G), espessura: c(H), base: c(I),
-eixo: J, x0: c(y), x1: c(z), z0: c(A), z1: c(B), cumeeira: c(S), planos: Q,
-area: c(V), areaProjecao: c((C + 2 * G) * (D + 2 * G)), volume: c(V * H), comprimentoCumeeira: c(E === 2 ? K + 2 * G : 0) };
+var W = 0; R.forEach(function (X) { W += X.area; });
+return { tipo: "cobertura", ifc: "IFCROOF", aguas: F, inclinacao: d(G * 100), beiral: d(H), espessura: d(I), base: d(J),
+eixo: K, x0: d(z), x1: d(A), z0: d(B), z1: d(C), cumeeira: d(T), planos: R,
+area: d(W), areaProjecao: d((D + 2 * H) * (E + 2 * H)), volume: d(W * I), comprimentoCumeeira: d(F === 2 ? L + 2 * H : 0) };
 },
-posicaoHospedada: function (v, w) {
-var x = v && v.arco ? k() : null; if (x) { var y = x.posicaoHospedada(v, w); if (y) return y; }
-var z = Math.cos(v.rotY), A = Math.sin(v.rotY);
-return { x: c(v.cx + w * z), y: c(v.cy - v.altura / 2), z: c(v.cz - w * A), rotY: v.rotY };
+posicaoHospedada: function (w, x) {
+var y = w && w.arco ? l() : null; if (y) { var z = y.posicaoHospedada(w, x); if (z) return z; }
+var A = Math.cos(w.rotY), B = Math.sin(w.rotY);
+return { x: d(w.cx + x * A), y: d(w.cy - w.altura / 2), z: d(w.cz - x * B), rotY: w.rotY };
 },
-tNaParede: function (v, w) {
-var x = v && v.arco ? k() : null; if (x) return x.tNaParede(v, w);
-var y = Math.cos(v.rotY), z = Math.sin(v.rotY);
-return c((w.x - v.cx) * y - (w.z - v.cz) * z);
+tNaParede: function (w, x) {
+var y = w && w.arco ? l() : null; if (y) return y.tNaParede(w, x);
+var z = Math.cos(w.rotY), A = Math.sin(w.rotY);
+return d((x.x - w.cx) * z - (x.z - w.cz) * A);
 },
-vaosNaParede: function (v, w) {
-var x = v && v.arco ? k() : null; if (x) return x.vaosNaParede(v, w);
-var y = v.comprimento, z = v.altura, A = y / 2, B = [], C = [];
-(w || []).map(function (L) {
-var M = { id: L.id, x0: Math.max(-A, L.t - L.largura / 2), x1: Math.min(A, L.t + L.largura / 2),
-y0: Math.max(0, b(L.peitoril, 0)), y1: Math.min(z, b(L.peitoril, 0) + L.altura) };
-if (L.prof != null) M.prof = L.prof;
-return M;
-}).filter(function (L) { return L.x1 - L.x0 > 0.01 && L.y1 - L.y0 > 0.01; })
-.sort(function (L, M) { return L.x0 - M.x0; })
-.forEach(function (L) {
-var M = B[B.length - 1];
-if (M && L.x0 < M.x1 - 1e-6) { C.push(L.id); return; }
-B.push(L);
+vaosNaParede: function (w, x) {
+var y = w && w.arco ? l() : null; if (y) return y.vaosNaParede(w, x);
+var z = w.comprimento, A = w.altura, B = z / 2, C = [], D = [];
+(x || []).map(function (M) {
+var N = { id: M.id, x0: Math.max(-B, M.t - M.largura / 2), x1: Math.min(B, M.t + M.largura / 2),
+y0: Math.max(0, b(M.peitoril, 0)), y1: Math.min(A, b(M.peitoril, 0) + M.altura) };
+if (M.prof != null) N.prof = M.prof;
+return N;
+}).filter(function (M) { return M.x1 - M.x0 > 0.01 && M.y1 - M.y0 > 0.01; })
+.sort(function (M, N) { return M.x0 - N.x0; })
+.forEach(function (M) {
+var N = C[C.length - 1];
+if (N && M.x0 < N.x1 - 1e-6) { D.push(M.id); return; }
+C.push(M);
 });
-var D = [], E = -A, F = 0, G = [], H = 0, I = 0, J = b(v.espessura, 0);
-B.forEach(function (L) {
-if (L.x0 - E > 1e-6) D.push({ x0: c(E), x1: c(L.x0), y0: 0, y1: c(z) });
-if (L.y0 > 1e-6) D.push({ x0: c(L.x0), x1: c(L.x1), y0: 0, y1: c(L.y0) });
-if (z - L.y1 > 1e-6) D.push({ x0: c(L.x0), x1: c(L.x1), y0: c(L.y1), y1: c(z) });
-var M = (L.x1 - L.x0) * (L.y1 - L.y0);
-if (L.prof != null && J > 0 && L.prof > 0 && J - L.prof >= u.FUNDO_MIN_NICHO - 1e-9) {
-var N = L.prof, O = M * N / J, P = 2 * (L.y1 - L.y0) + (L.y1 < z - 1e-6 ? L.x1 - L.x0 : 0) + (L.y0 > 1e-6 ? L.x1 - L.x0 : 0);
-L.nicho = { prof: c(N), fundo: c(J - N), face: v.inverterFaces ? "fora" : "dentro" };
-G.push({ id: L.id, x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, prof: L.nicho.prof, fundo: L.nicho.fundo, face: L.nicho.face, area: c(M), perimetro: c(P) });
-H += O; I += P * N; F += O;
-} else F += M;
-delete L.prof;
-E = L.x1;
+var E = [], F = -B, G = 0, H = [], I = 0, J = 0, K = b(w.espessura, 0);
+C.forEach(function (M) {
+if (M.x0 - F > 1e-6) E.push({ x0: d(F), x1: d(M.x0), y0: 0, y1: d(A) });
+if (M.y0 > 1e-6) E.push({ x0: d(M.x0), x1: d(M.x1), y0: 0, y1: d(M.y0) });
+if (A - M.y1 > 1e-6) E.push({ x0: d(M.x0), x1: d(M.x1), y0: d(M.y1), y1: d(A) });
+var N = (M.x1 - M.x0) * (M.y1 - M.y0);
+if (M.prof != null && K > 0 && M.prof > 0 && K - M.prof >= v.FUNDO_MIN_NICHO - 1e-9) {
+var O = M.prof, P = N * O / K, Q = 2 * (M.y1 - M.y0) + (M.y1 < A - 1e-6 ? M.x1 - M.x0 : 0) + (M.y0 > 1e-6 ? M.x1 - M.x0 : 0);
+M.nicho = { prof: d(O), fundo: d(K - O), face: w.inverterFaces ? "fora" : "dentro" };
+H.push({ id: M.id, x0: M.x0, x1: M.x1, y0: M.y0, y1: M.y1, prof: M.nicho.prof, fundo: M.nicho.fundo, face: M.nicho.face, area: d(N), perimetro: d(Q) });
+I += P; J += Q * O; G += P;
+} else G += N;
+delete M.prof;
+F = M.x1;
 });
-if (A - E > 1e-6) D.push({ x0: c(E), x1: c(A), y0: 0, y1: c(z) });
-var K = { pedacos: D, areaVaos: c(F), areaLiquida: c(y * z - F), conflitos: C, aceitos: B };
-if (G.length) {
-K.nichos = G;
-K.nichoEq = c(H);
-K.nichoFaces = { eq: H, lat: I, aberta: H + I, fechada: H, faceAberta: G[0].face, av: K.areaVaos, passantes: F - H };
+if (B - F > 1e-6) E.push({ x0: d(F), x1: d(B), y0: 0, y1: d(A) });
+var L = { pedacos: E, areaVaos: d(G), areaLiquida: d(z * A - G), conflitos: D, aceitos: C };
+if (H.length) {
+L.nichos = H;
+L.nichoEq = d(I);
+L.nichoFaces = { eq: I, lat: J, aberta: I + J, fechada: I, faceAberta: H[0].face, av: L.areaVaos, passantes: G - I };
 }
-return K;
+return L;
 },
 FUNDO_MIN_NICHO: 0.005,
 _ext: [],
-estender: function (v) {
-if (!v || !v.nome) return false;
-u._ext = u._ext.filter(function (w) { return w.nome !== v.nome; }).concat([v]);
+estender: function (w) {
+if (!w || !w.nome) return false;
+v._ext = v._ext.filter(function (x) { return x.nome !== w.nome; }).concat([w]);
 return true;
 },
 _fonteNiveis: null,
-fonteNiveis: function (v) { u._fonteNiveis = typeof v === "function" ? v : null; return true; },
+fonteNiveis: function (w) { v._fonteNiveis = typeof w === "function" ? w : null; return true; },
 niveisAtuais: function () {
-if (!u._fonteNiveis) return null;
-try { var v = u._fonteNiveis(); return Array.isArray(v) ? v : null; } catch (w) { return null; }
+if (!v._fonteNiveis) return null;
+try { var w = v._fonteNiveis(); return Array.isArray(w) ? w : null; } catch (x) { return null; }
 },
-aplicar: function (v, w) {
-v = u.achatar(v);
-var x = w && Array.isArray(w.niveis) ? w.niveis : u.niveisAtuais();
-var y = {}, z = [], A = {}, B = [], C = {}, D = 0;
-var E = {}, F = [], G = {}, H = [], I = {}, J = [];
-var K = {}, L = [], M = a.BimArq || null;
-var N = { caixas: y, ordem: z, fams: E, ordemF: F, cobs: G, ordemC: H, anot: A, ordemA: B, vols: I, ordemV: J, eixos: K, ordemE: L, ext: {}, niveis: x, _ops: v };
-var O = d(), P = O ? O.novoEstado() : null;
-var Q = i();
-(v || []).forEach(function (ba) {
-if (!ba || !ba.op) { D++; return; }
-if ((ba.op === "mover" || ba.op === "apagar") && ba.id != null && [y, E, G, K].some(function (xa) { return xa[ba.id] && xa[ba.id].fixo; })) { D++; return; }
-if (M && M.OPS_UNIAO && M.OPS_UNIAO.indexOf(ba.op) >= 0) { if (!M.aplicarOpUniao(ba, N)) D++; return; }
-if (ba.op === "eixo" && ba.id != null && ba.eixo) {
-K[ba.id] = { id: ba.id, x0: b(ba.eixo.x0, 0), z0: b(ba.eixo.z0, 0), x1: b(ba.eixo.x1, 0), z1: b(ba.eixo.z1, 0), nome: String(ba.eixo.nome || "?").slice(0, 12) };
-if (L.indexOf(ba.id) < 0) L.push(ba.id);
+aplicar: function (w, x) {
+w = v.achatar(w);
+var y = x && Array.isArray(x.niveis) ? x.niveis : v.niveisAtuais();
+var z = {}, A = [], B = {}, C = [], D = {}, E = 0;
+var F = {}, G = [], H = {}, I = [], J = {}, K = [];
+var L = {}, M = [], N = a.BimArq || null;
+var O = { caixas: z, ordem: A, fams: F, ordemF: G, cobs: H, ordemC: I, anot: B, ordemA: C, vols: J, ordemV: K, eixos: L, ordemE: M, ext: {}, niveis: y, _ops: w };
+var P = e(), Q = P ? P.novoEstado() : null;
+var R = j();
+(w || []).forEach(function (ca) {
+if (!ca || !ca.op) { E++; return; }
+if ((ca.op === "mover" || ca.op === "apagar") && ca.id != null && [z, F, H, L].some(function (za) { return za[ca.id] && za[ca.id].fixo; })) { E++; return; }
+if (N && N.OPS_UNIAO && N.OPS_UNIAO.indexOf(ca.op) >= 0) { if (!N.aplicarOpUniao(ca, O)) E++; return; }
+if (ca.op === "eixo" && ca.id != null && ca.eixo) {
+L[ca.id] = { id: ca.id, x0: b(ca.eixo.x0, 0), z0: b(ca.eixo.z0, 0), x1: b(ca.eixo.x1, 0), z1: b(ca.eixo.z1, 0), nome: String(ca.eixo.nome || "?").slice(0, 12) };
+if (M.indexOf(ca.id) < 0) M.push(ca.id);
 return;
 }
-if (ba.op === "renomear" && K[ba.id]) { K[ba.id].nome = String(ba.nome || "").trim().slice(0, 12) || K[ba.id].nome; return; }
-if (ba.op === "mover" && K[ba.id]) {
-var ca = K[ba.id], da = b(ba.cx, 0) - (ca.x0 + ca.x1) / 2, ea = b(ba.cz, 0) - (ca.z0 + ca.z1) / 2;
-var fa = j(); if (fa) fa.eixoMoveu(ca, da, ea, y, z);
-ca.x0 = c(ca.x0 + da); ca.x1 = c(ca.x1 + da); ca.z0 = c(ca.z0 + ea); ca.z1 = c(ca.z1 + ea); return;
+if (ca.op === "renomear" && L[ca.id]) { L[ca.id].nome = String(ca.nome || "").trim().slice(0, 12) || L[ca.id].nome; return; }
+if (ca.op === "mover" && L[ca.id]) {
+var da = L[ca.id], ea = b(ca.cx, 0) - (da.x0 + da.x1) / 2, fa = b(ca.cz, 0) - (da.z0 + da.z1) / 2;
+var ga = k(); if (ga) ga.eixoMoveu(da, ea, fa, z, A);
+da.x0 = d(da.x0 + ea); da.x1 = d(da.x1 + ea); da.z0 = d(da.z0 + fa); da.z1 = d(da.z1 + fa); return;
 }
-if (ba.op === "apagar" && K[ba.id]) { delete K[ba.id]; L.splice(L.indexOf(ba.id), 1); return; }
-if (ba.op === "furo" && y[ba.id] && y[ba.id].contorno && Array.isArray(ba.furo)) {
-(y[ba.id].furos = y[ba.id].furos || []).push({ pts: JSON.parse(JSON.stringify(ba.furo)) }); return;
+if (ca.op === "apagar" && L[ca.id]) { delete L[ca.id]; M.splice(M.indexOf(ca.id), 1); return; }
+if (ca.op === "furo" && z[ca.id] && z[ca.id].contorno && Array.isArray(ca.furo)) {
+(z[ca.id].furos = z[ca.id].furos || []).push({ pts: JSON.parse(JSON.stringify(ca.furo)) }); return;
 }
-if (ba.op === "ajustar" && y[ba.id] && ba.campos) { if (M) M.ajustar(y[ba.id], ba.campos); return; }
-if (ba.op === "ajustar" && G[ba.id] && ba.campos && ba.campos.restricoes) { if (M) M.ajustar(G[ba.id], { restricoes: ba.campos.restricoes }); return; }
-if (ba.op === "criar" && ba.caixa && ba.id != null) {
-y[ba.id] = JSON.parse(JSON.stringify(ba.caixa));
-y[ba.id].id = ba.id;
-if (z.indexOf(ba.id) < 0) z.push(ba.id);
-} else if (ba.op === "familia" && ba.id != null && ba.famId) {
-E[ba.id] = { id: ba.id, famId: String(ba.famId), tipoId: ba.tipoId != null ? String(ba.tipoId) : "",
-x: b(ba.x, 0), y: b(ba.y, 0), z: b(ba.z, 0), rotY: b(ba.rotY, 0),
-inst: JSON.parse(JSON.stringify(ba.inst || {})), host: ba.host && ba.host.id != null ? { id: ba.host.id, t: b(ba.host.t, 0) } : null };
-if (ba.nivelId != null && ba.nivelId !== "") E[ba.id].nivelId = String(ba.nivelId).slice(0, 80);
-if (ba.segue && ba.segue.id != null) E[ba.id].segue = { id: String(ba.segue.id), ponta: ba.segue.ponta === "fim" ? "fim" : "ini", u: b(ba.segue.u, 0), k: b(ba.segue.k, 0) };
-if (F.indexOf(ba.id) < 0) F.push(ba.id);
-} else if (ba.op === "instancia" && E[ba.id]) {
-if (ba.famId != null && String(ba.famId) !== E[ba.id].famId) {
-E[ba.id].famId = String(ba.famId); E[ba.id].inst = {}; delete E[ba.id].tipoNomeado;
-if (ba.x != null) E[ba.id].x = b(ba.x, E[ba.id].x);
-if (ba.z != null) E[ba.id].z = b(ba.z, E[ba.id].z);
+if (ca.op === "ajustar" && z[ca.id] && ca.campos) { if (N) N.ajustar(z[ca.id], ca.campos); return; }
+if (ca.op === "ajustar" && H[ca.id] && ca.campos && ca.campos.restricoes) { if (N) N.ajustar(H[ca.id], { restricoes: ca.campos.restricoes }); return; }
+if (ca.op === "criar" && ca.caixa && ca.id != null) {
+z[ca.id] = JSON.parse(JSON.stringify(ca.caixa));
+z[ca.id].id = ca.id;
+if (A.indexOf(ca.id) < 0) A.push(ca.id);
+} else if (ca.op === "familia" && ca.id != null && ca.famId) {
+F[ca.id] = { id: ca.id, famId: String(ca.famId), tipoId: ca.tipoId != null ? String(ca.tipoId) : "",
+x: b(ca.x, 0), y: b(ca.y, 0), z: b(ca.z, 0), rotY: b(ca.rotY, 0),
+inst: JSON.parse(JSON.stringify(ca.inst || {})), host: ca.host && ca.host.id != null ? { id: ca.host.id, t: b(ca.host.t, 0) } : null };
+if (c()) c().repor(F[ca.id], ca);
+if (ca.nivelId != null && ca.nivelId !== "") F[ca.id].nivelId = String(ca.nivelId).slice(0, 80);
+if (ca.segue && ca.segue.id != null) F[ca.id].segue = { id: String(ca.segue.id), ponta: ca.segue.ponta === "fim" ? "fim" : "ini", u: b(ca.segue.u, 0), k: b(ca.segue.k, 0) };
+if (G.indexOf(ca.id) < 0) G.push(ca.id);
+} else if (ca.op === "instancia" && F[ca.id]) {
+var ha = F[ca.id].famId + "|" + F[ca.id].tipoId;
+if (ca.famId != null && String(ca.famId) !== F[ca.id].famId) {
+F[ca.id].famId = String(ca.famId); F[ca.id].inst = {}; delete F[ca.id].tipoNomeado;
+if (ca.x != null) F[ca.id].x = b(ca.x, F[ca.id].x);
+if (ca.z != null) F[ca.id].z = b(ca.z, F[ca.id].z);
 }
-if (ba.tipoId != null) { if (String(ba.tipoId) !== E[ba.id].tipoId) delete E[ba.id].tipoNomeado; E[ba.id].tipoId = String(ba.tipoId); }
-if (ba.inst) Object.keys(ba.inst).forEach(function (xa) { E[ba.id].inst[xa] = ba.inst[xa]; });
-if (ba.inst && f()) f().gravar(E[ba.id].inst, ba.inst);
-if (ba.rotY != null) E[ba.id].rotY = b(ba.rotY, E[ba.id].rotY);
-if (ba.y != null) E[ba.id].y = b(ba.y, E[ba.id].y);
-if (ba.nivelId !== undefined) { if (ba.nivelId === null || ba.nivelId === "") delete E[ba.id].nivelId; else E[ba.id].nivelId = String(ba.nivelId).slice(0, 80); }
-} else if (ba.op === "volume" && ba.id != null && ba.volume && ba.volume.receita) {
-var ga = ba.volume, ha = p[ga.categoria] ? ga.categoria : "generico";
-I[ba.id] = { id: ba.id, tipo: "volume", categoria: ha, ifc: p[ha], material: String(ga.material || "Concreto").slice(0, 60),
-nome: String(ga.nome || "").slice(0, 80), receita: JSON.parse(JSON.stringify(ga.receita)) };
-if (ga.recortavel === true) I[ba.id].recortavel = true;
-if (J.indexOf(ba.id) < 0) J.push(ba.id);
-} else if (ba.op === "volBool" && I[ba.id] && I[ba.ferramenta] && ba.ferramenta !== ba.id && (ba.tipo === "uniao" || ba.tipo === "subtracao" || ba.tipo === "intersecao")) {
-I[ba.id].receita = { forma: "bool", tipo: ba.tipo, a: I[ba.id].receita, b: I[ba.ferramenta].receita };
-delete I[ba.ferramenta]; J.splice(J.indexOf(ba.ferramenta), 1);
-} else if (ba.op === "volEmpurrar" && I[ba.id]) {
-I[ba.id].receita = { forma: "empurrar", base: I[ba.id].receita, ponto: ba.ponto, normal: ba.normal, dist: b(ba.dist, 0) };
-} else if (ba.op === "volProps" && I[ba.id]) {
-if (ba.categoria && p[ba.categoria]) { I[ba.id].categoria = ba.categoria; I[ba.id].ifc = p[ba.categoria]; }
-if (ba.material != null) I[ba.id].material = String(ba.material).slice(0, 60);
-if (ba.nome != null) I[ba.id].nome = String(ba.nome).slice(0, 80);
-if (ba.agua !== undefined) { if (ba.agua === null) delete I[ba.id].agua; else I[ba.id].agua = g(ba.agua); }
-} else if (ba.op === "mover" && I[ba.id]) {
-var ia = b(ba.dx, 0), ja = b(ba.dz, 0);
-if (ia || ja) I[ba.id].receita = { forma: "mover", base: I[ba.id].receita, dx: c(ia), dy: 0, dz: c(ja) };
-} else if (ba.op === "apagar" && I[ba.id]) {
-delete I[ba.id]; J.splice(J.indexOf(ba.id), 1);
-} else if (ba.op === "orcar" && ba.id != null && (y[ba.id] || G[ba.id] || E[ba.id] || I[ba.id])) {
-(y[ba.id] || G[ba.id] || E[ba.id] || I[ba.id]).servicos = u.limparServicos(ba.servicos);
-} else if (ba.op === "cobertura" && ba.id != null && ba.cobertura) {
-G[ba.id] = JSON.parse(JSON.stringify(ba.cobertura)); G[ba.id].id = ba.id;
-if (H.indexOf(ba.id) < 0) H.push(ba.id);
-} else if (ba.op === "mover" && y[ba.id]) {
-var ka = y[ba.id], la = ka.cx, ma = ka.cz;
-if (ka.ima) delete ka.ima;
-y[ba.id].cx = c(b(ba.cx, y[ba.id].cx));
-y[ba.id].cz = c(b(ba.cz, y[ba.id].cz));
-if (ka.b2 && M) M.transladar(ka, ka.cx - la, ka.cz - ma);
-} else if (ba.op === "mover" && E[ba.id]) {
-var na = E[ba.id];
-var oa = na.host && ba.host && ba.host.id != null && y[ba.host.id] && y[ba.host.id].tipo === "parede" && isFinite(Number(ba.host.t)) ? ba.host : null;
-if (oa) na.host = { id: oa.id, t: Math.round(Number(oa.t) * 1e6) / 1e6 };
-else if (na.host && y[na.host.id]) na.host.t = u.tNaParede(y[na.host.id], { x: b(ba.cx, 0), z: b(ba.cz, 0) });
-else { delete na.segue; na.x = c(b(ba.cx, na.x)); na.z = c(b(ba.cz, na.z)); }
-} else if (ba.op === "mover" && G[ba.id]) {
-var pa = G[ba.id], qa = (pa.x0 + pa.x1) / 2, ra = (pa.z0 + pa.z1) / 2, sa = b(ba.cx, qa) - qa, ta = b(ba.cz, ra) - ra;
-pa.x0 = c(pa.x0 + sa); pa.x1 = c(pa.x1 + sa); pa.z0 = c(pa.z0 + ta); pa.z1 = c(pa.z1 + ta);
-(pa.planos || []).forEach(function (xa) { xa.cx = c(xa.cx + sa); xa.cz = c(xa.cz + ta); });
-} else if (ba.op === "apagar" && y[ba.id]) {
-delete y[ba.id];
-z.splice(z.indexOf(ba.id), 1);
-} else if (ba.op === "apagar" && E[ba.id]) {
-delete E[ba.id]; F.splice(F.indexOf(ba.id), 1);
-} else if (ba.op === "apagar" && G[ba.id]) {
-delete G[ba.id]; H.splice(H.indexOf(ba.id), 1);
-} else if (ba.op === "apagarIfc" && ba.uid) {
-C[ba.uid] = { uid: ba.uid, arq: ba.arq != null ? ba.arq : null, eid: ba.eid != null ? ba.eid : null };
-} else if (ba.op === "anotar" && ba.id != null && ba.texto) {
-A[ba.id] = { id: ba.id, x: b(ba.x, 0), y: b(ba.y, 0), z: b(ba.z, 0),
-texto: String(ba.texto).slice(0, 200) };
-if (B.indexOf(ba.id) < 0) B.push(ba.id);
-} else if (ba.op === "desanotar" && A[ba.id]) {
-delete A[ba.id];
-B.splice(B.indexOf(ba.id), 1);
-} else if (ba.op === "forro" || (N.forros && N.forros[ba.id] && (ba.op === "mover" || ba.op === "apagar" || ba.op === "orcar"))) {
-var ua = m(); if (!ua || !ua.aplicarOp(ba, N)) D++;
-} else if (o[ba.op] || (N.p3 && N.p3[ba.id] && (ba.op === "mover" || ba.op === "apagar" || ba.op === "orcar"))) {
-var va = n(o[ba.op] || (N.p3[ba.id] === "fundacao" ? "f" : "t")); if (!va || !va.aplicarOp(ba, N)) D++;
-} else if (Q && (Q.ehOp(ba.op) || ba.op === "mover" || ba.op === "apagar") && Q.aplicarOp(ba, N)) {
-} else if (u.opAmbiente(ba.op)) {
-D++;
-} else if (ba.op === "ajustarTipo" || ba.op === "marcar") {
-var wa = h(); if (wa && !wa.aplicarOp(ba, N)) D++;
-} else if (P && O.aplicarOp(P, ba)) {
-} else if (!u._ext.some(function (xa) { try { return !!(xa.aplicar && xa.aplicar(ba, N)); } catch (ya) { return false; } })) {
-D++;
+if (ca.tipoId != null) { if (String(ca.tipoId) !== F[ca.id].tipoId) delete F[ca.id].tipoNomeado; F[ca.id].tipoId = String(ca.tipoId); }
+if (c() && ha !== F[ca.id].famId + "|" + F[ca.id].tipoId) c().repor(F[ca.id], ca);
+if (ca.inst) Object.keys(ca.inst).forEach(function (za) { F[ca.id].inst[za] = ca.inst[za]; });
+if (ca.inst && g()) g().gravar(F[ca.id].inst, ca.inst);
+if (ca.rotY != null) F[ca.id].rotY = b(ca.rotY, F[ca.id].rotY);
+if (ca.y != null) F[ca.id].y = b(ca.y, F[ca.id].y);
+if (ca.nivelId !== undefined) { if (ca.nivelId === null || ca.nivelId === "") delete F[ca.id].nivelId; else F[ca.id].nivelId = String(ca.nivelId).slice(0, 80); }
+} else if (ca.op === "volume" && ca.id != null && ca.volume && ca.volume.receita) {
+var ia = ca.volume, ja = q[ia.categoria] ? ia.categoria : "generico";
+J[ca.id] = { id: ca.id, tipo: "volume", categoria: ja, ifc: q[ja], material: String(ia.material || "Concreto").slice(0, 60),
+nome: String(ia.nome || "").slice(0, 80), receita: JSON.parse(JSON.stringify(ia.receita)) };
+if (ia.recortavel === true) J[ca.id].recortavel = true;
+if (K.indexOf(ca.id) < 0) K.push(ca.id);
+} else if (ca.op === "volBool" && J[ca.id] && J[ca.ferramenta] && ca.ferramenta !== ca.id && (ca.tipo === "uniao" || ca.tipo === "subtracao" || ca.tipo === "intersecao")) {
+J[ca.id].receita = { forma: "bool", tipo: ca.tipo, a: J[ca.id].receita, b: J[ca.ferramenta].receita };
+delete J[ca.ferramenta]; K.splice(K.indexOf(ca.ferramenta), 1);
+} else if (ca.op === "volEmpurrar" && J[ca.id]) {
+J[ca.id].receita = { forma: "empurrar", base: J[ca.id].receita, ponto: ca.ponto, normal: ca.normal, dist: b(ca.dist, 0) };
+} else if (ca.op === "volProps" && J[ca.id]) {
+if (ca.categoria && q[ca.categoria]) { J[ca.id].categoria = ca.categoria; J[ca.id].ifc = q[ca.categoria]; }
+if (ca.material != null) J[ca.id].material = String(ca.material).slice(0, 60);
+if (ca.nome != null) J[ca.id].nome = String(ca.nome).slice(0, 80);
+if (ca.agua !== undefined) { if (ca.agua === null) delete J[ca.id].agua; else J[ca.id].agua = h(ca.agua); }
+} else if (ca.op === "mover" && J[ca.id]) {
+var ka = b(ca.dx, 0), la = b(ca.dz, 0);
+if (ka || la) J[ca.id].receita = { forma: "mover", base: J[ca.id].receita, dx: d(ka), dy: 0, dz: d(la) };
+} else if (ca.op === "apagar" && J[ca.id]) {
+delete J[ca.id]; K.splice(K.indexOf(ca.id), 1);
+} else if (ca.op === "orcar" && ca.id != null && (z[ca.id] || H[ca.id] || F[ca.id] || J[ca.id])) {
+(z[ca.id] || H[ca.id] || F[ca.id] || J[ca.id]).servicos = v.limparServicos(ca.servicos);
+} else if (ca.op === "cobertura" && ca.id != null && ca.cobertura) {
+H[ca.id] = JSON.parse(JSON.stringify(ca.cobertura)); H[ca.id].id = ca.id;
+if (I.indexOf(ca.id) < 0) I.push(ca.id);
+} else if (ca.op === "mover" && z[ca.id]) {
+var ma = z[ca.id], na = ma.cx, oa = ma.cz;
+if (ma.ima) delete ma.ima;
+z[ca.id].cx = d(b(ca.cx, z[ca.id].cx));
+z[ca.id].cz = d(b(ca.cz, z[ca.id].cz));
+if (ma.b2 && N) N.transladar(ma, ma.cx - na, ma.cz - oa);
+} else if (ca.op === "mover" && F[ca.id]) {
+var pa = F[ca.id];
+var qa = pa.host && ca.host && ca.host.id != null && z[ca.host.id] && z[ca.host.id].tipo === "parede" && isFinite(Number(ca.host.t)) ? ca.host : null;
+if (qa) pa.host = { id: qa.id, t: Math.round(Number(qa.t) * 1e6) / 1e6 };
+else if (pa.host && z[pa.host.id]) pa.host.t = v.tNaParede(z[pa.host.id], { x: b(ca.cx, 0), z: b(ca.cz, 0) });
+else { delete pa.segue; pa.x = d(b(ca.cx, pa.x)); pa.z = d(b(ca.cz, pa.z)); }
+} else if (ca.op === "mover" && H[ca.id]) {
+var ra = H[ca.id], sa = (ra.x0 + ra.x1) / 2, ta = (ra.z0 + ra.z1) / 2, ua = b(ca.cx, sa) - sa, va = b(ca.cz, ta) - ta;
+ra.x0 = d(ra.x0 + ua); ra.x1 = d(ra.x1 + ua); ra.z0 = d(ra.z0 + va); ra.z1 = d(ra.z1 + va);
+(ra.planos || []).forEach(function (za) { za.cx = d(za.cx + ua); za.cz = d(za.cz + va); });
+} else if (ca.op === "apagar" && z[ca.id]) {
+delete z[ca.id];
+A.splice(A.indexOf(ca.id), 1);
+} else if (ca.op === "apagar" && F[ca.id]) {
+delete F[ca.id]; G.splice(G.indexOf(ca.id), 1);
+} else if (ca.op === "apagar" && H[ca.id]) {
+delete H[ca.id]; I.splice(I.indexOf(ca.id), 1);
+} else if (ca.op === "apagarIfc" && ca.uid) {
+D[ca.uid] = { uid: ca.uid, arq: ca.arq != null ? ca.arq : null, eid: ca.eid != null ? ca.eid : null };
+} else if (ca.op === "anotar" && ca.id != null && ca.texto) {
+B[ca.id] = { id: ca.id, x: b(ca.x, 0), y: b(ca.y, 0), z: b(ca.z, 0),
+texto: String(ca.texto).slice(0, 200) };
+if (C.indexOf(ca.id) < 0) C.push(ca.id);
+} else if (ca.op === "desanotar" && B[ca.id]) {
+delete B[ca.id];
+C.splice(C.indexOf(ca.id), 1);
+} else if (ca.op === "forro" || (O.forros && O.forros[ca.id] && (ca.op === "mover" || ca.op === "apagar" || ca.op === "orcar"))) {
+var wa = n(); if (!wa || !wa.aplicarOp(ca, O)) E++;
+} else if (p[ca.op] || (O.p3 && O.p3[ca.id] && (ca.op === "mover" || ca.op === "apagar" || ca.op === "orcar"))) {
+var xa = o(p[ca.op] || (O.p3[ca.id] === "fundacao" ? "f" : "t")); if (!xa || !xa.aplicarOp(ca, O)) E++;
+} else if (R && (R.ehOp(ca.op) || ca.op === "mover" || ca.op === "apagar") && R.aplicarOp(ca, O)) {
+} else if (v.opAmbiente(ca.op)) {
+E++;
+} else if (ca.op === "ajustarTipo" || ca.op === "marcar") {
+var ya = i(); if (ya && !ya.aplicarOp(ca, O)) E++;
+} else if (Q && P.aplicarOp(Q, ca)) {
+} else if (!v._ext.some(function (za) { try { return !!(za.aplicar && za.aplicar(ca, O)); } catch (Aa) { return false; } })) {
+E++;
 }
 });
-u._ext.forEach(function (ba) { try { if (ba.antesNiveis) ba.antesNiveis(N, x); } catch (ca) {} });
-var R = (M && M.resolverNiveis) ? M.resolverNiveis({ caixas: z.map(function (ba) { return y[ba]; }), coberturas: H.map(function (ba) { return G[ba]; }) }, x) : null;
-var S = 0, T = [];
-F.forEach(function (ba) {
-var ca = E[ba];
-if (ca.host) {
-var da = y[ca.host.id];
-if (!da || da.tipo !== "parede") { S++; return; }
-var ea = u.posicaoHospedada(da, ca.host.t);
-ca.x = ea.x; ca.y = ea.y; ca.z = ea.z; ca.rotY = ea.rotY;
-ca.inst.Espessura_parede = da.espessura;
-if (da.arco) ca.inst.Parede_curva = 1;
+v._ext.forEach(function (ca) { try { if (ca.antesNiveis) ca.antesNiveis(O, y); } catch (da) {} });
+var S = (N && N.resolverNiveis) ? N.resolverNiveis({ caixas: A.map(function (ca) { return z[ca]; }), coberturas: I.map(function (ca) { return H[ca]; }) }, y) : null;
+var T = 0, U = [];
+G.forEach(function (ca) {
+var da = F[ca];
+if (da.host) {
+var ea = z[da.host.id];
+if (!ea || ea.tipo !== "parede") { T++; return; }
+var fa = v.posicaoHospedada(ea, da.host.t);
+da.x = fa.x; da.y = fa.y; da.z = fa.z; da.rotY = fa.rotY;
+da.inst.Espessura_parede = ea.espessura;
+if (ea.arco) da.inst.Parede_curva = 1;
 }
-T.push(ca);
+U.push(da);
 });
-var U = {
-caixas: z.map(function (ba) { return y[ba]; }),
-familias: T, orfas: S,
-coberturas: H.map(function (ba) { return G[ba]; }),
-volumes: J.map(function (ba) { return I[ba]; }),
-eixos: L.map(function (ba) { return K[ba]; }),
-anotacoes: B.map(function (ba) { return A[ba]; }),
-removidosIfc: Object.keys(C),
-removidosIfcInfo: Object.keys(C).map(function (ba) { return C[ba]; }),
-instalacoes: P ? O.fechar(P) : { trechos: [], pecas: [] },
-invalidas: D
+var V = {
+caixas: A.map(function (ca) { return z[ca]; }),
+familias: U, orfas: T,
+coberturas: I.map(function (ca) { return H[ca]; }),
+volumes: K.map(function (ca) { return J[ca]; }),
+eixos: M.map(function (ca) { return L[ca]; }),
+anotacoes: C.map(function (ca) { return B[ca]; }),
+removidosIfc: Object.keys(D),
+removidosIfcInfo: Object.keys(D).map(function (ca) { return D[ca]; }),
+instalacoes: Q ? P.fechar(Q) : { trechos: [], pecas: [] },
+invalidas: E
 };
-if (R && (R.n || R.avisos)) { U.restricoes = R; U.niveisAssinatura = M.assinaturaNiveis(x); }
-var V = N.param ? h() : null; if (V) V.antesDerivar(N, U);
-if (N.telhados || N.bordas) { var W = n("t"); if (W) W.fim(N, U, x); }
-if (N.forros) { var X = m(); if (X && X.vincular) X.vincular(N, U); }
-var Y = a.BimContorno || null; if (!Y && typeof require === "function") { try { Y = require("./bimcontorno.js"); } catch (ba) {} } if (Y && Y.lajesAntes) Y.lajesAntes(U);
-var Z = a.BimIma || null; if (!Z && typeof require === "function") { try { Z = require("./bimima.js"); } catch (ba) {} } if (Z && Z.antes) Z.antes(U);
-if (N.fundacoes) { var _ = n("f"); if (_) _.fim(N, U, x); }
-if (M && M.derivar) M.derivar(U);
-if (Y && Y.lajesDepois) Y.lajesDepois(U);
-if (Z && Z.depois) Z.depois(U);
-if (N.forros) { var $ = m(); if ($) $.fim(N, U, x); }
-if (Q && N.amb) Q.fim(N, U, x);
-if (U.forros && U.ambientes) { var aa = m(); if (aa && aa.ligarAmbientes) aa.ligarAmbientes(U); }
-u._ext.forEach(function (ba) { try { if (ba.fim) ba.fim(N, U, x); } catch (ca) {} });
-return U;
+if (S && (S.n || S.avisos)) { V.restricoes = S; V.niveisAssinatura = N.assinaturaNiveis(y); }
+var W = O.param ? i() : null; if (W) W.antesDerivar(O, V);
+if (O.telhados || O.bordas) { var X = o("t"); if (X) X.fim(O, V, y); }
+if (O.forros) { var Y = n(); if (Y && Y.vincular) Y.vincular(O, V); }
+var Z = a.BimContorno || null; if (!Z && typeof require === "function") { try { Z = require("./bimcontorno.js"); } catch (ca) {} } if (Z && Z.lajesAntes) Z.lajesAntes(V);
+var _ = a.BimIma || null; if (!_ && typeof require === "function") { try { _ = require("./bimima.js"); } catch (ca) {} } if (_ && _.antes) _.antes(V);
+if (O.fundacoes) { var $ = o("f"); if ($) $.fim(O, V, y); }
+if (N && N.derivar) N.derivar(V);
+if (Z && Z.lajesDepois) Z.lajesDepois(V);
+if (_ && _.depois) _.depois(V);
+if (O.forros) { var aa = n(); if (aa) aa.fim(O, V, y); }
+if (R && O.amb) R.fim(O, V, y);
+if (V.forros && V.ambientes) { var ba = n(); if (ba && ba.ligarAmbientes) ba.ligarAmbientes(V); }
+v._ext.forEach(function (ca) { try { if (ca.fim) ca.fim(O, V, y); } catch (da) {} });
+return V;
 },
-vaosDasParedes: function (v, w) {
-var x = {}, y = {};
-if (typeof w !== "function") return y;
-var z = l(v), A = z && z.escolhaAtual ? z.escolhaAtual(v) : null;
-((v && v.familias) || []).forEach(function (B) {
-if (!B.host) return;
-if (z && B.opcaoProjeto && !z.visivel(B, v, A)) return;
-var C = w(B.famId, B.tipoId, B.inst);
-if (!C || !C.abertura) return;
-(x[B.host.id] = x[B.host.id] || []).push({ id: B.id, t: B.host.t + (Number(C.abertura.deslocX) || 0), largura: C.abertura.largura, altura: C.abertura.altura, peitoril: C.abertura.peitoril, prof: C.abertura.profundidade });
+vaosDasParedes: function (w, x) {
+var y = {}, z = {};
+if (typeof x !== "function") return z;
+var A = m(w), B = A && A.escolhaAtual ? A.escolhaAtual(w) : null;
+((w && w.familias) || []).forEach(function (C) {
+if (!C.host) return;
+if (A && C.opcaoProjeto && !A.visivel(C, w, B)) return;
+var D = x(C.famId, C.tipoId, C.inst);
+if (!D || !D.abertura) return;
+(y[C.host.id] = y[C.host.id] || []).push({ id: C.id, t: C.host.t + (Number(D.abertura.deslocX) || 0), largura: D.abertura.largura, altura: D.abertura.altura, peitoril: D.abertura.peitoril, prof: D.abertura.profundidade });
 });
-((v && v.caixas) || []).forEach(function (B) {
-if (B.tipo === "parede" && x[B.id]) y[B.id] = u.vaosNaParede(B, x[B.id]);
-if (B.tipo === "parede") {
-var C = y[B.id] && y[B.id].nichoFaces ? y[B.id].nichoFaces : null;
-if (B.id != null) { if (C) r[String(B.id)] = { z: C, geo: s(B) }; else delete r[String(B.id)]; }
-if (B.tipoParede && B.tipoParede.fech) { try { Object.defineProperty(B, "_fechVaos", { value: y[B.id] ? { area: b(y[B.id].areaVaos, 0), aceitos: y[B.id].aceitos || [] } : null, writable: true, configurable: true, enumerable: false }); } catch (D) {} }
-if (C || B._nichos) { try { Object.defineProperty(B, "_nichos", { value: C, writable: true, configurable: true, enumerable: false }); } catch (D) {} }
+((w && w.caixas) || []).forEach(function (C) {
+if (C.tipo === "parede" && y[C.id]) z[C.id] = v.vaosNaParede(C, y[C.id]);
+if (C.tipo === "parede") {
+var D = z[C.id] && z[C.id].nichoFaces ? z[C.id].nichoFaces : null;
+if (C.id != null) { if (D) s[String(C.id)] = { z: D, geo: t(C) }; else delete s[String(C.id)]; }
+if (C.tipoParede && C.tipoParede.fech) { try { Object.defineProperty(C, "_fechVaos", { value: z[C.id] ? { area: b(z[C.id].areaVaos, 0), aceitos: z[C.id].aceitos || [] } : null, writable: true, configurable: true, enumerable: false }); } catch (E) {} }
+if (D || C._nichos) { try { Object.defineProperty(C, "_nichos", { value: D, writable: true, configurable: true, enumerable: false }); } catch (E) {} }
 }
 });
-return y;
+return z;
 },
 FAMILIAS_CORTA_PISO: { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1 },
 FOLGA_RALO: 0.003,
-furosDosRalos: function (v, w) {
-var x = [], y = u.FOLGA_RALO, z = 1e-6;
-if (typeof w !== "function" || !v) return x;
-function A(D, E, F) {
-var G = false, H, I, J, K;
-for (H = 0, I = F.length - 1; H < F.length; I = H++) { J = F[H]; K = F[I]; if (((J.z > E) !== (K.z > E)) && (D < (K.x - J.x) * (E - J.z) / (K.z - J.z) + J.x)) G = !G; }
-return G;
+furosDosRalos: function (w, x) {
+var y = [], z = v.FOLGA_RALO, A = 1e-6;
+if (typeof x !== "function" || !w) return y;
+function B(E, F, G) {
+var H = false, I, J, K, L;
+for (I = 0, J = G.length - 1; I < G.length; J = I++) { K = G[I]; L = G[J]; if (((K.z > F) !== (L.z > F)) && (E < (L.x - K.x) * (F - K.z) / (L.z - K.z) + K.x)) H = !H; }
+return H;
 }
-function B(D) { return typeof D === "number" && isFinite(D) && D > 0 ? D : 0; }
-var C = (v.caixas || []).filter(function (D) { return D && D.tipo === "laje" && D.contorno && D.contorno.length >= 3; });
-if (!C.length) return x;
-(v.familias || []).forEach(function (D) {
-var E = w(D.famId, D.tipoId, D.inst);
-if (!E || E.ok === false) return;
-if (!u.FAMILIAS_CORTA_PISO[D.famId] && !E.cortaPiso) return;
-var F = E.valores || {}, G = E.caixa, H, I;
-if (B(F.Comprimento)) { H = B(F.Comprimento); I = B(F.Largura) || B(F.Profundidade); }
-else { H = B(F.Largura); I = B(F.Profundidade) || H; }
-if (!H || !I) { if (G && isFinite(G.x1 - G.x0) && isFinite(G.z1 - G.z0)) { H = G.x1 - G.x0; I = G.z1 - G.z0; } }
-if (!(H > 0) || !(I > 0)) return;
-var J = G && isFinite(G.y0) && G.y0 < 0 ? -G.y0 : (B(F.Altura) || 0.05);
-var K = Number(D.x) || 0, L = Number(D.z) || 0, M = Number(D.y) || 0, N = Number(D.rotY) || 0, O = Math.cos(N), P = Math.sin(N);
-var Q = H / 2 + y, R = I / 2 + y;
-var S = [[-Q, -R], [Q, -R], [Q, R], [-Q, R]].map(function (T) { return { x: K + T[0] * O + T[1] * P, z: L - T[0] * P + T[1] * O }; });
-C.forEach(function (T) {
-var U = Number(T.cy) - Number(T.altura) / 2, V = Number(T.cy) + Number(T.altura) / 2;
-if (!(V > M - J + z) || !(U < M + 0.001)) return;
-if (!A(K, L, T.contorno)) return;
-if (!S.every(function (X) { return A(X.x, X.z, T.contorno); })) return;
-var W = (T.furos || []).some(function (X) {
-var Y = X && X.pts ? X.pts : [];
-if (Y.length < 3) return false;
-return S.some(function (Z) { return A(Z.x, Z.z, Y); }) || Y.some(function (Z) { return A(Z.x, Z.z, S); });
+function C(E) { return typeof E === "number" && isFinite(E) && E > 0 ? E : 0; }
+var D = (w.caixas || []).filter(function (E) { return E && E.tipo === "laje" && E.contorno && E.contorno.length >= 3; });
+if (!D.length) return y;
+(w.familias || []).forEach(function (E) {
+var F = x(E.famId, E.tipoId, E.inst);
+if (!F || F.ok === false) return;
+if (!v.FAMILIAS_CORTA_PISO[E.famId] && !F.cortaPiso) return;
+var G = F.valores || {}, H = F.caixa, I, J;
+if (C(G.Comprimento)) { I = C(G.Comprimento); J = C(G.Largura) || C(G.Profundidade); }
+else { I = C(G.Largura); J = C(G.Profundidade) || I; }
+if (!I || !J) { if (H && isFinite(H.x1 - H.x0) && isFinite(H.z1 - H.z0)) { I = H.x1 - H.x0; J = H.z1 - H.z0; } }
+if (!(I > 0) || !(J > 0)) return;
+var K = H && isFinite(H.y0) && H.y0 < 0 ? -H.y0 : (C(G.Altura) || 0.05);
+var L = Number(E.x) || 0, M = Number(E.z) || 0, N = Number(E.y) || 0, O = Number(E.rotY) || 0, P = Math.cos(O), Q = Math.sin(O);
+var R = I / 2 + z, S = J / 2 + z;
+var T = [[-R, -S], [R, -S], [R, S], [-R, S]].map(function (U) { return { x: L + U[0] * P + U[1] * Q, z: M - U[0] * Q + U[1] * P }; });
+D.forEach(function (U) {
+var V = Number(U.cy) - Number(U.altura) / 2, W = Number(U.cy) + Number(U.altura) / 2;
+if (!(W > N - K + A) || !(V < N + 0.001)) return;
+if (!B(L, M, U.contorno)) return;
+if (!T.every(function (Y) { return B(Y.x, Y.z, U.contorno); })) return;
+var X = (U.furos || []).some(function (Y) {
+var Z = Y && Y.pts ? Y.pts : [];
+if (Z.length < 3) return false;
+return T.some(function (_) { return B(_.x, _.z, Z); }) || Z.some(function (_) { return B(_.x, _.z, T); });
 });
-if (W) return;
-x.push({ lajeId: T.id, ralo: D.id, x: K, z: L, y: M, pts: S.map(function (X) { return { x: X.x, z: X.z }; }) });
+if (X) return;
+y.push({ lajeId: U.id, ralo: E.id, x: L, z: M, y: N, pts: T.map(function (Y) { return { x: Y.x, z: Y.z }; }) });
 });
 });
-return x;
+return y;
 },
 MEDIDAS_ORC: { area: "m2", areaBruta: "m2", areaForma: "m2", areaProjecao: "m2", volume: "m3", comprimento: "m", un: "un", kgPorM3: "kg", quantidade: null,
 comprimentoEixo: "m",
@@ -483,96 +487,96 @@ areaEspelho: "área de espelho", comprimentoCorrimao: "comprimento dos corrimão
 espigao: "espigões", rincao: "rincões", beiral: "beiral (bordas que definem inclinação)", empena: "empenas (bordas sem inclinação)",
 escavacao: "escavação", reaterro: "reaterro", lastro: "lastro (volume)", lastroArea: "lastro (área)", aco: "aço pela taxa (kg/m³)",
 estacas: "estacas (comprimento)", volumeEstacas: "estacas (volume)", acoEstacas: "aço das estacas pela taxa" },
-medidaValida: function (v) {
-return typeof v === "string" && (Object.prototype.hasOwnProperty.call(u.MEDIDAS_ORC, v) || /^servico:[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(v));
+medidaValida: function (w) {
+return typeof w === "string" && (Object.prototype.hasOwnProperty.call(v.MEDIDAS_ORC, w) || /^servico:[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(w));
 },
-limparServicos: function (v) {
-return (Array.isArray(v) ? v : []).filter(function (w) {
-return w && u.medidaValida(w.medida) && (typeof w.codigo === "string" || typeof w.codigo === "number");
-}).map(function (w) {
-var x = Number(w.fator), y = { codigo: String(w.codigo).trim().slice(0, 24), medida: w.medida, fator: isFinite(x) && x > 0 ? x : 1 };
-if (w.rotulo) y.rotulo = String(w.rotulo).slice(0, 80);
-return y;
+limparServicos: function (w) {
+return (Array.isArray(w) ? w : []).filter(function (x) {
+return x && v.medidaValida(x.medida) && (typeof x.codigo === "string" || typeof x.codigo === "number");
+}).map(function (x) {
+var y = Number(x.fator), z = { codigo: String(x.codigo).trim().slice(0, 24), medida: x.medida, fator: isFinite(y) && y > 0 ? y : 1 };
+if (x.rotulo) z.rotulo = String(x.rotulo).slice(0, 80);
+return z;
 });
 },
-medidasDe: function (v, w, x) {
-var y = {}, z = b(w, 0), A = x ? function (S) { return S; } : c;
-if (!v) return y;
-var B = x && v._exato ? v._exato : null;
-function C(S, T) {
-if (B && typeof B[S] === "number" && isFinite(B[S])) return B[S];
-var U = v[S];
-if (x && T != null && isFinite(T) && (U == null || Math.abs(c(T) - Number(U)) < 1e-9)) return T;
-return b(U, T);
+medidasDe: function (w, x, y) {
+var z = {}, A = b(x, 0), B = y ? function (T) { return T; } : d;
+if (!w) return z;
+var C = y && w._exato ? w._exato : null;
+function D(T, U) {
+if (C && typeof C[T] === "number" && isFinite(C[T])) return C[T];
+var V = w[T];
+if (y && U != null && isFinite(U) && (V == null || Math.abs(d(U) - Number(V)) < 1e-9)) return U;
+return b(V, U);
 }
-if (v.tipo === "volume") {
-var D = v.medidas; if (!D) return y;
-y.un = 1; y.volume = A(b(D.volume, 0)); y.area = A(b(D.area, 0)); y.areaBruta = y.area;
-if (D.areaProjecao != null) y.areaProjecao = A(D.areaProjecao);
-if (D.comprimento != null) y.comprimento = A(D.comprimento); else if (D.altura != null) y.comprimento = A(D.altura);
-if (D.comprimentoEixo != null) y.comprimentoEixo = A(D.comprimentoEixo);
-return y;
+if (w.tipo === "volume") {
+var E = w.medidas; if (!E) return z;
+z.un = 1; z.volume = B(b(E.volume, 0)); z.area = B(b(E.area, 0)); z.areaBruta = z.area;
+if (E.areaProjecao != null) z.areaProjecao = B(E.areaProjecao);
+if (E.comprimento != null) z.comprimento = B(E.comprimento); else if (E.altura != null) z.comprimento = B(E.altura);
+if (E.comprimentoEixo != null) z.comprimentoEixo = B(E.comprimentoEixo);
+return z;
 }
-if (v.tipo === "rodape") {
-y.un = 1; y.comprimento = c(b(v.comprimento, 0)); y.area = c(b(v.area, 0)); y.areaBruta = y.area; y.volume = c(b(v.volume, 0));
-return y;
+if (w.tipo === "rodape") {
+z.un = 1; z.comprimento = d(b(w.comprimento, 0)); z.area = d(b(w.area, 0)); z.areaBruta = z.area; z.volume = d(b(w.volume, 0));
+return z;
 }
-if (v.tipo === "forro") {
-y.un = 1; y.area = c(b(v.area, 0)); y.areaBruta = c(b(v.areaBruta, 0)); y.comprimento = c(b(v.perimetro, 0)); y.volume = c(b(v.volume, 0));
-return y;
+if (w.tipo === "forro") {
+z.un = 1; z.area = d(b(w.area, 0)); z.areaBruta = d(b(w.areaBruta, 0)); z.comprimento = d(b(w.perimetro, 0)); z.volume = d(b(w.volume, 0));
+return z;
 }
-if (v.tipo === "telhado" || v.tipo === "borda" || v.tipo === "fundacao") {
-var E = n(v.tipo === "fundacao" ? "f" : "t"); return E ? E.medidas(v, x) : y;
+if (w.tipo === "telhado" || w.tipo === "borda" || w.tipo === "fundacao") {
+var F = o(w.tipo === "fundacao" ? "f" : "t"); return F ? F.medidas(w, y) : z;
 }
-if (v.planos) {
-y.area = A(b(v.area, 0)); y.areaProjecao = A(b(v.areaProjecao, 0)); y.volume = A(b(v.volume, 0));
-y.comprimento = A(b(v.comprimentoCumeeira, 0)); y.un = 1;
-return y;
+if (w.planos) {
+z.area = B(b(w.area, 0)); z.areaProjecao = B(b(w.areaProjecao, 0)); z.volume = B(b(w.volume, 0));
+z.comprimento = B(b(w.comprimentoCumeeira, 0)); z.un = 1;
+return z;
 }
-var F = b(v.comprimento, 0), G = b(v.altura, 0), H = b(v.espessura, 0);
-if (v.medidas && (v.tipo === "escada" || v.tipo === "guarda" || v.tipo === "rampa" || v.tipo === "metal")) {
-var I = B && B.medidas ? B.medidas : {};
-Object.keys(v.medidas).forEach(function (S) { if (typeof v.medidas[S] === "number") y[S] = A(typeof I[S] === "number" && isFinite(I[S]) ? I[S] : v.medidas[S]); });
-if (y.area != null) y.areaBruta = y.area;
-return y;
+var G = b(w.comprimento, 0), H = b(w.altura, 0), I = b(w.espessura, 0);
+if (w.medidas && (w.tipo === "escada" || w.tipo === "guarda" || w.tipo === "rampa" || w.tipo === "metal")) {
+var J = C && C.medidas ? C.medidas : {};
+Object.keys(w.medidas).forEach(function (T) { if (typeof w.medidas[T] === "number") z[T] = B(typeof J[T] === "number" && isFinite(J[T]) ? J[T] : w.medidas[T]); });
+if (z.area != null) z.areaBruta = z.area;
+return z;
 }
-y.un = 1;
-if (v.tipo === "parede") {
-y.areaBruta = A(C("area", F * G)); y.area = A(y.areaBruta - z); y.volume = A(y.area * H);
-y.comprimento = A(v.comprimentoLiq != null ? C("comprimentoLiq", F) : F); y.areaForma = A(2 * y.area);
-var J = t(v, z);
-if (J) y.areaForma = A(2 * (C("area", F * G) - J.passantes) + J.lat);
-if (v.faces) {
-var K = B && B.faces ? B.faces : v.faces;
-var L = v.arco && v._vaosCurva && Math.abs(v._vaosCurva.areaVaos - z) < 1e-9 ? v._vaosCurva : null;
-var M = t(v, z), N = M ? (M.faceAberta === "fora" ? M.aberta : M.fechada) : 0, O = M ? (M.faceAberta === "dentro" ? M.aberta : M.fechada) : 0;
-y.areaFora = A(Math.max(0, b(K.fora, 0) - (L ? L.fora : z) + N)); y.areaDentro = A(Math.max(0, b(K.dentro, 0) - (L ? L.dentro : z) + O));
+z.un = 1;
+if (w.tipo === "parede") {
+z.areaBruta = B(D("area", G * H)); z.area = B(z.areaBruta - A); z.volume = B(z.area * I);
+z.comprimento = B(w.comprimentoLiq != null ? D("comprimentoLiq", G) : G); z.areaForma = B(2 * z.area);
+var K = u(w, A);
+if (K) z.areaForma = B(2 * (D("area", G * H) - K.passantes) + K.lat);
+if (w.faces) {
+var L = C && C.faces ? C.faces : w.faces;
+var M = w.arco && w._vaosCurva && Math.abs(w._vaosCurva.areaVaos - A) < 1e-9 ? w._vaosCurva : null;
+var N = u(w, A), O = N ? (N.faceAberta === "fora" ? N.aberta : N.fechada) : 0, P = N ? (N.faceAberta === "dentro" ? N.aberta : N.fechada) : 0;
+z.areaFora = B(Math.max(0, b(L.fora, 0) - (M ? M.fora : A) + O)); z.areaDentro = B(Math.max(0, b(L.dentro, 0) - (M ? M.dentro : A) + P));
 }
-var P = a.BimFechamento || null;
-if (P && P.eh(v)) {
-var Q = P.resumo(v, v._fechVaos && Math.abs(v._fechVaos.area - z) < 1e-9 ? v._fechVaos.aceitos : []), R = v._fechVaos && Math.abs(v._fechVaos.area - z) < 1e-9 ? 1 : (y.areaBruta > 0 ? y.area / y.areaBruta : 1);
-y.area = A(Q.area * R); y.volume = A(Q.volume * R); delete y.areaForma; delete y.areaFora; delete y.areaDentro;
-y.fechamento = Q; if (Q.massa != null) y.massa = A(Q.massa * R);
+var Q = a.BimFechamento || null;
+if (Q && Q.eh(w)) {
+var R = Q.resumo(w, w._fechVaos && Math.abs(w._fechVaos.area - A) < 1e-9 ? w._fechVaos.aceitos : []), S = w._fechVaos && Math.abs(w._fechVaos.area - A) < 1e-9 ? 1 : (z.areaBruta > 0 ? z.area / z.areaBruta : 1);
+z.area = B(R.area * S); z.volume = B(R.volume * S); delete z.areaForma; delete z.areaFora; delete z.areaDentro;
+z.fechamento = R; if (R.massa != null) z.massa = B(R.massa * S);
 }
-} else if (v.tipo === "laje") {
-y.area = A(C("area", F * H)); y.areaBruta = y.area; y.volume = A(C("volume", F * H * G));
-y.comprimento = A(v.perimetro != null ? C("perimetro", 0) : 2 * (F + H));
-y.areaForma = y.area;
-} else if (v.tipo === "pilar") {
-y.volume = A(C("volume", F * H * G)); y.comprimento = A(C("comprimentoPilar", G));
-y.areaForma = A((v.perimetroSecao != null ? C("perimetroSecao", 0) : 2 * (F + H)) * y.comprimento); y.area = y.areaForma; y.areaBruta = y.areaForma;
-if (v.massa != null) y.massa = A(C("massa", 0));
-} else if (v.tipo === "viga") {
-y.volume = A(C("volume", F * H * G)); y.comprimento = A(C("comprimentoViga", F));
-y.areaForma = A(C("area", y.comprimento * (2 * G + H))); y.area = y.areaForma; y.areaBruta = y.areaForma;
-if (v.massa != null) y.massa = A(C("massa", 0));
+} else if (w.tipo === "laje") {
+z.area = B(D("area", G * I)); z.areaBruta = z.area; z.volume = B(D("volume", G * I * H));
+z.comprimento = B(w.perimetro != null ? D("perimetro", 0) : 2 * (G + I));
+z.areaForma = z.area;
+} else if (w.tipo === "pilar") {
+z.volume = B(D("volume", G * I * H)); z.comprimento = B(D("comprimentoPilar", H));
+z.areaForma = B((w.perimetroSecao != null ? D("perimetroSecao", 0) : 2 * (G + I)) * z.comprimento); z.area = z.areaForma; z.areaBruta = z.areaForma;
+if (w.massa != null) z.massa = B(D("massa", 0));
+} else if (w.tipo === "viga") {
+z.volume = B(D("volume", G * I * H)); z.comprimento = B(D("comprimentoViga", G));
+z.areaForma = B(D("area", z.comprimento * (2 * H + I))); z.area = z.areaForma; z.areaBruta = z.areaForma;
+if (w.massa != null) z.massa = B(D("massa", 0));
 } else {
-y.volume = A(F * H * G); y.comprimento = A(F); y.area = A(F * G); y.areaBruta = y.area;
+z.volume = B(G * I * H); z.comprimento = B(G); z.area = B(G * H); z.areaBruta = z.area;
 }
-return y;
+return z;
 },
-qto: function (v, w) {
-var x = { parede: { n: 0, area: 0, volume: 0, comprimento: 0, areaVaos: 0 },
+qto: function (w, x) {
+var y = { parede: { n: 0, area: 0, volume: 0, comprimento: 0, areaVaos: 0 },
 laje: { n: 0, area: 0, volume: 0 },
 pilar: { n: 0, volume: 0, comprimento: 0 },
 viga: { n: 0, volume: 0, comprimento: 0, areaForma: 0 },
@@ -582,153 +586,153 @@ familias: {},
 escada: { n: 0, volume: 0, espelhos: 0, pisos: 0, areaPiso: 0 },
 guarda: { n: 0, comprimento: 0, montantes: 0 },
 perfis: {}, camadas: {} };
-function y(C) { C = Number(C); return isFinite(C) ? C : 0; }
-var z = u.vaosDasParedes(v, w), A = a.BimArq || null;
-function B(C) {
-if (!C.perfil || !C.material || C.material === "concreto") return false;
-var D = C.material + "|" + (C.perfilRotulo || C.perfil.forma), E = x.perfis[D] || (x.perfis[D] = { material: C.material, perfil: C.perfilRotulo || C.perfil.forma, tipo: C.tipo, n: 0, comprimento: 0, volume: 0, massa: 0 });
-E.n++; E.comprimento = c(E.comprimento + y(C.tipo === "pilar" ? C.comprimentoPilar : C.comprimentoViga)); E.volume = c(E.volume + y(C.volume)); E.massa = c(E.massa + y(C.massa));
+function z(D) { D = Number(D); return isFinite(D) ? D : 0; }
+var A = v.vaosDasParedes(w, x), B = a.BimArq || null;
+function C(D) {
+if (!D.perfil || !D.material || D.material === "concreto") return false;
+var E = D.material + "|" + (D.perfilRotulo || D.perfil.forma), F = y.perfis[E] || (y.perfis[E] = { material: D.material, perfil: D.perfilRotulo || D.perfil.forma, tipo: D.tipo, n: 0, comprimento: 0, volume: 0, massa: 0 });
+F.n++; F.comprimento = d(F.comprimento + z(D.tipo === "pilar" ? D.comprimentoPilar : D.comprimentoViga)); F.volume = d(F.volume + z(D.volume)); F.massa = d(F.massa + z(D.massa));
 return true;
 }
-((v && v.caixas) || []).forEach(function (C) {
-if (C.tipo === "parede" && a.BimFechamento && a.BimFechamento.eh(C)) {
-var D = a.BimFechamento.resumo(C, z[C.id] ? z[C.id].aceitos : []), E = C.tipoParede.rotulo, F = (x.fechamentos = x.fechamentos || {})[E] || (x.fechamentos[E] = { rotulo: E, n: 0, area: 0, pecas: 0, metros: 0, metrosTravessa: 0, metrosMoldura: 0, blocos: 0, blocosCortados: 0, volume: 0, areaPintura: 0, comp: D.comp, insumo: D.insumo });
-F.n++; ["area", "pecas", "metros", "metrosTravessa", "metrosMoldura", "blocos", "blocosCortados", "volume", "areaPintura"].forEach(function (J) { F[J] = c(F[J] + y(D[J])); });
-} else if (C.tipo === "parede") {
-var G = z[C.id] ? z[C.id].areaVaos : 0;
-x.parede.n++; x.parede.area = c(x.parede.area + y(C.area) - G);
-x.parede.areaVaos = c(x.parede.areaVaos + G);
-x.parede.volume = c(x.parede.volume + y(C.volume) - G * y(C.espessura));
-x.parede.comprimento = c(x.parede.comprimento + y(C.comprimentoLiq != null ? C.comprimentoLiq : C.comprimento));
-if (C.tipoParede && A) A.camadasDe(C, G, z[C.id] ? z[C.id].aceitos : null).forEach(function (J) {
-var K = J.face + "|" + J.rotulo, L = x.camadas[K] || (x.camadas[K] = { rotulo: J.rotulo, face: J.face, servico: J.servico, area: 0, volume: 0 });
-L.area = c(L.area + J.area); L.volume = c(L.volume + J.volume);
+((w && w.caixas) || []).forEach(function (D) {
+if (D.tipo === "parede" && a.BimFechamento && a.BimFechamento.eh(D)) {
+var E = a.BimFechamento.resumo(D, A[D.id] ? A[D.id].aceitos : []), F = D.tipoParede.rotulo, G = (y.fechamentos = y.fechamentos || {})[F] || (y.fechamentos[F] = { rotulo: F, n: 0, area: 0, pecas: 0, metros: 0, metrosTravessa: 0, metrosMoldura: 0, blocos: 0, blocosCortados: 0, volume: 0, areaPintura: 0, comp: E.comp, insumo: E.insumo });
+G.n++; ["area", "pecas", "metros", "metrosTravessa", "metrosMoldura", "blocos", "blocosCortados", "volume", "areaPintura"].forEach(function (K) { G[K] = d(G[K] + z(E[K])); });
+} else if (D.tipo === "parede") {
+var H = A[D.id] ? A[D.id].areaVaos : 0;
+y.parede.n++; y.parede.area = d(y.parede.area + z(D.area) - H);
+y.parede.areaVaos = d(y.parede.areaVaos + H);
+y.parede.volume = d(y.parede.volume + z(D.volume) - H * z(D.espessura));
+y.parede.comprimento = d(y.parede.comprimento + z(D.comprimentoLiq != null ? D.comprimentoLiq : D.comprimento));
+if (D.tipoParede && B) B.camadasDe(D, H, A[D.id] ? A[D.id].aceitos : null).forEach(function (K) {
+var L = K.face + "|" + K.rotulo, M = y.camadas[L] || (y.camadas[L] = { rotulo: K.rotulo, face: K.face, servico: K.servico, area: 0, volume: 0 });
+M.area = d(M.area + K.area); M.volume = d(M.volume + K.volume);
 });
-} else if (C.tipo === "escada") {
-var H = C.medidas || {};
-x.escada.n++; x.escada.volume = c(x.escada.volume + y(H.volume)); x.escada.espelhos += y(H.espelhos);
-x.escada.pisos += y(H.pisos); x.escada.areaPiso = c(x.escada.areaPiso + y(H.area));
-} else if (C.tipo === "guarda") {
-var I = C.medidas || {};
-x.guarda.n++; x.guarda.comprimento = c(x.guarda.comprimento + y(I.comprimento)); x.guarda.montantes += y(I.montantes);
-} else if (C.tipo === "viga") {
-x.viga.n++;
-if (B(C)) { x.viga.comprimento = c(x.viga.comprimento + y(C.comprimentoViga)); return; }
-x.viga.volume = c(x.viga.volume + y(C.volume));
-x.viga.comprimento = c(x.viga.comprimento + y(C.comprimentoViga != null ? C.comprimentoViga : C.comprimento));
-x.viga.areaForma = c(x.viga.areaForma + y(C.area));
-} else if (C.tipo === "laje") {
-x.laje.n++; x.laje.area = c(x.laje.area + y(C.area));
-x.laje.volume = c(x.laje.volume + y(C.volume));
-} else if (C.tipo === "pilar") {
-x.pilar.n++;
-if (B(C)) { x.pilar.comprimento = c(x.pilar.comprimento + y(C.comprimentoPilar)); return; }
-x.pilar.volume = c(x.pilar.volume + y(C.volume));
-x.pilar.comprimento = c(x.pilar.comprimento + y(C.comprimentoPilar != null ? C.comprimentoPilar : C.altura));
+} else if (D.tipo === "escada") {
+var I = D.medidas || {};
+y.escada.n++; y.escada.volume = d(y.escada.volume + z(I.volume)); y.escada.espelhos += z(I.espelhos);
+y.escada.pisos += z(I.pisos); y.escada.areaPiso = d(y.escada.areaPiso + z(I.area));
+} else if (D.tipo === "guarda") {
+var J = D.medidas || {};
+y.guarda.n++; y.guarda.comprimento = d(y.guarda.comprimento + z(J.comprimento)); y.guarda.montantes += z(J.montantes);
+} else if (D.tipo === "viga") {
+y.viga.n++;
+if (C(D)) { y.viga.comprimento = d(y.viga.comprimento + z(D.comprimentoViga)); return; }
+y.viga.volume = d(y.viga.volume + z(D.volume));
+y.viga.comprimento = d(y.viga.comprimento + z(D.comprimentoViga != null ? D.comprimentoViga : D.comprimento));
+y.viga.areaForma = d(y.viga.areaForma + z(D.area));
+} else if (D.tipo === "laje") {
+y.laje.n++; y.laje.area = d(y.laje.area + z(D.area));
+y.laje.volume = d(y.laje.volume + z(D.volume));
+} else if (D.tipo === "pilar") {
+y.pilar.n++;
+if (C(D)) { y.pilar.comprimento = d(y.pilar.comprimento + z(D.comprimentoPilar)); return; }
+y.pilar.volume = d(y.pilar.volume + z(D.volume));
+y.pilar.comprimento = d(y.pilar.comprimento + z(D.comprimentoPilar != null ? D.comprimentoPilar : D.altura));
 }
 });
-((v && v.coberturas) || []).forEach(function (C) {
-x.cobertura.n++; x.cobertura.area = c(x.cobertura.area + y(C.area));
-x.cobertura.areaProjecao = c(x.cobertura.areaProjecao + y(C.areaProjecao));
-x.cobertura.volume = c(x.cobertura.volume + y(C.volume));
-x.cobertura.cumeeira = c(x.cobertura.cumeeira + y(C.comprimentoCumeeira));
+((w && w.coberturas) || []).forEach(function (D) {
+y.cobertura.n++; y.cobertura.area = d(y.cobertura.area + z(D.area));
+y.cobertura.areaProjecao = d(y.cobertura.areaProjecao + z(D.areaProjecao));
+y.cobertura.volume = d(y.cobertura.volume + z(D.volume));
+y.cobertura.cumeeira = d(y.cobertura.cumeeira + z(D.comprimentoCumeeira));
 });
-((v && v.familias) || []).forEach(function (C) {
-var D = typeof w === "function" ? w(C.famId, C.tipoId, C.inst) : null;
-if (D && D.semQuantitativo) return;
-var E = C.famId + "|" + (D && D.tipo ? D.tipo.id : C.tipoId);
-var F = x.familias[E] || (x.familias[E] = { famId: C.famId, tipoId: D && D.tipo ? D.tipo.id : C.tipoId, tipoNome: D && D.tipo ? D.tipo.nome : "",
-descricao: D && D.quantitativo ? D.quantitativo.descricao : C.famId, unidade: D && D.quantitativo ? D.quantitativo.unidade : "un",
-codigo: D && D.quantitativo ? D.quantitativo.codigo : "", n: 0, quantidade: 0, semFamilia: !D });
-F.n++; F.quantidade = c(F.quantidade + (D && D.quantitativo ? y(D.quantitativo.quantidade) : 1));
+((w && w.familias) || []).forEach(function (D) {
+var E = typeof x === "function" ? x(D.famId, D.tipoId, D.inst) : null;
+if (E && E.semQuantitativo) return;
+var F = D.famId + "|" + (E && E.tipo ? E.tipo.id : D.tipoId);
+var G = y.familias[F] || (y.familias[F] = { famId: D.famId, tipoId: E && E.tipo ? E.tipo.id : D.tipoId, tipoNome: E && E.tipo ? E.tipo.nome : "",
+descricao: E && E.quantitativo ? E.quantitativo.descricao : D.famId, unidade: E && E.quantitativo ? E.quantitativo.unidade : "un",
+codigo: E && E.quantitativo ? E.quantitativo.codigo : "", n: 0, quantidade: 0, semFamilia: !E });
+G.n++; G.quantidade = d(G.quantidade + (E && E.quantitativo ? z(E.quantitativo.quantidade) : 1));
 });
-((v && v.volumes) || []).forEach(function (C) {
-x.volume.n++;
-var D = x.volume.porCategoria[C.categoria] || (x.volume.porCategoria[C.categoria] = { n: 0, volume: 0, area: 0 });
-D.n++;
-if (!C.medidas) { x.volume.semMedida++; return; }
-x.volume.volume = c(x.volume.volume + y(C.medidas.volume)); x.volume.area = c(x.volume.area + y(C.medidas.area));
-D.volume = c(D.volume + y(C.medidas.volume)); D.area = c(D.area + y(C.medidas.area));
-var E = "volume:" + C.categoria + "|" + C.material;
-var F = x.familias[E] || (x.familias[E] = { famId: "volume:" + C.categoria, tipoId: C.material, tipoNome: C.material,
-descricao: "Volume modelado — " + (q[C.categoria] || C.categoria) + " (" + C.material + ")", unidade: "m3",
-codigo: (C.servicos && C.servicos[0] && C.servicos[0].codigo) || "", n: 0, quantidade: 0, semFamilia: false, volumeLivre: true });
-F.n++; F.quantidade = c(F.quantidade + y(C.medidas.volume));
+((w && w.volumes) || []).forEach(function (D) {
+y.volume.n++;
+var E = y.volume.porCategoria[D.categoria] || (y.volume.porCategoria[D.categoria] = { n: 0, volume: 0, area: 0 });
+E.n++;
+if (!D.medidas) { y.volume.semMedida++; return; }
+y.volume.volume = d(y.volume.volume + z(D.medidas.volume)); y.volume.area = d(y.volume.area + z(D.medidas.area));
+E.volume = d(E.volume + z(D.medidas.volume)); E.area = d(E.area + z(D.medidas.area));
+var F = "volume:" + D.categoria + "|" + D.material;
+var G = y.familias[F] || (y.familias[F] = { famId: "volume:" + D.categoria, tipoId: D.material, tipoNome: D.material,
+descricao: "Volume modelado — " + (r[D.categoria] || D.categoria) + " (" + D.material + ")", unidade: "m3",
+codigo: (D.servicos && D.servicos[0] && D.servicos[0].codigo) || "", n: 0, quantidade: 0, semFamilia: false, volumeLivre: true });
+G.n++; G.quantidade = d(G.quantidade + z(D.medidas.volume));
 });
-return x;
+return y;
 },
-medirVolumes: function (v, w, x) {
-var y = e(), z = { pendentes: 0, erros: [] };
-((v && v.volumes) || []).forEach(function (A) {
-A.malha = null; A.medidas = null; A.pendente = false; A.erro = null;
-if (!y) { A.erro = "motor de volume não carregado"; z.erros.push({ id: A.id, erro: A.erro }); return; }
-var B = y.avaliar(A.receita, w, x);
-if (B.ok) {
-A.malha = B.malha; A.medidas = y.medir(B.malha, A.receita, B.meta);
-A.aguaCheia = null;
-if (A.agua && f()) {
-if (/^[áa]gua(\s+d[aoe]\s|$)/i.test(String(A.material || "").trim())) {
-A.aguaCheia = f().cortarCorpo(B.malha, A.agua);
-if (A.aguaCheia.vazia) A.malha = { v: [], f: [] };
-else if (A.aguaCheia.malha) { A.malha = A.aguaCheia.malha; A.aguaCheia.malha = null; }
-if (A.malha !== B.malha) { A.medidas = A.aguaCheia.vazia ? { volume: 0, area: 0 } : y.medir(A.malha, A.receita, B.meta); A.medidas.volume = A.aguaCheia.litros / 1000; }
-} else A.aguaCheia = f().encher(B.malha, A.agua);
+medirVolumes: function (w, x, y) {
+var z = f(), A = { pendentes: 0, erros: [] };
+((w && w.volumes) || []).forEach(function (B) {
+B.malha = null; B.medidas = null; B.pendente = false; B.erro = null;
+if (!z) { B.erro = "motor de volume não carregado"; A.erros.push({ id: B.id, erro: B.erro }); return; }
+var C = z.avaliar(B.receita, x, y);
+if (C.ok) {
+B.malha = C.malha; B.medidas = z.medir(C.malha, B.receita, C.meta);
+B.aguaCheia = null;
+if (B.agua && g()) {
+if (/^[áa]gua(\s+d[aoe]\s|$)/i.test(String(B.material || "").trim())) {
+B.aguaCheia = g().cortarCorpo(C.malha, B.agua);
+if (B.aguaCheia.vazia) B.malha = { v: [], f: [] };
+else if (B.aguaCheia.malha) { B.malha = B.aguaCheia.malha; B.aguaCheia.malha = null; }
+if (B.malha !== C.malha) { B.medidas = B.aguaCheia.vazia ? { volume: 0, area: 0 } : z.medir(B.malha, B.receita, C.meta); B.medidas.volume = B.aguaCheia.litros / 1000; }
+} else B.aguaCheia = g().encher(C.malha, B.agua);
 }
 return;
 }
-if (B.pendente) { A.pendente = true; z.pendentes++; return; }
-A.erro = B.erro; z.erros.push({ id: A.id, erro: B.erro });
+if (C.pendente) { B.pendente = true; A.pendentes++; return; }
+B.erro = C.erro; A.erros.push({ id: B.id, erro: C.erro });
 });
-return z;
+return A;
 },
-achatar: function (v) {
-var w = [];
-(Array.isArray(v) ? v : []).forEach(function (x) {
-if (x && x.op === "lote") { if (Array.isArray(x.ops)) x.ops.forEach(function (y) { if (!(y && y.op === "lote")) w.push(y); }); }
-else w.push(x);
+achatar: function (w) {
+var x = [];
+(Array.isArray(w) ? w : []).forEach(function (y) {
+if (y && y.op === "lote") { if (Array.isArray(y.ops)) y.ops.forEach(function (z) { if (!(z && z.op === "lote")) x.push(z); }); }
+else x.push(y);
 });
-return w;
+return x;
 },
-opVinculoValida: function (v) {
-function w(x) { return (typeof x === "string" && x.length > 0) || (typeof x === "number" && isFinite(x)); }
-if (!v) return false;
-if (v.op === "vinculoPonta") return w(v.id) && (v.ponta === "a" || v.ponta === "b") && typeof v.solto === "boolean";
-if (v.op === "vinculoDesatualizar") return Array.isArray(v.ids) && v.ids.length > 0 && v.ids.length <= 500 && v.ids.every(w) &&
-(v.motivo == null || (typeof v.motivo === "string" && v.motivo.length <= 300)) && (v.em == null || (typeof v.em === "string" && v.em.length <= 40));
+opVinculoValida: function (w) {
+function x(y) { return (typeof y === "string" && y.length > 0) || (typeof y === "number" && isFinite(y)); }
+if (!w) return false;
+if (w.op === "vinculoPonta") return x(w.id) && (w.ponta === "a" || w.ponta === "b") && typeof w.solto === "boolean";
+if (w.op === "vinculoDesatualizar") return Array.isArray(w.ids) && w.ids.length > 0 && w.ids.length <= 500 && w.ids.every(x) &&
+(w.motivo == null || (typeof w.motivo === "string" && w.motivo.length <= 300)) && (w.em == null || (typeof w.em === "string" && w.em.length <= 40));
 return false;
 },
-opElevarValida: function (v) {
-function w(x) { return (typeof x === "string" && x.length > 0 && x.length <= 120) || (typeof x === "number" && isFinite(x)); }
-if (!v || v.op !== "elevar") return false;
-return Array.isArray(v.ids) && v.ids.length > 0 && v.ids.length <= 5000 && v.ids.every(w) &&
-typeof v.dy === "number" && isFinite(v.dy) && Math.abs(v.dy) > 1e-9 && Math.abs(v.dy) <= 200 &&
-(v.so == null || v.so === "topo") &&
-Object.keys(v).every(function (x) { return x === "op" || x === "ids" || x === "dy" || x === "so"; });
+opElevarValida: function (w) {
+function x(y) { return (typeof y === "string" && y.length > 0 && y.length <= 120) || (typeof y === "number" && isFinite(y)); }
+if (!w || w.op !== "elevar") return false;
+return Array.isArray(w.ids) && w.ids.length > 0 && w.ids.length <= 5000 && w.ids.every(x) &&
+typeof w.dy === "number" && isFinite(w.dy) && Math.abs(w.dy) > 1e-9 && Math.abs(w.dy) <= 200 &&
+(w.so == null || w.so === "topo") &&
+Object.keys(w).every(function (y) { return y === "op" || y === "ids" || y === "dy" || y === "so"; });
 },
-opParamValida: function (v) {
-function w(C) { return C === null || typeof C === "string" || typeof C === "boolean" || (typeof C === "number" && isFinite(C)); }
-function x(C) { return !!C && typeof C === "object" && !Array.isArray(C) && Object.keys(C).length > 0 && Object.keys(C).every(function (D) { return w(C[D]); }); }
-function y(C) { return (typeof C === "string" && C.length > 0) || (typeof C === "number" && isFinite(C)); }
-if (!v) return false;
-if (v.op === "ajustarTipo") {
-if (typeof v.categoria !== "string" || !v.categoria || !y(v.tipoId)) return false;
-if (v.nome != null && typeof v.nome !== "string") return false;
-if (v.valores != null && !x(v.valores)) return false;
-if (v.ids != null && !(Array.isArray(v.ids) && v.ids.length > 0 && v.ids.every(y))) return false;
-if (v.apagar != null) return v.apagar === true && v.nome == null && v.valores == null && v.ids == null;
-return v.nome != null || v.valores != null || v.ids != null;
+opParamValida: function (w) {
+function x(D) { return D === null || typeof D === "string" || typeof D === "boolean" || (typeof D === "number" && isFinite(D)); }
+function y(D) { return !!D && typeof D === "object" && !Array.isArray(D) && Object.keys(D).length > 0 && Object.keys(D).every(function (E) { return x(D[E]); }); }
+function z(D) { return (typeof D === "string" && D.length > 0) || (typeof D === "number" && isFinite(D)); }
+if (!w) return false;
+if (w.op === "ajustarTipo") {
+if (typeof w.categoria !== "string" || !w.categoria || !z(w.tipoId)) return false;
+if (w.nome != null && typeof w.nome !== "string") return false;
+if (w.valores != null && !y(w.valores)) return false;
+if (w.ids != null && !(Array.isArray(w.ids) && w.ids.length > 0 && w.ids.every(z))) return false;
+if (w.apagar != null) return w.apagar === true && w.nome == null && w.valores == null && w.ids == null;
+return w.nome != null || w.valores != null || w.ids != null;
 }
-if (v.op === "marcar") {
-if (v.marcas != null) return v.id == null && x(v.marcas) && Object.keys(v.marcas).every(function (C) { return typeof v.marcas[C] === "string"; });
-if (!y(v.id)) return false;
-var z = false;
-for (var A = 0, B = ["marca", "comentarios", "imagem", "faseCriada", "faseDemolida", "materialProj"]; A < B.length; A++) {
-if (v[B[A]] == null) continue;
-if (typeof v[B[A]] !== "string") return false;
-z = true;
+if (w.op === "marcar") {
+if (w.marcas != null) return w.id == null && y(w.marcas) && Object.keys(w.marcas).every(function (D) { return typeof w.marcas[D] === "string"; });
+if (!z(w.id)) return false;
+var A = false;
+for (var B = 0, C = ["marca", "comentarios", "imagem", "faseCriada", "faseDemolida", "materialProj"]; B < C.length; B++) {
+if (w[C[B]] == null) continue;
+if (typeof w[C[B]] !== "string") return false;
+A = true;
 }
-if (v.params != null) { if (!x(v.params)) return false; z = true; }
-return z;
+if (w.params != null) { if (!y(w.params)) return false; A = true; }
+return A;
 }
 return false;
 },
@@ -742,288 +746,288 @@ partesPiso: ["partes", 12]
 },
 MEDIDAS_AMBIENTE: { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2", pecasPiso: "un", pecasParede: "un" },
 MEDIDAS_AMBIENTE_REG: { area: "m2", comprimento: "m", volume: "m3" },
-medidaAmbienteValida: function (v) {
-return typeof v === "string" && (Object.prototype.hasOwnProperty.call(u.MEDIDAS_AMBIENTE, v) || Object.prototype.hasOwnProperty.call(u.MEDIDAS_AMBIENTE_REG, v));
+medidaAmbienteValida: function (w) {
+return typeof w === "string" && (Object.prototype.hasOwnProperty.call(v.MEDIDAS_AMBIENTE, w) || Object.prototype.hasOwnProperty.call(v.MEDIDAS_AMBIENTE_REG, w));
 },
 ACABS_AMBIENTE: ["piso", "base", "parede", "forro"],
-limparServicosAmbiente: function (v) {
-return (Array.isArray(v) ? v : []).filter(function (w) {
-return w && typeof w === "object" && !Array.isArray(w) && (typeof w.codigo === "string" || typeof w.codigo === "number") &&
-u.medidaAmbienteValida(w.medida);
-}).slice(0, 16).map(function (w) {
-var x = Number(w.fator), y = { codigo: String(w.codigo).trim().slice(0, 24), medida: w.medida, fator: isFinite(x) && x > 0 ? Math.round(x * 1e6) / 1e6 : 1 };
-if (u.ACABS_AMBIENTE.indexOf(w.acab) >= 0) y.acab = w.acab;
-if (w.rotulo) y.rotulo = String(w.rotulo).slice(0, 80);
-return y;
-}).filter(function (w) { return w.codigo.length > 0; });
+limparServicosAmbiente: function (w) {
+return (Array.isArray(w) ? w : []).filter(function (x) {
+return x && typeof x === "object" && !Array.isArray(x) && (typeof x.codigo === "string" || typeof x.codigo === "number") &&
+v.medidaAmbienteValida(x.medida);
+}).slice(0, 16).map(function (x) {
+var y = Number(x.fator), z = { codigo: String(x.codigo).trim().slice(0, 24), medida: x.medida, fator: isFinite(y) && y > 0 ? Math.round(y * 1e6) / 1e6 : 1 };
+if (v.ACABS_AMBIENTE.indexOf(x.acab) >= 0) z.acab = x.acab;
+if (x.rotulo) z.rotulo = String(x.rotulo).slice(0, 80);
+return z;
+}).filter(function (x) { return x.codigo.length > 0; });
 },
-partePisoValida: function (v) {
-function w(x, y, z) { return typeof x === "string" && x.length <= y && (z || x.trim().length > 0); }
-return !!v && typeof v === "object" && !Array.isArray(v) && w(v.id, 24) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(v.id) && w(v.material, 120) &&
-(v.forma == null || (w(v.forma, 6000, true) && /^[-+rcepLAS0-9 .;]*$/.test(v.forma))) && (v.rev == null || w(v.rev, 2000, true)) && (v.codigo == null || w(v.codigo, 24, true)) &&
-Object.keys(v).every(function (x) { return x === "id" || x === "material" || x === "forma" || x === "rev" || x === "codigo"; });
+partePisoValida: function (w) {
+function x(y, z, A) { return typeof y === "string" && y.length <= z && (A || y.trim().length > 0); }
+return !!w && typeof w === "object" && !Array.isArray(w) && x(w.id, 24) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(w.id) && x(w.material, 120) &&
+(w.forma == null || (x(w.forma, 6000, true) && /^[-+rcepLAS0-9 .;]*$/.test(w.forma))) && (w.rev == null || x(w.rev, 2000, true)) && (w.codigo == null || x(w.codigo, 24, true)) &&
+Object.keys(w).every(function (y) { return y === "id" || y === "material" || y === "forma" || y === "rev" || y === "codigo"; });
 },
 REGRAS_AMBIENTE: ["face", "centro", "nucleo", "centroNucleo"],
-opAmbiente: function (v) { return v === "ambiente" || v === "ajustarAmbiente" || v === "separador" || v === "delimitar" || v === "ambienteRegra"; },
-opAmbienteValida: function (v) {
-function w(B) { return typeof B === "number" && isFinite(B); }
-function x(B) { return B === null || typeof B === "string" || typeof B === "boolean" || w(B); }
-function y(B) { return (typeof B === "string" && B.length > 0) || w(B); }
-function z(B, C) {
-var D = u.CAMPOS_AMBIENTE[B]; if (!D) return false;
-if (C === null) return B !== "ponto";
-if (D[0] === "texto") return typeof C === "string" && C.length <= 2000;
-if (D[0] === "medida") return w(C) && Math.abs(C) <= D[1];
-if (D[0] === "nivel") return typeof C === "string" || w(C);
-if (D[0] === "ponto") return !!C && typeof C === "object" && !Array.isArray(C) && w(C.x) && w(C.z);
-if (D[0] === "mapa") return !!C && typeof C === "object" && !Array.isArray(C) && Object.keys(C).every(function (F) { return x(C[F]); });
-if (D[0] === "servicos") return Array.isArray(C) && C.length <= D[1] && C.every(function (F) {
-return !!F && typeof F === "object" && !Array.isArray(F) && Object.keys(F).every(function (G) { return x(F[G]); }) &&
-(typeof F.codigo === "string" || w(F.codigo)) && String(F.codigo).length <= 24 &&
-u.medidaAmbienteValida(F.medida) && (F.fator == null || (w(F.fator) && F.fator > 0)) &&
-(F.acab == null || u.ACABS_AMBIENTE.indexOf(F.acab) >= 0);
+opAmbiente: function (w) { return w === "ambiente" || w === "ajustarAmbiente" || w === "separador" || w === "delimitar" || w === "ambienteRegra"; },
+opAmbienteValida: function (w) {
+function x(C) { return typeof C === "number" && isFinite(C); }
+function y(C) { return C === null || typeof C === "string" || typeof C === "boolean" || x(C); }
+function z(C) { return (typeof C === "string" && C.length > 0) || x(C); }
+function A(C, D) {
+var E = v.CAMPOS_AMBIENTE[C]; if (!E) return false;
+if (D === null) return C !== "ponto";
+if (E[0] === "texto") return typeof D === "string" && D.length <= 2000;
+if (E[0] === "medida") return x(D) && Math.abs(D) <= E[1];
+if (E[0] === "nivel") return typeof D === "string" || x(D);
+if (E[0] === "ponto") return !!D && typeof D === "object" && !Array.isArray(D) && x(D.x) && x(D.z);
+if (E[0] === "mapa") return !!D && typeof D === "object" && !Array.isArray(D) && Object.keys(D).every(function (G) { return y(D[G]); });
+if (E[0] === "servicos") return Array.isArray(D) && D.length <= E[1] && D.every(function (G) {
+return !!G && typeof G === "object" && !Array.isArray(G) && Object.keys(G).every(function (H) { return y(G[H]); }) &&
+(typeof G.codigo === "string" || x(G.codigo)) && String(G.codigo).length <= 24 &&
+v.medidaAmbienteValida(G.medida) && (G.fator == null || (x(G.fator) && G.fator > 0)) &&
+(G.acab == null || v.ACABS_AMBIENTE.indexOf(G.acab) >= 0);
 });
-if (D[0] === "partes") { var E = {}; return Array.isArray(C) && C.length <= D[1] && C.every(function (F) { if (!u.partePisoValida(F) || E[F.id]) return false; E[F.id] = 1; return true; }); }
+if (E[0] === "partes") { var F = {}; return Array.isArray(D) && D.length <= E[1] && D.every(function (G) { if (!v.partePisoValida(G) || F[G.id]) return false; F[G.id] = 1; return true; }); }
 return false;
 }
-if (!v || !u.opAmbiente(v.op)) return false;
-if (v.op === "ambienteRegra") return u.REGRAS_AMBIENTE.indexOf(v.regra) >= 0;
-if (!y(v.id)) return false;
-if (v.op === "delimitar") return typeof v.delimita === "boolean";
-if (v.op === "separador") return w(v.x0) && w(v.z0) && w(v.x1) && w(v.z1) && Math.sqrt(Math.pow(v.x1 - v.x0, 2) + Math.pow(v.z1 - v.z0, 2)) > 0.05 &&
-(v.nivelId == null || typeof v.nivelId === "string" || w(v.nivelId)) && (v.acompanhar == null || typeof v.acompanhar === "boolean");
-if (v.op === "ambiente") {
-if (!z("ponto", v.ponto)) return false;
-return Object.keys(v).every(function (B) { return B === "op" || B === "id" || (B !== "params" && z(B, v[B])); });
+if (!w || !v.opAmbiente(w.op)) return false;
+if (w.op === "ambienteRegra") return v.REGRAS_AMBIENTE.indexOf(w.regra) >= 0;
+if (!z(w.id)) return false;
+if (w.op === "delimitar") return typeof w.delimita === "boolean";
+if (w.op === "separador") return x(w.x0) && x(w.z0) && x(w.x1) && x(w.z1) && Math.sqrt(Math.pow(w.x1 - w.x0, 2) + Math.pow(w.z1 - w.z0, 2)) > 0.05 &&
+(w.nivelId == null || typeof w.nivelId === "string" || x(w.nivelId)) && (w.acompanhar == null || typeof w.acompanhar === "boolean");
+if (w.op === "ambiente") {
+if (!A("ponto", w.ponto)) return false;
+return Object.keys(w).every(function (C) { return C === "op" || C === "id" || (C !== "params" && A(C, w[C])); });
 }
-var A = v.campos;
-if (!A || typeof A !== "object" || Array.isArray(A) || !Object.keys(A).length) return false;
-return Object.keys(A).every(function (B) { return z(B, A[B]); });
+var B = w.campos;
+if (!B || typeof B !== "object" || Array.isArray(B) || !Object.keys(B).length) return false;
+return Object.keys(B).every(function (C) { return A(C, B[C]); });
 },
-opTerrenoValida: function (v) {
-function w(E) { return typeof E === "number" && isFinite(E); }
-function x(E) { return !!E && typeof E === "object" && !Array.isArray(E); }
-function y(E) { return x(E) && w(E.x) && w(E.z) && Math.abs(E.x) <= 1e6 && Math.abs(E.z) <= 1e6; }
-function z(E) { return y(E) && w(E.y) && Math.abs(E.y) <= 1e4; }
-function A(E, F) { return typeof E === "string" && E.length <= (F || 80); }
-var B = { topossolido: { pontos: function (E) { return Array.isArray(E) && E.length >= 3 && E.length <= 5000 && E.every(z); }, nome: A, material: A,
-espessura: function (E) { return w(E) && E >= 0.05 && E <= 100; }, passoCurvas: function (E) { return w(E) && E >= 0.05 && E <= 50; },
-rotularMestras: function (E) { return typeof E === "boolean"; }, origem: function (E) { return E === "pontos" || E === "dxf" || E === "csv"; },
-quebras: function (E) { return Array.isArray(E) && E.length <= 200 && E.every(function (F) { return x(F) && Array.isArray(F.pts) && F.pts.length >= 2 && F.pts.length <= 2000 && F.pts.every(z) && (F.tipo == null || A(F.tipo, 20)) && (F.id == null || A(F.id, 80) || w(F.id)); }); },
-limite: function (E) { return Array.isArray(E) && E.length >= 3 && E.length <= 2000 && E.every(y); },
-ilhas: function (E) { return Array.isArray(E) && E.length <= 100 && E.every(function (F) { return x(F) && Array.isArray(F.pts) && F.pts.length >= 3 && F.pts.length <= 2000 && F.pts.every(y); }); },
-papel: function (E) { return E === "existente" || E === "projeto" || E === "final" || E === "camada"; },
-geo: function (E) {
-if (!x(E)) return false; var F = Object.keys(E); if (F.length > 40) return false;
-return F.every(function (G) { var H = E[G]; return /^[A-Za-z0-9_]{1,40}$/.test(G) && (w(H) || typeof H === "boolean" || A(H, 800)); });
+opTerrenoValida: function (w) {
+function x(F) { return typeof F === "number" && isFinite(F); }
+function y(F) { return !!F && typeof F === "object" && !Array.isArray(F); }
+function z(F) { return y(F) && x(F.x) && x(F.z) && Math.abs(F.x) <= 1e6 && Math.abs(F.z) <= 1e6; }
+function A(F) { return z(F) && x(F.y) && Math.abs(F.y) <= 1e4; }
+function B(F, G) { return typeof F === "string" && F.length <= (G || 80); }
+var C = { topossolido: { pontos: function (F) { return Array.isArray(F) && F.length >= 3 && F.length <= 5000 && F.every(A); }, nome: B, material: B,
+espessura: function (F) { return x(F) && F >= 0.05 && F <= 100; }, passoCurvas: function (F) { return x(F) && F >= 0.05 && F <= 50; },
+rotularMestras: function (F) { return typeof F === "boolean"; }, origem: function (F) { return F === "pontos" || F === "dxf" || F === "csv"; },
+quebras: function (F) { return Array.isArray(F) && F.length <= 200 && F.every(function (G) { return y(G) && Array.isArray(G.pts) && G.pts.length >= 2 && G.pts.length <= 2000 && G.pts.every(A) && (G.tipo == null || B(G.tipo, 20)) && (G.id == null || B(G.id, 80) || x(G.id)); }); },
+limite: function (F) { return Array.isArray(F) && F.length >= 3 && F.length <= 2000 && F.every(z); },
+ilhas: function (F) { return Array.isArray(F) && F.length <= 100 && F.every(function (G) { return y(G) && Array.isArray(G.pts) && G.pts.length >= 3 && G.pts.length <= 2000 && G.pts.every(z); }); },
+papel: function (F) { return F === "existente" || F === "projeto" || F === "final" || F === "camada"; },
+geo: function (F) {
+if (!y(F)) return false; var G = Object.keys(F); if (G.length > 40) return false;
+return G.every(function (H) { var I = F[H]; return /^[A-Za-z0-9_]{1,40}$/.test(H) && (x(I) || typeof I === "boolean" || B(I, 800)); });
 } },
-subregiao: { topoId: function (E) { return A(E, 120) || w(E); }, contorno: function (E) { return Array.isArray(E) && E.length >= 3 && E.length <= 500 && E.every(y); }, material: A, nome: A },
-plataforma: { topoId: function (E) { return A(E, 120) || w(E); }, contorno: function (E) { return Array.isArray(E) && E.length >= 3 && E.length <= 500 && E.every(y); },
-nivelId: function (E) { return (typeof E === "string" && E.length > 0 && E.length <= 120) || w(E); }, base: function (E) { return w(E) && Math.abs(E) <= 1e4; },
-deslocNivel: function (E) { return w(E) && Math.abs(E) <= 1000; }, nome: A,
-talude: function (E) { var F = { ativo: function (H) { return typeof H === "boolean"; }, corteH: function (H) { return w(H) && H >= 0.1 && H <= 20; }, aterroH: function (H) { return w(H) && H >= 0.1 && H <= 20; },
-bAlturaH: function (H) { return w(H) && (H === 0 || (H >= 0.5 && H <= 50)); }, bLargura: function (H) { return w(H) && (H === 0 || (H >= 0.1 && H <= 20)); },
-passoLeque: function (H) { return w(H) && H >= 1 && H <= 45; }, espacamento: function (H) { return w(H) && H >= 0.1 && H <= 10; } };
-if (!x(E)) return false; for (var G in E) { if (!E.hasOwnProperty(G) || !F.hasOwnProperty(G) || !F[G](E[G])) return false; } return true; },
-fh: function (E) { return w(E) && E >= 0.3 && E <= 3; }, espessuraVegetal: function (E) { return w(E) && E >= 0 && E <= 2; }, passoSecao: function (E) { return w(E) && E >= 1 && E <= 500; },
-dmtBotaFora: function (E) { return w(E) && E >= 0 && E <= 1e6; }, dmtEmprestimo: function (E) { return w(E) && E >= 0 && E <= 1e6; } },
-divisa: { contorno: function (E) { return Array.isArray(E) && E.length >= 3 && E.length <= 500 && E.every(y); }, nome: A },
-implantacao: { anguloNorte: function (E) { return w(E) && Math.abs(E) <= 3600; }, lat: function (E) { return w(E) && Math.abs(E) <= 90; }, lon: function (E) { return w(E) && Math.abs(E) <= 180; },
-elevacao: function (E) { return w(E) && Math.abs(E) <= 1e4; }, local: function (E) { return A(E, 200); } },
-compTerreno: { tipoComp: function (E) { return A(E, 40); }, x: function (E) { return w(E) && Math.abs(E) <= 1e6; }, z: function (E) { return w(E) && Math.abs(E) <= 1e6; },
-rotY: w, altura: function (E) { return w(E) && E > 0 && E <= 100; } },
-rotuloCurvas: { topoId: function (E) { return A(E, 120) || w(E); }, a: y, b: y } };
-if (!v || !B[v.op] || v.id == null || (typeof v.id !== "string" && !w(v.id))) return false;
-var C = B[v.op];
-for (var D in v) {
-if (!v.hasOwnProperty(D) || D === "op" || D === "id") continue;
-if (!C.hasOwnProperty(D)) return false;
-if (v[D] !== null && !C[D](v[D])) return false;
+subregiao: { topoId: function (F) { return B(F, 120) || x(F); }, contorno: function (F) { return Array.isArray(F) && F.length >= 3 && F.length <= 500 && F.every(z); }, material: B, nome: B },
+plataforma: { topoId: function (F) { return B(F, 120) || x(F); }, contorno: function (F) { return Array.isArray(F) && F.length >= 3 && F.length <= 500 && F.every(z); },
+nivelId: function (F) { return (typeof F === "string" && F.length > 0 && F.length <= 120) || x(F); }, base: function (F) { return x(F) && Math.abs(F) <= 1e4; },
+deslocNivel: function (F) { return x(F) && Math.abs(F) <= 1000; }, nome: B,
+talude: function (F) { var G = { ativo: function (I) { return typeof I === "boolean"; }, corteH: function (I) { return x(I) && I >= 0.1 && I <= 20; }, aterroH: function (I) { return x(I) && I >= 0.1 && I <= 20; },
+bAlturaH: function (I) { return x(I) && (I === 0 || (I >= 0.5 && I <= 50)); }, bLargura: function (I) { return x(I) && (I === 0 || (I >= 0.1 && I <= 20)); },
+passoLeque: function (I) { return x(I) && I >= 1 && I <= 45; }, espacamento: function (I) { return x(I) && I >= 0.1 && I <= 10; } };
+if (!y(F)) return false; for (var H in F) { if (!F.hasOwnProperty(H) || !G.hasOwnProperty(H) || !G[H](F[H])) return false; } return true; },
+fh: function (F) { return x(F) && F >= 0.3 && F <= 3; }, espessuraVegetal: function (F) { return x(F) && F >= 0 && F <= 2; }, passoSecao: function (F) { return x(F) && F >= 1 && F <= 500; },
+dmtBotaFora: function (F) { return x(F) && F >= 0 && F <= 1e6; }, dmtEmprestimo: function (F) { return x(F) && F >= 0 && F <= 1e6; } },
+divisa: { contorno: function (F) { return Array.isArray(F) && F.length >= 3 && F.length <= 500 && F.every(z); }, nome: B },
+implantacao: { anguloNorte: function (F) { return x(F) && Math.abs(F) <= 3600; }, lat: function (F) { return x(F) && Math.abs(F) <= 90; }, lon: function (F) { return x(F) && Math.abs(F) <= 180; },
+elevacao: function (F) { return x(F) && Math.abs(F) <= 1e4; }, local: function (F) { return B(F, 200); } },
+compTerreno: { tipoComp: function (F) { return B(F, 40); }, x: function (F) { return x(F) && Math.abs(F) <= 1e6; }, z: function (F) { return x(F) && Math.abs(F) <= 1e6; },
+rotY: x, altura: function (F) { return x(F) && F > 0 && F <= 100; } },
+rotuloCurvas: { topoId: function (F) { return B(F, 120) || x(F); }, a: z, b: z } };
+if (!w || !C[w.op] || w.id == null || (typeof w.id !== "string" && !x(w.id))) return false;
+var D = C[w.op];
+for (var E in w) {
+if (!w.hasOwnProperty(E) || E === "op" || E === "id") continue;
+if (!D.hasOwnProperty(E)) return false;
+if (w[E] !== null && !D[E](w[E])) return false;
 }
 return true;
 },
-opForroValida: function (v) {
-function w(H) { return typeof H === "number" && isFinite(H); }
-function x(H) { return !!H && typeof H === "object" && !Array.isArray(H); }
-function y(H) { return x(H) && w(H.x) && w(H.z); }
-function z(H) { return Array.isArray(H) && H.length >= 3 && H.length <= 500 && H.every(y); }
-function A(H) { return (H.pr == null || (typeof H.pr === "string" && H.pr.length > 0 && H.pr.length <= 120) || w(H.pr)) && (H.pf == null || H.pf === "externa" || H.pf === "eixo" || H.pf === "interna") && (H.po == null || (w(H.po) && Math.abs(H.po) <= 10)); }
-if (!v || v.op !== "forro" || v.id == null || (typeof v.id !== "string" && !w(v.id))) return false;
-if (v.contorno != null && v.ponto != null) return false;
-var B = false, C = { base: [-10000, 10000], deslocNivel: [-200, 200], inclinacao: [0, 60], dirInclinacao: [-3600, 3600] };
-if (v.contorno !== undefined) { if (v.contorno !== null && !(z(v.contorno) && v.contorno.every(A))) return false; B = true; }
-if (v.ponto !== undefined) { if (v.ponto !== null && !y(v.ponto)) return false; B = true; }
-if (v.furos !== undefined) {
-if (v.furos !== null && !(Array.isArray(v.furos) && v.furos.length <= 100 && v.furos.every(function (H) { return x(H) && z(H.pts); }))) return false;
-B = true;
+opForroValida: function (w) {
+function x(I) { return typeof I === "number" && isFinite(I); }
+function y(I) { return !!I && typeof I === "object" && !Array.isArray(I); }
+function z(I) { return y(I) && x(I.x) && x(I.z); }
+function A(I) { return Array.isArray(I) && I.length >= 3 && I.length <= 500 && I.every(z); }
+function B(I) { return (I.pr == null || (typeof I.pr === "string" && I.pr.length > 0 && I.pr.length <= 120) || x(I.pr)) && (I.pf == null || I.pf === "externa" || I.pf === "eixo" || I.pf === "interna") && (I.po == null || (x(I.po) && Math.abs(I.po) <= 10)); }
+if (!w || w.op !== "forro" || w.id == null || (typeof w.id !== "string" && !x(w.id))) return false;
+if (w.contorno != null && w.ponto != null) return false;
+var C = false, D = { base: [-10000, 10000], deslocNivel: [-200, 200], inclinacao: [0, 60], dirInclinacao: [-3600, 3600] };
+if (w.contorno !== undefined) { if (w.contorno !== null && !(A(w.contorno) && w.contorno.every(B))) return false; C = true; }
+if (w.ponto !== undefined) { if (w.ponto !== null && !z(w.ponto)) return false; C = true; }
+if (w.furos !== undefined) {
+if (w.furos !== null && !(Array.isArray(w.furos) && w.furos.length <= 100 && w.furos.every(function (I) { return y(I) && A(I.pts); }))) return false;
+C = true;
 }
-if (v.nivelId !== undefined) { if (v.nivelId !== null && !(typeof v.nivelId === "string" && v.nivelId.length > 0 && v.nivelId.length <= 120) && !w(v.nivelId)) return false; B = true; }
-for (var D in C) {
-if (!C.hasOwnProperty(D) || v[D] === undefined) continue;
-if (v[D] !== null && !(w(v[D]) && v[D] >= C[D][0] && v[D] <= C[D][1])) return false;
-B = true;
+if (w.nivelId !== undefined) { if (w.nivelId !== null && !(typeof w.nivelId === "string" && w.nivelId.length > 0 && w.nivelId.length <= 120) && !x(w.nivelId)) return false; C = true; }
+for (var E in D) {
+if (!D.hasOwnProperty(E) || w[E] === undefined) continue;
+if (w[E] !== null && !(x(w[E]) && w[E] >= D[E][0] && w[E] <= D[E][1])) return false;
+C = true;
 }
-if (v.tipoId !== undefined) { if (v.tipoId !== null && !(typeof v.tipoId === "string" && v.tipoId.length > 0 && v.tipoId.length <= 60)) return false; B = true; }
-if (v.telhado !== undefined) { if (v.telhado !== null && !((typeof v.telhado === "string" && v.telhado.length > 0 && v.telhado.length <= 120) || w(v.telhado))) return false; B = true; }
-if (v.delimitaAmbiente !== undefined) { if (v.delimitaAmbiente !== null && typeof v.delimitaAmbiente !== "boolean") return false; B = true; }
-if (v.tipoForro !== undefined) {
-if (v.tipoForro !== null) {
-if (!x(v.tipoForro) || !Array.isArray(v.tipoForro.camadas) || !v.tipoForro.camadas.length || v.tipoForro.camadas.length > 12) return false;
-var E = 0;
-for (var F = 0; F < v.tipoForro.camadas.length; F++) {
-var G = v.tipoForro.camadas[F];
-if (!x(G) || !w(G.e) || !(G.e > 0 && G.e <= 0.5)) return false;
-if ((G.rotulo != null && typeof G.rotulo !== "string") || (G.material != null && typeof G.material !== "string")) return false;
-E += G.e;
+if (w.tipoId !== undefined) { if (w.tipoId !== null && !(typeof w.tipoId === "string" && w.tipoId.length > 0 && w.tipoId.length <= 60)) return false; C = true; }
+if (w.telhado !== undefined) { if (w.telhado !== null && !((typeof w.telhado === "string" && w.telhado.length > 0 && w.telhado.length <= 120) || x(w.telhado))) return false; C = true; }
+if (w.delimitaAmbiente !== undefined) { if (w.delimitaAmbiente !== null && typeof w.delimitaAmbiente !== "boolean") return false; C = true; }
+if (w.tipoForro !== undefined) {
+if (w.tipoForro !== null) {
+if (!y(w.tipoForro) || !Array.isArray(w.tipoForro.camadas) || !w.tipoForro.camadas.length || w.tipoForro.camadas.length > 12) return false;
+var F = 0;
+for (var G = 0; G < w.tipoForro.camadas.length; G++) {
+var H = w.tipoForro.camadas[G];
+if (!y(H) || !x(H.e) || !(H.e > 0 && H.e <= 0.5)) return false;
+if ((H.rotulo != null && typeof H.rotulo !== "string") || (H.material != null && typeof H.material !== "string")) return false;
+F += H.e;
 }
-if (!(E <= 0.6)) return false;
-if ((v.tipoForro.id != null && typeof v.tipoForro.id !== "string") || (v.tipoForro.rotulo != null && typeof v.tipoForro.rotulo !== "string")) return false;
+if (!(F <= 0.6)) return false;
+if ((w.tipoForro.id != null && typeof w.tipoForro.id !== "string") || (w.tipoForro.rotulo != null && typeof w.tipoForro.rotulo !== "string")) return false;
 }
-B = true;
-}
-return B;
-},
-opP10Valida: function (v) {
-function w(H) { return typeof H === "number" && isFinite(H); }
-function x(H) { return (typeof H === "string" && H.length > 0 && H.length <= 120) || w(H); }
-function y(H, I) { return typeof H === "string" && H.trim().length > 0 && H.length <= (I || 80); }
-function z(H) { return Array.isArray(H) && H.length > 0 && H.length <= 2000 && H.every(x); }
-function A(H, I) { return !!H && typeof H === "object" && !Array.isArray(H) && Object.keys(H).every(function (J) { return J.length > 0 && I(H[J]); }); }
-if (!v) return false;
-if (v.op === "fases") {
-if (!Array.isArray(v.lista) || !v.lista.length || v.lista.length > 20) return false;
-var B = {};
-for (var C = 0; C < v.lista.length; C++) {
-var D = v.lista[C];
-if (!y(D, 40) || D.trim() === "Nenhum" || B[D.trim()]) return false;
-B[D.trim()] = 1;
-}
-if (v.renomear != null && !A(v.renomear, function (H) { return y(H, 40); })) return false;
-if (v.demolicao != null && !A(v.demolicao, function (H) { return H === null || (typeof H === "string" && H.length <= 24); })) return false;
-if (v.reforma != null && typeof v.reforma !== "boolean") return false;
-if (v.pisoManter != null && !(Array.isArray(v.pisoManter) && v.pisoManter.length <= 2000 && v.pisoManter.every(x))) return false;
-return true;
-}
-if (v.op === "grupo") {
-if (!x(v.id)) return false;
-var E = v.acao, F = v.inst == null || x(v.inst);
-if (["dx", "dz", "dy"].some(function (H) { return v[H] != null && !w(v[H]); })) return false;
-if (v.nivelId != null && !x(v.nivelId)) return false;
-if (E === "criar") return y(v.nome) && z(v.membros);
-if (E === "colar") return x(v.inst);
-if (E === "editar") return (v.nome == null || y(v.nome)) && (v.membros == null || z(v.membros)) && (v.nome != null || v.membros != null);
-if (E === "moverInst") return x(v.inst) && w(v.dx) && w(v.dz);
-if (E === "apagarInst") return x(v.inst);
-if (E === "desagrupar" || E === "apagar") return F;
-return false;
-}
-if (v.op === "opcoes") {
-var G = v.acao;
-if (G === "retirar") return z(v.ids);
-if (!x(v.id)) return false;
-if (G === "conjunto") return y(v.nome);
-if (G === "opcao") return x(v.conjunto) && y(v.nome) && (v.principal == null || typeof v.principal === "boolean");
-if (G === "incluir") return z(v.ids);
-return G === "principal" || G === "apagar" || G === "aceitar";
-}
-return false;
-},
-opP3Valida: function (v) {
-if (!v || !o[v.op] || v.id == null || (typeof v.id !== "string" && !(typeof v.id === "number" && isFinite(v.id)))) return false;
-var w = n(o[v.op]);
-if (w && w.opValida) return w.opValida(v);
-function x(y, z) { if (Array.isArray(y)) return z < 1 && y.every(function (A) { return !Array.isArray(A) && x(A, z + 1); }); if (y && typeof y === "object") return Object.keys(y).every(function (A) { return x(y[A], z); }); return true; }
-return Object.keys(v).every(function (y) { return x(v[y], 0); });
-},
-sanear: function (v) {
-v = (Array.isArray(v) ? v : []).map(function (A) {
-if (!A || A.op !== "lote") return A;
-if (A.id == null || !Array.isArray(A.ops)) return null;
-var B = u.sanear(A.ops.filter(function (F) { return !(F && F.op === "lote"); }));
-if (!B.length) return null;
-var C = { op: "lote", id: A.id, ops: B };
-if (A.origem) C.origem = String(A.origem).slice(0, 20);
-if (A.pedido) C.pedido = String(A.pedido).slice(0, 300);
-if (A.nivelMover && typeof A.nivelMover === "object" && A.nivelMover.antes && A.nivelMover.depois) {
-var D = { antes: {}, depois: {} };
-["antes", "depois"].forEach(function (F) { Object.keys(A.nivelMover[F] || {}).slice(0, 200).forEach(function (G) { var H = Number(A.nivelMover[F][G]); if (isFinite(H) && Math.abs(H) < 1e4) D[F][String(G).slice(0, 120)] = H; }); });
-if (Object.keys(D.antes).length) C.nivelMover = D;
-}
-if (Array.isArray(A.vistaMuda)) {
-var E = A.vistaMuda.filter(function (F) { return !!F && F.a === "vistas" && typeof F.k === "string" && /^d2v-/.test(F.k); }).slice(0, 4);
-if (E.length) C.vistaMuda = E;
+C = true;
 }
 return C;
+},
+opP10Valida: function (w) {
+function x(I) { return typeof I === "number" && isFinite(I); }
+function y(I) { return (typeof I === "string" && I.length > 0 && I.length <= 120) || x(I); }
+function z(I, J) { return typeof I === "string" && I.trim().length > 0 && I.length <= (J || 80); }
+function A(I) { return Array.isArray(I) && I.length > 0 && I.length <= 2000 && I.every(y); }
+function B(I, J) { return !!I && typeof I === "object" && !Array.isArray(I) && Object.keys(I).every(function (K) { return K.length > 0 && J(I[K]); }); }
+if (!w) return false;
+if (w.op === "fases") {
+if (!Array.isArray(w.lista) || !w.lista.length || w.lista.length > 20) return false;
+var C = {};
+for (var D = 0; D < w.lista.length; D++) {
+var E = w.lista[D];
+if (!z(E, 40) || E.trim() === "Nenhum" || C[E.trim()]) return false;
+C[E.trim()] = 1;
+}
+if (w.renomear != null && !B(w.renomear, function (I) { return z(I, 40); })) return false;
+if (w.demolicao != null && !B(w.demolicao, function (I) { return I === null || (typeof I === "string" && I.length <= 24); })) return false;
+if (w.reforma != null && typeof w.reforma !== "boolean") return false;
+if (w.pisoManter != null && !(Array.isArray(w.pisoManter) && w.pisoManter.length <= 2000 && w.pisoManter.every(y))) return false;
+return true;
+}
+if (w.op === "grupo") {
+if (!y(w.id)) return false;
+var F = w.acao, G = w.inst == null || y(w.inst);
+if (["dx", "dz", "dy"].some(function (I) { return w[I] != null && !x(w[I]); })) return false;
+if (w.nivelId != null && !y(w.nivelId)) return false;
+if (F === "criar") return z(w.nome) && A(w.membros);
+if (F === "colar") return y(w.inst);
+if (F === "editar") return (w.nome == null || z(w.nome)) && (w.membros == null || A(w.membros)) && (w.nome != null || w.membros != null);
+if (F === "moverInst") return y(w.inst) && x(w.dx) && x(w.dz);
+if (F === "apagarInst") return y(w.inst);
+if (F === "desagrupar" || F === "apagar") return G;
+return false;
+}
+if (w.op === "opcoes") {
+var H = w.acao;
+if (H === "retirar") return A(w.ids);
+if (!y(w.id)) return false;
+if (H === "conjunto") return z(w.nome);
+if (H === "opcao") return y(w.conjunto) && z(w.nome) && (w.principal == null || typeof w.principal === "boolean");
+if (H === "incluir") return A(w.ids);
+return H === "principal" || H === "apagar" || H === "aceitar";
+}
+return false;
+},
+opP3Valida: function (w) {
+if (!w || !p[w.op] || w.id == null || (typeof w.id !== "string" && !(typeof w.id === "number" && isFinite(w.id)))) return false;
+var x = o(p[w.op]);
+if (x && x.opValida) return x.opValida(w);
+function y(z, A) { if (Array.isArray(z)) return A < 1 && z.every(function (B) { return !Array.isArray(B) && y(B, A + 1); }); if (z && typeof z === "object") return Object.keys(z).every(function (B) { return y(z[B], A); }); return true; }
+return Object.keys(w).every(function (z) { return y(w[z], 0); });
+},
+sanear: function (w) {
+w = (Array.isArray(w) ? w : []).map(function (B) {
+if (!B || B.op !== "lote") return B;
+if (B.id == null || !Array.isArray(B.ops)) return null;
+var C = v.sanear(B.ops.filter(function (G) { return !(G && G.op === "lote"); }));
+if (!C.length) return null;
+var D = { op: "lote", id: B.id, ops: C };
+if (B.origem) D.origem = String(B.origem).slice(0, 20);
+if (B.pedido) D.pedido = String(B.pedido).slice(0, 300);
+if (B.nivelMover && typeof B.nivelMover === "object" && B.nivelMover.antes && B.nivelMover.depois) {
+var E = { antes: {}, depois: {} };
+["antes", "depois"].forEach(function (G) { Object.keys(B.nivelMover[G] || {}).slice(0, 200).forEach(function (H) { var I = Number(B.nivelMover[G][H]); if (isFinite(I) && Math.abs(I) < 1e4) E[G][String(H).slice(0, 120)] = I; }); });
+if (Object.keys(E.antes).length) D.nivelMover = E;
+}
+if (Array.isArray(B.vistaMuda)) {
+var F = B.vistaMuda.filter(function (G) { return !!G && G.a === "vistas" && typeof G.k === "string" && /^d2v-/.test(G.k); }).slice(0, 4);
+if (F.length) D.vistaMuda = F;
+}
+return D;
 });
-function w(A) { return typeof A === "number" && isFinite(A); }
-function x(A) {
-return !!A && typeof A === "object" && typeof A.tipo === "string" &&
-w(A.cx) && w(A.cy) && w(A.cz) &&
-w(A.comprimento) && A.comprimento > 0 &&
-w(A.altura) && A.altura > 0 &&
-w(A.espessura) && A.espessura > 0 &&
-w(A.rotY) &&
-(A.arco == null || (!!A.arco.m && w(A.arco.m.x) && w(A.arco.m.z) && (!k() || k().validar(A).ok)));
+function x(B) { return typeof B === "number" && isFinite(B); }
+function y(B) {
+return !!B && typeof B === "object" && typeof B.tipo === "string" &&
+x(B.cx) && x(B.cy) && x(B.cz) &&
+x(B.comprimento) && B.comprimento > 0 &&
+x(B.altura) && B.altura > 0 &&
+x(B.espessura) && B.espessura > 0 &&
+x(B.rotY) &&
+(B.arco == null || (!!B.arco.m && x(B.arco.m.x) && x(B.arco.m.z) && (!l() || l().validar(B).ok)));
 }
-var y = d(), z = {};
-return (Array.isArray(v) ? v : []).filter(function (A) {
-if (!A) return false;
-if (A.id == null && A.novos && (A.op === "matriz" || (A.op === "transformar" && A.copia))) {
-var B = JSON.stringify(A);
-if (z[B]) return false;
-z[B] = 1;
+var z = e(), A = {};
+return (Array.isArray(w) ? w : []).filter(function (B) {
+if (!B) return false;
+if (B.id == null && B.novos && (B.op === "matriz" || (B.op === "transformar" && B.copia))) {
+var C = JSON.stringify(B);
+if (A[C]) return false;
+A[C] = 1;
 }
-if (A.op === "lote") return true;
-if (y && y.ehOp(A.op)) return y.opValida(A);
-if (A.op === "criar") return A.id != null && x(A.caixa);
-if (A.op === "mover" || A.op === "apagar" || A.op === "desanotar") return A.id != null;
-if (A.op === "apagarIfc") return typeof A.uid === "string" && A.uid.length > 0;
-if (A.op === "anotar") return A.id != null && A.texto != null && String(A.texto).length > 0;
-if (A.op === "familia") return A.id != null && typeof A.famId === "string" && A.famId.length > 0 &&
-(A.host ? (A.host.id != null && w(A.host.t)) : (w(A.x) && w(A.z))) && (A.inst == null || typeof A.inst === "object");
-if (A.op === "instancia") return A.id != null && (A.famId == null || (typeof A.famId === "string" && A.famId.length > 0)) && (A.x == null || w(A.x)) && (A.z == null || w(A.z)) &&
-(A.tipoId != null || A.famId != null || (A.inst && typeof A.inst === "object") || w(A.rotY) || w(A.y) || A.nivelId !== undefined);
-if (A.op === "orcar") return A.id != null && Array.isArray(A.servicos) && A.servicos.every(function (F) {
-return !!F && (typeof F.codigo === "string" || typeof F.codigo === "number") && u.medidaValida(F.medida) &&
-(F.fator == null || (w(F.fator) && F.fator > 0));
+if (B.op === "lote") return true;
+if (z && z.ehOp(B.op)) return z.opValida(B);
+if (B.op === "criar") return B.id != null && y(B.caixa);
+if (B.op === "mover" || B.op === "apagar" || B.op === "desanotar") return B.id != null;
+if (B.op === "apagarIfc") return typeof B.uid === "string" && B.uid.length > 0;
+if (B.op === "anotar") return B.id != null && B.texto != null && String(B.texto).length > 0;
+if (B.op === "familia") return B.id != null && typeof B.famId === "string" && B.famId.length > 0 &&
+(B.host ? (B.host.id != null && x(B.host.t)) : (x(B.x) && x(B.z))) && (B.inst == null || typeof B.inst === "object");
+if (B.op === "instancia") return B.id != null && (B.famId == null || (typeof B.famId === "string" && B.famId.length > 0)) && (B.x == null || x(B.x)) && (B.z == null || x(B.z)) &&
+(B.tipoId != null || B.famId != null || (B.inst && typeof B.inst === "object") || x(B.rotY) || x(B.y) || B.nivelId !== undefined);
+if (B.op === "orcar") return B.id != null && Array.isArray(B.servicos) && B.servicos.every(function (G) {
+return !!G && (typeof G.codigo === "string" || typeof G.codigo === "number") && v.medidaValida(G.medida) &&
+(G.fator == null || (x(G.fator) && G.fator > 0));
 });
-if (A.op === "volume") {
-if (A.id == null || !A.volume || typeof A.volume !== "object" || !A.volume.receita) return false;
-var C = e();
-return C ? C.receitaValida(A.volume.receita) : typeof A.volume.receita.forma === "string";
+if (B.op === "volume") {
+if (B.id == null || !B.volume || typeof B.volume !== "object" || !B.volume.receita) return false;
+var D = f();
+return D ? D.receitaValida(B.volume.receita) : typeof B.volume.receita.forma === "string";
 }
-if (A.op === "volBool") return A.id != null && A.ferramenta != null && A.ferramenta !== A.id && (A.tipo === "uniao" || A.tipo === "subtracao" || A.tipo === "intersecao");
-if (A.op === "volEmpurrar") return A.id != null && Array.isArray(A.ponto) && A.ponto.length === 3 && A.ponto.every(w) &&
-Array.isArray(A.normal) && A.normal.length === 3 && A.normal.every(w) && w(A.dist) && A.dist !== 0;
-if (A.op === "volProps") return A.id != null && (A.categoria != null || A.material != null || A.nome != null || A.agua !== undefined);
-if (A.op === "eixo") return A.id != null && !!A.eixo && w(A.eixo.x0) && w(A.eixo.z0) && w(A.eixo.x1) && w(A.eixo.z1) &&
-Math.sqrt(Math.pow(A.eixo.x1 - A.eixo.x0, 2) + Math.pow(A.eixo.z1 - A.eixo.z0, 2)) > 0.05;
-if (A.op === "renomear") return A.id != null && typeof A.nome === "string" && A.nome.trim().length > 0;
-if (A.op === "furo") return A.id != null && Array.isArray(A.furo) && A.furo.length >= 3 && A.furo.every(function (F) { return !!F && w(F.x) && w(F.z); });
-if (A.op === "ajustar") return A.id != null && !!A.campos && typeof A.campos === "object" && !Array.isArray(A.campos) && Object.keys(A.campos).length > 0 &&
-Object.keys(A.campos).every(function (F) { return ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes",
-"linhaLoc", "virar", "uniao", "estrut", "rampa", "contorno", "tipoPiso", "blocosPlanta", "fechamento"].indexOf(F) >= 0; }) &&
-(A.campos.restricoes == null || (typeof A.campos.restricoes === "object" && !Array.isArray(A.campos.restricoes))) &&
-(A.campos.contorno == null || (Array.isArray(A.campos.contorno) && A.campos.contorno.length >= 3 && A.campos.contorno.length <= 500 && A.campos.contorno.every(function (F) { return F && w(F.x) && w(F.z) && (F.pr == null || (typeof F.pr === "string" && F.pr.length > 0 && F.pr.length <= 120) || w(F.pr)) && (F.pf == null || F.pf === "externa" || F.pf === "eixo" || F.pf === "interna") && (F.po == null || (w(F.po) && Math.abs(F.po) <= 10)); })));
-if (A.op === "ajustarTipo" || A.op === "marcar") return u.opParamValida(A);
-if (A.op === "unirGeometria" || A.op === "desunirGeometria" || A.op === "alternarUniao") return ["a", "b"].every(function (F) { return (typeof A[F] === "string" && A[F].length > 0) || w(A[F]); }) && String(A.a) !== String(A.b);
-if (u.opAmbiente(A.op)) return u.opAmbienteValida(A);
-if (A.op === "vinculoPonta" || A.op === "vinculoDesatualizar") return u.opVinculoValida(A);
-if (A.op === "elevar") return u.opElevarValida(A);
-if (A.op === "forro") return u.opForroValida(A);
-if (A.op === "fases" || A.op === "grupo" || A.op === "opcoes") return u.opP10Valida(A);
-if (/^(topossolido|subregiao|plataforma|divisa|implantacao|compTerreno|rotuloCurvas)$/.test(A.op)) return u.opTerrenoValida(A);
-if (o[A.op]) return u.opP3Valida(A);
-if (A.op === "cobertura") return A.id != null && !!A.cobertura && Array.isArray(A.cobertura.planos) && A.cobertura.planos.length > 0 &&
-A.cobertura.planos.every(function (F) { return w(F.cx) && w(F.cy) && w(F.cz) && F.comprimento > 0 && F.largura > 0 && F.espessura > 0 && w(F.rotX) && w(F.rotY); });
-for (var D = 0; D < u._ext.length; D++) {
-var E; try { E = u._ext[D].valida ? u._ext[D].valida(A) : undefined; } catch (F) { E = false; }
-if (E !== undefined) return !!E;
+if (B.op === "volBool") return B.id != null && B.ferramenta != null && B.ferramenta !== B.id && (B.tipo === "uniao" || B.tipo === "subtracao" || B.tipo === "intersecao");
+if (B.op === "volEmpurrar") return B.id != null && Array.isArray(B.ponto) && B.ponto.length === 3 && B.ponto.every(x) &&
+Array.isArray(B.normal) && B.normal.length === 3 && B.normal.every(x) && x(B.dist) && B.dist !== 0;
+if (B.op === "volProps") return B.id != null && (B.categoria != null || B.material != null || B.nome != null || B.agua !== undefined);
+if (B.op === "eixo") return B.id != null && !!B.eixo && x(B.eixo.x0) && x(B.eixo.z0) && x(B.eixo.x1) && x(B.eixo.z1) &&
+Math.sqrt(Math.pow(B.eixo.x1 - B.eixo.x0, 2) + Math.pow(B.eixo.z1 - B.eixo.z0, 2)) > 0.05;
+if (B.op === "renomear") return B.id != null && typeof B.nome === "string" && B.nome.trim().length > 0;
+if (B.op === "furo") return B.id != null && Array.isArray(B.furo) && B.furo.length >= 3 && B.furo.every(function (G) { return !!G && x(G.x) && x(G.z); });
+if (B.op === "ajustar") return B.id != null && !!B.campos && typeof B.campos === "object" && !Array.isArray(B.campos) && Object.keys(B.campos).length > 0 &&
+Object.keys(B.campos).every(function (G) { return ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes",
+"linhaLoc", "virar", "uniao", "estrut", "rampa", "contorno", "tipoPiso", "blocosPlanta", "fechamento"].indexOf(G) >= 0; }) &&
+(B.campos.restricoes == null || (typeof B.campos.restricoes === "object" && !Array.isArray(B.campos.restricoes))) &&
+(B.campos.contorno == null || (Array.isArray(B.campos.contorno) && B.campos.contorno.length >= 3 && B.campos.contorno.length <= 500 && B.campos.contorno.every(function (G) { return G && x(G.x) && x(G.z) && (G.pr == null || (typeof G.pr === "string" && G.pr.length > 0 && G.pr.length <= 120) || x(G.pr)) && (G.pf == null || G.pf === "externa" || G.pf === "eixo" || G.pf === "interna") && (G.po == null || (x(G.po) && Math.abs(G.po) <= 10)); })));
+if (B.op === "ajustarTipo" || B.op === "marcar") return v.opParamValida(B);
+if (B.op === "unirGeometria" || B.op === "desunirGeometria" || B.op === "alternarUniao") return ["a", "b"].every(function (G) { return (typeof B[G] === "string" && B[G].length > 0) || x(B[G]); }) && String(B.a) !== String(B.b);
+if (v.opAmbiente(B.op)) return v.opAmbienteValida(B);
+if (B.op === "vinculoPonta" || B.op === "vinculoDesatualizar") return v.opVinculoValida(B);
+if (B.op === "elevar") return v.opElevarValida(B);
+if (B.op === "forro") return v.opForroValida(B);
+if (B.op === "fases" || B.op === "grupo" || B.op === "opcoes") return v.opP10Valida(B);
+if (/^(topossolido|subregiao|plataforma|divisa|implantacao|compTerreno|rotuloCurvas)$/.test(B.op)) return v.opTerrenoValida(B);
+if (p[B.op]) return v.opP3Valida(B);
+if (B.op === "cobertura") return B.id != null && !!B.cobertura && Array.isArray(B.cobertura.planos) && B.cobertura.planos.length > 0 &&
+B.cobertura.planos.every(function (G) { return x(G.cx) && x(G.cy) && x(G.cz) && G.comprimento > 0 && G.largura > 0 && G.espessura > 0 && x(G.rotX) && x(G.rotY); });
+for (var E = 0; E < v._ext.length; E++) {
+var F; try { F = v._ext[E].valida ? v._ext[E].valida(B) : undefined; } catch (G) { F = false; }
+if (F !== undefined) return !!F;
 }
 return false;
 });
 }
 };
-a.BimEdit = u;
-if (typeof module !== "undefined" && module.exports) module.exports = u;
+a.BimEdit = v;
+if (typeof module !== "undefined" && module.exports) module.exports = v;
 })(typeof window !== "undefined" ? window : globalThis);

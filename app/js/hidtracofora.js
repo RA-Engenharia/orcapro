@@ -1,9 +1,9 @@
-/*RA:8ba4586a14478cd8f6ffb04651aab068:ae26542a092059bc6b2c4fd760f5ad84*/
+/*RA:d5dc3dd7fd3b9589eb847827adc69651:8eff2c9ca5222a422527634009adbe1d*/
 (function (a) {
 "use strict";
 var b = typeof a.importScripts === "function" && typeof a.document === "undefined";
 var c = [
-"bimvolume.js", "bimedit.js", "escadaformas.js", "bimcurva.js", "bimestrut.js", "bimparam.js", "bimambiente.js", "bimforro.js", "bimcontorno.js", "bimarq.js", "bimtelhado.js", "bimfundacao.js",
+"bimvolume.js", "bimedit.js", "corantesfam.js", "escadaformas.js", "bimcurva.js", "bimestrut.js", "bimparam.js", "bimambiente.js", "bimforro.js", "bimcontorno.js", "bimarq.js", "bimtelhado.js", "bimfundacao.js",
 "biminstrede.js", "infops.js", "bimprecisao.js", "bimpintar.js", "bimgraute.js", "bimarmadura.js", "metalpeca.js", "metalacab.js", "metalcriar.js",
 "metalelemento.js", "acoligobra.js", "bimgrupomovel.js", "bimagua.js", "familia.js", "biminstbiblioteca.js", "bimima.js", "infviaops.js", "bimterreno.js", "infcerca.js", "infcont.js",
 "infponte.js", "infbueiro.js", "infilum.js", "infsinal.js", "bimcobertura.js", "bimforrodrywall.js", "bimrodape.js", "bimtabela.js", "bimanot.js", "bimcotas.js", "bimfases.js",
@@ -25,7 +25,7 @@ var c = [
 "hidsubstituir.js", "hidselrede.js", "hidtrava.js", "hidsetas.js", "hidvistacalc.js", "hidmistura.js", "hidtranspauto.js", "hidcalcui.js", "hidpropsdados.js", "hidpeso.js",
 "hidmanualpecas.js", "hidprops.js", "bimmodelovista.js", "biminsttipos.js", "biminstcomponentes.js", "biminstcon.js", "biminstarr.js", "bimalinharinst.js", "infloteops.js",
 "biminstconectar.js", "biminstpartir.js", "bimunidades.js", "bimvinculos.js", "hidseguirparede.js", "hidligado.js", "bimelevar.js", "biminstjanela.js",
-"util.js", "bimacabvis.js", "bimdelimita.js", "bimuniao.js", "partesmoveis.js", "familiamalha.js", "mobgeo.js", "bimtelhadoparam.js", "familiaspiscina.js", "familiasra.js", "familiasmob.js", "familiasandaime.js", "marmorariadados.js", "marmoraria.js", "marcenaria.js", "bimcoreshid.js", "hidpecafoto.js", "elefoto.js", "elefotomodulo.js", "elesimbolos.js", "hidralofoto.js", "hidcaixafoto.js", "climfamilias.js", "esquadriareal.js", "bimpintarcat.js", "bimeixo.js", "elecatalogodados.js", "elefamiliasgeo.js", "elefamilias.js", "elefamilias3.js", "elefamiliasmodulo.js", "elefamiliasdin.js", "elegeo.js"
+"util.js", "bimacabvis.js", "bimdelimita.js", "bimuniao.js", "partesmoveis.js", "familiamalha.js", "mobgeo.js", "bimtelhadoparam.js", "estofado.js", "familiafundida.js", "familiatubo.js", "familiaforma.js", "familiaspiscina.js", "familiashidroreal.js", "ferragemporta.js", "familiasra.js", "panotextura.js", "panopeca.js", "estofadomoveis.js", "cadeirasmoveis.js", "banquetasmoveis.js", "camasmoveis.js", "familiasmob.js", "familiasandaime.js", "marmorariadados.js", "marmoraria.js", "marcenaria.js", "bimcoreshid.js", "hidpecafoto.js", "elefoto.js", "elefotomodulo.js", "elesimbolos.js", "hidralofoto.js", "hidcaixafoto.js", "climfamilias.js", "esquadriareal.js", "bimpintarcat.js", "bimeixo.js", "elecatalogodados.js", "elefamiliasgeo.js", "elefamilias.js", "elefamilias3.js", "elefamiliasmodulo.js", "elefamiliasdin.js", "elegeo.js"
 ];
 var d = ["uso", "valores", "populacao", "alim", "rec", "opcAF", "aq", "ap", "inc", "tr", "ind", "clima", "destinosAP", "hidTemplate"];
 var e = 40000, f = 180000;

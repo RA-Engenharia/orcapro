@@ -1,4 +1,4 @@
-/*RA:bb0483c4e024b55d1ed2581f6d777443:57e700ebc8c651e6fb15101e51f9e892*/
+/*RA:f9e8b6a8783931c0d639d41095f7255d:d69277e9785760025bed6b4d09920399*/
 (function (a) {
 "use strict";
 var b = Math.PI * 2, c = Math.PI / 180;
@@ -185,7 +185,7 @@ q.cil = function (O, P, Q, R, S, T, U) {
 U = U || {};
 var V = Math.max(1e-4, d(S, 0.05)), W = U.r2 == null ? V : Math.max(0, U.r2), X = e(Math.round(U.seg || 18), 6, 48);
 var Y = t(V, Math.max(1e-4, d(T, 0.1)), W, X, !!U.semTampa, !!U.centro);
-this._add(O, Y.v, Y.f, { x: P, y: Q, z: R, rotX: U.rotX, rotY: U.rotY, rotZ: U.rotZ }); return this;
+this._add(O, Y.v, Y.f, { x: P, y: Q, z: R, rotX: U.rotX, rotY: U.rotY, rotZ: U.rotZ, lod: U.lod }); return this;
 };
 q.cilH = function (O, P, Q, R, S, T, U, V) {
 V = V || {};
@@ -432,6 +432,10 @@ var Q = Math.cos(35 * c), R = Math.sin(35 * c), S = Math.cos(30 * c), T = Math.s
 var U = [], V = [Infinity, Infinity], W = [-Infinity, -Infinity];
 function X(_, $, aa) { var ba = _ * Q + aa * R, ca = -_ * R + aa * Q, da = $ * S - ca * T, ea = $ * T + ca * S; return [ba, -da, ea]; }
 var Y = 0; O.forEach(function (_) { Y += _.f.length / 3; });
+if (Y > 6000 && O.some(function (_) { return _.lod && _.lod[0] && _.lod[0].f && _.lod[0].f.length; })) {
+O = O.map(function (_) { return _.lod && _.lod[0] && _.lod[0].f ? { material: _.material, v: _.lod[0].v, f: _.lod[0].f } : _; });
+Y = 0; O.forEach(function (_) { Y += _.f.length / 3; });
+}
 var Z = Math.max(1, Math.ceil(Y / 6000));
 O.forEach(function (_) {
 var $ = P ? P(_.material) : "#999999", aa = /^#?([0-9a-f]{6})$/i.exec($), ba = aa ? [parseInt(aa[1].substr(0, 2), 16), parseInt(aa[1].substr(2, 2), 16), parseInt(aa[1].substr(4, 2), 16)] : [150, 150, 150];

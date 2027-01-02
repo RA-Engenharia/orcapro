@@ -1,4 +1,4 @@
-/*RA:937f41b3a074ecea704a7dcd01bec182:94fabcda35e505ba206f01d33018630e*/
+/*RA:3e58bbad750ec502ca5ec5263129bc5b:55fa908cd0300ef4235b9436a1937930*/
 (function (a) {
 "use strict";
 function b(fa, ga) {
@@ -96,7 +96,7 @@ var F = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: 
 var G = { parede: "Alvenaria", laje: "Laje de concreto", pilar: "Concreto armado", viga: "Concreto armado", cobertura: "Telha cerâmica", escada: "Concreto armado", guarda: "Aço" };
 var H = { "alvenaria": 0xfbfbfb , "laje de concreto": 0xb7b7b4 , "concreto armado": 0xa2a4a3 , "telha cerâmica": 0xa65a3a, "concreto": 0xa9b0b8,
 "madeira": 0xb88a5a, "madeira serrada": 0xb88a5a,
-"madeira mel": 0xac875b, "concreto claro": 0xc2c1bb, "madeira clara": 0xb58a55, "madeira nogueira": 0x6b4a32, "madeira escura": 0x3b2a20, "ceramica terracota": 0xb5623c, "branco": 0xf0f0ee, "alumínio branco": 0xf1f1ee, "alumínio preto": 0x232527, "alumínio bronze": 0x58463a, "argamassa": 0xc4c2bc,
+"madeira mel": 0xac875b, "concreto claro": 0xc2c1bb, "madeira clara": 0xb58a55, "madeira nogueira": 0x6b4a32, "madeira macica": 0xb59068, "madeira macica avermelhada": 0x98441d, "madeira escura": 0x3b2a20, "ceramica terracota": 0xb5623c, "branco": 0xf0f0ee, "alumínio branco": 0xf1f1ee, "alumínio preto": 0x232527, "alumínio bronze": 0x58463a, "argamassa": 0xc4c2bc,
 "vidro": 0x9fd3f0, "alumínio": 0xc9ced6, "aço": 0x8a8f96, "metal": 0x8a8f96 };
 var I = { agua_fria: "DOMESTICCOLDWATER", agua_quente: "DOMESTICHOTWATER", esgoto: "SEWAGE", ventilacao: "VENT", pluvial: "STORMWATER", eletrica: "ELECTRICAL", ar: "AIRCONDITIONING", bandeja: "ELECTRICAL" };
 var J = { ralo_sifonado: "FLOORTRAP", ralo_seco: "FLOORWASTE", caixa_sifonada: "GULLYTRAP", espera_maquina: "BEND", caixa_4x2: "POWER", caixa_4x4: "POWER", caixa_octogonal: "POWER" };

@@ -1,4 +1,4 @@
-/*RA:aa3ff79c9992e00930b416c92ee3e4d7:59663cb999040dee74b4b7dd5a74e671*/
+/*RA:51a527b76b96e3483d2ebdff7d1db81e:7995ca4396a1667bbe9b3813c36e9126*/
 .bp-digita {
   position: absolute; z-index: 7; display: none; align-items: center; gap: 8px;
   padding: 4px 8px; border: 1px solid var(--verde); border-radius: var(--raio-sm);
@@ -65,3 +65,22 @@
 .bp-seta-v:hover svg, .bp-seta-v:focus-visible svg { fill: #1565c0; }
 .bp-seta-v:focus-visible { outline: 2px solid var(--aco); outline-offset: 1px; }
 .bim-cotas-oc .bp-cota-tmp { display: none !important; }
+.bim-presa, .bim-presa-dica {
+  position: fixed; z-index: 9000; border: 1px solid var(--rv-linha-forte, var(--linha)); border-radius: 4px;
+  background: var(--rv-painel-bg, var(--card-bg)); color: var(--rv-painel-tx, var(--texto)); font-size: 12px; line-height: 1.4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+}
+.bim-presa { width: 268px; max-width: calc(100vw - 16px); padding: 8px 10px 10px; box-sizing: border-box; }
+.bim-presa-cab { display: flex; align-items: flex-start; gap: 6px; }
+.bim-presa-cab b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bim-presa-ic { display: inline-flex; flex: none; margin-top: 1px; }
+.bim-presa .bim-presa-x { flex: none; width: 24px; height: 24px; min-height: 0; margin: -4px -6px 0 0; padding: 0; border: 0; background: transparent; color: inherit; font-size: 17px; line-height: 1; cursor: pointer; }
+.bim-presa-tx { margin: 4px 0 8px; }
+.bim-presa .bim-presa-bt {
+  display: block; width: 100%; min-height: 32px; padding: 6px 10px; border: 1px solid #1a6cb5; border-radius: 4px;
+  background: #1a6cb5; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.bim-presa .bim-presa-bt:hover { background: #15588f; }
+.bim-presa .bim-presa-bt.leve { background: transparent; color: inherit; border-color: var(--rv-linha-forte, var(--linha)); }
+.bim-presa .bim-presa-bt:focus-visible, .bim-presa .bim-presa-x:focus-visible { outline: 2px solid #1a6cb5; outline-offset: 2px; }
+.bim-presa-dica { display: flex; align-items: center; gap: 6px; padding: 4px 8px; pointer-events: none; white-space: nowrap; }

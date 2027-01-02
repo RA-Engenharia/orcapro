@@ -1,4 +1,4 @@
-/*RA:263a07f2dd46572485135c35b9487317:42f6c24efbe34f2bfaf0b0db435abda9*/
+/*RA:0bb4dce11a8000c47a752fd12ada3f0b:241777a33a9ed84f081204fa38f5cd2b*/
 (function (a) {
 "use strict";
 var b = Math.cos(20 * Math.PI / 180);
@@ -143,7 +143,7 @@ return E;
 }
 function r(A) {
 var B = f(), C = B && B.BIB && B.BIB[A]; if (!C) return { fibra: "", soPeca: false, junta: false };
-return { fibra: C.fibra || "", soPeca: !!C.fibra && (C.cat === "pedra" || C.cat === "concreto"), junta: !!C.junta };
+return { corte: C.corte || null, fibra: C.fibra || "", soPeca: !!C.fibra && (C.cat === "pedra" || C.cat === "concreto"), junta: !!C.junta };
 }
 var s = /^IFC(WALL|WALLSTANDARDCASE|WALLELEMENTEDCASE|SLAB|SLABSTANDARDCASE|ROOF|CURTAINWALL|SITE|GEOGRAPHICELEMENT|COVERING)$/;
 function t(A) {
@@ -181,87 +181,148 @@ D = D || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 if (!M && u(B) && !(K.junta && v(B, D))) return J.uvDeMalha(A, B, D, E.escala, E.asp, F, H, I);
 var N = (A.length / 3) | 0, O = (I | 0) * 2, P = H || new Float32Array(N * 2), Q = F || [0, 0, 0];
 var R = E.escala > 0 ? E.escala : 1, S = R * (E.asp > 0 ? E.asp : 1), T = q(A, C, B), U = new Uint8Array(N), V;
-function W($) { return i([D[0] * $[0] + D[4] * $[1] + D[8] * $[2], D[1] * $[0] + D[5] * $[1] + D[9] * $[2], D[2] * $[0] + D[6] * $[1] + D[10] * $[2]]); }
-function X($, aa) { var ba = A[$ * 3], ca = A[$ * 3 + 1], da = A[$ * 3 + 2]; return [D[0] * ba + D[4] * ca + D[8] * da + D[12] - aa[0], D[1] * ba + D[5] * ca + D[9] * da + D[13] - aa[1], D[2] * ba + D[6] * ca + D[10] * da + D[14] - aa[2]]; }
-function Y($) { return C ? C[$] : $; }
-function Z($, aa, ba) { P[O + $ * 2] = aa / R; P[O + $ * 2 + 1] = ba / S; U[$] = 1; }
-function _($, aa, ba, ca) {
-var da, ea;
-if (aa) {
-da = j(aa, $); if (g(da, da) < 0.03) da = j(ba, $); da = i(da);
-if (da) {
-if (Math.abs(da[1]) > 0.05 ? da[1] < 0 : (Math.abs(da[0]) > 0.05 ? da[0] < 0 : da[2] < 0)) da = [-da[0], -da[1], -da[2]];
-return M === "u" ? [da, h($, da)] : [h(da, $), da];
+function W(ea) { return i([D[0] * ea[0] + D[4] * ea[1] + D[8] * ea[2], D[1] * ea[0] + D[5] * ea[1] + D[9] * ea[2], D[2] * ea[0] + D[6] * ea[1] + D[10] * ea[2]]); }
+function X(ea, fa) { var ga = A[ea * 3], ha = A[ea * 3 + 1], ia = A[ea * 3 + 2]; return [D[0] * ga + D[4] * ha + D[8] * ia + D[12] - fa[0], D[1] * ga + D[5] * ha + D[9] * ia + D[13] - fa[1], D[2] * ga + D[6] * ha + D[10] * ia + D[14] - fa[2]]; }
+function Y(ea) { return C ? C[ea] : ea; }
+function Z(ea, fa, ga) { P[O + ea * 2] = fa / R; P[O + ea * 2 + 1] = ga / S; U[ea] = 1; }
+function _(ea, fa, ga, ha) {
+var ia, ja;
+if (fa) {
+ia = j(fa, ea); if (g(ia, ia) < 0.03) ia = j(ga, ea); ia = i(ia);
+if (ia) {
+if (Math.abs(ia[1]) > 0.05 ? ia[1] < 0 : (Math.abs(ia[0]) > 0.05 ? ia[0] < 0 : ia[2] < 0)) ia = [-ia[0], -ia[1], -ia[2]];
+return M === "u" ? [ia, h(ea, ia)] : [h(ia, ea), ia];
 }
 }
-ea = Math.sqrt($[0] * $[0] + $[2] * $[2]);
-da = ea < 0.05 ? [Math.cos(ca || 0), 0, Math.sin(ca || 0)] : [$[2] / ea, 0, -$[0] / ea];
-return [da, h($, da)];
+ja = Math.sqrt(ea[0] * ea[0] + ea[2] * ea[2]);
+ia = ja < 0.05 ? [Math.cos(ha || 0), 0, Math.sin(ha || 0)] : [ea[2] / ja, 0, -ea[0] / ja];
+return [ia, h(ea, ia)];
 }
-T.pecas.forEach(function ($, aa) {
-var ba = $.ex.map(W), ca = $.ex.map(function ($a) { return Math.sqrt(Math.pow(D[0] * $a[0] + D[4] * $a[1] + D[8] * $a[2], 2) + Math.pow(D[1] * $a[0] + D[5] * $a[1] + D[9] * $a[2], 2) + Math.pow(D[2] * $a[0] + D[6] * $a[1] + D[10] * $a[2], 2)); });
-if (!ba[0] || !ba[1] || !ba[2]) return;
-var da = $.tam[0] * ca[0], ea = $.tam[1] * ca[1], fa = $.meio, ga = [D[0] * fa[0] + D[4] * fa[1] + D[8] * fa[2] + D[12], D[1] * fa[0] + D[5] * fa[1] + D[9] * fa[2] + D[13], D[2] * fa[0] + D[6] * fa[1] + D[10] * fa[2] + D[14]];
-var ha = null, ia = null, ja = Q, ka = 0, la = 0, ma = 0;
-if (M) {
-if (L && !(ea < 0.25 && da > 4 * ea)) { ha = [0, 1, 0]; ia = Math.abs(ba[0][1]) < 0.3 ? ba[0] : (Math.abs(ba[1][1]) < 0.3 ? ba[1] : [1, 0, 0]); }
-else {
-ha = ba[0]; ia = ba[1];
-var na = Math.abs(ba[2][1]) < 0.35 && Math.abs(ba[0][1]) < 0.35;
-if ($.semEixo) { var oa = W([1, 0, 0]); ha = Math.abs(ba[2][1]) < 0.35 ? [0, 1, 0] : oa; ia = Math.abs(ba[2][1]) < 0.35 ? oa : ba[1]; }
-else if (na && !K.soPeca && !$.dobra && (ea > e || da < 1.15 * ea)) { ha = ba[1]; ia = ba[0]; }
-ja = ga; var pa = Math.abs(Math.sin((aa + 1) * 12.9898 + da * 78.233 + ea * 37.719) * 43758.5453); ka = (pa % 1) * R; la = ((pa * 7.13) % 1) * S;
+function $(ea) {
+var fa = ea.meio, ga = D[0] * fa[0] + D[4] * fa[1] + D[8] * fa[2] + D[12] - Q[0], ha = D[1] * fa[0] + D[5] * fa[1] + D[9] * fa[2] + D[13] - Q[1], ia = D[2] * fa[0] + D[6] * fa[1] + D[10] * fa[2] + D[14] - Q[2], ja = (ga * 0.617 + ha * 1.37 + ia * 0.831) % 1;
+return ja < 0 ? ja + 1 : ja;
 }
-} else if (K.junta && !$.curva) ma = w($.bordas, W);
-var qa = $.tris, ra, sa;
-if ($.curva && $.regua && $.fechada && $.raio > 0) {
-var ta = W($.regua), ua = null; if (!ta) return; if (ta[1] < -0.05 || (Math.abs(ta[1]) <= 0.05 && ta[0] < 0)) ta = [-ta[0], -ta[1], -ta[2]];
-var va = i(j(Math.abs(ta[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ta)), wa = h(ta, va), xa = $.raio * ca[0];
-var ya = 0; $.ex.forEach(function ($a, ab) { if (Math.abs(g($a, $.regua)) > 0.9) ya = $.tam[ab] * ca[ab]; });
-var za = M ? (ya > 0.5 * xa) === (M === "v") : Math.abs(ta[1]) > 0.5;
-for (ra = 0; ra < qa.length; ra++) for (sa = 0; sa < 3; sa++) {
-ua = Y(qa[ra] * 3 + sa); if (U[ua]) continue;
-var Aa = W([T.fn[qa[ra] * 3], T.fn[qa[ra] * 3 + 1], T.fn[qa[ra] * 3 + 2]]); if (!Aa) continue;
-var Ba = X(ua, ga);
-if (Math.abs(g(Aa, ta)) > 0.7) { var Ca = _(Aa, ha, ia, 0); Z(ua, g(Ba, Ca[0]) + ka, g(Ba, Ca[1]) + la); continue; }
-var Da = g(Ba, ta), Ea = xa * Math.abs(Math.atan2(g(Ba, wa), g(Ba, va)));
-if (za) Z(ua, Ea + ka, Da + la); else Z(ua, Da + ka, Ea + la);
+function aa(ea, fa, ga) {
+var ha = {}, ia = {}, ja = ea.tris, ka, la, ma;
+function na(sa) { while (ia[sa] !== sa) { ia[sa] = ia[ia[sa]]; sa = ia[sa]; } return sa; }
+function oa(sa) {
+if (ea.curva) { var ta = [T.fn[sa * 3], T.fn[sa * 3 + 1], T.fn[sa * 3 + 2]]; return ea.regua && Math.abs(g(ta, ea.regua)) > 0.7 ? "topo" : "larga"; }
+var ua = W([T.fn[sa * 3], T.fn[sa * 3 + 1], T.fn[sa * 3 + 2]]); if (!ua) return "larga";
+var va = ea.dobra && T.qTri[sa * 4 + 3] > 0 ? W([T.qTri[sa * 4], T.qTri[sa * 4 + 1], T.qTri[sa * 4 + 2]]) : null;
+if (!va && Math.abs(g(ua, fa[0])) > 0.7) return "topo";
+return Math.abs(g(ua, fa[2])) > 0.7 ? "larga" : "lateral";
 }
-return;
-}
-if ($.curva && $.regua) {
-var Fa = {}, Ga = [], Ha, Ia = M && !L ? ga : Q;
-for (ra = 0; ra < qa.length; ra++) {
-if (Fa[qa[ra]]) continue; Fa[qa[ra]] = { du: ka, dv: la }; Ga.push(qa[ra]);
-for (Ha = 0; Ha < Ga.length; Ha++) {
-var Ja = Ga[Ha], Ka = Fa[Ja], La = W([T.fn[Ja * 3], T.fn[Ja * 3 + 1], T.fn[Ja * 3 + 2]]); if (!La) continue;
-var Ma = B && [B[Y(Ja * 3) * 3], B[Y(Ja * 3) * 3 + 1], B[Y(Ja * 3) * 3 + 2]], Na = Ma && W(Ma); if (Na && g(Na, La) < 0) La = [-La[0], -La[1], -La[2]];
-var Oa = _(La, ha, ia, 0), Pa = [X(Y(Ja * 3), Ia), X(Y(Ja * 3 + 1), Ia), X(Y(Ja * 3 + 2), Ia)];
-if (Ka.l) {
-if (g(Ka.l[0], Oa[0]) > 0.5 && g(Ka.l[1], Oa[1]) > 0.5) { Ka.du += g(Ka.pm, Ka.l[0]) - g(Ka.pm, Oa[0]); Ka.dv += g(Ka.pm, Ka.l[1]) - g(Ka.pm, Oa[1]); } else { Ka.du = ka; Ka.dv = la; }
-}
-for (sa = 0; sa < 3; sa++) {
-var Qa = Y(Ja * 3 + sa); if (!U[Qa]) Z(Qa, g(Pa[sa], Oa[0]) + Ka.du, g(Pa[sa], Oa[1]) + Ka.dv);
-var Ra = T.viz[Ja * 3 + sa]; if (Ra < 0 || Fa[Ra]) continue;
-var Sa = Pa[(sa + 1) % 3]; Fa[Ra] = { du: Ka.du, dv: Ka.dv, l: Oa, pm: [(Pa[sa][0] + Sa[0]) / 2, (Pa[sa][1] + Sa[1]) / 2, (Pa[sa][2] + Sa[2]) / 2] }; Ga.push(Ra);
-}
-}
-Ga.length = 0;
-}
-return;
-}
-if ($.curva && !M) ja = ga;
-for (ra = 0; ra < qa.length; ra++) {
-var Ta = ha, Ua = ia, Va = qa[ra];
-if (M && !L && $.dobra && T.qTri[Va * 4 + 3] > 0) { var Wa = W([T.qTri[Va * 4], T.qTri[Va * 4 + 1], T.qTri[Va * 4 + 2]]); if (Wa) { Ua = ha; Ta = Wa; } }
-for (sa = 0; sa < 3; sa++) {
-var Xa = Y(Va * 3 + sa); if (U[Xa]) continue;
-var Ya = B ? W([B[Xa * 3], B[Xa * 3 + 1], B[Xa * 3 + 2]]) : null; if (!Ya) Ya = W([T.fn[Va * 3], T.fn[Va * 3 + 1], T.fn[Va * 3 + 2]]) || [0, 1, 0];
-var Za = _(Ya, Ta, Ua, ma), _a = X(Xa, ja);
-Z(Xa, g(_a, Za[0]) + ka, g(_a, Za[1]) + la);
-}
-}
+var pa = {}, qa = {};
+ja.forEach(function (sa) { ia[sa] = sa; pa[sa] = oa(sa); qa[sa] = 1; });
+ja.forEach(function (sa) { for (la = 0; la < 3; la++) { var ta = T.viz[sa * 3 + la]; if (ta >= 0 && qa[ta] && pa[ta] === pa[sa]) {
+if (ea.dobra && T.qTri[sa * 4 + 3] > 0 && T.qTri[ta * 4 + 3] > 0 && Math.abs(T.qTri[sa * 4] * T.qTri[ta * 4] + T.qTri[sa * 4 + 1] * T.qTri[ta * 4 + 1] + T.qTri[sa * 4 + 2] * T.qTri[ta * 4 + 2]) < 0.7) continue;
+ia[na(ta)] = na(sa); } } });
+ja.forEach(function (sa) { var ta = na(sa), ua = ha[ta] || (ha[ta] = { c: pa[sa], lo: Infinity, hi: -Infinity, v: [] }); for (la = 0; la < 3; la++) { ma = Y(sa * 3 + la); var va = P[O + ma * 2 + 1]; if (va < ua.lo) ua.lo = va; if (va > ua.hi) ua.hi = va; ua.v.push(ma); } });
+var ra = {};
+Object.keys(ha).sort(function (sa, ta) { return sa - ta; }).forEach(function (sa, ta) {
+var ua = ha[sa], va = K.corte[ua.c], wa = va[1] - va[0], xa = ua.hi - ua.lo, ya = xa > wa ? wa / xa : 1, za = wa - xa * ya, Aa = (ga * (3.7 + ta * 1.31)) % 1;
+var Ba = ua.c === "topo" ? va[1] - xa * ya : va[0] + za * Aa;
+for (ka = 0; ka < ua.v.length; ka++) { ma = ua.v[ka]; if (ra[ma]) continue; ra[ma] = 1; P[O + ma * 2] *= ya; P[O + ma * 2 + 1] = Ba + (P[O + ma * 2 + 1] - ua.lo) * ya; }
 });
+}
+function ba(ea, fa, ga, ha) {
+var ia = ea.tris, ja, ka, la, ma = 0, na = 0, oa = [], pa = {}, qa = 0, ra = ea.meio, sa = [D[0] * ra[0] + D[4] * ra[1] + D[8] * ra[2] + D[12], D[1] * ra[0] + D[5] * ra[1] + D[9] * ra[2] + D[13], D[2] * ra[0] + D[6] * ra[1] + D[10] * ra[2] + D[14]];
+for (ja = 0; ja < ia.length; ja++) {
+var ta = X(Y(ia[ja] * 3), sa), ua = X(Y(ia[ja] * 3 + 1), sa), va = X(Y(ia[ja] * 3 + 2), sa), wa = h([ua[0] - ta[0], ua[1] - ta[1], ua[2] - ta[2]], [va[0] - ta[0], va[1] - ta[1], va[2] - ta[2]]), xa = Math.sqrt(g(wa, wa)); if (!(xa > 0)) continue;
+var ya = 0, za = 0; for (la = 0; la < 3; la++) { var Aa = Math.abs(g(wa, fa[la])) / xa; if (Aa > za) { za = Aa; ya = la; } }
+ma += xa; if (za > 0.99) na += xa;
+oa.push([ia[ja], ya, za, xa]);
+}
+if (!(na > 0.7 * ma)) return false;
+fa = fa.map(function (Ea) { return (Math.abs(Ea[1]) > 0.05 ? Ea[1] < 0 : Math.abs(Ea[0]) > 0.05 ? Ea[0] < 0 : Ea[2] < 0) ? [-Ea[0], -Ea[1], -Ea[2]] : Ea; });
+for (la = 1; la < 3; la++) if (Math.abs(g(fa[la], ga)) > Math.abs(g(fa[qa], ga)) + 1e-6) qa = la;
+oa.forEach(function (Ea) { for (ka = 0; ka < 3; ka++) { var Fa = Y(Ea[0] * 3 + ka), Ga = pa[Fa]; if (!Ga || Ea[2] > Ga[1] + 1e-4 || (Ea[2] > Ga[1] - 1e-4 && Ea[3] > Ga[2])) pa[Fa] = [Ea[1], Ea[2], Ea[3]]; } });
+var Ba = qa === 2 ? 1 : 2, Ca = 3 - qa - Ba, Da = {};
+Object.keys(pa).forEach(function (Ea) {
+var Fa = +Ea, Ga = pa[Ea][0], Ha = X(Fa, sa), Ia = Ga === qa ? Ca : qa, Ja = 3 - Ga - Ia, Ka = g(Ha, fa[Ga]) < 0 ? 1 : 0, La = Ga * 2 + Ka, Ma = Da[La] || (Da[La] = { c: Ga === qa ? "topo" : Ga === Ba ? "larga" : "lateral", lo: Infinity, hi: -Infinity, v: [] });
+var Na = g(Ha, fa[Ja]); if (Na < Ma.lo) Ma.lo = Na; if (Na > Ma.hi) Ma.hi = Na; Ma.v.push([Fa, g(Ha, fa[Ia]), Na]);
+});
+Object.keys(Da).forEach(function (Ea) {
+var Fa = Da[Ea], Ga = K.corte[Fa.c], Ha = (Ga[1] - Ga[0]) * S, Ia = Fa.hi - Fa.lo, Ja = Ia > Ha ? Ha / Ia : 1, Ka = (ha * (3.7 + Ea * 1.31)) % 1, La = Fa.c === "topo" ? Ga[1] * S - Ia * Ja : Ga[0] * S + (Ha - Ia * Ja) * Ka, Ma = Fa.c === "topo" ? 0 : ((ha * 7.13 + Ea * 0.37) % 1) * R;
+Fa.v.forEach(function (Na) { Z(Na[0], Na[1] * Ja + Ma, La + (Na[2] - Fa.lo) * Ja); });
+});
+return true;
+}
+T.pecas.forEach(function (ea, fa) {
+var ga = K.corte && M === "u" ? ea.ex.map(W) : null, ha = ga && ga[0] && ga[1] && ga[2], ia = ha && !ea.dobra ? ca(ea, ga) : null;
+if (ia && ba(ea, ga, ia, $(ea))) return;
+da(ea, fa); if (ha) aa(ea, ga, $(ea));
+});
+function ca(ea, fa) {
+if (L) return [0, 1, 0];
+var ga = ea.tam[1] * Math.sqrt(D[0] * D[0] + D[1] * D[1] + D[2] * D[2]), ha = ea.tam[0] * ga / (ea.tam[1] || 1);
+if (ea.semEixo) return Math.abs(fa[2][1]) < 0.35 ? [0, 1, 0] : W([1, 0, 0]);
+return Math.abs(fa[2][1]) < 0.35 && Math.abs(fa[0][1]) < 0.35 && (ga > e || ha < 1.15 * ga) ? fa[1] : fa[0];
+}
+function da(ea, fa) {
+var ga = ea.ex.map(W), ha = ea.ex.map(function (eb) { return Math.sqrt(Math.pow(D[0] * eb[0] + D[4] * eb[1] + D[8] * eb[2], 2) + Math.pow(D[1] * eb[0] + D[5] * eb[1] + D[9] * eb[2], 2) + Math.pow(D[2] * eb[0] + D[6] * eb[1] + D[10] * eb[2], 2)); });
+if (!ga[0] || !ga[1] || !ga[2]) return;
+var ia = ea.tam[0] * ha[0], ja = ea.tam[1] * ha[1], ka = ea.meio, la = [D[0] * ka[0] + D[4] * ka[1] + D[8] * ka[2] + D[12], D[1] * ka[0] + D[5] * ka[1] + D[9] * ka[2] + D[13], D[2] * ka[0] + D[6] * ka[1] + D[10] * ka[2] + D[14]];
+var ma = null, na = null, oa = Q, pa = 0, qa = 0, ra = 0;
+if (M) {
+if (L && !(ja < 0.25 && ia > 4 * ja)) { ma = [0, 1, 0]; na = Math.abs(ga[0][1]) < 0.3 ? ga[0] : (Math.abs(ga[1][1]) < 0.3 ? ga[1] : [1, 0, 0]); }
+else {
+ma = ga[0]; na = ga[1];
+var sa = Math.abs(ga[2][1]) < 0.35 && Math.abs(ga[0][1]) < 0.35;
+if (ea.semEixo) { var ta = W([1, 0, 0]); ma = Math.abs(ga[2][1]) < 0.35 ? [0, 1, 0] : ta; na = Math.abs(ga[2][1]) < 0.35 ? ta : ga[1]; }
+else if (sa && !K.soPeca && !ea.dobra && (ja > e || ia < 1.15 * ja)) { ma = ga[1]; na = ga[0]; }
+oa = la; var ua = Math.abs(Math.sin((fa + 1) * 12.9898 + ia * 78.233 + ja * 37.719) * 43758.5453); pa = (ua % 1) * R; qa = ((ua * 7.13) % 1) * S;
+}
+} else if (K.junta && !ea.curva) ra = w(ea.bordas, W);
+var va = ea.tris, wa, xa;
+if (ea.curva && ea.regua && ea.fechada && ea.raio > 0) {
+var ya = W(ea.regua), za = null; if (!ya) return; if (ya[1] < -0.05 || (Math.abs(ya[1]) <= 0.05 && ya[0] < 0)) ya = [-ya[0], -ya[1], -ya[2]];
+var Aa = i(j(Math.abs(ya[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ya)), Ba = h(ya, Aa), Ca = ea.raio * ha[0];
+var Da = 0; ea.ex.forEach(function (eb, fb) { if (Math.abs(g(eb, ea.regua)) > 0.9) Da = ea.tam[fb] * ha[fb]; });
+var Ea = M ? (Da > 0.5 * Ca) === (M === "v") : Math.abs(ya[1]) > 0.5;
+for (wa = 0; wa < va.length; wa++) for (xa = 0; xa < 3; xa++) {
+za = Y(va[wa] * 3 + xa); if (U[za]) continue;
+var Fa = W([T.fn[va[wa] * 3], T.fn[va[wa] * 3 + 1], T.fn[va[wa] * 3 + 2]]); if (!Fa) continue;
+var Ga = X(za, la);
+if (Math.abs(g(Fa, ya)) > 0.7) { var Ha = _(Fa, ma, na, 0); Z(za, g(Ga, Ha[0]) + pa, g(Ga, Ha[1]) + qa); continue; }
+var Ia = g(Ga, ya), Ja = Ca * Math.abs(Math.atan2(g(Ga, Ba), g(Ga, Aa)));
+if (Ea) Z(za, Ja + pa, Ia + qa); else Z(za, Ia + pa, Ja + qa);
+}
+return;
+}
+if (ea.curva && ea.regua) {
+var Ka = {}, La = [], Ma, Na = M && !L ? la : Q;
+for (wa = 0; wa < va.length; wa++) {
+if (Ka[va[wa]]) continue; Ka[va[wa]] = { du: pa, dv: qa }; La.push(va[wa]);
+for (Ma = 0; Ma < La.length; Ma++) {
+var Oa = La[Ma], Pa = Ka[Oa], Qa = W([T.fn[Oa * 3], T.fn[Oa * 3 + 1], T.fn[Oa * 3 + 2]]); if (!Qa) continue;
+var Ra = B && [B[Y(Oa * 3) * 3], B[Y(Oa * 3) * 3 + 1], B[Y(Oa * 3) * 3 + 2]], Sa = Ra && W(Ra); if (Sa && g(Sa, Qa) < 0) Qa = [-Qa[0], -Qa[1], -Qa[2]];
+var Ta = _(Qa, ma, na, 0), Ua = [X(Y(Oa * 3), Na), X(Y(Oa * 3 + 1), Na), X(Y(Oa * 3 + 2), Na)];
+if (Pa.l) {
+if (g(Pa.l[0], Ta[0]) > 0.5 && g(Pa.l[1], Ta[1]) > 0.5) { Pa.du += g(Pa.pm, Pa.l[0]) - g(Pa.pm, Ta[0]); Pa.dv += g(Pa.pm, Pa.l[1]) - g(Pa.pm, Ta[1]); } else { Pa.du = pa; Pa.dv = qa; }
+}
+for (xa = 0; xa < 3; xa++) {
+var Va = Y(Oa * 3 + xa); if (!U[Va]) Z(Va, g(Ua[xa], Ta[0]) + Pa.du, g(Ua[xa], Ta[1]) + Pa.dv);
+var Wa = T.viz[Oa * 3 + xa]; if (Wa < 0 || Ka[Wa]) continue;
+var Xa = Ua[(xa + 1) % 3]; Ka[Wa] = { du: Pa.du, dv: Pa.dv, l: Ta, pm: [(Ua[xa][0] + Xa[0]) / 2, (Ua[xa][1] + Xa[1]) / 2, (Ua[xa][2] + Xa[2]) / 2] }; La.push(Wa);
+}
+}
+La.length = 0;
+}
+return;
+}
+if (ea.curva && !M) oa = la;
+for (wa = 0; wa < va.length; wa++) {
+var Ya = ma, Za = na, _a = va[wa];
+if (M && !L && ea.dobra && T.qTri[_a * 4 + 3] > 0) { var $a = W([T.qTri[_a * 4], T.qTri[_a * 4 + 1], T.qTri[_a * 4 + 2]]); if ($a) { Za = ma; Ya = $a; } }
+for (xa = 0; xa < 3; xa++) {
+var ab = Y(_a * 3 + xa); if (U[ab]) continue;
+var bb = B ? W([B[ab * 3], B[ab * 3 + 1], B[ab * 3 + 2]]) : null; if (!bb) bb = W([T.fn[_a * 3], T.fn[_a * 3 + 1], T.fn[_a * 3 + 2]]) || [0, 1, 0];
+var cb = _(bb, Ya, Za, ra), db = X(ab, oa);
+Z(ab, g(db, cb[0]) + pa, g(db, cb[1]) + qa);
+}
+}
+}
 return P;
 }
 function y(A, B, C, D, E) {

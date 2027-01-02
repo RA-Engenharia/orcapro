@@ -1,4 +1,4 @@
-/*RA:d43fee01477c05ecb9733175c572c75f:57b30939939ff7407f38d3b473525a56*/
+/*RA:4759c6c9c8f1ab0caf72628cae22ce5e:e42f49bd0c1efb8dd2c25ff13f2b2e60*/
 (function (a) {
 "use strict";
 function b() { return a.BimInst || (typeof require === "function" ? (function () { try { return require("./biminst.js"); } catch (v) { return null; } })() : null); }
@@ -166,10 +166,10 @@ this._el.innerHTML = ""; this._sigPos = null;
 this._marcas.forEach(function (x, y) {
 var z = w && w.SISTEMAS[x.sistema] ? w.SISTEMAS[x.sistema].cor : "#2d6a9c", A = document.createElement(x.livre || x.alca ? "button" : "span");
 if (x.solta) {
-A = document.createElement("button"); A.type = "button"; A.setAttribute("data-inst-con", String(y)); A.setAttribute("data-louca-soltar", "1"); A.title = x.nome; A.textContent = "Soltar peça";
-A.style.cssText = "position:absolute;pointer-events:auto;margin:-32px 0 0 14px;height:22px;width:max-content;border-radius:4px;border:1px solid #8a8f98;background:#fff;color:#1b1f24;font:600 11px/18px sans-serif;padding:0 7px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)";
+A = document.createElement("button"); A.type = "button"; A.setAttribute("data-inst-con", String(y)); A.setAttribute("data-louca-soltar", "1"); A.title = x.nome; A.textContent = "Peça presa: clique aqui para liberar";
+A.style.cssText = "position:absolute;pointer-events:auto;margin:-32px 0 0 14px;height:22px;width:max-content;border-radius:4px;border:1px solid #1a6cb5;background:#1a6cb5;color:#fff;font:600 12px/18px sans-serif;padding:0 8px;white-space:nowrap;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.25)";
 A.onmousedown = function (E) { E.preventDefault(); E.stopPropagation(); };
-A.onclick = function (E) { E.preventDefault(); E.stopPropagation(); a.HidLoucaPresa.soltar(v._uid); };
+A.onclick = function (E) { E.preventDefault(); E.stopPropagation(); var F = v._uid, G = a.BimPecaPresa; if (G) G.liberar("louca", [F], { x: E.clientX, y: E.clientY }); else a.HidLoucaPresa.soltar(F); };
 v._el.appendChild(A); return;
 }
 if (x.lado) {

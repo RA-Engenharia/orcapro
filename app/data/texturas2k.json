@@ -929,6 +929,28 @@
     "rugosidade": "rugosidade.jpg",
     "altura": "altura.jpg"
    }
+  },
+  "madeira_macica": {
+   "fonte": "RA Engenharia",
+   "id": "madeira_macica",
+   "link": "tools/gerar-madeira-atlas.py",
+   "licenca": "propria-RA",
+   "m": 1.0,
+   "asp": 1.0,
+   "semVersao2k": true,
+   "motivo": "a imagem do pacote já tem 2048 px",
+   "arquivos": {}
+  },
+  "madeira_macica_avermelhada": {
+   "fonte": "RA Engenharia",
+   "id": "madeira_macica_avermelhada",
+   "link": "tools/gerar-madeira-atlas.py",
+   "licenca": "propria-RA",
+   "m": 1.0,
+   "asp": 1.0,
+   "semVersao2k": true,
+   "motivo": "a imagem do pacote já tem 2048 px",
+   "arquivos": {}
   }
  }
 }

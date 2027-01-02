@@ -1,4 +1,4 @@
-/*RA:54aa22197649dbd7b1dc0b41e8e9c855:07b045e6c2eec8e30d9c85a54150bf66*/
+/*RA:56d007a4a6e88026531667b4669a4594:41b999091fc7dece1488b6fdcfd4557c*/
 (function (a) {
 "use strict";
 function b(w, x) {
@@ -49,8 +49,8 @@ function l(w) {
 var x = b("BimMouse", "./bimmouse.js"), y = b("BimControle", "./bimcontrole.js"), z = b("BimPrecisao", "./bimprecisao.js");
 var A = [];
 var B = [];
-if (x && x.TECLAS) Object.keys(x.TECLAS).sort(function (I, J) { var K = /^\d$/.test(I), L = /^\d$/.test(J); return K !== L ? (K ? 1 : -1) : (I < J ? -1 : I > J ? 1 : 0); })
-.forEach(function (I) { B.push([j(I), h(x.TECLAS[I])]); });
+if (x && x.TECLAS) Object.keys(x.TECLAS).sort(function (J, K) { var L = /^\d$/.test(J), M = /^\d$/.test(K); return L !== M ? (L ? 1 : -1) : (J < K ? -1 : J > K ? 1 : 0); })
+.forEach(function (J) { B.push([j(J), h(x.TECLAS[J])]); });
 B.push(["G", "Grade do chão (liga/desliga)"]);
 B.push(["O", "Abrir portas (liga/desliga o modo: o clique numa porta, portão, gaveta ou pele de vidro abre e fecha; Alt+clique faz o mesmo sem ligar; no passeio e na apresentação vale sozinho)"]);
 B.push(["Alt+clique numa peça", "Conta-gotas: arma a ferramenta da peça com o tipo e as opções dela (parede, piso, pilar, viga, porta, janela, componente). Na folha que abre, o Alt+clique continua abrindo a porta"]);
@@ -61,16 +61,16 @@ B.push(["Esc", "Cancela a ferramenta ou limpa a seleção (no modo foco, sai do 
 B.push(["Delete", "Apaga o que está selecionado, de qualquer tipo (um Ctrl+Z desfaz tudo; a peça do IFC importado fica oculta e marcada como removida, o arquivo não muda)"]);
 B.push(["← → ↑ ↓", "Move o que está selecionado (qualquer peça): ~5 px da tela por toque, então mais zoom = passo menor; Ctrl = ajuste fino (~1 px, mínimo 1 mm); Shift = 10 vezes. No 3D anda pelo eixo mais próximo da câmera; PageUp / PageDown sobem e descem. Porta e janela andam só na parede. Toques seguidos viram um Ctrl+Z"]);
 var C = k(w) ? b("HidTrava", "./hidtrava.js") : null;
-if (C && C.linhasAtalhos) C.linhasAtalhos().forEach(function (I) { B.push(I); });
+if (C && C.linhasAtalhos) C.linhasAtalhos().forEach(function (J) { B.push(J); });
 B.push(["Alt+1 … Alt+4", "Reforma (modelo com fases): Antes · Obra · Depois · Comparar (a régua antes × depois)"]);
 B.push(["?", "Abre esta tela de atalhos"]);
 A.push({ id: "teclado", titulo: "Teclado no BIM", cab: ["Tecla", "O que faz"], linhas: B,
 nota: "As teclas de uma letra não funcionam com o cursor dentro de um campo de texto nem com um diálogo aberto." });
 var D = {};
-if (z && z.FITA) Object.keys(z.FITA).forEach(function (I) { (z.FITA[I] || []).forEach(function (J) { if (J && J.sub && !D[J.sub]) D[J.sub] = String(J.rotulo || "").replace(/\s*\n\s*/g, " "); }); });
+if (z && z.FITA) Object.keys(z.FITA).forEach(function (J) { (z.FITA[J] || []).forEach(function (K) { if (K && K.sub && !D[K.sub]) D[K.sub] = String(K.rotulo || "").replace(/\s*\n\s*/g, " "); }); });
 var E = [];
-if (z && z.ATALHOS) Object.keys(z.ATALHOS).forEach(function (I) { var J = z.ATALHOS[I]; E.push([I, D[J] || f[J] || i(J) || J]); });
-if (z && z.ATALHOS_CMD) Object.keys(z.ATALHOS_CMD).forEach(function (I) { var J = z.ATALHOS_CMD[I]; E.push([I, f[J] || D[J] || i(J) || J]); });
+if (z && z.ATALHOS) Object.keys(z.ATALHOS).forEach(function (J) { var K = z.ATALHOS[J]; E.push([J, D[K] || f[K] || i(K) || K]); });
+if (z && z.ATALHOS_CMD) Object.keys(z.ATALHOS_CMD).forEach(function (J) { var K = z.ATALHOS_CMD[J]; E.push([J, f[K] || D[K] || i(K) || K]); });
 if (E.length) A.push({ id: "duas-letras", titulo: "Atalhos de duas letras", cab: ["Teclas", "Comando"], linhas: E,
 nota: "Digite as duas letras em seguida (até 1,2 s entre elas). Valem no modo de edição; EL vale também fora dele." });
 var F = k(w) ? b("BimInstTipos", "./biminsttipos.js") : null;
@@ -86,10 +86,17 @@ A.push({ id: "mouse", titulo: "Mouse no BIM", cab: ["Ação", "O que faz"], linh
 ["Arrastar a peça (3D)", "Anda SEMPRE num eixo só: nos primeiros ~8 px o sistema escolhe o que mais se alinha com o mouse (lado X vermelho, frente/trás Z azul, sobe/desce Y verde) e trava até soltar. Uma linha colorida e a distância mostram o eixo. Shift (apertar) troca de eixo. O snap vale; porta e janela só correm na parede. Tubo com registro: pergunta se o registro vai junto."],
 ["Ctrl + arrastar a peça", "Copia: a cópia acompanha o mouse e a original fica (snap e distância digitada valem como no Mover; Esc cancela; um Ctrl+Z desfaz). Vale para parede, laje, pilar, viga, família, porta e janela; tubo e peça do telhado não se copiam arrastando (decisão: a peça do telhado vem da cobertura e o tubo solto quebraria as ligações)"]
 ] });
-var G = [["Direcional esquerdo", "Desloca a vista · no passeio: anda"], ["Direcional direito", "Gira o modelo · no passeio: olha em volta"],
+var G = b("BimMouseNav", "./bimmousenav.js");
+var x = b("BimMostrar", "./bimmostrar.js");
+if (G && G.GESTOS && x) {
+B.push(["N", "Navegar só com o mouse (liga/desliga o modo de apresentação)"]);
+A.push({ id: "so-mouse", titulo: "Navegar só com o mouse (tecla N)", cab: ["Botão", "Mão", "O que faz"], linhas: G.GESTOS.map(function (J) { return [J.botao, J.mao, J.faz + ". " + J.det]; }),
+nota: "Com o modo ligado, segure uma tecla: " + x.COMANDOS.map(function (J) { return J.tecla + " = " + J.faz.toLowerCase(); }).join("; ") + ". Um toque rápido deixa ligado até o próximo toque. O mouse comum não sente quando gira no próprio lugar: o giro é desenhar um círculo na mesa com o botão apertado." });
+}
+var H = [["Direcional esquerdo", "Desloca a vista · no passeio: anda"], ["Direcional direito", "Gira o modelo · no passeio: olha em volta"],
 ["LT / RT", "Zoom (de leve devagar, com força rápido) · no passeio: desce / sobe"]];
-if (y && y.MAPA) Object.keys(y.MAPA).map(Number).sort(function (I, J) { return I - J; }).forEach(function (I) { G.push([g[I] || "botão " + I, h(y.MAPA[I])]); });
-A.push({ id: "controle", titulo: "Controle de Xbox 360 com fio", cab: ["Botão", "O que faz"], linhas: G,
+if (y && y.MAPA) Object.keys(y.MAPA).map(Number).sort(function (J, K) { return J - K; }).forEach(function (J) { H.push([g[J] || "botão " + J, h(y.MAPA[J])]); });
+A.push({ id: "controle", titulo: "Controle de Xbox 360 com fio", cab: ["Botão", "O que faz"], linhas: H,
 nota: "Ligue no USB, abra o BIM e aperte qualquer botão (o navegador só vê o controle depois do primeiro botão). A velocidade fica no canto de baixo: “Controle · velocidade − 1× +” (0,25× a 4×)." });
 A.push({ id: "botoes", titulo: "Botões novos nas telas", cab: ["Onde", "Botão", "O que faz"], linhas: [
 ["Calcular a estrutura desenhada", "Abrir em outra janela", "Leva o cálculo para o 2º monitor; os botões de lá agem no 3D principal; lembra o lugar"],
@@ -103,9 +110,9 @@ A.push({ id: "botoes", titulo: "Botões novos nas telas", cab: ["Onde", "Botão"
 ["Barra da vista (modelo com fases)", "Antes · Obra · Depois · Comparar · Apresentar", "O ambiente como era e como fica (a Obra põe o que sai em vermelho e o que entra em verde; Comparar é a régua antes × depois, arrastável); Apresentar abre a animação da reforma para o cliente, com exportação de vídeo"],
 ["Exibir › Navegar", "Atalhos", "Esta tela (também pela tecla ?)"]
 ] });
-var H = k(w) ? b("BimFita", "./bimfita.js") : null;
-if (H && H.EM_DESENVOLVIMENTO && H.EM_DESENVOLVIMENTO.length) A.push({ id: "em-desenvolvimento", titulo: "Em desenvolvimento", cab: ["Ainda sem botão", "Hoje, faça assim"],
-linhas: H.EM_DESENVOLVIMENTO.map(function (I) { return [I.nome, I.hoje]; }),
+var I = k(w) ? b("BimFita", "./bimfita.js") : null;
+if (I && I.EM_DESENVOLVIMENTO && I.EM_DESENVOLVIMENTO.length) A.push({ id: "em-desenvolvimento", titulo: "Em desenvolvimento", cab: ["Ainda sem botão", "Hoje, faça assim"],
+linhas: I.EM_DESENVOLVIMENTO.map(function (J) { return [J.nome, J.hoje]; }),
 nota: "Estes ainda não estão na fita: entram quando estiverem prontos. Nenhum botão da fita fica sem função." });
 return A;
 }

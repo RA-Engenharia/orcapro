@@ -1,4 +1,4 @@
-/*RA:6a0c683320908f84afd8ff12a6624788:b5d119f18663dea075deccdfc9726615*/
+/*RA:505338786e061855827e31e98fc75cd4:9ac4bc0bbf49a202c103827b29f30c3e*/
 import * as THREE from '../bim/vendor/jsm/pathtracer/three/three.module.js';
 import { FullScreenQuad } from '../bim/vendor/jsm/pathtracer/three/Pass.js';
 import { WebGLPathTracer, ShapedAreaLight, PhysicalSpotLight, DenoiseMaterial, PhysicalCamera } from '../bim/vendor/jsm/pathtracer/three-gpu-pathtracer.module.js';
@@ -15,25 +15,43 @@ fragmentShader: 'uniform sampler2D map; uniform float exposicao; uniform mat3 wb
 toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending
 });
 }
-function c(e) { return new THREE.Color().setRGB(e[0], e[1], e[2], THREE.LinearSRGBColorSpace); }
-export function corRGBA(e) {
-const f = e.length / 3, g = new Float32Array(f * 4);
-for (let h = 0; h < f; h++) { g[h * 4] = e[h * 3]; g[h * 4 + 1] = e[h * 3 + 1]; g[h * 4 + 2] = e[h * 3 + 2]; g[h * 4 + 3] = 1; }
-return g;
+const c = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+function d() {
+return new THREE.ShaderMaterial({
+uniforms: { luz: { value: null }, nor: { value: null }, pon: { value: null }, olho: { value: new THREE.Vector3() }, passo: { value: 1 }, sigma: { value: 1 } }, vertexShader: c,
+fragmentShader: 'uniform sampler2D luz; uniform sampler2D nor; uniform sampler2D pon; uniform vec3 olho; uniform int passo; uniform float sigma; varying vec2 vUv;' +
+'float lg(vec3 c){ return log(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.5)); }' +
+'void main(){ ivec2 p = ivec2(gl_FragCoord.xy), T = textureSize(luz, 0); vec4 P = texelFetch(pon, p, 0); vec3 c = texelFetch(luz, p, 0).rgb; if (P.a < 0.5) { gl_FragColor = vec4(c, 1.0); return; }' +
+' vec3 n = normalize(texelFetch(nor, p, 0).xyz); float l = lg(c), d = 0.004 * length(P.xyz - olho) + 0.004, sw = 0.0; vec3 s = vec3(0.0); float K[3]; K[0] = 0.375; K[1] = 0.25; K[2] = 0.0625;' +
+' for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { ivec2 q = p + ivec2(x, y) * passo; if (q.x < 0 || q.y < 0 || q.x >= T.x || q.y >= T.y) continue; vec4 Q = texelFetch(pon, q, 0); if (Q.a < 0.5) continue;' +
+' vec3 cq = texelFetch(luz, q, 0).rgb; float w = K[abs(x)] * K[abs(y)] * pow(max(dot(n, normalize(texelFetch(nor, q, 0).xyz)), 0.0), 48.0) * exp(-abs(dot(n, Q.xyz - P.xyz)) / d) * exp(-abs(lg(cq) - l) / sigma); s += cq * w; sw += w; }' +
+' gl_FragColor = vec4(sw > 1e-5 ? s / sw : c, 1.0); }',
+toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending
+});
 }
-const d = () => { const e = globalThis.BimAgua; return e && e.glslCausticas && e.ondularTopo ? e : null; };
+function e(h) {
+return new THREE.ShaderMaterial({ side: THREE.DoubleSide, toneMapped: false, blending: THREE.NoBlending, vertexShader: 'varying vec3 vN; varying vec3 vP; void main(){ vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+fragmentShader: 'varying vec3 vN; varying vec3 vP; void main(){ ' + (h === 'nor' ? 'vec3 n = normalize(vN); if (dot(n, cameraPosition - vP) < 0.0) n = -n; gl_FragColor = vec4(n, 1.0);' : 'gl_FragColor = vec4(vP, 1.0);') + ' }' });
+}
+function f(h) { return new THREE.Color().setRGB(h[0], h[1], h[2], THREE.LinearSRGBColorSpace); }
+export function corRGBA(h) {
+const i = h.length / 3, j = new Float32Array(i * 4);
+for (let k = 0; k < i; k++) { j[k * 4] = h[k * 3]; j[k * 4 + 1] = h[k * 3 + 1]; j[k * 4 + 2] = h[k * 3 + 2]; j[k * 4 + 3] = 1; }
+return j;
+}
+const g = () => { const h = globalThis.BimAgua; return h && h.glslCausticas && h.ondularTopo ? h : null; };
 export const ALVO_CAUSTICA = 'color *= transmissionAttenuation( surfaceHit.dist, material.attenuationColor, material.attenuationDistance );';
-export function injetarCausticas(e, f) {
-if (!f || e.indexOf(ALVO_CAUSTICA) < 0) return e;
-const g = e.indexOf('bool attenuateHit(');
-if (g < 0) return e;
-const h = ALVO_CAUSTICA + ' if ( abs( material.ior - 1.333 ) < 0.0005 && ray.direction.y > 0.05 && abs( surfaceHit.faceNormal.y ) > 0.9 ) color *= causticaAgua( ray.origin.xz, surfaceHit.dist * ray.direction.y );';
-return e.slice(0, g) + f.glslCausticas('causticaAgua') + '\n' + e.slice(g).replace(ALVO_CAUSTICA, h);
+export function injetarCausticas(h, i) {
+if (!i || h.indexOf(ALVO_CAUSTICA) < 0) return h;
+const j = h.indexOf('bool attenuateHit(');
+if (j < 0) return h;
+const k = ALVO_CAUSTICA + ' if ( abs( material.ior - 1.333 ) < 0.0005 && ray.direction.y > 0.05 && abs( surfaceHit.faceNormal.y ) > 0.9 ) color *= causticaAgua( ray.origin.xz, surfaceHit.dist * ray.direction.y );';
+return h.slice(0, j) + i.glslCausticas('causticaAgua') + '\n' + h.slice(j).replace(ALVO_CAUSTICA, k);
 }
 export class MotorRender {
-constructor(e) {
-this.canvas = e;
-this.renderer = new THREE.WebGLRenderer({ canvas:e, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+constructor(h) {
+this.canvas = h;
+this.renderer = new THREE.WebGLRenderer({ canvas:h, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 this.renderer.toneMapping = THREE.AgXToneMapping;
 this.renderer.toneMappingExposure = 1;
@@ -41,7 +59,7 @@ this.pt = new WebGLPathTracer(this.renderer);
 this.pt.renderToCanvas = false; this.pt.rasterizeScene = false;
 this.pt.renderDelay = 0; this.pt.minSamples = 0; this.pt.fadeDuration = 0;
 this.pt.filterGlossyFactor = 0.05;
-try { const f = this.pt._pathTracer.material; f.fragmentShader = injetarCausticas(f.fragmentShader, d()); } catch (f) { }
+try { const i = this.pt._pathTracer.material; i.fragmentShader = injetarCausticas(i.fragmentShader, g()); } catch (i) { }
 this.scene = new THREE.Scene();
 this.camera = new THREE.PerspectiveCamera(50, 1, 0.05, 5000);
 this.luzes = {}; this.sol = null; this.texturas = []; this._cacheTex = {};
@@ -52,270 +70,293 @@ this.rtLinear = null;
 this.exp = { auto: true, ev: 12, comp: 0, medido: false };
 this.denoise = true; this.ativo = false; this.alvo = 256; this._raf = 0; this._t = [];
 }
-_textura(e, f) {
-if (!e) return null;
-if (!this._cacheTex[e]) {
-const g = new THREE.Texture();
-g.wrapS = g.wrapT = THREE.RepeatWrapping; g.colorSpace = f ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-this._pend.push(new THREE.ImageLoader().loadAsync(e).then((h) => { g.image = h; g.needsUpdate = true; }, () => { g.userData.erro = true; }));
-this._cacheTex[e] = g; this.texturas.push(g);
+_textura(h, i) {
+if (!h) return null;
+if (!this._cacheTex[h]) {
+const j = new THREE.Texture();
+j.wrapS = j.wrapT = THREE.RepeatWrapping; j.colorSpace = i ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+this._pend.push(new THREE.ImageLoader().loadAsync(h).then((k) => { j.image = k; j.needsUpdate = true; }, () => { j.userData.erro = true; }));
+this._cacheTex[h] = j; this.texturas.push(j);
 }
-return this._cacheTex[e];
+return this._cacheTex[h];
 }
-_texDados(e, f, g, h) {
-const i = new THREE.DataTexture(e, f, g, THREE.RGBAFormat, THREE.UnsignedByteType);
-i.wrapS = i.wrapT = THREE.RepeatWrapping; i.colorSpace = h ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-i.magFilter = THREE.LinearFilter; i.minFilter = THREE.LinearMipmapLinearFilter; i.generateMipmaps = true; i.needsUpdate = true;
-this.texturas.push(i);
+_texDados(h, i, j, k) {
+const l = new THREE.DataTexture(h, i, j, THREE.RGBAFormat, THREE.UnsignedByteType);
+l.wrapS = l.wrapT = THREE.RepeatWrapping; l.colorSpace = k ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+l.magFilter = THREE.LinearFilter; l.minFilter = THREE.LinearMipmapLinearFilter; l.generateMipmaps = true; l.needsUpdate = true;
+this.texturas.push(l);
+return l;
+}
+_material(h) {
+const i = new THREE.MeshPhysicalMaterial({
+color: f(h.cor), roughness: h.rugosidade, metalness: h.metalicidade, ior: h.ior,
+transmission: h.transmissao, thickness: h.espessuraVolume || 0,
+clearcoat: h.clearcoat, clearcoatRoughness: h.clearcoatRugosidade,
+sheen: h.sheen, sheenColor: f(h.sheenCor || [1, 1, 1]), sheenRoughness: h.sheenRugosidade,
+side: THREE.DoubleSide, vertexColors: !!h.vertice
+});
+if (h.atenuacao && h.espessuraVolume > 0) { i.attenuationColor = f(h.atenuacao.cor); i.attenuationDistance = h.atenuacao.distancia; }
+if (h.id === 'agua' && i.attenuationDistance < Infinity) i.attenuationDistance /= 2;
+const j = h.textura;
+if (j && j.tipo === 'cc0' && j.arquivos) {
+const k = [1 / j.escala, 1 / (j.escala * (j.asp || 1))];
+const l = (m) => { if (!m) return null; const n = m.clone(); n.repeat.set(k[0], k[1]); n.needsUpdate = true; this.texturas.push(n); return n; };
+i.map = l(this._textura(j.arquivos.cor, true));
+if (h.relevo > 0 && j.arquivos.normal) { i.normalMap = l(this._textura(j.arquivos.normal, false)); i.normalScale.set(h.relevo, h.relevo); }
+if (j.tinta) i.color = f(j.tinta);
+} else if (j && j.tipo === 'imagem' && j.imagem) {
+const k = new THREE.Texture(j.imagem); k.colorSpace = THREE.SRGBColorSpace; k.wrapS = k.wrapT = THREE.RepeatWrapping;
+k.repeat.set(j.repeat[0], j.repeat[1]); k.offset.set(j.offset[0], j.offset[1]); k.needsUpdate = true; this.texturas.push(k);
+i.map = k;
+} else if (j && j.tipo === 'rejunte' && j.mapas) {
+const k = j.mapas, l = [1 / k.repeticao[0], 1 / k.repeticao[1]];
+const m = this._texDados(k.cor, k.largura, k.altura, true), n = this._texDados(k.mascara, k.largura, k.altura, false), o = this._texDados(k.normal, k.largura, k.altura, false);
+[m, n, o].forEach((p) => p.repeat.set(l[0], l[1]));
+i.map = m; i.roughnessMap = n; i.roughness = 1; i.clearcoatMap = h.clearcoat > 0 ? n : null;
+if (h.relevo > 0) { i.normalMap = o; i.normalScale.set(h.relevo * 2, h.relevo * 2); }
+}
+i.userData.id = h.id;
 return i;
 }
-_material(e) {
-const f = new THREE.MeshPhysicalMaterial({
-color: c(e.cor), roughness: e.rugosidade, metalness: e.metalicidade, ior: e.ior,
-transmission: e.transmissao, thickness: e.espessuraVolume || 0,
-clearcoat: e.clearcoat, clearcoatRoughness: e.clearcoatRugosidade,
-sheen: e.sheen, sheenColor: c(e.sheenCor || [1, 1, 1]), sheenRoughness: e.sheenRugosidade,
-side: THREE.DoubleSide, vertexColors: !!e.vertice
-});
-if (e.atenuacao && e.espessuraVolume > 0) { f.attenuationColor = c(e.atenuacao.cor); f.attenuationDistance = e.atenuacao.distancia; }
-if (e.id === 'agua' && f.attenuationDistance < Infinity) f.attenuationDistance /= 2;
-const g = e.textura;
-if (g && g.tipo === 'cc0' && g.arquivos) {
-const h = [1 / g.escala, 1 / (g.escala * (g.asp || 1))];
-const i = (j) => { if (!j) return null; const k = j.clone(); k.repeat.set(h[0], h[1]); k.needsUpdate = true; this.texturas.push(k); return k; };
-f.map = i(this._textura(g.arquivos.cor, true));
-if (e.relevo > 0 && g.arquivos.normal) { f.normalMap = i(this._textura(g.arquivos.normal, false)); f.normalScale.set(e.relevo, e.relevo); }
-if (g.tinta) f.color = c(g.tinta);
-} else if (g && g.tipo === 'imagem' && g.imagem) {
-const h = new THREE.Texture(g.imagem); h.colorSpace = THREE.SRGBColorSpace; h.wrapS = h.wrapT = THREE.RepeatWrapping;
-h.repeat.set(g.repeat[0], g.repeat[1]); h.offset.set(g.offset[0], g.offset[1]); h.needsUpdate = true; this.texturas.push(h);
-f.map = h;
-} else if (g && g.tipo === 'rejunte' && g.mapas) {
-const h = g.mapas, i = [1 / h.repeticao[0], 1 / h.repeticao[1]];
-const j = this._texDados(h.cor, h.largura, h.altura, true), k = this._texDados(h.mascara, h.largura, h.altura, false), l = this._texDados(h.normal, h.largura, h.altura, false);
-[j, k, l].forEach((m) => m.repeat.set(i[0], i[1]));
-f.map = j; f.roughnessMap = k; f.roughness = 1; f.clearcoatMap = e.clearcoat > 0 ? k : null;
-if (e.relevo > 0) { f.normalMap = l; f.normalScale.set(e.relevo * 2, e.relevo * 2); }
-}
-f.userData.id = e.id;
-return f;
-}
-preparar(e) {
+preparar(h) {
 this.limparCena();
 this._pend = [];
-const f = this._tok = (this._tok || 0) + 1;
-const g = this.scene;
-const h = (e.materiais || []).map((i) => this._material(i));
-(e.grupos || []).forEach((i) => {
-if (!i.pos || !i.pos.length) return;
-const j = (e.materiais || [])[i.mat], k = j && j.id === 'agua' && !i.cor ? d() : null;
-if (k) i = Object.assign({}, i, k.ondularTopo(i.pos, i.nor, i.uv, i.idx), { idx: null });
-const l = new THREE.BufferGeometry();
-l.setAttribute('position', new THREE.BufferAttribute(i.pos, 3));
-l.setAttribute('normal', new THREE.BufferAttribute(i.nor, 3));
-l.setAttribute('uv', new THREE.BufferAttribute(i.uv, 2));
-if (i.cor) l.setAttribute('color', new THREE.BufferAttribute(corRGBA(i.cor), 4));
-if (i.idx) l.setIndex(new THREE.BufferAttribute(i.idx, 1));
-const m = new THREE.Mesh(l, h[i.mat] || h[0]);
-m.userData.grupo = i.mat;
-g.add(m);
+const i = this._tok = (this._tok || 0) + 1;
+const j = this.scene;
+const k = (h.materiais || []).map((l) => this._material(l));
+(h.grupos || []).forEach((l) => {
+if (!l.pos || !l.pos.length) return;
+const m = (h.materiais || [])[l.mat], n = m && m.id === 'agua' && !l.cor ? g() : null;
+if (n) l = Object.assign({}, l, n.ondularTopo(l.pos, l.nor, l.uv, l.idx), { idx: null });
+const o = new THREE.BufferGeometry();
+o.setAttribute('position', new THREE.BufferAttribute(l.pos, 3));
+o.setAttribute('normal', new THREE.BufferAttribute(l.nor, 3));
+o.setAttribute('uv', new THREE.BufferAttribute(l.uv, 2));
+if (l.cor) o.setAttribute('color', new THREE.BufferAttribute(corRGBA(l.cor), 4));
+if (l.idx) o.setIndex(new THREE.BufferAttribute(l.idx, 1));
+const p = new THREE.Mesh(o, k[l.mat] || k[0]);
+p.userData.grupo = l.mat;
+j.add(p);
 });
-(e.luzes || []).forEach((i) => {
-let j;
-if (i.tipo === 'painel') {
-j = new ShapedAreaLight(c(i.cor), i.intensidade, i.largura, i.profundidade);
-j.isCircular = !!i.circular;
-j.position.set(i.posicao[0], i.posicao[1], i.posicao[2]);
-j.rotation.order = 'YXZ'; j.rotation.y = i.rotY || 0; j.rotation.x = i.rotX == null ? -Math.PI / 2 : i.rotX;
-j.visibleToCameraRays = true;
-} else if (i.tipo === 'spot') {
-j = new PhysicalSpotLight(c(i.cor), i.intensidade, 0, i.angulo / 2 * Math.PI / 180, 0.3, 2);
-j.radius = 0.03; j.position.set(i.posicao[0], i.posicao[1], i.posicao[2]);
-const k = i.dir || [0, -1, 0];
-j.target.position.set(i.posicao[0] + k[0], i.posicao[1] + k[1], i.posicao[2] + k[2]); g.add(j.target);
+(h.luzes || []).forEach((l) => {
+let m;
+if (l.tipo === 'painel') {
+m = new ShapedAreaLight(f(l.cor), l.intensidade, l.largura, l.profundidade);
+m.isCircular = !!l.circular;
+m.position.set(l.posicao[0], l.posicao[1], l.posicao[2]);
+m.rotation.order = 'YXZ'; m.rotation.y = l.rotY || 0; m.rotation.x = l.rotX == null ? -Math.PI / 2 : l.rotX;
+m.visibleToCameraRays = true;
+} else if (l.tipo === 'spot') {
+m = new PhysicalSpotLight(f(l.cor), l.intensidade, 0, l.angulo / 2 * Math.PI / 180, 0.3, 2);
+m.radius = 0.03; m.position.set(l.posicao[0], l.posicao[1], l.posicao[2]);
+const n = l.dir || [0, -1, 0];
+m.target.position.set(l.posicao[0] + n[0], l.posicao[1] + n[1], l.posicao[2] + n[2]); j.add(m.target);
 } else {
-j = new THREE.PointLight(c(i.cor), i.intensidade, 0, 2);
-j.position.set(i.posicao[0], i.posicao[1] - 0.05, i.posicao[2]);
+m = new THREE.PointLight(f(l.cor), l.intensidade, 0, 2);
+m.position.set(l.posicao[0], l.posicao[1] - 0.05, l.posicao[2]);
 }
-j.visible = i.ligada !== false; j.userData.id = i.id; j.userData.base = i.intensidade;
-this.luzes[i.id] = j; g.add(j);
+m.visible = l.ligada !== false; m.userData.id = l.id; m.userData.base = l.intensidade;
+this.luzes[l.id] = m; j.add(m);
 });
-if (e.sol && e.sol.lux > 0) {
-const i = e.sol.direcao, j = new THREE.DirectionalLight(c(e.sol.cor), e.sol.lux);
-j.position.set(i[0] * 1000, i[1] * 1000, i[2] * 1000); j.target.position.set(0, 0, 0);
-g.add(j); g.add(j.target); this.sol = j;
+if (h.sol && h.sol.lux > 0) {
+const l = h.sol.direcao, m = new THREE.DirectionalLight(f(h.sol.cor), h.sol.lux);
+m.position.set(l[0] * 1000, l[1] * 1000, l[2] * 1000); m.target.position.set(0, 0, 0);
+j.add(m); j.add(m.target); this.sol = m;
 }
-if (e.ceu) {
-const i = new THREE.DataTexture(e.ceu.dados, e.ceu.largura, e.ceu.altura, THREE.RGBAFormat, THREE.FloatType);
-i.mapping = THREE.EquirectangularReflectionMapping; i.colorSpace = THREE.LinearSRGBColorSpace;
-i.magFilter = THREE.LinearFilter; i.minFilter = THREE.LinearFilter; i.generateMipmaps = false; i.needsUpdate = true;
-g.environment = i; g.background = i; this._ceu = i;
+if (h.ceu) {
+const l = new THREE.DataTexture(h.ceu.dados, h.ceu.largura, h.ceu.altura, THREE.RGBAFormat, THREE.FloatType);
+l.mapping = THREE.EquirectangularReflectionMapping; l.colorSpace = THREE.LinearSRGBColorSpace;
+l.magFilter = THREE.LinearFilter; l.minFilter = THREE.LinearFilter; l.generateMipmaps = false; l.needsUpdate = true;
+j.environment = l; j.background = l; this._ceu = l;
 }
-this.cenaInfo = { grupos: (e.grupos || []).length, luzes: (e.luzes || []).length, triangulos: (e.grupos || []).reduce((i, j) => i + (j.idx ? j.idx.length : j.pos.length / 3) / 3, 0), texturas: this.texturas.length };
+this.cenaInfo = { grupos: (h.grupos || []).length, luzes: (h.luzes || []).length, triangulos: (h.grupos || []).reduce((l, m) => l + (m.idx ? m.idx.length : m.pos.length / 3) / 3, 0), texturas: this.texturas.length };
 return Promise.all(this._pend).then(() => {
-if (f !== this._tok) return this.cenaInfo;
-let i = 0;
-g.traverse((j) => { const k = j.material; if (!k) return; ["map", "normalMap"].forEach((l) => { if (k[l] && (k[l].userData.erro || !k[l].image)) { if (k[l].userData.erro) i++; k[l] = null; k.needsUpdate = true; } }); });
-this.cenaInfo.texturasFalharam = i;
+if (i !== this._tok) return this.cenaInfo;
+let l = 0;
+j.traverse((m) => { const n = m.material; if (!n) return; ["map", "normalMap"].forEach((o) => { if (n[o] && (n[o].userData.erro || !n[o].image)) { if (n[o].userData.erro) l++; n[o] = null; n.needsUpdate = true; } }); });
+this.cenaInfo.texturasFalharam = l;
 return this.cenaInfo;
 });
 }
-camera_(e, f, g) {
-let h;
-if (e.tipo === 'ortogonal') {
-h = new THREE.OrthographicCamera(e.esquerda, e.direita, e.topo, e.base, e.near, e.far);
-const i = f / g, j = (e.topo - e.base) / (e.zoom || 1), k = j * i, l = (e.esquerda + e.direita) / 2 / (e.zoom || 1), m = (e.topo + e.base) / 2 / (e.zoom || 1);
-h.left = l - k / 2; h.right = l + k / 2; h.top = m + j / 2; h.bottom = m - j / 2;
+camera_(h, i, j) {
+let k;
+if (h.tipo === 'ortogonal') {
+k = new THREE.OrthographicCamera(h.esquerda, h.direita, h.topo, h.base, h.near, h.far);
+const l = i / j, m = (h.topo - h.base) / (h.zoom || 1), n = m * l, o = (h.esquerda + h.direita) / 2 / (h.zoom || 1), p = (h.topo + h.base) / 2 / (h.zoom || 1);
+k.left = o - n / 2; k.right = o + n / 2; k.top = p + m / 2; k.bottom = p - m / 2;
 } else {
-h = new PhysicalCamera(e.fov || 50, f / g, Math.max(0.02, e.near || 0.1), e.far || 5000);
-if (e.dof && e.dof.ligado) { h.focusDistance = e.dof.distancia; h.fStop = e.dof.fStop; h.apertureBlades = 6; } else { h.bokehSize = 0; }
+k = new PhysicalCamera(h.fov || 50, i / j, Math.max(0.02, h.near || 0.1), h.far || 5000);
+if (h.dof && h.dof.ligado) { k.focusDistance = h.dof.distancia; k.fStop = h.dof.fStop; k.apertureBlades = 6; } else { k.bokehSize = 0; }
 }
-h.position.set(e.pos[0], e.pos[1], e.pos[2]);
-h.quaternion.set(e.quat[0], e.quat[1], e.quat[2], e.quat[3]);
-h.updateProjectionMatrix(); h.updateMatrixWorld();
-return h;
+k.position.set(h.pos[0], h.pos[1], h.pos[2]);
+k.quaternion.set(h.quat[0], h.quat[1], h.quat[2], h.quat[3]);
+k.updateProjectionMatrix(); k.updateMatrixWorld();
+return k;
 }
-iniciar(e, f) {
+iniciar(h, i) {
 this.parar();
-const g = e.w, h = e.h;
+const j = h.w, k = h.h;
 this.renderer.setPixelRatio(1);
-this.renderer.setSize(g, h, false);
-this.renderer.toneMapping = a[e.tom] || THREE.AgXToneMapping;
-this.camera = this.camera_(e.camera, g, h);
-this.pt.bounces = e.quiques; this.pt.transmissiveBounces = Math.max(6, e.quiques);
-const i = g * h, j = i > 4e6 ? 4 : (i > 1.5e6 ? 3 : (i > 6e5 ? 2 : 1));
-this.pt.tiles.set(j, j);
+this.renderer.setSize(j, k, false);
+this.renderer.toneMapping = a[h.tom] || THREE.AgXToneMapping;
+this.camera = this.camera_(h.camera, j, k);
+this.pt.bounces = h.quiques; this.pt.transmissiveBounces = Math.max(6, h.quiques);
+const l = j * k, m = l > 4e6 ? 4 : (l > 1.5e6 ? 3 : (l > 6e5 ? 2 : 1));
+this.pt.tiles.set(m, m);
 if (!this._cenaPronta) { this.pt.setScene(this.scene, this.camera); this._cenaPronta = true; }
 else { this.pt.setCamera(this.camera); this.pt.updateLights(); }
-this.alvo = e.amostras; this.denoise = e.denoise !== false;
-this.exp = { auto: e.ev == null, ev: e.ev == null ? 12 : e.ev, comp: e.comp || 0, medido: e.ev != null };
-const k = e.wb || [1, 0, 0, 0, 1, 0, 0, 0, 1];
-this.qExpor.material.uniforms.wb.value.set(k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8]);
-this.qExpor.material.uniforms.janIni.value = e.janela ? e.janela.ini : 0; this.qExpor.material.uniforms.janTeto.value = e.janela ? e.janela.teto : 0;
+if (this._limpo) { this._limpo.dispose(); this._limpo = null; }
+this.alvo = h.amostras; this.denoise = h.denoise !== false;
+this.exp = { auto: h.ev == null, ev: h.ev == null ? 12 : h.ev, comp: h.comp || 0, medido: h.ev != null };
+const n = h.wb || [1, 0, 0, 0, 1, 0, 0, 0, 1];
+this.qExpor.material.uniforms.wb.value.set(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8]);
+this.qExpor.material.uniforms.janIni.value = h.janela ? h.janela.ini : 0; this.qExpor.material.uniforms.janTeto.value = h.janela ? h.janela.teto : 0;
 if (this.rtLinear) this.rtLinear.dispose();
-this.rtLinear = new THREE.WebGLRenderTarget(g, h, { type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: false });
+this.rtLinear = new THREE.WebGLRenderTarget(j, k, { type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: false });
 this.ativo = true; this._t = []; this._ultimo = { s: 0, t: performance.now() }; this.inicio = performance.now();
-this.aoProgresso = f || null;
+this.aoProgresso = i || null;
 this.pt.reset();
-const l = () => {
+const o = () => {
 if (!this.ativo) return;
 if (!this.canvas.isConnected) { this.parar(); return; }
-const m = performance.now();
-do { this.pt.renderSample(); } while (!this.pt.isCompiling && this.pt.samples < this.alvo && performance.now() - m < 30);
+const p = performance.now();
+do { this.pt.renderSample(); } while (!this.pt.isCompiling && this.pt.samples < this.alvo && performance.now() - p < 30);
 this._medir();
 if (this.exp.auto && !this.exp.medido && this.pt.samples >= 4) this.medirExposicao();
 this.desenhar();
-if (this.aoProgresso) { try { this.aoProgresso(this.progresso()); } catch (n) { } }
-if (this.pt.samples >= this.alvo) { this.ativo = false; if (this.aoProgresso) { try { this.aoProgresso(this.progresso()); } catch (n) {} } return; }
-this._raf = requestAnimationFrame(l);
+if (this.aoProgresso) { try { this.aoProgresso(this.progresso()); } catch (q) { } }
+if (this.pt.samples >= this.alvo) { this.ativo = false; if (this.aoProgresso) { try { this.aoProgresso(this.progresso()); } catch (q) {} } return; }
+this._raf = requestAnimationFrame(o);
 };
-this._raf = requestAnimationFrame(l);
+this._raf = requestAnimationFrame(o);
 }
-aquecer(e) {
+aquecer(h) {
 this.parar();
 this.renderer.setPixelRatio(1); this.renderer.setSize(64, 36, false);
-this.camera = this.camera_(e.camera, 64, 36);
-this.pt.bounces = e.quiques; this.pt.transmissiveBounces = Math.max(6, e.quiques); this.pt.tiles.set(1, 1);
+this.camera = this.camera_(h.camera, 64, 36);
+this.pt.bounces = h.quiques; this.pt.transmissiveBounces = Math.max(6, h.quiques); this.pt.tiles.set(1, 1);
 this.pt.setScene(this.scene, this.camera); this._cenaPronta = true;
-this._aquecendo = true; const f = performance.now();
-const g = () => {
+this._aquecendo = true; const i = performance.now();
+const j = () => {
 if (!this._aquecendo) return;
 this.pt.renderSample();
-if (this.pt.samples >= 1 && !this.pt.isCompiling) { this._aquecendo = false; this.aquecido = performance.now() - f; return; }
-this._rafA = requestAnimationFrame(g);
+if (this.pt.samples >= 1 && !this.pt.isCompiling) { this._aquecendo = false; this.aquecido = performance.now() - i; return; }
+this._rafA = requestAnimationFrame(j);
 };
-this._rafA = requestAnimationFrame(g);
+this._rafA = requestAnimationFrame(j);
 }
 _medir() {
-const e = this.pt.samples, f = performance.now();
-if (e > this._ultimo.s + 0.999) {
-this._t.push((f - this._ultimo.t) / (e - this._ultimo.s));
+const h = this.pt.samples, i = performance.now();
+if (h > this._ultimo.s + 0.999) {
+this._t.push((i - this._ultimo.t) / (h - this._ultimo.s));
 if (this._t.length > 12) this._t.shift();
-this._ultimo = { s:e, t:f };
+this._ultimo = { s:h, t:i };
 }
 }
-msPorAmostra() { if (!this._t.length) return NaN; const e = this._t.slice().sort((f, g) => f - g); return e[Math.floor(e.length / 2)]; }
+msPorAmostra() { if (!this._t.length) return NaN; const h = this._t.slice().sort((i, j) => i - j); return h[Math.floor(h.length / 2)]; }
 progresso() {
 return { amostras: Math.floor(this.pt.samples), alvo: this.alvo, compilando: !!this.pt.isCompiling, msPorAmostra: this.msPorAmostra(),
 decorrido: performance.now() - this.inicio, ev: this.exp.ev, evAuto: this.exp.auto, pronto: this.pt.samples >= this.alvo, ativo: this.ativo };
 }
 parar() { this.ativo = false; if (this._raf) cancelAnimationFrame(this._raf); this._raf = 0; this._aquecendo = false; if (this._rafA) cancelAnimationFrame(this._rafA); this._rafA = 0; }
-continuar(e) { if (this.ativo) return; this.alvo = Math.max(this.alvo, Math.floor(this.pt.samples) + (e || 0)); this.ativo = true; const f = this; this._raf = requestAnimationFrame(function g() { if (!f.ativo) return; const h = performance.now(); do { f.pt.renderSample(); } while (f.pt.samples < f.alvo && performance.now() - h < 30); f._medir(); f.desenhar(); if (f.aoProgresso) f.aoProgresso(f.progresso()); if (f.pt.samples >= f.alvo) { f.ativo = false; return; } f._raf = requestAnimationFrame(g); }); }
+continuar(h) { if (this.ativo) return; this.alvo = Math.max(this.alvo, Math.floor(this.pt.samples) + (h || 0)); this.ativo = true; const i = this; this._raf = requestAnimationFrame(function j() { if (!i.ativo) return; const k = performance.now(); do { i.pt.renderSample(); } while (i.pt.samples < i.alvo && performance.now() - k < 30); i._medir(); i.desenhar(); if (i.aoProgresso) i.aoProgresso(i.progresso()); if (i.pt.samples >= i.alvo) { i.ativo = false; return; } i._raf = requestAnimationFrame(j); }); }
 medirExposicao() {
-const e = this.pt.target, f = e.width, g = e.height, h = new Float32Array(f * g * 4);
-try { this.renderer.readRenderTargetPixels(e, 0, 0, f, g, h); } catch (m) { return; }
-let i = 0, j = 0;
-const k = Math.max(1, Math.floor(f * g / 40000)) * 4;
-for (let m = 0; m < h.length; m += k) {
-const n = h[m + 3] || 1, o = (0.2126 * h[m] + 0.7152 * h[m + 1] + 0.0722 * h[m + 2]) / n;
-if (!(o >= 0) || !isFinite(o)) continue;
-i += Math.log(1e-4 + o); j++;
+const h = this.pt.target, i = h.width, j = h.height, k = new Float32Array(i * j * 4);
+try { this.renderer.readRenderTargetPixels(h, 0, 0, i, j, k); } catch (p) { return; }
+let l = 0, m = 0;
+const n = Math.max(1, Math.floor(i * j / 40000)) * 4;
+for (let p = 0; p < k.length; p += n) {
+const q = k[p + 3] || 1, r = (0.2126 * k[p] + 0.7152 * k[p + 1] + 0.0722 * k[p + 2]) / q;
+if (!(r >= 0) || !isFinite(r)) continue;
+l += Math.log(1e-4 + r); m++;
 }
-if (!j) return;
-const l = Math.exp(i / j);
-this.exp.ev = Math.log2(Math.max(l, 1e-6) * 100 / 12.5);
+if (!m) return;
+const o = Math.exp(l / m);
+this.exp.ev = Math.log2(Math.max(o, 1e-6) * 100 / 12.5);
 this.exp.medido = true;
 }
-definirExposicao(e, f) { if (e == null) { this.exp.auto = true; this.exp.medido = false; } else { this.exp.auto = false; this.exp.ev = e; this.exp.medido = true; } if (f != null) this.exp.comp = f; this.desenhar(); }
-definirTom(e) { this.renderer.toneMapping = a[e] || THREE.AgXToneMapping; this.desenhar(); }
-definirDenoise(e) { this.denoise = !!e; this.desenhar(); }
-definirBalanco(e) { this.qExpor.material.uniforms.wb.value.set(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8]); this.desenhar(); }
+definirExposicao(h, i) { if (h == null) { this.exp.auto = true; this.exp.medido = false; } else { this.exp.auto = false; this.exp.ev = h; this.exp.medido = true; } if (i != null) this.exp.comp = i; this.desenhar(); }
+definirTom(h) { this.renderer.toneMapping = a[h] || THREE.AgXToneMapping; this.desenhar(); }
+definirDenoise(h) { this.denoise = !!h; this.desenhar(); }
+definirBalanco(h) { this.qExpor.material.uniforms.wb.value.set(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]); this.desenhar(); }
 evEfetivo() { return this.exp.ev - (this.exp.comp || 0); }
 desenhar() {
 if (!this.rtLinear || !this.pt.samples) return;
-const e = this.renderer, f = this.qExpor.material;
-f.uniforms.map.value = this.pt.target.texture;
-f.uniforms.exposicao.value = 1 / (1.2 * Math.pow(2, this.evEfetivo()));
-e.setRenderTarget(this.rtLinear); this.qExpor.render(e); e.setRenderTarget(null);
-if (this.denoise && this.pt.samples >= 2) { const g = this.pt.samples; this.qDenoise.material.threshold = Math.min(0.3, Math.max(0.04, 0.5 * Math.sqrt(32 / g)));
-this.qDenoise.material.map = this.rtLinear.texture; this.qDenoise.material.uniforms.map.value = this.rtLinear.texture; this.qDenoise.render(e); }
-else { this.qSimples.material.map = this.rtLinear.texture; this.qSimples.material.needsUpdate = true; this.qSimples.render(e); }
+const h = this.renderer, i = this.qExpor.material;
+i.uniforms.map.value = this._limpo || this.pt.target.texture;
+i.uniforms.exposicao.value = 1 / (1.2 * Math.pow(2, this.evEfetivo()));
+h.setRenderTarget(this.rtLinear); this.qExpor.render(h); h.setRenderTarget(null);
+if (this.denoise && this.pt.samples >= 2) { const j = this.pt.samples; this.qDenoise.material.threshold = Math.min(0.3, Math.max(0.04, 0.5 * Math.sqrt(32 / j)));
+this.qDenoise.material.map = this.rtLinear.texture; this.qDenoise.material.uniforms.map.value = this.rtLinear.texture; this.qDenoise.render(h); }
+else { this.qSimples.material.map = this.rtLinear.texture; this.qSimples.material.needsUpdate = true; this.qSimples.render(h); }
 }
-luzesLigadas(e) {
-Object.keys(this.luzes).forEach((f) => { if (Object.prototype.hasOwnProperty.call(e, f)) this.luzes[f].visible = !!e[f]; });
+luzesLigadas(h) {
+Object.keys(this.luzes).forEach((i) => { if (Object.prototype.hasOwnProperty.call(h, i)) this.luzes[i].visible = !!h[i]; });
 if (this._cenaPronta) { this.pt.updateLights(); this.pt.reset(); }
 }
-imagem(e) { this.desenhar(); return this.canvas.toDataURL(e || 'image/png'); }
-pixel(e, f) {
-this.desenhar();
-const g = this.renderer.getContext(), h = this.canvas.width, i = this.canvas.height;
-const j = Math.max(0, Math.min(h - 1, Math.round(e * (h - 1)))), k = Math.max(0, Math.min(i - 1, Math.round((1 - f) * (i - 1))));
-const l = new Uint8Array(4); g.readPixels(j, k, 1, 1, g.RGBA, g.UNSIGNED_BYTE, l);
-return [l[0], l[1], l[2]];
+luz() { const h = this.pt.target, i = new Float32Array(h.width * h.height * 4); this.renderer.readRenderTargetPixels(h, 0, 0, h.width, h.height, i); return { px:i, w: h.width, h: h.height }; }
+trocarLuz(h, i, j) { if (this._limpo) this._limpo.dispose(); this._limpo = null; if (h) { const k = this._limpo = new THREE.DataTexture(h, i, j, THREE.RGBAFormat, THREE.FloatType); k.needsUpdate = true; } this.desenhar(); }
+suavizar(h, i, j) {
+const k = this.renderer, l = this.scene, m = this.camera, n = (A, B) => new THREE.WebGLRenderTarget(i, j, Object.assign({ type: A, colorSpace: THREE.LinearSRGBColorSpace, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }, B || {}));
+const o = n(THREE.HalfFloatType, { samples: 4 }), p = n(THREE.HalfFloatType), q = n(THREE.FloatType), r = [n(THREE.FloatType, { depthBuffer: false }), n(THREE.FloatType, { depthBuffer: false })], s = [o, p, q, r[0], r[1]];
+const t = l.background, u = l.environment, v = [], w = [], x = k.toneMapping, y = new THREE.Color(), z = k.getClearAlpha(); k.getClearColor(y);
+try {
+k.toneMapping = THREE.NoToneMapping; l.background = null; l.environment = null;
+l.traverse((I) => { if (!I.isMesh) return; const J = I.material; w.push([I, J]); if (J.transmission > 0.3 || (J.transparent && J.opacity < 0.6)) { if (I.visible) { v.push(I); I.visible = false; } } });
+const A = { nor: e('nor'), pon: e('pon') }; s.push(A.nor, A.pon);
+k.setClearColor(0x000000, 0);
+[['nor', p], ['pon', q]].forEach((I) => { l.overrideMaterial = A[I[0]]; k.setRenderTarget(I[1]); k.clear(); k.render(l, m); }); l.overrideMaterial = null;
+const B = new Map(); w.forEach((I) => { const J = I[1]; if (!B.has(J)) { const K = new THREE.MeshBasicMaterial({ color: J.color, map: J.map, vertexColors: J.vertexColors, side: THREE.DoubleSide, toneMapped: false }); B.set(J, K); s.push(K); } I[0].material = B.get(J); });
+k.setClearColor(0xffffff, 1); k.setRenderTarget(o); k.clear(); k.render(l, m);
+const C = new Float32Array(i * j * 4), D = new Float32Array(i * j * 4); { const I = n(THREE.FloatType, { depthBuffer: false }); s.push(I); const J = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { m: { value: o.texture } }, vertexShader: c, fragmentShader: 'uniform sampler2D m; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(m, vUv).rgb, 1.0); }', toneMapped: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending })); k.setRenderTarget(I); J.render(k); k.readRenderTargetPixels(I, 0, 0, i, j, C); J.material.dispose(); J.dispose(); }
+for (let I = 0; I < h.length; I++) { if ((I & 3) === 3) { D[I] = 1; continue; } const J = Math.max(C[I], 0.04); C[I] = J; D[I] = h[I] / J; }
+const E = new THREE.DataTexture(D, i, j, THREE.RGBAFormat, THREE.FloatType); E.needsUpdate = true; s.push(E);
+const F = new FullScreenQuad(d()), G = F.material.uniforms; G.nor.value = p.texture; G.pon.value = q.texture; G.olho.value.copy(m.position); let H = E;
+for (let I = 0; I < 5; I++) { G.luz.value = H; G.passo.value = 1 << I; G.sigma.value = [2, 1.1, 0.7, 0.5, 0.35][I]; k.setRenderTarget(r[I & 1]); F.render(k); H = r[I & 1].texture; }
+k.readRenderTargetPixels(r[0], 0, 0, i, j, D); F.material.dispose(); F.dispose(); for (let I = 0; I < D.length; I++) D[I] = (I & 3) === 3 ? 1 : D[I] * C[I]; return D;
+} finally { w.forEach((A) => { A[0].material = A[1]; }); v.forEach((A) => { A.visible = true; }); l.overrideMaterial = null; l.background = t; l.environment = u; k.toneMapping = x; k.setClearColor(y, z); k.setRenderTarget(null); s.forEach((A) => A.dispose()); }
 }
-radiancia(e, f, g) {
-const h = this.pt.target, i = h.width, j = h.height, k = Math.max(0, g | 0);
-e = Math.max(0, Math.min(1, e)); f = Math.max(0, Math.min(1, f));
-const l = Math.max(0, Math.min(i - 1, Math.round(e * (i - 1)) - k)), m = Math.max(0, Math.min(j - 1, Math.round((1 - f) * (j - 1)) - k)), n = Math.max(1, Math.min(i - l, 2 * k + 1)), o = Math.max(1, Math.min(j - m, 2 * k + 1));
-const p = new Float32Array(n * o * 4); this.renderer.readRenderTargetPixels(h, l, m, n, o, p);
-const q = [0, 0, 0]; let r = 0;
-for (let s = 0; s < p.length; s += 4) { const t = p[s + 3] || 1; q[0] += p[s] / t; q[1] += p[s + 1] / t; q[2] += p[s + 2] / t; r++; }
-return q.map((s) => s / Math.max(1, r));
+imagem(h) { this.desenhar(); return this.canvas.toDataURL(h || 'image/png'); }
+pixel(h, i) {
+this.desenhar();
+const j = this.renderer.getContext(), k = this.canvas.width, l = this.canvas.height;
+const m = Math.max(0, Math.min(k - 1, Math.round(h * (k - 1)))), n = Math.max(0, Math.min(l - 1, Math.round((1 - i) * (l - 1))));
+const o = new Uint8Array(4); j.readPixels(m, n, 1, 1, j.RGBA, j.UNSIGNED_BYTE, o);
+return [o[0], o[1], o[2]];
+}
+radiancia(h, i, j) {
+const k = this.pt.target, l = k.width, m = k.height, n = Math.max(0, j | 0);
+h = Math.max(0, Math.min(1, h)); i = Math.max(0, Math.min(1, i));
+const o = Math.max(0, Math.min(l - 1, Math.round(h * (l - 1)) - n)), p = Math.max(0, Math.min(m - 1, Math.round((1 - i) * (m - 1)) - n)), q = Math.max(1, Math.min(l - o, 2 * n + 1)), r = Math.max(1, Math.min(m - p, 2 * n + 1));
+const s = new Float32Array(q * r * 4); this.renderer.readRenderTargetPixels(k, o, p, q, r, s);
+const t = [0, 0, 0]; let u = 0;
+for (let v = 0; v < s.length; v += 4) { const w = s[v + 3] || 1; t[0] += s[v] / w; t[1] += s[v + 1] / w; t[2] += s[v + 2] / w; u++; }
+return t.map((v) => v / Math.max(1, u));
 }
 limparCena() {
 this.parar();
-const e = this.scene;
-e.traverse((f) => { if (f.geometry) f.geometry.dispose(); if (f.material) f.material.dispose(); });
-e.clear(); this.luzes = {}; this.sol = null;
-this.texturas.forEach((f) => f.dispose()); this.texturas = []; this._cacheTex = {};
+const h = this.scene;
+h.traverse((i) => { if (i.geometry) i.geometry.dispose(); if (i.material) i.material.dispose(); });
+h.clear(); this.luzes = {}; this.sol = null;
+this.texturas.forEach((i) => i.dispose()); this.texturas = []; this._cacheTex = {};
 if (this._ceu) { this._ceu.dispose(); this._ceu = null; }
-e.environment = null; e.background = null;
+h.environment = null; h.background = null;
 this._cenaPronta = false;
 }
 descartar() {
 this.limparCena();
-try { this.pt.dispose(); } catch (e) { }
+try { this.pt.dispose(); } catch (h) { }
 if (this.rtLinear) this.rtLinear.dispose();
-try { this.renderer.dispose(); this.renderer.forceContextLoss(); } catch (e) { }
+try { this.renderer.dispose(); this.renderer.forceContextLoss(); } catch (h) { }
 }
 }
 export function suportado() {
 try {
-const e = document.createElement('canvas'), f = e.getContext('webgl2');
-if (!f) return { ok: false, motivo: 'Este navegador não tem WebGL 2.' };
-if (!f.getExtension('EXT_color_buffer_float')) return { ok: false, motivo: 'A placa de vídeo deste aparelho não grava cor em ponto flutuante (EXT_color_buffer_float).' };
-const g = f.getExtension('WEBGL_lose_context'); if (g) g.loseContext();
+const h = document.createElement('canvas'), i = h.getContext('webgl2');
+if (!i) return { ok: false, motivo: 'Este navegador não tem WebGL 2.' };
+if (!i.getExtension('EXT_color_buffer_float')) return { ok: false, motivo: 'A placa de vídeo deste aparelho não grava cor em ponto flutuante (EXT_color_buffer_float).' };
+const j = i.getExtension('WEBGL_lose_context'); if (j) j.loseContext();
 return { ok: true };
-} catch (e) { return { ok: false, motivo: String(e && e.message || e) }; }
+} catch (h) { return { ok: false, motivo: String(h && h.message || h) }; }
 }
 export const REVISAO_THREE = THREE.REVISION;

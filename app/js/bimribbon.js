@@ -1,4 +1,4 @@
-/*RA:40bb2802ffca39a57532ab85ad9efe68:54f590728de789444af386ea91592f29*/
+/*RA:6c4e51a3c083f71a655649e5f034a460:ef6521c94fee36898c01ba77ab201b44*/
 (function (a) {
 "use strict";
 function b(i) { return Object.prototype.toString.call(i) === "[object Array]" ? i : []; }
@@ -186,6 +186,8 @@ paineis: [
 { id: "home", rotulo: "Enquadrar\ntudo", icone: "casa", grande: true, requer: "modelo", dica: "Volta a ver o modelo inteiro." },
 { id: "orbita", rotulo: "Órbita", icone: "ciclo", grande: true, requer: "modelo", dica: "Gira em volta do modelo com o mouse (o modo de sempre). Sai do modo de voo." },
 { id: "voo", rotulo: "Modo de\nvoo", icone: "voo", grande: true, tipo: "alterna", requer: "modelo", dica: "Anda pelo modelo com o teclado, como num jogo." },
+{ id: "nav-mouse", rotulo: "Só com\no mouse", icone: "mouse", grande: true, tipo: "alterna", requer: "modelo", dica: "Para apresentar: anda, sobe, rodeia o prédio ou uma peça e muda a velocidade só com o mouse comum. Tecla N." },
+{ id: "pessoa", rotulo: "Pessoa\nno projeto", icone: "caminhar", grande: true, tipo: "alterna", requer: "modelo", dica: "Uma pessoa anda pela casa, abre e fecha as portas, senta no sofá, e a câmera acompanha. Você escolhe o caminho, a roupa e as cores." },
 { id: "mesa", rotulo: "Modo\nmesa", icone: "cadeado", grande: true, tipo: "alterna", requer: "modelo", dica: "Para o tablet ou a tela deitada na mesa: o 3D ocupa a tela, as ferramentas ficam numa barra ao lado e a câmera fica travada (encostar a mão não gira nem dá zoom)." },
 { id: "imersivo", rotulo: "Realidade\nvirtual", icone: "vr", grande: true, requer: "modelo", pro: true, dica: "Entra no modelo em escala 1:1, pelo celular ou visor." },
 { id: "ultra", rotulo: "Qualidade\nultra", icone: "estrela", tipo: "alterna", requer: "modelo", dica: "Nitidez máxima (usa mais a placa de vídeo)." },
@@ -501,7 +503,7 @@ e.LAYOUT_B1 = [
 { nome: "Peso", ids: ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio"] },
 { nome: "Plano de içamento", ids: ["icar-equipamento", "icar-posicao", "icar-pontos", "icar-vento", "icar-simular", "icar-plano"] }] },
 { id: "vista", rotulo: "Vista", paineis: [
-{ nome: "Navegar", ids: ["home", "orbita", "voo", "mesa", "imersivo", "atalhos"] },
+{ nome: "Navegar", ids: ["home", "orbita", "voo", "nav-mouse", "pessoa", "mesa", "imersivo", "atalhos"] },
 { nome: "Exibir", ids: ["visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "ultra", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas"] },
 { nome: "Janelas", ids: ["nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit"] },
 { nome: "Render por IA", ids: ["render-ia", "galeria-ia"] }] },

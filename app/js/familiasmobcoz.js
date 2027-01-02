@@ -1,9 +1,9 @@
-/*RA:1c1b51cdc819e1d35fc7da18879371ba:4fc00e7704bdaaaa8d8a6dbdb4b64324*/
+/*RA:04aece77ed28dd493ea1074a4735b147:d72f3337903a80392b88b2a3385e64ff*/
 (function (a) {
 "use strict";
-function b(N, O) {
-if (a[N]) return a[N];
-if (typeof require === "function") { try { return require("./" + O); } catch (P) { return null; } }
+function b(O, P) {
+if (a[O]) return a[O];
+if (typeof require === "function") { try { return require("./" + P); } catch (Q) { return null; } }
 return null;
 }
 var c = b("Mob", "mobgeo.js"), d = b("FamiliasMob", "familiasmob.js");
@@ -25,97 +25,97 @@ var x = "Voratto Frésia (espreguiçadeira de piscina, alumínio e fibra sintét
 var y = "Tidelli 6708 Padang: 71 × 204 × 114 cm (com encosto levantado); Tidelli 3708 Caraíva: 79 × 200,5 × 60 cm — catálogo de produtos da pesquisa (docs/arquitetura/interiores/dados/catalogo-alto-padrao.json), consultada em 20/10/2026; fonte secundária: loja.";
 var z = "Relevance CJMB40 (mesa quadrada de varanda, alumínio): 67 × 67 × 75 cm; Artesane Búzios (alumínio fundido): 100 × 100 × 71 cm — anúncios em www.madeiramadeira.com.br, catálogo de produtos da pesquisa (docs/arquitetura/interiores/dados/catalogo-mobiliario.json), consultada em 20/10/2026; fonte secundária: loja.";
 var A = "Begnami churrasqueiras lisas (AECweb, produto 47694): altura 2,20 m, profundidade 50 cm, boca de 51 cm, larguras 55/65/76/85 cm; coifa Largrill 100 × 60 × 70 cm (AECweb 18073); consulta de 19/10/2026. Conferir o catálogo do fabricante.";
-function B(N, O, P, Q, R, S, T, U) {
-var V = (U || []).slice().sort(function (Z, _) { return Z.x - _.x; }), W = -P / 2, X = T - Q / 2, Y = T + Q / 2;
-V.forEach(function (Z) {
-var _ = Z.x - Z.larg / 2, $ = Z.x + Z.larg / 2;
-if (_ - W > 1e-4) N.caixa(O, (W + _) / 2, S, T, _ - W, R, Q);
-var aa = Z.z - Z.prof / 2, ba = Z.z + Z.prof / 2;
-if (aa - X > 1e-4) N.caixa(O, Z.x, S, (X + aa) / 2, Z.larg, R, aa - X);
-if (Y - ba > 1e-4) N.caixa(O, Z.x, S, (ba + Y) / 2, Z.larg, R, Y - ba);
-W = $;
+function B(O, P, Q, R, S, T, U, V) {
+var W = (V || []).slice().sort(function (_, $) { return _.x - $.x; }), X = -Q / 2, Y = U - R / 2, Z = U + R / 2;
+W.forEach(function (_) {
+var $ = _.x - _.larg / 2, aa = _.x + _.larg / 2;
+if ($ - X > 1e-4) O.caixa(P, (X + $) / 2, T, U, $ - X, S, R);
+var ba = _.z - _.prof / 2, ca = _.z + _.prof / 2;
+if (ba - Y > 1e-4) O.caixa(P, _.x, T, (Y + ba) / 2, _.larg, S, ba - Y);
+if (Z - ca > 1e-4) O.caixa(P, _.x, T, (ca + Z) / 2, _.larg, S, Z - ca);
+X = aa;
 });
-if (P / 2 - W > 1e-4) N.caixa(O, (W + P / 2) / 2, S, T, P / 2 - W, R, Q);
+if (Q / 2 - X > 1e-4) O.caixa(P, (X + Q / 2) / 2, T, U, Q / 2 - X, S, R);
 }
-function C(N, O, P, Q, R, S) {
-var T = 0.20, U = 0.015, V = c.contornoRR(R, S, 0.03, 4), W = c.contornoRR(R - 0.03, S - 0.03, 0.02, 4);
-N.bandeja(f.INOX, f.INOX, O, Q - T, P, V, W, T, 0.01);
-[-1, 1].forEach(function (Y) {
-N.caixa(f.INOX, O, Q, P + Y * (S / 2 + U / 2 - 0.015), R + 2 * U, 0.002, U + 0.015);
-N.caixa(f.INOX, O + Y * (R / 2 + U / 2 - 0.015), Q, P, U + 0.015, 0.002, S);
+function C(O, P, Q, R, S, T) {
+var U = 0.20, V = 0.015, W = c.contornoRR(S, T, 0.03, 4), X = c.contornoRR(S - 0.03, T - 0.03, 0.02, 4);
+O.bandeja(f.INOX, f.INOX, P, R - U, Q, W, X, U, 0.01);
+[-1, 1].forEach(function (Z) {
+O.caixa(f.INOX, P, R, Q + Z * (T / 2 + V / 2 - 0.015), S + 2 * V, 0.002, V + 0.015);
+O.caixa(f.INOX, P + Z * (S / 2 + V / 2 - 0.015), R, Q, V + 0.015, 0.002, T);
 });
-var X = P - S / 2 - 0.05;
-N.cil(f.CROMO, O, Q, X, 0.022, 0.03, { seg: 12 });
-N.cil(f.CROMO, O, Q + 0.03, X, 0.014, 0.30, { seg: 10 });
-N.torno(f.CROMO, O, Q + 0.31, X, [[0.014, 0], [0.016, 0.012], [0.014, 0.025]], { seg: 10 });
-N.cilH(f.CROMO, O, Q + 0.325, X + 0.095, 0.012, 0.19, "z", { seg: 10 });
-N.cil(f.CROMO, O, Q + 0.25, X + 0.19, 0.014, 0.08, { seg: 10 });
-N.cil(f.CROMO, O + 0.045, Q + 0.03, X, 0.008, 0.07, { seg: 8, rotZ: -30 });
+var Y = Q - T / 2 - 0.05;
+O.cil(f.CROMO, P, R, Y, 0.022, 0.03, { seg: 12 });
+O.cil(f.CROMO, P, R + 0.03, Y, 0.014, 0.30, { seg: 10 });
+O.torno(f.CROMO, P, R + 0.31, Y, [[0.014, 0], [0.016, 0.012], [0.014, 0.025]], { seg: 10 });
+O.cilH(f.CROMO, P, R + 0.325, Y + 0.095, 0.012, 0.19, "z", { seg: 10 });
+O.cil(f.CROMO, P, R + 0.25, Y + 0.19, 0.014, 0.08, { seg: 10 });
+O.cil(f.CROMO, P + 0.045, R + 0.03, Y, 0.008, 0.07, { seg: 8, rotZ: -30 });
 }
-function D(N, O, P, Q) {
-[-1, 1].forEach(function (R) {
-N.cil(f.CROMO, O + R * 0.10, P, Q, 0.03, 0.008, { seg: 14 }); N.cil(f.CROMO, O + R * 0.10, P + 0.008, Q, 0.015, 0.03, { seg: 10 });
-N.cil(f.CROMO, O + R * 0.10, P + 0.038, Q, 0.022, 0.028, { seg: 12 });
+function D(O, P, Q, R) {
+[-1, 1].forEach(function (S) {
+O.cil(f.CROMO, P + S * 0.10, Q, R, 0.03, 0.008, { seg: 14 }); O.cil(f.CROMO, P + S * 0.10, Q + 0.008, R, 0.015, 0.03, { seg: 10 });
+O.cil(f.CROMO, P + S * 0.10, Q + 0.038, R, 0.022, 0.028, { seg: 12 });
 });
-N.cil(f.CROMO, O, P, Q, 0.022, 0.008, { seg: 12 }); N.cil(f.CROMO, O, P + 0.008, Q, 0.012, 0.202, { seg: 10 });
-N.cilH(f.CROMO, O, P + 0.199, Q + 0.082, 0.011, 0.164, "z", { seg: 10 }); N.cil(f.CROMO, O, P + 0.165, Q + 0.155, 0.011, 0.034, { seg: 10 });
+O.cil(f.CROMO, P, Q, R, 0.022, 0.008, { seg: 12 }); O.cil(f.CROMO, P, Q + 0.008, R, 0.012, 0.202, { seg: 10 });
+O.cilH(f.CROMO, P, Q + 0.199, R + 0.082, 0.011, 0.164, "z", { seg: 10 }); O.cil(f.CROMO, P, Q + 0.165, R + 0.155, 0.011, 0.034, { seg: 10 });
 }
-function E(N, O, P, Q, R, S, T) {
-N.caixaR(f.TELA, O, Q - 0.002, P, R, 0.006, S, 0.003, { k: 1 });
-var U = T === 5 ? [[-0.2, -0.13, 0.085], [0.2, -0.13, 0.07], [-0.2, 0.13, 0.07], [0.2, 0.13, 0.085], [0, 0, 0.055]] : [[-0.14, -0.1, 0.085], [0.14, -0.1, 0.07], [-0.14, 0.12, 0.07], [0.14, 0.12, 0.085]];
-U.forEach(function (W) {
-N.torno(f.GRAFITE, O + W[0] * (R / 0.58), Q + 0.003, P + W[1] * (S / 0.5), [[W[2], 0], [W[2], 0.003], [W[2] - 0.006, 0.003], [W[2] - 0.006, 0]], { seg: 14, aberto: false });
-N.torno(f.PRETO, O + W[0] * (R / 0.58), Q + 0.003, P + W[1] * (S / 0.5), [[W[2] * 0.45, 0], [W[2] * 0.45, 0.006], [0, 0.006]], { seg: 10 });
+function E(O, P, Q, R, S, T, U) {
+O.caixaR(f.TELA, P, R - 0.002, Q, S, 0.006, T, 0.003, { k: 1 });
+var V = U === 5 ? [[-0.2, -0.13, 0.085], [0.2, -0.13, 0.07], [-0.2, 0.13, 0.07], [0.2, 0.13, 0.085], [0, 0, 0.055]] : [[-0.14, -0.1, 0.085], [0.14, -0.1, 0.07], [-0.14, 0.12, 0.07], [0.14, 0.12, 0.085]];
+V.forEach(function (X) {
+O.torno(f.GRAFITE, P + X[0] * (S / 0.58), R + 0.003, Q + X[1] * (T / 0.5), [[X[2], 0], [X[2], 0.003], [X[2] - 0.006, 0.003], [X[2] - 0.006, 0]], { seg: 14, aberto: false });
+O.torno(f.PRETO, P + X[0] * (S / 0.58), R + 0.003, Q + X[1] * (T / 0.5), [[X[2] * 0.45, 0], [X[2] * 0.45, 0.006], [0, 0.006]], { seg: 10 });
 });
-for (var V = 0; V < 4; V++) N.cil(f.PRETO, O - 0.18 + V * 0.12, Q - 0.002, P + S / 2 - 0.01, 0.014, 0.006, { seg: 10 });
+for (var W = 0; W < 4; W++) O.cil(f.PRETO, P - 0.18 + W * 0.12, R - 0.002, Q + T / 2 - 0.01, 0.014, 0.006, { seg: 10 });
 }
-function F(N, O, P, Q, R, S, T) {
-T = T || 0.03;
-N.caixa(O, P, Q - S / 2, R + T, 0.014, S, 0.014);
-[-1, 1].forEach(function (U) { N.caixa(O, P, Q + U * (S / 2 - 0.025) - 0.005, R + T / 2, 0.01, 0.01, T); });
+function F(O, P, Q, R, S, T, U) {
+U = U || 0.03;
+O.caixa(P, Q, R - T / 2, S + U, 0.014, T, 0.014);
+[-1, 1].forEach(function (V) { O.caixa(P, Q, R + V * (T / 2 - 0.025) - 0.005, S + U / 2, 0.01, 0.01, U); });
 }
-function G(N, O, P, Q, R, S, T) {
-T = T || 0.03;
-N.caixa(O, P, Q - 0.007, R + T, S, 0.014, 0.014);
-[-1, 1].forEach(function (U) { N.caixa(O, P + U * (S / 2 - 0.025), Q - 0.005, R + T / 2, 0.01, 0.01, T); });
+function G(O, P, Q, R, S, T, U) {
+U = U || 0.03;
+O.caixa(P, Q, R - 0.007, S + U, T, 0.014, 0.014);
+[-1, 1].forEach(function (V) { O.caixa(P, Q + V * (T / 2 - 0.025), R - 0.005, S + U / 2, 0.01, 0.01, U); });
 }
-function H(N, O, P, Q, R, S) {
-N.caixa(f.PRETO, O, P, Q, R, S, 0.004);
-N.caixa(f.TELA, O, P + S * 0.5, Q + 0.003, R * 0.72, S * 0.3, 0.002);
-for (var T = 0; T < 3; T++) N.cil(f.CROMO, O - R * 0.24 + T * R * 0.24, P + S * 0.14, Q + 0.004, 0.0055, 0.003, { seg: 8, rotX: 90 });
+function H(O, P, Q, R, S, T) {
+O.caixa(f.PRETO, P, Q, R, S, T, 0.004);
+O.caixa(f.TELA, P, Q + T * 0.5, R + 0.003, S * 0.72, T * 0.3, 0.002);
+for (var U = 0; U < 3; U++) O.cil(f.CROMO, P - S * 0.24 + U * S * 0.24, Q + T * 0.14, R + 0.004, 0.0055, 0.003, { seg: 8, rotX: 90 });
 }
-function I(N, O, P, Q, R) {
-var S = P / 2;
-N.cil(Q, 0, O - 0.06, 0, S, 0.06, { seg: 18 }); N.cil(R, 0, O - 0.075, 0, S * 0.82, 0.015, { seg: 12 });
-[[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (T) { N.tronco(R, T[0] * S * 0.6, 0, T[1] * S * 0.6, 0.032, 0.032, 0.022, 0.022, O - 0.075, { rotX: T[1] * -5, rotZ: T[0] * 5 }); });
-N.torno(R, 0, 0.24, 0, [[S * 0.78, 0], [S * 0.78, 0.014], [S * 0.78 - 0.014, 0.014], [S * 0.78 - 0.014, 0]], { seg: 10 });
+function I(O, P, Q, R, S) {
+var T = Q / 2;
+O.cil(R, 0, P - 0.06, 0, T, 0.06, { seg: 18 }); O.cil(S, 0, P - 0.075, 0, T * 0.82, 0.015, { seg: 12 });
+[[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (U) { O.tronco(S, U[0] * T * 0.6, 0, U[1] * T * 0.6, 0.032, 0.032, 0.022, 0.022, P - 0.075, { rotX: U[1] * -5, rotZ: U[0] * 5 }); });
+O.torno(S, 0, 0.24, 0, [[T * 0.78, 0], [T * 0.78, 0.014], [T * 0.78 - 0.014, 0.014], [T * 0.78 - 0.014, 0]], { seg: 10 });
 }
-function J(N, O, P, Q, R, S, T, U, V, W) {
-var X = 0.10, Y = Q - R - X, Z = Math.max(1, Math.round(O / 0.6)), _ = O / Z, $ = W || (Z <= 5 ? "friso" : "liso");
-N.caixa(f.PRETO, 0, 0, U + P / 2 - 0.04, O - 0.04, X, P - 0.10);
-N.caixa(V || S, 0, X, U + P / 2 - 0.01, O, Y, P - 0.02);
-for (var aa = 0; aa < Z; aa++) {
-var ba = -O / 2 + _ * (aa + 0.5), ca = T === "gavetas" || (T === "misto" && aa % 3 === 1), da = U + P - 0.02;
-if (ca) {
-var ea = [0.19, 0.27, Y - 0.19 - 0.27 - 0.03], fa = X + 0.01;
-ea.forEach(function (ia, ja) {
-var ka = fa;
-e.gaveta(N, "m" + (aa + 1) + "gaveta" + (ja + 1), (P - 0.10) * 0.7, function () { e.porta(N, S, ba, ka, da, _ - 0.008, ia, 0.019, ja === 2 ? $ : "liso"); G(N, f.INOX, ba, ka + ia - 0.04, da + 0.019, Math.min(0.30, _ * 0.5), 0.028); e.gavetaCaixa(N, f.CLARA, ba, ka, da, _ - 0.008, ia, P - 0.10); });
-fa += ia + 0.008;
+function J(O, P, Q, R, S, T, U, V, W, X) {
+var Y = 0.10, Z = R - S - Y, _ = Math.max(1, Math.round(P / 0.6)), $ = P / _, aa = X || (_ <= 5 ? "friso" : "liso");
+O.caixa(f.PRETO, 0, 0, V + Q / 2 - 0.04, P - 0.04, Y, Q - 0.10);
+O.caixa(W || T, 0, Y, V + Q / 2 - 0.01, P, Z, Q - 0.02);
+for (var ba = 0; ba < _; ba++) {
+var ca = -P / 2 + $ * (ba + 0.5), da = U === "gavetas" || (U === "misto" && ba % 3 === 1), ea = V + Q - 0.02;
+if (da) {
+var fa = [0.19, 0.27, Z - 0.19 - 0.27 - 0.03], ga = Y + 0.01;
+fa.forEach(function (ja, ka) {
+var la = ga;
+e.gaveta(O, "m" + (ba + 1) + "gaveta" + (ka + 1), (Q - 0.10) * 0.7, function () { e.porta(O, T, ca, la, ea, $ - 0.008, ja, 0.019, ka === 2 ? aa : "liso"); G(O, f.INOX, ca, la + ja - 0.04, ea + 0.019, Math.min(0.30, $ * 0.5), 0.028); e.gavetaCaixa(O, f.CLARA, ca, la, ea, $ - 0.008, ja, Q - 0.10); });
+ga += ja + 0.008;
 });
-} else if (_ > 0.75) {
-[-1, 1].forEach(function (ia) {
-var ja = ba + ia * (_ - 0.008) / 4, ka = (_ - 0.012) / 2;
-e.giro(N, "m" + (aa + 1) + "porta" + (ia < 0 ? "e" : "d"), ja + ia * ka / 2, X + Y / 2, da + 0.0095, ia, function () { e.porta(N, S, ja, X + 0.01, da, ka, Y - 0.02, 0.019, $); F(N, f.INOX, ja - ia * (ka / 2 - 0.05), X + Y - 0.14, da + 0.019, 0.16, 0.028); });
+} else if ($ > 0.75) {
+[-1, 1].forEach(function (ja) {
+var ka = ca + ja * ($ - 0.008) / 4, la = ($ - 0.012) / 2;
+e.giro(O, "m" + (ba + 1) + "porta" + (ja < 0 ? "e" : "d"), ka + ja * la / 2, Y + Z / 2, ea + 0.0095, ja, function () { e.porta(O, T, ka, Y + 0.01, ea, la, Z - 0.02, 0.019, aa); F(O, f.INOX, ka - ja * (la / 2 - 0.05), Y + Z - 0.14, ea + 0.019, 0.16, 0.028); });
 });
 } else {
-var ga = aa % 2 ? -1 : 1, ha = _ - 0.008;
-e.giro(N, "m" + (aa + 1) + "porta", ba + ga * ha / 2, X + Y / 2, da + 0.0095, ga, function () { e.porta(N, S, ba, X + 0.01, da, ha, Y - 0.02, 0.019, $); F(N, f.INOX, ba - ga * (ha / 2 - 0.05), X + Y - 0.14, da + 0.019, 0.16, 0.028); });
+var ha = ba % 2 ? -1 : 1, ia = $ - 0.008;
+e.giro(O, "m" + (ba + 1) + "porta", ca + ha * ia / 2, Y + Z / 2, ea + 0.0095, ha, function () { e.porta(O, T, ca, Y + 0.01, ea, ia, Z - 0.02, 0.019, aa); F(O, f.INOX, ca - ha * (ia / 2 - 0.05), Y + Z - 0.14, ea + 0.019, 0.16, 0.028); });
 }
 }
 }
-var K = function (N) {
-return [g("Comprimento", "comprimento", N, "Dimensões", "Comprimento da bancada (marcenaria sob medida, módulos de ~0,60 m). " + j), g("Profundidade", "comprimento", 0.60, "Dimensões", j), g("Altura", "comprimento", 0.90, "Dimensões", "Do piso ao topo do tampo. " + j),
+var K = function (O) {
+return [g("Comprimento", "comprimento", O, "Dimensões", "Comprimento da bancada (marcenaria sob medida, módulos de ~0,60 m). " + j), g("Profundidade", "comprimento", 0.60, "Dimensões", j), g("Altura", "comprimento", 0.90, "Dimensões", "Do piso ao topo do tampo. " + j),
 g("Espessura_tampo", "comprimento", 0.03, "Dimensões"), g("Padrao", "texto", "misto", "Construção", "portas, gavetas ou misto (um gaveteiro a cada 3 módulos)"),
 g("Com_cuba", "simnao", true, "Construção"), g("Com_cooktop", "simnao", false, "Construção"), g("Corpo", "material", "laca grafite", "Materiais", "Frentes dos armários"), g("Tampo", "material", "quartzo branco", "Materiais", "quartzo branco, granito preto ou marmore branco")];
 };
@@ -123,17 +123,17 @@ i({
 id: "ra-coz-inferior", moveis: true, categoria: "cozinha", nome: "Armário inferior de cozinha (por comprimento)", descricao: "Bancada de cozinha de marcenaria: rodapé recuado, módulos com portas e gaveteiros, tampo de pedra com cuba de inox e torneira e cooktop embutidos (opcionais). O comprimento é o parâmetro; o número de módulos sai dele.",
 parametros: K(2.40), unidade: "m", quantidade: "Comprimento", quantDesc: "Armário inferior de cozinha em marcenaria",
 tipos: [h("i120", "1,20 m", { Comprimento: 1.20 }), h("i180", "1,80 m com cuba", { Comprimento: 1.80 }), h("i240", "2,40 m com cuba", {}), h("i300", "3,00 m com cuba e cooktop", { Comprimento: 3.00, Com_cooktop: true }), h("i360", "3,60 m com cuba e cooktop", { Comprimento: 3.60, Com_cooktop: true })],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Profundidade, R = O.Altura, S = O.Espessura_tampo, T = [], U = 0.02;
-J(N, P, Q - U, R, S, O.Corpo, O.Padrao, 0);
-var V = O.Com_cooktop ? -P / 2 + Math.min(0.55, P * 0.3) : 0, W = P / 2 - Math.min(0.55, P * 0.25);
-var X = O.Com_cuba && P >= 1.0, Y = O.Com_cooktop && P >= 1.8;
-if (X) { var Z = Y ? -P / 2 + Math.min(0.6, P * 0.28) : -P / 2 + Math.max(0.45, P * 0.3); T.push({ x: Z, larg: 0.54, prof: 0.42, z: Q / 2 + 0.01 }); }
-if (Y) T.push({ x: W, larg: 0.56, prof: 0.49, z: Q / 2 });
-B(N, O.Tampo, P, Q, S, R - S, Q / 2, T);
-N.caixa(O.Tampo, 0, R - S - 0.05, 0.005, P, 0.15 + 0.05, 0.01);
-if (X) C(N, T[0].x, T[0].z, R, T[0].larg, T[0].prof);
-if (Y) E(N, W, Q / 2, R, 0.55, 0.47, 4);
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Profundidade, S = P.Altura, T = P.Espessura_tampo, U = [], V = 0.02;
+J(O, Q, R - V, S, T, P.Corpo, P.Padrao, 0);
+var W = P.Com_cooktop ? -Q / 2 + Math.min(0.55, Q * 0.3) : 0, X = Q / 2 - Math.min(0.55, Q * 0.25);
+var Y = P.Com_cuba && Q >= 1.0, Z = P.Com_cooktop && Q >= 1.8;
+if (Y) { var _ = Z ? -Q / 2 + Math.min(0.6, Q * 0.28) : -Q / 2 + Math.max(0.45, Q * 0.3); U.push({ x: _, larg: 0.54, prof: 0.42, z: R / 2 + 0.01 }); }
+if (Z) U.push({ x: X, larg: 0.56, prof: 0.49, z: R / 2 });
+B(O, P.Tampo, Q, R, T, S - T, R / 2, U);
+O.caixa(P.Tampo, 0, S - T - 0.05, 0.005, Q, 0.15 + 0.05, 0.01);
+if (Y) C(O, U[0].x, U[0].z, S, U[0].larg, U[0].prof);
+if (Z) E(O, X, R / 2, S, 0.55, 0.47, 4);
 }
 });
 i({
@@ -141,13 +141,13 @@ id: "ra-coz-superior", moveis: true, categoria: "cozinha", nome: "Armário super
 parametros: [g("Comprimento", "comprimento", 2.40, "Dimensões", j), g("Profundidade", "comprimento", 0.35, "Dimensões", j), g("Altura", "comprimento", 0.70, "Dimensões"), g("Cota_base", "comprimento", 1.45, "Restrições", "Do piso à base do armário", "instancia"), g("Corpo", "material", "laca grafite", "Materiais")],
 unidade: "m", quantidade: "Comprimento", quantDesc: "Armário superior de cozinha em marcenaria",
 tipos: [h("s120", "1,20 m", { Comprimento: 1.20 }), h("s180", "1,80 m", { Comprimento: 1.80 }), h("s240", "2,40 m", {}), h("s300", "3,00 m", { Comprimento: 3.00 })],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Profundidade, R = O.Altura, S = O.Cota_base, T = Math.max(1, Math.round(P / 0.6)), U = P / T;
-N.caixa(O.Corpo, 0, S, Q / 2 - 0.01, P, R, Q - 0.02);
-for (var V = 0; V < T; V++) {
-var W = -P / 2 + U * (V + 0.5);
-var X = V % 2 ? -1 : 1, Y = U - 0.006;
-e.giro(N, "porta" + (V + 1), W + X * Y / 2, S + R / 2, Q - 0.02 + 0.0095, X, function () { e.porta(N, O.Corpo, W, S + 0.004, Q - 0.02, Y, R - 0.008, 0.019, "friso"); F(N, f.INOX, W - X * (Y / 2 - 0.04), S + 0.14, Q - 0.001, 0.12, 0.025);
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Profundidade, S = P.Altura, T = P.Cota_base, U = Math.max(1, Math.round(Q / 0.6)), V = Q / U;
+O.caixa(P.Corpo, 0, T, R / 2 - 0.01, Q, S, R - 0.02);
+for (var W = 0; W < U; W++) {
+var X = -Q / 2 + V * (W + 0.5);
+var Y = W % 2 ? -1 : 1, Z = V - 0.006;
+e.giro(O, "porta" + (W + 1), X + Y * Z / 2, T + S / 2, R - 0.02 + 0.0095, Y, function () { e.porta(O, P.Corpo, X, T + 0.004, R - 0.02, Z, S - 0.008, 0.019, "friso"); F(O, f.INOX, X - Y * (Z / 2 - 0.04), T + 0.14, R - 0.001, 0.12, 0.025);
 });
 }
 }
@@ -156,43 +156,43 @@ i({
 id: "ra-coz-torre-quente", moveis: true, categoria: "cozinha", nome: "Torre quente (forno e micro-ondas)", descricao: "Coluna de marcenaria com gaveteiro, forno elétrico de embutir 60 cm, micro-ondas de embutir e bagageiro. Forno e micro-ondas são nichos com vidro preto e puxador.",
 parametros: [g("Largura", "comprimento", 0.62, "Dimensões", "Vão de 60 cm do forno de embutir + paredes. " + j), g("Profundidade", "comprimento", 0.62, "Dimensões"), g("Altura", "comprimento", 2.40, "Dimensões"), g("Cota_forno", "comprimento", 0.80, "Construção", "Do piso à base do forno"), g("Com_micro", "simnao", true, "Construção"), g("Corpo", "material", "laca grafite", "Materiais")],
 tipos: [h("tq", "Forno 60 cm + micro-ondas", {}), h("tqf", "Só forno 60 cm", { Com_micro: false })],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Profundidade, R = O.Altura, S = O.Cota_forno, T = 0.10, U = Q - 0.02, V;
-N.caixa(f.PRETO, 0, 0, Q / 2 - 0.04, P - 0.04, T, Q - 0.10); N.caixa(O.Corpo, 0, T, Q / 2 - 0.01, P, R - T, Q - 0.02);
-var W = S - T - 0.012, X = (Q - 0.10);
-e.gaveta(N, "gaveta1", X * 0.7, function () { e.porta(N, O.Corpo, 0, T + 0.006, U, P - 0.012, W * 0.45, 0.019, "liso"); G(N, f.INOX, 0, T + 0.006 + W * 0.45 - 0.04, U + 0.019, 0.30, 0.028); e.gavetaCaixa(N, f.CLARA, 0, T + 0.006, U, P - 0.012, W * 0.45, X); });
-e.gaveta(N, "gaveta2", X * 0.7, function () { e.porta(N, O.Corpo, 0, T + 0.006 + W * 0.45 + 0.008, U, P - 0.012, W * 0.55 - 0.014, 0.019, "liso"); G(N, f.INOX, 0, T + 0.006 + W - 0.052, U + 0.019, 0.30, 0.028); e.gavetaCaixa(N, f.CLARA, 0, T + 0.006 + W * 0.45 + 0.008, U, P - 0.012, W * 0.55 - 0.014, X); });
-N.caixaR(f.INOX, 0, S, U - 0.02, 0.595, 0.595, 0.04, 0.008, { k: 1 });
-N.caixa(f.PRETO, 0, S + 0.495, U + 0.0005, 0.56, 0.088, 0.004); N.caixa(f.TELA, 0, S + 0.535, U + 0.006, 0.16, 0.034, 0.002);
-for (V = 0; V < 4; V++) N.cil(f.CROMO, -0.2 + V * 0.133 + (V > 1 ? 0.0 : 0), S + 0.512, U + 0.006, 0.014, 0.012, { seg: 12, rotX: 90 });
-N.caixa(f.TELA, 0, S + 0.06, U + 0.0005, 0.55, 0.42, 0.004); N.caixa(f.GRAFITE, 0, S + 0.06, U + 0.004, 0.5, 0.36, 0.002);
-G(N, f.INOX, 0, S + 0.455, U + 0.0005, 0.45, 0.034);
-for (V = 0; V < 5; V++) N.caixa(f.PRETO, 0, S + 0.012 + V * 0.009, U + 0.0005, 0.4, 0.003, 0.003);
-var Y = S + 0.595 + 0.012;
-if (O.Com_micro) {
-N.caixaR(f.INOX, 0, Y, U - 0.02, 0.595, 0.38, 0.04, 0.008, { k: 1 });
-N.caixa(f.TELA, -0.075, Y + 0.035, U + 0.0005, 0.4, 0.31, 0.004); N.caixa(f.GRAFITE, -0.075, Y + 0.035, U + 0.004, 0.36, 0.27, 0.002);
-N.caixa(f.PRETO, 0.2, Y + 0.035, U + 0.0005, 0.14, 0.31, 0.004); N.caixa(f.TELA, 0.2, Y + 0.27, U + 0.006, 0.1, 0.04, 0.002);
-for (V = 0; V < 3; V++) N.caixa(f.CROMO, 0.2, Y + 0.2 - V * 0.055, U + 0.006, 0.08, 0.03, 0.003);
-F(N, f.INOX, 0.115, Y + 0.19, U + 0.0005, 0.22, 0.03);
-Y += 0.38 + 0.012;
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Profundidade, S = P.Altura, T = P.Cota_forno, U = 0.10, V = R - 0.02, W;
+O.caixa(f.PRETO, 0, 0, R / 2 - 0.04, Q - 0.04, U, R - 0.10); O.caixa(P.Corpo, 0, U, R / 2 - 0.01, Q, S - U, R - 0.02);
+var X = T - U - 0.012, Y = (R - 0.10);
+e.gaveta(O, "gaveta1", Y * 0.7, function () { e.porta(O, P.Corpo, 0, U + 0.006, V, Q - 0.012, X * 0.45, 0.019, "liso"); G(O, f.INOX, 0, U + 0.006 + X * 0.45 - 0.04, V + 0.019, 0.30, 0.028); e.gavetaCaixa(O, f.CLARA, 0, U + 0.006, V, Q - 0.012, X * 0.45, Y); });
+e.gaveta(O, "gaveta2", Y * 0.7, function () { e.porta(O, P.Corpo, 0, U + 0.006 + X * 0.45 + 0.008, V, Q - 0.012, X * 0.55 - 0.014, 0.019, "liso"); G(O, f.INOX, 0, U + 0.006 + X - 0.052, V + 0.019, 0.30, 0.028); e.gavetaCaixa(O, f.CLARA, 0, U + 0.006 + X * 0.45 + 0.008, V, Q - 0.012, X * 0.55 - 0.014, Y); });
+O.caixaR(f.INOX, 0, T, V - 0.02, 0.595, 0.595, 0.04, 0.008, { k: 1 });
+O.caixa(f.PRETO, 0, T + 0.495, V + 0.0005, 0.56, 0.088, 0.004); O.caixa(f.TELA, 0, T + 0.535, V + 0.006, 0.16, 0.034, 0.002);
+for (W = 0; W < 4; W++) O.cil(f.CROMO, -0.2 + W * 0.133 + (W > 1 ? 0.0 : 0), T + 0.512, V + 0.006, 0.014, 0.012, { seg: 12, rotX: 90 });
+O.caixa(f.TELA, 0, T + 0.06, V + 0.0005, 0.55, 0.42, 0.004); O.caixa(f.GRAFITE, 0, T + 0.06, V + 0.004, 0.5, 0.36, 0.002);
+G(O, f.INOX, 0, T + 0.455, V + 0.0005, 0.45, 0.034);
+for (W = 0; W < 5; W++) O.caixa(f.PRETO, 0, T + 0.012 + W * 0.009, V + 0.0005, 0.4, 0.003, 0.003);
+var Z = T + 0.595 + 0.012;
+if (P.Com_micro) {
+O.caixaR(f.INOX, 0, Z, V - 0.02, 0.595, 0.38, 0.04, 0.008, { k: 1 });
+O.caixa(f.TELA, -0.075, Z + 0.035, V + 0.0005, 0.4, 0.31, 0.004); O.caixa(f.GRAFITE, -0.075, Z + 0.035, V + 0.004, 0.36, 0.27, 0.002);
+O.caixa(f.PRETO, 0.2, Z + 0.035, V + 0.0005, 0.14, 0.31, 0.004); O.caixa(f.TELA, 0.2, Z + 0.27, V + 0.006, 0.1, 0.04, 0.002);
+for (W = 0; W < 3; W++) O.caixa(f.CROMO, 0.2, Z + 0.2 - W * 0.055, V + 0.006, 0.08, 0.03, 0.003);
+F(O, f.INOX, 0.115, Z + 0.19, V + 0.0005, 0.22, 0.03);
+Z += 0.38 + 0.012;
 }
-var Z = R - Y - 0.01;
-if (Z > 0.2) { e.giro(N, "bagageiro", -(P - 0.012) / 2, Y + Z / 2, U + 0.0095, -1, function () { e.porta(N, O.Corpo, 0, Y, U, P - 0.012, Z, 0.019, "friso"); F(N, f.INOX, (P - 0.012) / 2 - 0.05, Y + 0.16, U + 0.019, 0.16, 0.028); }); }
+var _ = S - Z - 0.01;
+if (_ > 0.2) { e.giro(O, "bagageiro", -(Q - 0.012) / 2, Z + _ / 2, V + 0.0095, -1, function () { e.porta(O, P.Corpo, 0, Z, V, Q - 0.012, _, 0.019, "friso"); F(O, f.INOX, (Q - 0.012) / 2 - 0.05, Z + 0.16, V + 0.019, 0.16, 0.028); }); }
 }
 });
 i({
 id: "ra-coz-nicho-geladeira", moveis: true, categoria: "cozinha", nome: "Nicho de geladeira com bagageiro", descricao: "Nicho de marcenaria para geladeira: painéis laterais, travessa e bagageiro com portas. A geladeira é uma família à parte (a abertura livre já considera folga de ventilação).",
 parametros: [g("Vao_largura", "comprimento", 0.78, "Dimensões", "Largura livre do nicho: geladeira de ~0,72 m + 3 cm de folga por lado. " + j), g("Vao_altura", "comprimento", 1.90, "Dimensões", "Altura livre"), g("Altura", "comprimento", 2.40, "Dimensões", "Altura total"), g("Profundidade", "comprimento", 0.75, "Dimensões"), g("Esp", "comprimento", 0.03, "Dimensões", "Espessura dos painéis laterais"), g("Corpo", "material", "laca grafite", "Materiais")],
 tipos: [h("n78", "Vão 0,78 (geladeira inverse)", {}), h("n94", "Vão 0,94 (side by side)", { Vao_largura: 0.94 }), h("n72", "Vão 0,72 (geladeira compacta)", { Vao_largura: 0.72 })],
-gerar: function (N, O) {
-var P = O.Vao_largura, Q = O.Altura, R = O.Vao_altura, S = O.Profundidade, T = O.Esp, U = O.Corpo;
-[-1, 1].forEach(function (aa) { N.caixa(U, aa * (P / 2 + T / 2), 0, S / 2, T, Q, S); });
-N.caixa(U, 0, R, S / 2, P, Q - R, S - 0.03); N.caixa(U, 0, 0, 0.005, P, R, 0.01);
-var V = 2, W = (P + 2 * T) / V, X = Q - R - 0.02;
-for (var Y = 0; Y < V; Y++) {
-var Z = -(P + 2 * T) / 2 + W * (Y + 0.5), _ = W - 0.006, $ = Y ? 1 : -1;
-e.giro(N, "bagageiro" + (Y + 1), Z + $ * _ / 2, R + 0.01 + X / 2, S - 0.015 + 0.0095, $, function () { e.porta(N, U, Z, R + 0.01, S - 0.015, _, X, 0.019, "friso"); F(N, f.INOX, Z - $ * (_ / 2 - 0.04), R + 0.15, S + 0.004, 0.12, 0.025);
+gerar: function (O, P) {
+var Q = P.Vao_largura, R = P.Altura, S = P.Vao_altura, T = P.Profundidade, U = P.Esp, V = P.Corpo;
+[-1, 1].forEach(function (ba) { O.caixa(V, ba * (Q / 2 + U / 2), 0, T / 2, U, R, T); });
+O.caixa(V, 0, S, T / 2, Q, R - S, T - 0.03); O.caixa(V, 0, 0, 0.005, Q, S, 0.01);
+var W = 2, X = (Q + 2 * U) / W, Y = R - S - 0.02;
+for (var Z = 0; Z < W; Z++) {
+var _ = -(Q + 2 * U) / 2 + X * (Z + 0.5), $ = X - 0.006, aa = Z ? 1 : -1;
+e.giro(O, "bagageiro" + (Z + 1), _ + aa * $ / 2, S + 0.01 + Y / 2, T - 0.015 + 0.0095, aa, function () { e.porta(O, V, _, S + 0.01, T - 0.015, $, Y, 0.019, "friso"); F(O, f.INOX, _ - aa * ($ / 2 - 0.04), S + 0.15, T + 0.004, 0.12, 0.025);
 });
 }
 }
@@ -203,20 +203,20 @@ parametros: [g("Comprimento", "comprimento", 2.40, "Dimensões", j), g("Profundi
 g("Com_cuba", "simnao", true, "Construção"), g("Com_cooktop", "simnao", true, "Construção"), g("Banquetas", "inteiro", 3, "Construção"), g("Altura_banqueta", "comprimento", 0.65, "Dimensões"),
 g("Corpo", "material", "madeira freijo", "Materiais"), g("Tampo", "material", "quartzo branco", "Materiais"), g("Tecido", "material", "couro caramelo", "Materiais", "Assento das banquetas")],
 tipos: [h("i200", "2,00 m, 2 banquetas", { Comprimento: 2.00, Banquetas: 2 }), h("i240", "2,40 m, 3 banquetas", {}), h("i300", "3,00 m, 4 banquetas", { Comprimento: 3.00, Banquetas: 4 }), h("i240n", "2,40 m, sem cooktop", { Com_cooktop: false })],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Profundidade, R = O.Balanco, S = O.Altura, T = O.Espessura_tampo, U = Q - R, V = -Q / 2, W = [];
-var X = V + U / 2 + 0.0;
-J(N, P - 0.06, U - 0.02, S, T, O.Corpo, "misto", V + 0.01, f.GRAFITE, "liso");
-[-1, 1].forEach(function (ca) { N.caixa(O.Corpo, ca * (P / 2 - 0.015), 0.1, V + Q / 2, 0.03, S - T - 0.1, Q); });
-N.caixa(O.Corpo, 0, 0.1, V + U, P - 0.06, S - T - 0.1, 0.02);
-var Y = O.Com_cooktop && P >= 1.8, Z = O.Com_cuba && P >= 1.4;
-if (Z) W.push({ x: Y ? -P / 4 : -P / 6, larg: 0.54, prof: 0.42, z: V + U / 2 });
-if (Y) W.push({ x: P / 4, larg: 0.56, prof: 0.49, z: V + U / 2 });
-B(N, O.Tampo, P, Q, T, S - T, V + Q / 2, W);
-if (Z) C(N, W[0].x, W[0].z, S, W[0].larg, W[0].prof);
-if (Y) E(N, P / 4, V + U / 2, S, 0.55, 0.47, 4);
-var _ = Math.round(O.Banquetas), $ = 0.62;
-for (var aa = 0; aa < _; aa++) { var ba = (aa - (_ - 1) / 2) * $; N.grupo(ba, 0, Q / 2 + 0.12, 0, function (ca) { I(ca, O.Altura_banqueta, 0.36, O.Tecido, f.PRETO); }); }
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Profundidade, S = P.Balanco, T = P.Altura, U = P.Espessura_tampo, V = R - S, W = -R / 2, X = [];
+var Y = W + V / 2 + 0.0;
+J(O, Q - 0.06, V - 0.02, T, U, P.Corpo, "misto", W + 0.01, f.GRAFITE, "liso");
+[-1, 1].forEach(function (da) { O.caixa(P.Corpo, da * (Q / 2 - 0.015), 0.1, W + R / 2, 0.03, T - U - 0.1, R); });
+O.caixa(P.Corpo, 0, 0.1, W + V, Q - 0.06, T - U - 0.1, 0.02);
+var Z = P.Com_cooktop && Q >= 1.8, _ = P.Com_cuba && Q >= 1.4;
+if (_) X.push({ x: Z ? -Q / 4 : -Q / 6, larg: 0.54, prof: 0.42, z: W + V / 2 });
+if (Z) X.push({ x: Q / 4, larg: 0.56, prof: 0.49, z: W + V / 2 });
+B(O, P.Tampo, Q, R, U, T - U, W + R / 2, X);
+if (_) C(O, X[0].x, X[0].z, T, X[0].larg, X[0].prof);
+if (Z) E(O, Q / 4, W + V / 2, T, 0.55, 0.47, 4);
+var $ = Math.round(P.Banquetas), aa = 0.62;
+for (var ba = 0; ba < $; ba++) { var ca = (ba - ($ - 1) / 2) * aa; O.grupo(ca, 0, R / 2 + 0.12, 0, function (da) { I(da, P.Altura_banqueta, 0.36, P.Tecido, f.PRETO); }); }
 }
 });
 i({
@@ -227,36 +227,36 @@ tipos: [h("inv", "Frost free inverse 443 L (BRE57AK) — 72,5 × 184 × 70,1", {
 h("inv591", "Frost free inverse 591 L — 83,6 × 186,8 × 79,1", { Largura: 0.836, Altura: 1.868, Profundidade: 0.791 }, p), h("inv500", "Frost free inverse 500 L — 70,5 × 194,3 × 74", { Largura: 0.705, Altura: 1.943, Profundidade: 0.74 }, q),
 h("sbs431", "Side by side 431 L — 83,6 × 178 × 62,3", { Modelo: "sidebyside", Largura: 0.836, Altura: 1.78, Profundidade: 0.623 }, r), h("sbs526", "Side by side 526 L — 91,1 × 178 × 66,6", { Modelo: "sidebyside", Largura: 0.911, Altura: 1.78, Profundidade: 0.666 }, s), h("sbs635", "Side by side 635 L — 91,3 × 179 × 73,5", { Modelo: "sidebyside", Largura: 0.913, Altura: 1.79, Profundidade: 0.735 }, t),
 h("sbs", "Side by side ~0,91 × 1,79 × 0,74 (medida usual; não verificada em ficha)", { Modelo: "sidebyside", Largura: 0.91, Altura: 1.79, Profundidade: 0.74 }), h("frn", "French door ~0,91 × 1,79 × 0,74 (medida usual; não verificada em ficha)", { Modelo: "frenchdoor", Largura: 0.91, Altura: 1.79, Profundidade: 0.74 }), h("dup", "Duplex ~0,70 × 1,75 × 0,70 (medida usual; não verificada em ficha)", { Modelo: "duplex", Largura: 0.70, Altura: 1.75, Profundidade: 0.70 })],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Altura, R = O.Profundidade, S = String(O.Modelo).toLowerCase(), T = O.Acabamento, U = 0.04, V = R - 0.03, W;
-N.caixa(f.PRETO, 0, 0, R / 2 - 0.02, P - 0.08, U, R - 0.12);
-for (W = 0; W < 3; W++) N.caixa(f.PRETO, 0, 0.008 + W * 0.01, R - 0.058, P * 0.6, 0.005, 0.006);
-N.caixaR(f.GRAFITE, 0, U, R / 2 - 0.01, P, Q - U, R - 0.02, 0.014);
-N.caixa(f.PRETO, 0, Q - 0.03, R - 0.045, P - 0.04, 0.004, 0.03);
-if (S === "sidebyside" || S === "frenchdoor") {
-var X = S === "sidebyside", Y = X ? P * 0.45 : P * 0.5, Z = X ? Q - U - 0.02 : (Q - U) * 0.66, _ = X ? U + 0.01 : Q - Z - 0.01;
-[-1, 1].forEach(function (fa) {
-var ga = X ? (fa < 0 ? Y : P - Y - 0.012) : Y - 0.008, ha = X ? (fa < 0 ? -P / 2 + Y / 2 + 0.005 : P / 2 - (P - Y - 0.012) / 2 - 0.005) : fa * (Y / 2 + 0.004);
-e.giro(N, "porta" + (fa < 0 ? "e" : "d"), ha + fa * ga / 2, _ + Z / 2, V + 0.015, fa, function () {
-N.caixaR(T, ha, _, V, ga, Z, 0.03, 0.01);
-F(N, f.INOX, ha - fa * (ga / 2 - 0.04), _ + Z * (X ? 0.5 : 0.35), V + 0.03, Z * (X ? 0.42 : 0.3), 0.03);
-if (X && fa < 0) { N.caixa(f.PRETO, ha, _ + Z * 0.55, V + 0.0305, ga * 0.62, Z * 0.2, 0.004); N.caixa(f.TELA, ha, _ + Z * 0.62, V + 0.0335, ga * 0.46, Z * 0.035, 0.002); N.caixa(f.CROMO, ha, _ + Z * 0.57, V + 0.0335, ga * 0.2, Z * 0.03, 0.004); }
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Altura, S = P.Profundidade, T = String(P.Modelo).toLowerCase(), U = P.Acabamento, V = 0.04, W = S - 0.03, X;
+O.caixa(f.PRETO, 0, 0, S / 2 - 0.02, Q - 0.08, V, S - 0.12);
+for (X = 0; X < 3; X++) O.caixa(f.PRETO, 0, 0.008 + X * 0.01, S - 0.058, Q * 0.6, 0.005, 0.006);
+O.caixaR(f.GRAFITE, 0, V, S / 2 - 0.01, Q, R - V, S - 0.02, 0.014);
+O.caixa(f.PRETO, 0, R - 0.03, S - 0.045, Q - 0.04, 0.004, 0.03);
+if (T === "sidebyside" || T === "frenchdoor") {
+var Y = T === "sidebyside", Z = Y ? Q * 0.45 : Q * 0.5, _ = Y ? R - V - 0.02 : (R - V) * 0.66, $ = Y ? V + 0.01 : R - _ - 0.01;
+[-1, 1].forEach(function (ga) {
+var ha = Y ? (ga < 0 ? Z : Q - Z - 0.012) : Z - 0.008, ia = Y ? (ga < 0 ? -Q / 2 + Z / 2 + 0.005 : Q / 2 - (Q - Z - 0.012) / 2 - 0.005) : ga * (Z / 2 + 0.004);
+e.giro(O, "porta" + (ga < 0 ? "e" : "d"), ia + ga * ha / 2, $ + _ / 2, W + 0.015, ga, function () {
+O.caixaR(U, ia, $, W, ha, _, 0.03, 0.01);
+F(O, f.INOX, ia - ga * (ha / 2 - 0.04), $ + _ * (Y ? 0.5 : 0.35), W + 0.03, _ * (Y ? 0.42 : 0.3), 0.03);
+if (Y && ga < 0) { O.caixa(f.PRETO, ia, $ + _ * 0.55, W + 0.0305, ha * 0.62, _ * 0.2, 0.004); O.caixa(f.TELA, ia, $ + _ * 0.62, W + 0.0335, ha * 0.46, _ * 0.035, 0.002); O.caixa(f.CROMO, ia, $ + _ * 0.57, W + 0.0335, ha * 0.2, _ * 0.03, 0.004); }
 }, 110);
 });
-N.caixa(f.PRETO, 0, _, V + 0.0005, 0.008, Z, 0.02);
-if (!X) { e.gaveta(N, "freezer", (R - 0.12) * 0.6, function () { var fa = Q - U - Z - 0.03; N.caixaR(T, 0, U + 0.01, V, P - 0.012, fa, 0.03, 0.01); G(N, f.INOX, 0, U + 0.01 + fa * 0.8, V + 0.03, P * 0.55, 0.03); e.gavetaCaixa(N, f.LACA, 0, U + 0.01, V, P - 0.012, fa, R - 0.12); }); }
+O.caixa(f.PRETO, 0, $, W + 0.0005, 0.008, _, 0.02);
+if (!Y) { e.gaveta(O, "freezer", (S - 0.12) * 0.6, function () { var ga = R - V - _ - 0.03; O.caixaR(U, 0, V + 0.01, W, Q - 0.012, ga, 0.03, 0.01); G(O, f.INOX, 0, V + 0.01 + ga * 0.8, W + 0.03, Q * 0.55, 0.03); e.gavetaCaixa(O, f.LACA, 0, V + 0.01, W, Q - 0.012, ga, S - 0.12); }); }
 } else {
-var $ = S === "inverse", aa = (Q - U) * ($ ? 0.30 : 0.28), ba = Q - U - aa - 0.03;
-var ca = $ ? U + 0.01 + aa + 0.008 : U + 0.01, da = $ ? U + 0.01 : U + 0.01 + ba + 0.008;
-e.giro(N, "porta", P / 2 - 0.006, ca + ba / 2, V + 0.015, 1, function () {
-N.caixaR(T, 0, ca, V, P - 0.012, ba, 0.03, 0.01);
-F(N, f.INOX, -P / 2 + 0.055, ca + ba * 0.62, V + 0.03, ba * 0.5, 0.03);
-H(N, P / 2 - 0.1, ca + ba - 0.075, V + 0.0305, 0.11, 0.05);
+var aa = T === "inverse", ba = (R - V) * (aa ? 0.30 : 0.28), ca = R - V - ba - 0.03;
+var da = aa ? V + 0.01 + ba + 0.008 : V + 0.01, ea = aa ? V + 0.01 : V + 0.01 + ca + 0.008;
+e.giro(O, "porta", Q / 2 - 0.006, da + ca / 2, W + 0.015, 1, function () {
+O.caixaR(U, 0, da, W, Q - 0.012, ca, 0.03, 0.01);
+F(O, f.INOX, -Q / 2 + 0.055, da + ca * 0.62, W + 0.03, ca * 0.5, 0.03);
+H(O, Q / 2 - 0.1, da + ca - 0.075, W + 0.0305, 0.11, 0.05);
 }, 110);
-N.caixa(f.PRETO, 0, da + aa - 0.004, V + 0.0005, P - 0.01, 0.008, 0.02);
-var ea = function () { N.caixaR(T, 0, da, V, P - 0.012, aa - 0.008, 0.03, 0.01); G(N, f.INOX, 0, da + aa - 0.065, V + 0.03, P * 0.7, 0.028); };
-if ($) e.gaveta(N, "freezer", (R - 0.12) * 0.6, function () { ea(); e.gavetaCaixa(N, f.LACA, 0, da, V, P - 0.012, aa - 0.008, R - 0.12); });
-else e.giro(N, "freezer", P / 2 - 0.006, da + aa / 2, V + 0.015, 1, ea, 110);
+O.caixa(f.PRETO, 0, ea + ba - 0.004, W + 0.0005, Q - 0.01, 0.008, 0.02);
+var fa = function () { O.caixaR(U, 0, ea, W, Q - 0.012, ba - 0.008, 0.03, 0.01); G(O, f.INOX, 0, ea + ba - 0.065, W + 0.03, Q * 0.7, 0.028); };
+if (aa) e.gaveta(O, "freezer", (S - 0.12) * 0.6, function () { fa(); e.gavetaCaixa(O, f.LACA, 0, ea, W, Q - 0.012, ba - 0.008, S - 0.12); });
+else e.giro(O, "freezer", Q / 2 - 0.006, ea + ba / 2, W + 0.015, 1, fa, 110);
 }
 }
 });
@@ -265,29 +265,29 @@ id: "ra-coz-lavadora", moveis: true, categoria: "cozinha", nome: "Máquina de la
 parametros: [g("Modelo", "texto", "frontal", "Construção", "frontal ou superior"), g("Largura", "comprimento", 0.60, "Dimensões"), g("Altura", "comprimento", 0.85, "Dimensões"), g("Profundidade", "comprimento", 0.64, "Dimensões"), g("Corpo", "material", "laca branca", "Materiais")],
 tipos: [h("f11", "Lava e seca frontal 11 kg — 60 × 85 × 64", {}, n), h("f11lg", "Lava e seca frontal 11 kg — 60 × 85 × 56", { Profundidade: 0.56 }, n), h("f11sam", "Lava e seca frontal 11 kg — 60 × 85 × 65", { Profundidade: 0.65 }, u), h("f11so", "Lavadora frontal 11 kg — 60 × 85 × 55", { Profundidade: 0.55 }, v), h("f11elx", "Lava e seca frontal 11 kg — 60 × 85 × 65,9", { Profundidade: 0.659 }, w),
 h("sup", "Carga superior 13 kg (~0,66 × 1,06 × 0,69; medida usual, não verificada em ficha)", { Modelo: "superior", Largura: 0.66, Altura: 1.06, Profundidade: 0.69 })],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Altura, R = O.Profundidade, S = String(O.Modelo).toLowerCase() !== "superior";
-N.caixaR(O.Corpo, 0, 0.015, R / 2, P, Q - 0.015, R, 0.012);
-[-1, 1].forEach(function (W) { N.cil(f.PRETO, W * (P / 2 - 0.04), 0, R - 0.05, 0.025, 0.015, { seg: 8 }); N.cil(f.PRETO, W * (P / 2 - 0.04), 0, 0.05, 0.025, 0.015, { seg: 8 }); });
-if (S) {
-var T = Q * 0.43, U = Math.min(0.24, P * 0.4);
-N.torno(f.BORRACHA, 0, T, R + 0.001, [[U + 0.045, 0], [U + 0.045, 0.01], [U + 0.012, 0.016], [U + 0.012, 0]], { seg: 32, rotX: 90 });
-e.giro(N, "porta", -(U + 0.035), T, R, -1, function () {
-N.torno(f.CROMO, 0, T, R + 0.01, [[U + 0.035, -0.012], [U + 0.035, 0.0], [U + 0.012, 0.03], [U, 0.03]], { seg: 32, rotX: 90 });
-N.torno(f.FUME, 0, T, R + 0.015, [[U, 0.0], [U * 0.93, 0.03], [U * 0.7, 0.045], [0, 0.05]], { seg: 32, rotX: 90 });
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Altura, S = P.Profundidade, T = String(P.Modelo).toLowerCase() !== "superior";
+O.caixaR(P.Corpo, 0, 0.015, S / 2, Q, R - 0.015, S, 0.012);
+[-1, 1].forEach(function (X) { O.cil(f.PRETO, X * (Q / 2 - 0.04), 0, S - 0.05, 0.025, 0.015, { seg: 8 }); O.cil(f.PRETO, X * (Q / 2 - 0.04), 0, 0.05, 0.025, 0.015, { seg: 8 }); });
+if (T) {
+var U = R * 0.43, V = Math.min(0.24, Q * 0.4);
+O.torno(f.BORRACHA, 0, U, S + 0.001, [[V + 0.045, 0], [V + 0.045, 0.01], [V + 0.012, 0.016], [V + 0.012, 0]], { seg: 32, rotX: 90 });
+e.giro(O, "porta", -(V + 0.035), U, S, -1, function () {
+O.torno(f.CROMO, 0, U, S + 0.01, [[V + 0.035, -0.012], [V + 0.035, 0.0], [V + 0.012, 0.03], [V, 0.03]], { seg: 32, rotX: 90 });
+O.torno(f.FUME, 0, U, S + 0.015, [[V, 0.0], [V * 0.93, 0.03], [V * 0.7, 0.045], [0, 0.05]], { seg: 32, rotX: 90 });
 }, 110);
-N.caixa(f.GRAFITE, 0, Q - 0.125, R + 0.001, P - 0.04, 0.10, 0.004);
-N.caixa(f.INOX, -P / 2 + 0.12, Q - 0.125, R + 0.004, 0.15, 0.07, 0.004); N.caixa(f.PRETO, -P / 2 + 0.12, Q - 0.145, R + 0.0065, 0.07, 0.008, 0.002);
-N.caixa(f.TELA, 0.02, Q - 0.1, R + 0.004, 0.12, 0.04, 0.002);
-for (var V = 0; V < 3; V++) N.cil(f.CROMO, -0.01 + V * 0.04, Q - 0.15, R + 0.0035, 0.009, 0.004, { seg: 10, rotX: 90 });
-N.cil(f.CROMO, P / 2 - 0.085, Q - 0.125, R + 0.003, 0.027, 0.016, { seg: 20, rotX: 90 }); N.caixa(f.PRETO, P / 2 - 0.085, Q - 0.1, R + 0.0195, 0.004, 0.018, 0.001);
-N.caixa(f.PRETO, 0, 0.03, R + 0.001, P * 0.55, 0.03, 0.003);
+O.caixa(f.GRAFITE, 0, R - 0.125, S + 0.001, Q - 0.04, 0.10, 0.004);
+O.caixa(f.INOX, -Q / 2 + 0.12, R - 0.125, S + 0.004, 0.15, 0.07, 0.004); O.caixa(f.PRETO, -Q / 2 + 0.12, R - 0.145, S + 0.0065, 0.07, 0.008, 0.002);
+O.caixa(f.TELA, 0.02, R - 0.1, S + 0.004, 0.12, 0.04, 0.002);
+for (var W = 0; W < 3; W++) O.cil(f.CROMO, -0.01 + W * 0.04, R - 0.15, S + 0.0035, 0.009, 0.004, { seg: 10, rotX: 90 });
+O.cil(f.CROMO, Q / 2 - 0.085, R - 0.125, S + 0.003, 0.027, 0.016, { seg: 20, rotX: 90 }); O.caixa(f.PRETO, Q / 2 - 0.085, R - 0.1, S + 0.0195, 0.004, 0.018, 0.001);
+O.caixa(f.PRETO, 0, 0.03, S + 0.001, Q * 0.55, 0.03, 0.003);
 } else {
-N.caixaR(f.GRAFITE, 0, Q - 0.02, R / 2, P - 0.02, 0.02, R - 0.02, 0.008, { k: 1 });
-N.parte("tampa", { tipo: "basculante", eixo: [0, Q + 0.006, R * 0.45 - R * 0.275], angulo: 100, sentido: -1 }, function () { N.caixaR(f.FUME, 0, Q, R * 0.45, P * 0.62, 0.012, R * 0.55, 0.01, { k: 1 }); N.caixaR(f.GRAFITE, 0, Q, R * 0.45 - R * 0.275 + 0.01, P * 0.62 + 0.04, 0.016, 0.03, 0.006, { k: 1 }); });
-N.caixaR(f.GRAFITE, 0, Q - 0.06, 0.04, P - 0.02, 0.14, 0.08, 0.012, { k: 1 }); N.caixa(f.TELA, 0, Q - 0.03, 0.082, P * 0.6, 0.05, 0.003);
-H(N, P / 2 - 0.14, Q - 0.1, 0.0825, 0.16, 0.06);
-N.cil(f.CROMO, -P / 2 + 0.09, Q - 0.075, 0.082, 0.03, 0.016, { seg: 20, rotX: 90 });
+O.caixaR(f.GRAFITE, 0, R - 0.02, S / 2, Q - 0.02, 0.02, S - 0.02, 0.008, { k: 1 });
+O.parte("tampa", { tipo: "basculante", eixo: [0, R + 0.006, S * 0.45 - S * 0.275], angulo: 100, sentido: -1 }, function () { O.caixaR(f.FUME, 0, R, S * 0.45, Q * 0.62, 0.012, S * 0.55, 0.01, { k: 1 }); O.caixaR(f.GRAFITE, 0, R, S * 0.45 - S * 0.275 + 0.01, Q * 0.62 + 0.04, 0.016, 0.03, 0.006, { k: 1 }); });
+O.caixaR(f.GRAFITE, 0, R - 0.06, 0.04, Q - 0.02, 0.14, 0.08, 0.012, { k: 1 }); O.caixa(f.TELA, 0, R - 0.03, 0.082, Q * 0.6, 0.05, 0.003);
+H(O, Q / 2 - 0.14, R - 0.1, 0.0825, 0.16, 0.06);
+O.cil(f.CROMO, -Q / 2 + 0.09, R - 0.075, 0.082, 0.03, 0.016, { seg: 20, rotX: 90 });
 }
 }
 });
@@ -298,34 +298,34 @@ g("Cubas", "inteiro", 1, "Construção", "1 ou 2 cubas de apoio"), g("Com_espelh
 g("Corpo", "material", "madeira nogueira", "Materiais"), g("Tampo", "material", "marmore branco", "Materiais"), g("Cuba", "material", "louça branca", "Materiais")],
 tipos: [h("b80", "0,80 m, 1 cuba", { Comprimento: 0.80 }), h("b120", "1,20 m, 1 cuba", {}), h("b160", "1,60 m, 2 cubas", { Comprimento: 1.60, Cubas: 2 }), h("b200", "2,00 m, 2 cubas", { Comprimento: 2.00, Cubas: 2 })],
 unidade: "m", quantidade: "Comprimento", quantDesc: "Bancada de banheiro com gabinete",
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Profundidade, R = O.Altura_tampo, S = O.Altura_pe, T = O.Espessura_tampo, U = Math.max(1, Math.round(O.Cubas)), V = R - T - S;
-N.caixa(f.PRETO, 0, S - 0.008, Q / 2 - 0.02, P - 0.04, 0.008, Q - 0.08);
-N.caixa(O.Corpo, 0, S, Q / 2 - 0.01, P - 0.01, V, Q - 0.02);
-var W = Math.max(2, Math.round(P / 0.45)), X = (P - 0.01) / W;
-for (var Y = 0; Y < W; Y++) {
-var Z = -(P - 0.01) / 2 + X * (Y + 0.5);
-if (Y % 2 === 0 && W > 2) {
-[0, 1].forEach(function (fa) {
-var ga = (V - 0.02) / 2 - 0.004, ha = S + 0.008 + fa * (ga + 0.008);
-e.gaveta(N, "m" + (Y + 1) + "gaveta" + (fa + 1), (Q - 0.10) * 0.7, function () { e.porta(N, O.Corpo, Z, ha, Q - 0.02, X - 0.008, ga, 0.019, "liso"); G(N, f.INOX, Z, ha + ga - 0.045, Q - 0.001, Math.min(0.2, X * 0.5), 0.022); e.gavetaCaixa(N, f.CLARA, Z, ha, Q - 0.02, X - 0.008, ga, Q - 0.10); });
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Profundidade, S = P.Altura_tampo, T = P.Altura_pe, U = P.Espessura_tampo, V = Math.max(1, Math.round(P.Cubas)), W = S - U - T;
+O.caixa(f.PRETO, 0, T - 0.008, R / 2 - 0.02, Q - 0.04, 0.008, R - 0.08);
+O.caixa(P.Corpo, 0, T, R / 2 - 0.01, Q - 0.01, W, R - 0.02);
+var X = Math.max(2, Math.round(Q / 0.45)), Y = (Q - 0.01) / X;
+for (var Z = 0; Z < X; Z++) {
+var _ = -(Q - 0.01) / 2 + Y * (Z + 0.5);
+if (Z % 2 === 0 && X > 2) {
+[0, 1].forEach(function (ga) {
+var ha = (W - 0.02) / 2 - 0.004, ia = T + 0.008 + ga * (ha + 0.008);
+e.gaveta(O, "m" + (Z + 1) + "gaveta" + (ga + 1), (R - 0.10) * 0.7, function () { e.porta(O, P.Corpo, _, ia, R - 0.02, Y - 0.008, ha, 0.019, "liso"); G(O, f.INOX, _, ia + ha - 0.045, R - 0.001, Math.min(0.2, Y * 0.5), 0.022); e.gavetaCaixa(O, f.CLARA, _, ia, R - 0.02, Y - 0.008, ha, R - 0.10); });
 });
 } else {
-var _ = W > 2 ? (Math.floor(Y / 2) % 2 ? -1 : 1) : (Y === 0 ? -1 : 1), $ = X - 0.008;
-e.giro(N, "m" + (Y + 1) + "porta", Z + _ * $ / 2, S + V / 2, Q - 0.02 + 0.0095, _, function () { e.porta(N, O.Corpo, Z, S + 0.008, Q - 0.02, $, V - 0.016, 0.019, "friso"); F(N, f.INOX, Z - _ * ($ / 2 - 0.04), S + V - 0.14, Q - 0.001, 0.12, 0.022); });
+var $ = X > 2 ? (Math.floor(Z / 2) % 2 ? -1 : 1) : (Z === 0 ? -1 : 1), aa = Y - 0.008;
+e.giro(O, "m" + (Z + 1) + "porta", _ + $ * aa / 2, T + W / 2, R - 0.02 + 0.0095, $, function () { e.porta(O, P.Corpo, _, T + 0.008, R - 0.02, aa, W - 0.016, 0.019, "friso"); F(O, f.INOX, _ - $ * (aa / 2 - 0.04), T + W - 0.14, R - 0.001, 0.12, 0.022); });
 }
 }
-N.caixaR(O.Tampo, 0, R - T, Q / 2, P, T, Q, 0.004, { k: 1 }); N.caixa(O.Tampo, 0, R, 0.01, P, 0.1, 0.02);
-for (var aa = 0; aa < U; aa++) {
-var ba = U === 1 ? 0 : (aa - 0.5) * (P / 2);
-N.torno(O.Cuba, ba, R, Q * 0.55, [[0.10, 0], [0.18, 0.025], [0.205, 0.08], [0.2, 0.12], [0.185, 0.12], [0.18, 0.09], [0.1, 0.03]], { seg: 28, ex: 1.15, ez: 0.95 });
-if (O.Agua_quente && !O.Torneira_de_parede) D(N, ba, R, 0.055);
-else { N.cil(f.CROMO, ba, R, 0.14, 0.02, 0.03, { seg: 10 }); N.cil(f.CROMO, ba, R + 0.03, 0.14, 0.012, 0.22, { seg: 10 }); N.cilH(f.CROMO, ba, R + 0.245, 0.14 + 0.07, 0.011, 0.14, "z", { seg: 10 }); }
+O.caixaR(P.Tampo, 0, S - U, R / 2, Q, U, R, 0.004, { k: 1 }); O.caixa(P.Tampo, 0, S, 0.01, Q, 0.1, 0.02);
+for (var ba = 0; ba < V; ba++) {
+var ca = V === 1 ? 0 : (ba - 0.5) * (Q / 2);
+O.torno(P.Cuba, ca, S, R * 0.55, [[0.10, 0], [0.18, 0.025], [0.205, 0.08], [0.2, 0.12], [0.185, 0.12], [0.18, 0.09], [0.1, 0.03]], { seg: 28, ex: 1.15, ez: 0.95 });
+if (P.Agua_quente && !P.Torneira_de_parede) D(O, ca, S, 0.055);
+else { O.cil(f.CROMO, ca, S, 0.14, 0.02, 0.03, { seg: 10 }); O.cil(f.CROMO, ca, S + 0.03, 0.14, 0.012, 0.22, { seg: 10 }); O.cilH(f.CROMO, ca, S + 0.245, 0.14 + 0.07, 0.011, 0.14, "z", { seg: 10 }); }
 }
-if (O.Com_espelho) {
-var ca = O.Altura_espelho, da = O.Base_espelho, ea = P - 0.1;
-N.caixa(f.ESPELHO, 0, da, 0.03, ea, ca, 0.008); N.caixa(f.ACRILICO, 0, da - 0.012, 0.04, ea, 0.012, 0.03); N.caixa(f.PRETO, 0, da + ca, 0.03, ea + 0.03, 0.012, 0.02);
-N.caixa(f.PRETO, -ea / 2 - 0.015, da - 0.012, 0.03, 0.015, ca + 0.024, 0.02); N.caixa(f.PRETO, ea / 2 + 0.015, da - 0.012, 0.03, 0.015, ca + 0.024, 0.02);
+if (P.Com_espelho) {
+var da = P.Altura_espelho, ea = P.Base_espelho, fa = Q - 0.1;
+O.caixa(f.ESPELHO, 0, ea, 0.03, fa, da, 0.008); O.caixa(f.ACRILICO, 0, ea - 0.012, 0.04, fa, 0.012, 0.03); O.caixa(f.PRETO, 0, ea + da, 0.03, fa + 0.03, 0.012, 0.02);
+O.caixa(f.PRETO, -fa / 2 - 0.015, ea - 0.012, 0.03, 0.015, da + 0.024, 0.02); O.caixa(f.PRETO, fa / 2 + 0.015, ea - 0.012, 0.03, 0.015, da + 0.024, 0.02);
 }
 }
 });
@@ -337,26 +337,26 @@ tipos: [h("c150", "Retangular 1,50 × 0,80 × 0,43 — 1 jato + 2 minijatos (Cap
 h("c180", "Retangular 1,80 × 0,90 × 0,55 — 3 jatos (Confortare Luxo)", { Comprimento: 1.80, Largura: 0.90, Altura: 0.55, Jatos: 3, Minijatos: 0, Profundidade_cuba: 0.43 }, l),
 h("c180d", "Retangular 1,80 × 1,20 × 0,44 — 6 jatos (Prima Maggiore)", { Comprimento: 1.80, Largura: 1.20, Altura: 0.44, Jatos: 6, Minijatos: 0, Profundidade_cuba: 0.34 }, l),
 h("c170d", "Retangular 1,70 × 1,10 × 0,40 — 6 jatos (Cristal Duo)", { Comprimento: 1.70, Largura: 1.10, Altura: 0.40, Jatos: 6, Minijatos: 0, Profundidade_cuba: 0.31 }, l)],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Largura, R = O.Altura, S = O.Aro, T = O.Profundidade_cuba, U = R - T, V = O.Material;
-var W = c.contornoRR(P, Q, 0.14, 5), X = c.contornoRR(P - 2 * S, Q - 2 * S, 0.18, 5);
-N.bandeja(V, V, 0, 0, 0, W, X, R, Math.max(0.03, U));
-var Y = Math.round(O.Jatos), Z = Math.round(O.Minijatos), _ = Math.max(U + 0.14, R - 0.2), $ = Q / 2 - S - 0.002, aa = P / 2 - S - 0.002;
-function ba(ja, ka, la, ma, na) { N.torno(f.CROMO, ja, ka, la, [[na, 0], [na, 0.006], [na * 0.55, 0.008], [na * 0.3, 0.003], [0, 0.003]], { seg: 18, rotX: ma[0], rotZ: ma[1], rotY: ma[2] || 0 }); }
-for (var ca = 0; ca < Y; ca++) { var da = Y === 1 ? -P * 0.12 : -P / 2 + S + 0.35 + (P - 2 * S - 0.7) * ca / (Y - 1); ba(da, _, -$, [90, 0], 0.04); if (Y > 3 || Q > 1.0) ba(da, _, $, [-90, 0], 0.04); }
-for (var ea = 0; ea < Z; ea++) ba(-aa, _ + 0.02, (ea - (Z - 1) / 2) * 0.16, [0, 90], 0.025);
-N.torno(f.CROMO, aa - 0.12, Math.max(0.03, U), 0, [[0.035, 0], [0.04, 0.004], [0.035, 0.008]], { seg: 20 });
-N.torno(f.CROMO, -aa + 0.05, R - 0.12, -$, [[0.03, 0], [0.034, 0.004], [0.03, 0.008]], { seg: 16, rotX: 90 });
-var fa = 25, ga = (R - 0.035 - Math.max(0.03, U)) / Math.cos(fa * Math.PI / 180);
-N.caixaR(V, -P / 2 + S + 0.30, Math.max(0.03, U), 0, 0.07, ga, Q - 2 * S - 0.10, 0.02, { rotZ: fa });
-N.caixaR(f.LACA, -P / 2 + S + 0.17, R - 0.14, 0, 0.09, 0.10, 0.34, 0.03, { rotZ: fa });
-[-1, 1].forEach(function (ja) { N.caixa(f.CROMO, 0, R + 0.004, ja * (Q / 2 - S / 2 - 0.0), 0.34, 0.012, 0.012); N.caixa(f.CROMO, -0.17, R, ja * (Q / 2 - S / 2), 0.014, 0.012, 0.03); N.caixa(f.CROMO, 0.17, R, ja * (Q / 2 - S / 2), 0.014, 0.012, 0.03); });
-for (var ha = 0; ha < 3; ha++) N.cil(f.CROMO, P / 2 - S / 2 - 0.01 - 0.08 - ha * 0.05, R, Q / 2 - S / 2, 0.014, 0.008, { seg: 10 });
-if (O.Com_misturador) {
-var ia = P / 2 - S / 2 - 0.01;
-N.cil(f.CROMO, ia, R, -Q / 2 + S / 2 + 0.02, 0.025, 0.04, { seg: 12 }); N.cil(f.CROMO, ia, R + 0.04, -Q / 2 + S / 2 + 0.02, 0.013, 0.2, { seg: 10 });
-N.cilH(f.CROMO, ia - 0.07, R + 0.225, -Q / 2 + S / 2 + 0.02, 0.011, 0.16, "x", { seg: 10 });
-N.cil(f.CROMO, ia + 0.045, R + 0.04, -Q / 2 + S / 2 + 0.02, 0.01, 0.06, { seg: 8 });
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Largura, S = P.Altura, T = P.Aro, U = P.Profundidade_cuba, V = S - U, W = P.Material;
+var X = c.contornoRR(Q, R, 0.14, 5), Y = c.contornoRR(Q - 2 * T, R - 2 * T, 0.18, 5);
+O.bandeja(W, W, 0, 0, 0, X, Y, S, Math.max(0.03, V));
+var Z = Math.round(P.Jatos), _ = Math.round(P.Minijatos), $ = Math.max(V + 0.14, S - 0.2), aa = R / 2 - T - 0.002, ba = Q / 2 - T - 0.002;
+function ca(ka, la, ma, na, oa) { O.torno(f.CROMO, ka, la, ma, [[oa, 0], [oa, 0.006], [oa * 0.55, 0.008], [oa * 0.3, 0.003], [0, 0.003]], { seg: 18, rotX: na[0], rotZ: na[1], rotY: na[2] || 0 }); }
+for (var da = 0; da < Z; da++) { var ea = Z === 1 ? -Q * 0.12 : -Q / 2 + T + 0.35 + (Q - 2 * T - 0.7) * da / (Z - 1); ca(ea, $, -aa, [90, 0], 0.04); if (Z > 3 || R > 1.0) ca(ea, $, aa, [-90, 0], 0.04); }
+for (var fa = 0; fa < _; fa++) ca(-ba, $ + 0.02, (fa - (_ - 1) / 2) * 0.16, [0, 90], 0.025);
+O.torno(f.CROMO, ba - 0.12, Math.max(0.03, V), 0, [[0.035, 0], [0.04, 0.004], [0.035, 0.008]], { seg: 20 });
+O.torno(f.CROMO, -ba + 0.05, S - 0.12, -aa, [[0.03, 0], [0.034, 0.004], [0.03, 0.008]], { seg: 16, rotX: 90 });
+var ga = 25, ha = (S - 0.035 - Math.max(0.03, V)) / Math.cos(ga * Math.PI / 180);
+O.caixaR(W, -Q / 2 + T + 0.30, Math.max(0.03, V), 0, 0.07, ha, R - 2 * T - 0.10, 0.02, { rotZ: ga });
+O.caixaR(f.LACA, -Q / 2 + T + 0.17, S - 0.14, 0, 0.09, 0.10, 0.34, 0.03, { rotZ: ga });
+[-1, 1].forEach(function (ka) { O.caixa(f.CROMO, 0, S + 0.004, ka * (R / 2 - T / 2 - 0.0), 0.34, 0.012, 0.012); O.caixa(f.CROMO, -0.17, S, ka * (R / 2 - T / 2), 0.014, 0.012, 0.03); O.caixa(f.CROMO, 0.17, S, ka * (R / 2 - T / 2), 0.014, 0.012, 0.03); });
+for (var ia = 0; ia < 3; ia++) O.cil(f.CROMO, Q / 2 - T / 2 - 0.01 - 0.08 - ia * 0.05, S, R / 2 - T / 2, 0.014, 0.008, { seg: 10 });
+if (P.Com_misturador) {
+var ja = Q / 2 - T / 2 - 0.01;
+O.cil(f.CROMO, ja, S, -R / 2 + T / 2 + 0.02, 0.025, 0.04, { seg: 12 }); O.cil(f.CROMO, ja, S + 0.04, -R / 2 + T / 2 + 0.02, 0.013, 0.2, { seg: 10 });
+O.cilH(f.CROMO, ja - 0.07, S + 0.225, -R / 2 + T / 2 + 0.02, 0.011, 0.16, "x", { seg: 10 });
+O.cil(f.CROMO, ja + 0.045, S + 0.04, -R / 2 + T / 2 + 0.02, 0.01, 0.06, { seg: 8 });
 }
 }
 });
@@ -373,71 +373,71 @@ g("Porta", "texto", "correr", "Construção", "correr ou abrir"), g("Esp_vidro",
 servicos: [{ id: "vidro_frente", descricao: "Vidro temperado da frente do box (largura × altura)", unidade: "m2", quantidade: "Largura * Altura", codigo: "" },
 { id: "vidro_lateral", descricao: "Vidro temperado da lateral do box de canto (profundidade × altura)", unidade: "m2", quantidade: "Profundidade * Altura", codigo: "" }],
 tipos: [h("f100", "Frontal 1,00 m, correr", {}), h("f120", "Frontal 1,20 m, correr", { Largura: 1.20 }), h("f80a", "Frontal 0,80 m, abrir", { Largura: 0.80, Porta: "abrir" }), h("c90", "De canto 0,90 × 0,90, correr", { Modelo: "canto", Largura: 0.90, Profundidade: 0.90 }), h("c120", "De canto 1,20 × 0,90, abrir", { Modelo: "canto", Largura: 1.20, Profundidade: 0.90, Porta: "abrir" })],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Profundidade, R = O.Altura, S = O.Esp_vidro, T = String(O.Modelo).toLowerCase() === "canto", U = String(O.Porta).toLowerCase() === "correr", V = O.Perfil, W = Q, X = 0.012, Y = 0.022;
-function Z(ea, fa, ga, ha, ia, ja) {
-if (ja === "x") N.caixa(O.Vidro, ea, ia, fa, ga, ha, S); else N.caixa(O.Vidro, ea, ia, fa, S, ha, ga);
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Profundidade, S = P.Altura, T = P.Esp_vidro, U = String(P.Modelo).toLowerCase() === "canto", V = String(P.Porta).toLowerCase() === "correr", W = P.Perfil, X = R, Y = 0.012, Z = 0.022;
+function _(fa, ga, ha, ia, ja, ka) {
+if (ka === "x") O.caixa(P.Vidro, fa, ja, ga, ha, ia, T); else O.caixa(P.Vidro, fa, ja, ga, T, ia, ha);
 }
-function _(ea, fa, ga, ha, ia) {
-Z(ea, fa, ga, ha, ia, "x");
-N.caixa(V, ea, ia, fa, ga, Y, S + 0.014); N.caixa(V, ea, ia + ha - Y, fa, ga, Y, S + 0.014);
-N.caixa(V, ea - ga / 2 + 0.01, ia, fa, 0.02, ha, S + 0.014); N.caixa(V, ea + ga / 2 - 0.01, ia, fa, 0.02, ha, S + 0.014);
+function $(fa, ga, ha, ia, ja) {
+_(fa, ga, ha, ia, ja, "x");
+O.caixa(W, fa, ja, ga, ha, Z, T + 0.014); O.caixa(W, fa, ja + ia - Z, ga, ha, Z, T + 0.014);
+O.caixa(W, fa - ha / 2 + 0.01, ja, ga, 0.02, ia, T + 0.014); O.caixa(W, fa + ha / 2 - 0.01, ja, ga, 0.02, ia, T + 0.014);
 }
-function $(ea, fa) { N.caixa(V, ea, 0, fa, 0.02, R, 0.024); }
-function aa(ea, fa, ga) { N.caixa(f.INOX, ea, R * 0.52 - 0.22, fa + ga * (S / 2 + 0.03), 0.014, 0.44, 0.014); [-1, 1].forEach(function (ha) { N.caixa(f.INOX, ea, R * 0.52 + ha * 0.17 - 0.005, fa + ga * (S / 2 + 0.015), 0.01, 0.01, 0.03); }); }
-function ba(ea, fa, ga) { N.caixa(f.CROMO, ea, ga, fa, 0.035, 0.05, S + 0.02); }
-N.caixa(V, 0, 0, W, P, 0.028, 0.034);
-N.caixa(V, -P / 2 + 0.01, 0, Q / 2, 0.02, 0.02, Q);
-N.caixa(V, P / 2 - 0.01, 0, Q / 2, T ? 0.034 : 0.02, T ? 0.028 : 0.02, Q);
-$(-P / 2 + 0.01, W);
-if (T) { $(P / 2 - 0.01, W); $(P / 2 - 0.01, 0.012); N.caixa(V, P / 2 - 0.01, R, Q / 2, 0.02, 0.022, Q); }
-else $(P / 2 - 0.01, W);
-if (U) {
-N.caixa(V, 0, R - 0.01, W + 0.01, P, 0.04, 0.05);
-_(-P / 4, W, P / 2, R - X, X); ba(-P / 4, W, 0.3); ba(-P / 4, W, R - 0.35);
-e.correr(N, "porta", -(P / 2 - 0.01), function () {
-_(P / 4 - 0.01, W + 0.026, P / 2 + 0.02, R - X, X); aa(P / 4 - 0.01 - (P / 4 + 0.01) + 0.07, W + 0.026, 1);
-[-1, 1].forEach(function (ea) { N.caixa(f.CROMO, P / 4 - 0.01 + ea * (P / 4 - 0.04), R - 0.05, W + 0.026, 0.03, 0.025, 0.03); });
+function aa(fa, ga) { O.caixa(W, fa, 0, ga, 0.02, S, 0.024); }
+function ba(fa, ga, ha) { O.caixa(f.INOX, fa, S * 0.52 - 0.22, ga + ha * (T / 2 + 0.03), 0.014, 0.44, 0.014); [-1, 1].forEach(function (ia) { O.caixa(f.INOX, fa, S * 0.52 + ia * 0.17 - 0.005, ga + ha * (T / 2 + 0.015), 0.01, 0.01, 0.03); }); }
+function ca(fa, ga, ha) { O.caixa(f.CROMO, fa, ha, ga, 0.035, 0.05, T + 0.02); }
+O.caixa(W, 0, 0, X, Q, 0.028, 0.034);
+O.caixa(W, -Q / 2 + 0.01, 0, R / 2, 0.02, 0.02, R);
+O.caixa(W, Q / 2 - 0.01, 0, R / 2, U ? 0.034 : 0.02, U ? 0.028 : 0.02, R);
+aa(-Q / 2 + 0.01, X);
+if (U) { aa(Q / 2 - 0.01, X); aa(Q / 2 - 0.01, 0.012); O.caixa(W, Q / 2 - 0.01, S, R / 2, 0.02, 0.022, R); }
+else aa(Q / 2 - 0.01, X);
+if (V) {
+O.caixa(W, 0, S - 0.01, X + 0.01, Q, 0.04, 0.05);
+$(-Q / 4, X, Q / 2, S - Y, Y); ca(-Q / 4, X, 0.3); ca(-Q / 4, X, S - 0.35);
+e.correr(O, "porta", -(Q / 2 - 0.01), function () {
+$(Q / 4 - 0.01, X + 0.026, Q / 2 + 0.02, S - Y, Y); ba(Q / 4 - 0.01 - (Q / 4 + 0.01) + 0.07, X + 0.026, 1);
+[-1, 1].forEach(function (fa) { O.caixa(f.CROMO, Q / 4 - 0.01 + fa * (Q / 4 - 0.04), S - 0.05, X + 0.026, 0.03, 0.025, 0.03); });
 });
 } else {
-N.caixa(V, 0, R - 0.01, W, P, 0.02, 0.03);
-var ca = P * 0.28, da = P - ca - 0.02;
-_(P / 2 - ca / 2 - 0.01, W, ca, R - X, X);
-e.giro(N, "porta", -P / 2 + 0.02, R / 2, W, -1, function () {
-_(-P / 2 + 0.02 + da / 2, W, da, R - X, X);
-aa(-P / 2 + 0.02 + da - 0.07, W, 1);
-[0.2, 0.55, 0.9].forEach(function (ea) { N.caixa(f.CROMO, -P / 2 + 0.02, R * ea - 0.03, W, 0.034, 0.06, S + 0.02); });
+O.caixa(W, 0, S - 0.01, X, Q, 0.02, 0.03);
+var da = Q * 0.28, ea = Q - da - 0.02;
+$(Q / 2 - da / 2 - 0.01, X, da, S - Y, Y);
+e.giro(O, "porta", -Q / 2 + 0.02, S / 2, X, -1, function () {
+$(-Q / 2 + 0.02 + ea / 2, X, ea, S - Y, Y);
+ba(-Q / 2 + 0.02 + ea - 0.07, X, 1);
+[0.2, 0.55, 0.9].forEach(function (fa) { O.caixa(f.CROMO, -Q / 2 + 0.02, S * fa - 0.03, X, 0.034, 0.06, T + 0.02); });
 }, 95);
 }
-if (T) {
-Z(P / 2, Q / 2, Q - 0.04, R - X, X, "z");
-N.caixa(V, P / 2, X, Q / 2, S + 0.014, Y, Q - 0.04); N.caixa(V, P / 2, R - Y, Q / 2, S + 0.014, Y, Q - 0.04);
+if (U) {
+_(Q / 2, R / 2, R - 0.04, S - Y, Y, "z");
+O.caixa(W, Q / 2, Y, R / 2, T + 0.014, Z, R - 0.04); O.caixa(W, Q / 2, S - Z, R / 2, T + 0.014, Z, R - 0.04);
 }
 }
 });
-function M(N, O, P, Q, R, S, T, U, V, W, X, Y) {
-N.tronco(O, P, Q, R, S, T, Y, Y, W);
-N.caixa(O, P, Q + W, R, Y, X, Y);
+function M(O, P, Q, R, S, T, U, V, W, X, Y, Z) {
+O.tronco(P, Q, R, S, T, U, Z, Z, X);
+O.caixa(P, Q, R + X, S, Z, Y, Z);
 }
 i({
 id: "ra-lazer-churrasqueira-premoldada", categoria: "lazer", nome: "Churrasqueira pré-moldada com coifa", descricao: "Churrasqueira pré-moldada de concreto revestido: base, boca com grelha e braseiro, bancada de apoio ao lado (opcional), coifa de 3 águas e chaminé até a altura total. Largura e boca por tipo: ver fonte do catálogo.",
 parametros: [g("Largura", "comprimento", 0.85, "Dimensões", "Largura externa (catálogo, ver fonte do tipo)"), g("Profundidade", "comprimento", 0.50, "Dimensões", "Profundidade externa (catálogo)"), g("Altura_total", "comprimento", 2.20, "Dimensões", "Do piso ao topo da chaminé (catálogo)"), g("Altura_boca", "comprimento", 0.51, "Dimensões", "Altura da boca (catálogo)"), g("Cota_braseiro", "comprimento", 0.70, "Dimensões", "Do piso ao fundo do braseiro — padrão RA, a conferir"), g("Duto_lado", "comprimento", 0.30, "Dimensões", "Lado da chaminé — padrão RA, a conferir"),
 g("Revestimento", "material", "pedra cinza", "Materiais"), g("Refratario", "material", "tijolo refratario", "Materiais")],
 tipos: [h("p55", "Largura 55 cm", { Largura: 0.55 }, A), h("p65", "Largura 65 cm", { Largura: 0.65 }, A), h("p76", "Largura 76 cm", { Largura: 0.76 }, A), h("p85", "Largura 85 cm", {}, A)],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Profundidade, R = O.Altura_total, S = O.Altura_boca, T = O.Cota_braseiro, U = O.Duto_lado, V = O.Revestimento, W = O.Refratario, X = 0.10;
-N.caixa(V, 0, 0, Q / 2, P, T, Q);
-N.caixa(W, 0, T, Q / 2 - 0.02, P - 2 * X, 0.05, Q - 0.1);
-[-1, 1].forEach(function (_) { N.caixa(V, _ * (P / 2 - X / 2), T, Q / 2, X, S + 0.2, Q); });
-N.caixa(V, 0, T + S, Q / 2, P, 0.2, Q); N.caixa(W, 0, T + 0.05, 0.03, P - 2 * X, S - 0.05, 0.05);
-for (var Y = 0; Y < 9; Y++) N.cilH(f.PRETO, -((P - 2 * X) / 2 - 0.03) + Y * (P - 2 * X - 0.06) / 8, T + 0.16, Q / 2, 0.005, Q - 0.14, "z", { seg: 6 });
-N.cilH(f.PRETO, 0, T + 0.16, Q - 0.09, 0.006, P - 2 * X, "x", { seg: 6 });
-N.caixa(f.GRAFITE, 0, 0.05, Q - 0.008, P * 0.5, T - 0.1, 0.008); N.caixa(f.INOX, 0, T - 0.1, Q - 0.001, P * 0.3, 0.012, 0.003);
-[-1, 1].forEach(function (_) { N.cilH(f.PRETO, _ * (P / 2 - X - 0.06), T + 0.16, Q - 0.05, 0.006, 0.08, "z", { seg: 5 }); });
-N.caixa(W, 0, T + S - 0.02, Q - 0.025, P - 2 * X + 0.04, 0.04, 0.03); [-1, 1].forEach(function (_) { N.caixa(W, _ * (P / 2 - X), T, Q - 0.025, 0.03, S - 0.02, 0.03); });
-N.caixa(V, 0, R - 0.05, Q / 2, U + 0.08, 0.05, U + 0.08);
-var Z = T + S + 0.2;
-M(N, V, 0, Z, Q / 2, P, Q, U, U, Math.min(0.4, R - Z - 0.2), Math.max(0.1, R - Z - Math.min(0.4, R - Z - 0.2)), U);
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Profundidade, S = P.Altura_total, T = P.Altura_boca, U = P.Cota_braseiro, V = P.Duto_lado, W = P.Revestimento, X = P.Refratario, Y = 0.10;
+O.caixa(W, 0, 0, R / 2, Q, U, R);
+O.caixa(X, 0, U, R / 2 - 0.02, Q - 2 * Y, 0.05, R - 0.1);
+[-1, 1].forEach(function ($) { O.caixa(W, $ * (Q / 2 - Y / 2), U, R / 2, Y, T + 0.2, R); });
+O.caixa(W, 0, U + T, R / 2, Q, 0.2, R); O.caixa(X, 0, U + 0.05, 0.03, Q - 2 * Y, T - 0.05, 0.05);
+for (var Z = 0; Z < 9; Z++) O.cilH(f.PRETO, -((Q - 2 * Y) / 2 - 0.03) + Z * (Q - 2 * Y - 0.06) / 8, U + 0.16, R / 2, 0.005, R - 0.14, "z", { seg: 6 });
+O.cilH(f.PRETO, 0, U + 0.16, R - 0.09, 0.006, Q - 2 * Y, "x", { seg: 6 });
+O.caixa(f.GRAFITE, 0, 0.05, R - 0.008, Q * 0.5, U - 0.1, 0.008); O.caixa(f.INOX, 0, U - 0.1, R - 0.001, Q * 0.3, 0.012, 0.003);
+[-1, 1].forEach(function ($) { O.cilH(f.PRETO, $ * (Q / 2 - Y - 0.06), U + 0.16, R - 0.05, 0.006, 0.08, "z", { seg: 5 }); });
+O.caixa(X, 0, U + T - 0.02, R - 0.025, Q - 2 * Y + 0.04, 0.04, 0.03); [-1, 1].forEach(function ($) { O.caixa(X, $ * (Q / 2 - Y), U, R - 0.025, 0.03, T - 0.02, 0.03); });
+O.caixa(W, 0, S - 0.05, R / 2, V + 0.08, 0.05, V + 0.08);
+var _ = U + T + 0.2;
+M(O, W, 0, _, R / 2, Q, R, V, V, Math.min(0.4, S - _ - 0.2), Math.max(0.1, S - _ - Math.min(0.4, S - _ - 0.2)), V);
 }
 });
 i({
@@ -445,97 +445,72 @@ id: "ra-lazer-churrasqueira-alvenaria", categoria: "lazer", nome: "Churrasqueira
 parametros: [g("Largura", "comprimento", 2.20, "Dimensões", "Largura total do bloco com as bancadas. " + j), g("Profundidade", "comprimento", 0.70, "Dimensões", j), g("Boca", "comprimento", 0.90, "Dimensões", "Largura da boca"), g("Altura_boca", "comprimento", 0.55, "Dimensões"), g("Altura_bancada", "comprimento", 0.90, "Dimensões"), g("Altura_total", "comprimento", 3.00, "Dimensões", "Até o topo da chaminé (passar a cobertura)"),
 g("Revestimento", "material", "pedra cinza", "Materiais"), g("Tampo", "material", "granito preto", "Materiais"), g("Refratario", "material", "tijolo refratario", "Materiais"), g("Coifa", "material", "inox", "Materiais")],
 tipos: [h("a220", "Bloco 2,20 m, boca 0,90", {}), h("a280", "Bloco 2,80 m, boca 1,10", { Largura: 2.80, Boca: 1.10 }), h("a180", "Bloco 1,80 m, boca 0,70", { Largura: 1.80, Boca: 0.70 })],
-gerar: function (N, O) {
-var P = O.Largura, Q = O.Profundidade, R = O.Boca, S = O.Altura_boca, T = O.Altura_bancada, U = O.Altura_total, V = O.Revestimento, W = O.Refratario, X = 0.80;
-N.caixa(V, 0, 0, Q / 2, R + 0.2, X, Q);
-N.caixa(W, 0, X, Q / 2 - 0.05, R, 0.05, Q - 0.15);
-N.caixa(W, 0, X, 0.05, R, S + 0.2, 0.08);
-[-1, 1].forEach(function (ba) { N.caixa(W, ba * (R / 2 - 0.04), X, Q / 2 - 0.05, 0.08, S, Q - 0.15); });
-N.caixa(V, 0, X + S, Q / 2, R + 0.2, 0.25, Q);
-var Y = Math.round(R / 0.08); for (var Z = 0; Z <= Y; Z++) N.cilH(f.PRETO, -R / 2 + 0.04 + Z * (R - 0.08) / Y, X + 0.2, Q / 2 - 0.05, 0.005, Q - 0.2, "z", { seg: 6 });
-var _ = (P - (R + 0.2)) / 2;
-[-1, 1].forEach(function (ba) {
-var ca = ba * (R / 2 + 0.1 + _ / 2);
-N.caixa(V, ca, 0, Q / 2, _, T - 0.03, Q); N.caixaR(O.Tampo, ca, T - 0.03, Q / 2, _ + (ba > 0 ? 0 : 0), 0.03, Q + 0.04, 0.004, { k: 1 });
-N.caixa(f.GRAFITE, ca, 0.1, Q - 0.0, _ * 0.7, T - 0.35, 0.02);
+gerar: function (O, P) {
+var Q = P.Largura, R = P.Profundidade, S = P.Boca, T = P.Altura_boca, U = P.Altura_bancada, V = P.Altura_total, W = P.Revestimento, X = P.Refratario, Y = 0.80;
+O.caixa(W, 0, 0, R / 2, S + 0.2, Y, R);
+O.caixa(X, 0, Y, R / 2 - 0.05, S, 0.05, R - 0.15);
+O.caixa(X, 0, Y, 0.05, S, T + 0.2, 0.08);
+[-1, 1].forEach(function (ca) { O.caixa(X, ca * (S / 2 - 0.04), Y, R / 2 - 0.05, 0.08, T, R - 0.15); });
+O.caixa(W, 0, Y + T, R / 2, S + 0.2, 0.25, R);
+var Z = Math.round(S / 0.08); for (var _ = 0; _ <= Z; _++) O.cilH(f.PRETO, -S / 2 + 0.04 + _ * (S - 0.08) / Z, Y + 0.2, R / 2 - 0.05, 0.005, R - 0.2, "z", { seg: 6 });
+var $ = (Q - (S + 0.2)) / 2;
+[-1, 1].forEach(function (ca) {
+var da = ca * (S / 2 + 0.1 + $ / 2);
+O.caixa(W, da, 0, R / 2, $, U - 0.03, R); O.caixaR(P.Tampo, da, U - 0.03, R / 2, $ + (ca > 0 ? 0 : 0), 0.03, R + 0.04, 0.004, { k: 1 });
+O.caixa(f.GRAFITE, da, 0.1, R - 0.0, $ * 0.7, U - 0.35, 0.02);
 });
-var $ = X + S + 0.25, aa = 0.55;
-M(N, O.Coifa, 0, $, Q / 2, R + 0.2, Q, 0.4, 0.4, aa, Math.max(0.2, U - $ - aa), 0.4);
+var aa = Y + T + 0.25, ba = 0.55;
+M(O, P.Coifa, 0, aa, R / 2, S + 0.2, R, 0.4, 0.4, ba, Math.max(0.2, V - aa - ba), 0.4);
 }
 });
 i({
 id: "ra-lazer-mesa-gourmet", centro: true, categoria: "lazer", nome: "Mesa gourmet com bancos", descricao: "Mesa de madeira maciça com pés em X de metal e dois bancos corridos nas laterais (opcionais).",
 parametros: [g("Comprimento", "comprimento", 2.20, "Dimensões", j), g("Largura", "comprimento", 0.85, "Dimensões", j), g("Altura", "comprimento", 0.75, "Dimensões"), g("Bancos", "simnao", true, "Construção"), g("Altura_banco", "comprimento", 0.45, "Dimensões"), g("Tampo", "material", "madeira deck", "Materiais"), g("Estrutura", "material", "metal preto", "Materiais")],
 tipos: [h("m180", "1,80 × 0,85 (6 lugares com bancos)", { Comprimento: 1.80 }), h("m220", "2,20 × 0,85 (8 lugares com bancos)", {}), h("m260", "2,60 × 0,90 (10 lugares com bancos)", { Comprimento: 2.60, Largura: 0.90 }), h("q67", "Quadrada 0,67 × 0,67 × 0,75 (sem bancos)", { Comprimento: 0.67, Largura: 0.67, Altura: 0.75, Bancos: false }, z), h("q100", "Quadrada 1,00 × 1,00 × 0,71 (sem bancos)", { Comprimento: 1.00, Largura: 1.00, Altura: 0.71, Bancos: false }, z)],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Largura, R = O.Altura, S = O.Altura_banco;
-N.caixaR(O.Tampo, 0, R - 0.05, 0, P, 0.05, Q, 0.006, { k: 1 });
-for (var T = 0; T < 7; T++) N.caixa(f.PRETO, 0, R - 0.052, -Q / 2 + 0.05 + T * (Q - 0.1) / 6, P - 0.04, 0.003, 0.004);
-[-1, 1].forEach(function (U) {
-var V = U * (P / 2 - 0.3);
-[-1, 1].forEach(function (W) { N.caixa(O.Estrutura, V, 0, 0, 0.05, R - 0.05, 0.05, { rotZ: W * 14 }); });
-N.caixa(O.Estrutura, V, R - 0.07, 0, 0.05, 0.03, Q - 0.1);
-N.caixa(O.Estrutura, V, 0, 0, 0.06, 0.02, Q - 0.15);
+gerar: function (O, P) {
+var Q = P.Comprimento, R = P.Largura, S = P.Altura, T = P.Altura_banco;
+O.caixaR(P.Tampo, 0, S - 0.05, 0, Q, 0.05, R, 0.006, { k: 1 });
+for (var U = 0; U < 7; U++) O.caixa(f.PRETO, 0, S - 0.052, -R / 2 + 0.05 + U * (R - 0.1) / 6, Q - 0.04, 0.003, 0.004);
+[-1, 1].forEach(function (V) {
+var W = V * (Q / 2 - 0.3);
+[-1, 1].forEach(function (X) { O.caixa(P.Estrutura, W, 0, 0, 0.05, S - 0.05, 0.05, { rotZ: X * 14 }); });
+O.caixa(P.Estrutura, W, S - 0.07, 0, 0.05, 0.03, R - 0.1);
+O.caixa(P.Estrutura, W, 0, 0, 0.06, 0.02, R - 0.15);
 });
-if (O.Bancos) [-1, 1].forEach(function (U) {
-var V = U * (Q / 2 + 0.22);
-N.caixaR(O.Tampo, 0, S - 0.045, V, P - 0.1, 0.045, 0.34, 0.005, { k: 1 });
-[-1, 1].forEach(function (W) { N.caixa(O.Estrutura, W * (P / 2 - 0.35), 0, V, 0.04, S - 0.045, 0.3); });
+if (P.Bancos) [-1, 1].forEach(function (V) {
+var W = V * (R / 2 + 0.22);
+O.caixaR(P.Tampo, 0, T - 0.045, W, Q - 0.1, 0.045, 0.34, 0.005, { k: 1 });
+[-1, 1].forEach(function (X) { O.caixa(P.Estrutura, X * (Q / 2 - 0.35), 0, W, 0.04, T - 0.045, 0.3); });
 });
 }
 });
+function N() {
+var O = b("EstofadoMoveis", "estofadomoveis.js"), P = b("BanquetasMoveis", "banquetasmoveis.js"), Q = "usual de mercado: conferir o produto comprado";
+function R(S, T, U, V) { var W = { origem: "usual", fonte: S, min: T, max: U }; if (V) W.cota = V; return W; }
+return O.vestir(P.espreguicadeira({ W: "Largura", D: "Comprimento", hs: "Altura_assento", ang: "max(0; min(80; Angulo_encosto))", est: "Forma", qua: "Quadro_de", tec: "Colchonete", mad: "Estrutura", corda: "Corda" }), { fontes: [{ oque: "Largura e comprimento dos tipos de mercado", onde: "fichas públicas, endereço em cada tipo" }, { oque: "Medidas dos tipos genéricos", onde: Q }],
+orcamento: { situacao: "pendente", obs: "móvel pronto não tem composição no SINAPI; falta cotação de loja com data" }, materiais: [{ uso: "Colchonete", parametro: "Colchonete" }, { uso: "Quadro e pés", parametro: "Estrutura" }], medidas: { Comprimento: R(Q, 1.7, 2.1, "z"), Largura: R(Q, 0.55, 0.85, "x"), Altura_assento: R(Q, 0.25, 0.45), Angulo_encosto: R(Q, 0, 80) } });
+}
 i({
 id: "ra-lazer-espreguicadeira", centro: true, categoria: "lazer", nome: "Espreguiçadeira", descricao: "Espreguiçadeira com estrutura de alumínio, colchonete em três módulos (encosto reclinável, assento e apoio dos pés) e rodinhas. O ângulo do encosto é parâmetro.",
-parametros: [g("Comprimento", "comprimento", 1.95, "Dimensões", j), g("Largura", "comprimento", 0.62, "Dimensões"), g("Altura_assento", "comprimento", 0.32, "Dimensões"), g("Angulo_encosto", "angulo", 30, "Construção", "Inclinação do encosto sobre o plano do assento, em graus", "instancia"), g("Estrutura", "material", "metal preto", "Materiais"), g("Colchonete", "material", "tecido bege", "Materiais")],
+parametros: [g("Comprimento", "comprimento", 1.95, "Dimensões", j), g("Largura", "comprimento", 0.62, "Dimensões"), g("Altura_assento", "comprimento", 0.32, "Dimensões"), g("Angulo_encosto", "angulo", 30, "Construção", "Inclinação do encosto sobre o plano do assento, em graus", "instancia"), g("Estrutura", "material", "metal preto", "Materiais"), g("Colchonete", "material", "tecido bege", "Materiais"),
+g("Forma", "texto", "colchonete", "Construção", "colchonete, corda, tela ou ripas"), g("Quadro_de", "texto", "aluminio", "Construção", "aluminio ou madeira"), g("Corda", "material", "palha natural", "Materiais"), g("Costura", "texto", "", "Construção", "vivo, pesponto ou simples; em branco = a usual do revestimento")],
 tipos: [h("e195", "1,95 × 0,62", {}), h("e200l", "2,00 × 0,70 (larga)", { Comprimento: 2.00, Largura: 0.70 }), h("e195p", "Encosto reto 60°", { Angulo_encosto: 60 }), h("e180f", "1,80 × 0,60 — assento a 0,28 m", { Comprimento: 1.80, Largura: 0.60, Altura_assento: 0.28, Angulo_encosto: 45 }, x), h("e204", "2,04 × 0,71", { Comprimento: 2.04, Largura: 0.71, Angulo_encosto: 45 }, y), h("e200c", "2,005 × 0,79", { Comprimento: 2.005, Largura: 0.79, Angulo_encosto: 45 }, y)],
-gerar: function (N, O) {
-var P = O.Comprimento, Q = O.Largura, R = O.Altura_assento, S = O.Angulo_encosto, T = O.Estrutura, U = O.Colchonete, V = Math.PI / 180;
-var W = P * 0.30, X = P * 0.22, Y = 12, Z = Math.sin(S * V), _ = Math.cos(S * V), $ = W * _, aa = X * Math.cos(Y * V);
-var ba = -P / 2 + $, ca = ba + (P - $ - aa), da = R - 0.045, ea = 0.032, fa = Q / 2 - 0.025;
-function ga(ma, na, oa, pa, qa, ra, sa, ta, ua) {
-if (ra < pa) { var va = oa, wa = pa; oa = qa; pa = ra; qa = va; ra = wa; }
-var xa = ra - pa, ya = qa - oa, za = Math.sqrt(xa * xa + ya * ya) + (ua || 0), Aa = Math.atan2(-ya, xa) / V;
-N.caixaR(ma, na, (oa + qa) / 2, (pa + ra) / 2, sa, ta, za, Math.min(sa, ta) * 0.3, { k: 1, rotX: Aa });
-}
-var ha = da + W * Z, ia = -P / 2, ja = ca + aa, ka = da - X * Math.sin(Y * V);
-[-1, 1].forEach(function (ma) {
-var na = ma * fa;
-ga(T, na, ha, ia, da, ba, ea, ea, 0.02);
-ga(T, na, da, ba, da, ca, ea, ea, 0.02);
-ga(T, na, da, ca, ka, ja, ea, ea, 0.02);
-ga(T, na, da - 0.012, ba + 0.30, da + W * Z * 0.62, ba - $ * 0.62, 0.022, 0.022);
-N.cil(T, na, 0.09, ba + 0.12, 0.016, da - 0.09 + 0.01, { seg: 8 });
-N.cil(T, na, 0.04, ja - 0.06, 0.016, ka - 0.04 + 0.01, { seg: 8 }); N.cil(f.BORRACHA, na, 0, ja - 0.06, 0.022, 0.04, { seg: 10 });
-N.caixa(T, na, 0.07, ba + 0.12, ea * 0.8, 0.04, 0.09);
-N.cil(f.BORRACHA, na + ma * 0.024, 0.0, ba + 0.12, 0.045, 0.03, { seg: 14, rotZ: 90, centro: true });
-});
-N.caixa(T, 0, da - 0.016, ba + 0.12, Q - 0.04, 0.03, 0.03);
-[[ba, da], [ca, da], [ia + 0.02, ha], [ja - 0.02, ka]].forEach(function (ma) { N.caixa(T, 0, ma[1] - 0.016, ma[0], Q - 0.04, 0.026, 0.026); });
-N.caixa(T, 0, da - 0.016, (ba + ca) / 2, Q - 0.04, 0.026, 0.026);
-function la(ma, na, oa, pa, qa) {
-if (pa < na) { var ra = ma, sa = na; ma = oa; na = pa; oa = ra; pa = sa; }
-var ta = pa - na, ua = oa - ma, va = Math.sqrt(ta * ta + ua * ua), wa = Math.atan2(-ua, ta) / V, xa = -ua / va, ya = ta / va;
-N.caixaR(U, 0, (ma + oa) / 2 + ya * 0.016, (na + pa) / 2 + xa * 0.016, Q - 0.03, 0.06, va + (qa || 0), 0.03, { rotX: wa });
-}
-la(ha, ia + 0.03, da, ba, 0.02); la(da, ba, da, ca, 0.02); la(da, ca, ka, ja, 0.02);
-[0.3, 0.6].forEach(function (ma) { N.caixa(f.PRETO, 0, da + 0.052, ba + (ca - ba) * ma, Q - 0.06, 0.002, 0.004); });
-N.caixaR(U, 0, ha + 0.03, ia + 0.14, Q * 0.62, 0.07, 0.2, 0.03, { rotX: S });
-}
+receita: N()
 });
 i({
 id: "ra-lazer-guarda-sol", centro: true, categoria: "lazer", nome: "Guarda-sol com base", descricao: "Guarda-sol octogonal de mastro central com varetas e base de concreto.",
 parametros: [g("Diametro", "comprimento", 2.70, "Dimensões", j), g("Altura", "comprimento", 2.50, "Dimensões", "Do piso ao topo"), g("Cota_beiral", "comprimento", 2.05, "Dimensões", "Do piso à borda da cobertura (passagem livre)"), g("Lona", "material", "tecido bege", "Materiais"), g("Mastro", "material", "madeira escura", "Materiais")],
 tipos: [h("g27", "Ø 2,70 m", {}), h("g30", "Ø 3,00 m", { Diametro: 3.00, Altura: 2.60 }), h("g20", "Ø 2,00 m", { Diametro: 2.00, Altura: 2.30, Cota_beiral: 1.95 })],
-gerar: function (N, O) {
-var P = O.Diametro / 2, Q = O.Altura, R = O.Cota_beiral;
-N.cil(f.CONCRETO, 0, 0, 0, 0.26, 0.07, { seg: 20 }); N.cil(f.CONCRETO, 0, 0.07, 0, 0.11, 0.04, { r2: 0.05, seg: 14 });
-N.cil(O.Mastro, 0, 0.1, 0, 0.026, Q - 0.1, { seg: 12 });
-N.torno(O.Lona, 0, 0, 0, [[P, R], [P * 0.74, R + (Q - R) * 0.55], [P * 0.25, Q - 0.06], [0.04, Q - 0.02], [0, Q + 0.02]], { seg: 8, aberto: true });
-N.torno(O.Lona, 0, 0, 0, [[P - 0.01, R - 0.002], [P * 0.74, R + (Q - R) * 0.55 - 0.012], [P * 0.25, Q - 0.07], [0.03, Q - 0.04]], { seg: 8, aberto: true, rotY: 0 });
-N.cil(f.PRETO, 0, Q + 0.02, 0, 0.012, 0.05, { seg: 8 });
-for (var S = 0; S < 8; S++) N.grupo(0, 0, 0, S * 45, function (T) { T.caixa(O.Mastro, 0, R - 0.035, P * 0.985, 0.016, 0.04, 0.016); });
-N.cil(f.CROMO, 0.04, 1.2, 0, 0.012, 0.02, { seg: 8, rotZ: 90 });
-N.cil(f.PRETO, 0, 0.07, 0, 0.032, 0.02, { seg: 10 });
+gerar: function (O, P) {
+var Q = P.Diametro / 2, R = P.Altura, S = P.Cota_beiral;
+O.cil(f.CONCRETO, 0, 0, 0, 0.26, 0.07, { seg: 20 }); O.cil(f.CONCRETO, 0, 0.07, 0, 0.11, 0.04, { r2: 0.05, seg: 14 });
+O.cil(P.Mastro, 0, 0.1, 0, 0.026, R - 0.1, { seg: 12 });
+O.torno(P.Lona, 0, 0, 0, [[Q, S], [Q * 0.74, S + (R - S) * 0.55], [Q * 0.25, R - 0.06], [0.04, R - 0.02], [0, R + 0.02]], { seg: 8, aberto: true });
+O.torno(P.Lona, 0, 0, 0, [[Q - 0.01, S - 0.002], [Q * 0.74, S + (R - S) * 0.55 - 0.012], [Q * 0.25, R - 0.07], [0.03, R - 0.04]], { seg: 8, aberto: true, rotY: 0 });
+O.cil(f.PRETO, 0, R + 0.02, 0, 0.012, 0.05, { seg: 8 });
+for (var T = 0; T < 8; T++) O.grupo(0, 0, 0, T * 45, function (U) { U.caixa(P.Mastro, 0, S - 0.035, Q * 0.985, 0.016, 0.04, 0.016); });
+O.cil(f.CROMO, 0.04, 1.2, 0, 0.012, 0.02, { seg: 8, rotZ: 90 });
+O.cil(f.PRETO, 0, 0.07, 0, 0.032, 0.02, { seg: 10 });
 }
 });
 d.registrar();

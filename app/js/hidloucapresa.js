@@ -1,4 +1,4 @@
-/*RA:9ba6d4e2f8d7b9c0fcf8a1edaca7ca7e:a3cee6d3f9ffc2cf46bd8abda34cfe76*/
+/*RA:a6977d88bda4b1f1de1d84427052ed9c:6cc83641eed531099d486373ed422089*/
 (function (a) {
 "use strict";
 var b = "orcapro_bim_loucas_presas", c = {}, d = [], e = [], f = "loucas-presas", g = /^bancada_/, h = { "hid-ducha-eletrica": 1 };
@@ -34,7 +34,8 @@ mostrar: function (s) {
 e = [s];
 try { if (a.BimInstCon) a.BimInstCon.aoSelecionar([s]); } catch (t) {}
 try { if (a.BIM && a.BIM.mostrarFicha) a.BIM.mostrarFicha(s); } catch (t) {}
-k("Peça presa: clique num ponto (+) para puxar o tubo dali. Para mover ou apagar a peça, use Soltar esta peça.");
+try { if (a.BimPecaPresa && !(a.BimInstCon && a.BimInstCon._marcas && a.BimInstCon._marcas.length)) a.BimPecaPresa.avisar(s, null); } catch (t) {}
+k("Peça presa: clique num ponto (+) para puxar o tubo dali. Para mover ou apagar a peça, clique em Peça presa: clique aqui para liberar.");
 return true;
 },
 textoJanela: function () { return d.length || e.length ? " " + (d.length || e.length) + " louça(s) e metal(is) presos ficaram de fora." : ""; },
@@ -55,7 +56,7 @@ return q(t) ? [{ id: "louca-soltar", rotulo: "Soltar esta peça (louças presas)
 secao: function (s) {
 if (!s || !/^edit:/.test(String(s))) return null; var t = n(s); if (!t || !o(t, p())) return null;
 var u = q(s);
-return { nome: "Seleção no traçado", params: [
+return { nome: u ? "Peça presa" : "Peça solta", topo: true, params: [
 { id: "louca-est", rotulo: "Situação", leitura: true, valor: u ? "Presa: o clique pega só os pontos" : "Solta: o clique pega a peça" },
 { id: "louca-uma", rotulo: "Esta peça", tipo: "botao", rotuloBotao: u ? "Soltar esta peça" : "Prender esta peça", fn: function () { if (u) r.soltar(s); else r.prender(s); } },
 { id: "louca-todas", rotulo: "Louças e metais", tipo: "botao", rotuloBotao: m() ? "Soltar todas" : "Prender todas", fn: function () { r.ligar(!m()); } }] };

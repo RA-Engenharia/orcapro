@@ -1,4 +1,4 @@
-/*RA:2b1200a5231b8004dfd8ca9c131011e9:106e434113be6f06f18176d6b377615c*/
+/*RA:2161cebd2bc70980cd730eb3012ff3c2:08d7c4abce4da0a57421efffe9d7d397*/
 (function (a) {
 "use strict";
 if (typeof a.Gestao === "undefined") return;
@@ -6,235 +6,242 @@ var b = a.Gestao;
 var c = "ativos";
 function d() { return a.Ativos; }
 function e() { return b._atv; }
-function f(Q) { return Util.esc(Q == null ? "" : String(Q)); }
+function f(R) { return Util.esc(R == null ? "" : String(R)); }
 function g() { return Auth.empresaId(); }
-function h(Q) { return document.getElementById(Q); }
+function h(R) { return document.getElementById(R); }
 function i() { return !!(b._atvLigado && b._atvLigado() && e()); }
-function j() { var Q = b._bimSel; if (!Q) return null; try { return Store.obter(g(), "obras", Q) || null; } catch (R) { return null; } }
-function k(Q) { var R = b._bimSel; return !R ? [] : (Q ? e().todas() : e().fichas()).filter(function (S) { return S.obraId === R; }); }
-function l() { try { return (a.BIM && BIM.elementos) || []; } catch (Q) { return []; } }
-function m(Q) { var R = l(); for (var S = 0; S < R.length; S++) if (R[S].uid === Q) return R[S]; return null; }
-function n(Q, R) {
-var S = Q.famId + "|" + Q.tipoId; if (R && S in R) return R[S];
-var T = null, U = null;
-[a.FamiliasRA, a.FamiliaUI].forEach(function (V) { if (!T) try { T = (V && V.obter && V.obter(Q.famId, true)) || null; } catch (W) {} });
-((T && T.tipos) || []).forEach(function (V) { if (V.id === Q.tipoId) U = V; });
-if (R) R[S] = U; return U;
+function j() { var R = b._bimSel; if (!R) return null; try { return Store.obter(g(), "obras", R) || null; } catch (S) { return null; } }
+function k(R) { var S = b._bimSel; return !S ? [] : (R ? e().todas() : e().fichas()).filter(function (T) { return T.obraId === S; }); }
+function l() { try { return (a.BIM && BIM.elementos) || []; } catch (R) { return []; } }
+function m(R) { var S = l(); for (var T = 0; T < S.length; T++) if (S[T].uid === R) return S[T]; return null; }
+function n(R, S) {
+var T = R.famId + "|" + R.tipoId; if (S && T in S) return S[T];
+var U = null, V = null;
+[a.FamiliasRA, a.FamiliaUI].forEach(function (W) { if (!U) try { U = (W && W.obter && W.obter(R.famId, true)) || null; } catch (X) {} });
+((U && U.tipos) || []).forEach(function (W) { if (W.id === R.tipoId) V = W; });
+if (S) S[T] = V; return V;
 }
-function o(Q, R) {
-if (Q.mid === "edit" || (Q.familia && typeof Q.familia === "object")) {
-var S = d().nativa(Q, Q.familia && Q.familia.famId ? n(Q.familia, R) : null);
-S.uid = Q.uid; S.chave = Q.chave || ""; S.instavel = !!Q.chaveInstavel; S.tipo = Q.tipo || ""; S.pavimento = Q.pavimento || ""; S.ambiente = Q.ambiente || ""; return S;
+function o(R, S) {
+var T = a.FamiliaFicha, U, V = null; if (!T || !R || !R.famId) return null;
+U = "ficha|" + R.famId + "|" + R.tipoId; if (S && U in S) return S[U];
+try { V = T.doEquipamento(T.achar(R.famId), R.tipoId); } catch (W) { V = null; }
+if (S) S[U] = V; return V;
 }
-return { uid: Q.uid, chave: Q.chave || "", instavel: !!Q.chaveInstavel, tipo: Q.tipo || "", nome: Q.nomeIfc || Q.nome || "", familia: Q.familia || "", tipoNome: "", pavimento: Q.pavimento || "", ambiente: Q.ambiente || "" };
+function p(R, S) {
+if (R.mid === "edit" || (R.familia && typeof R.familia === "object")) {
+var T = d().nativa(R, R.familia && R.familia.famId ? n(R.familia, S) : null);
+T.uid = R.uid; T.chave = R.chave || ""; T.instavel = !!R.chaveInstavel; T.tipo = R.tipo || ""; T.pavimento = R.pavimento || ""; T.ambiente = R.ambiente || ""; T.daFamilia = o(R.familia, S); return T;
 }
-function p(Q) {
-var R = Q ? m(Q) : null; if (!R) return null;
-var S = o(R), T = [];
-try { T = BIM.propriedades(Q) || []; } catch (U) {}
-return d().daPeca(S, T);
+return { uid: R.uid, chave: R.chave || "", instavel: !!R.chaveInstavel, tipo: R.tipo || "", nome: R.nomeIfc || R.nome || "", familia: R.familia || "", tipoNome: "", pavimento: R.pavimento || "", ambiente: R.ambiente || "" };
 }
-function q(Q) { if (!Q) return null; return k(true).filter(function (R) { return d().ehAtiva(R) && R.chaves && R.chaves.indexOf(Q) >= 0; })[0] || null; }
-function r() { var Q = h("bim-drawer"), R = h("bim-ativos"); return !!(Q && R && Q.style.display !== "none" && R.style.display !== "none"); }
-function s(Q) {
-if (Store.salvar(g(), e().ENT, Q)) return true;
+function q(R) {
+var S = R ? m(R) : null; if (!S) return null;
+var T = p(S), U = [];
+try { U = BIM.propriedades(R) || []; } catch (V) {}
+return d().daPeca(T, U);
+}
+function r(R) { if (!R) return null; return k(true).filter(function (S) { return d().ehAtiva(S) && S.chaves && S.chaves.indexOf(R) >= 0; })[0] || null; }
+function s() { var R = h("bim-drawer"), S = h("bim-ativos"); return !!(R && S && R.style.display !== "none" && S.style.display !== "none"); }
+function t(R) {
+if (Store.salvar(g(), e().ENT, R)) return true;
 UI.toast("Não consegui gravar: o armazenamento do navegador recusou. Nada mudou.", "erro"); return false;
 }
-function t(Q) {
+function u(R) {
 if (!b._bimSel) { UI.toast("Escolha a obra no alto da tela: a ficha é de uma obra.", "erro"); return; }
-var R = p(Q); if (!R) { UI.toast("Selecione uma peça no modelo.", "erro"); return; }
-var S = { aoSalvar: function () { u(); } }, T = q(R.chave);
-if (T) { e().abrir(T.id, S); return; }
-var U = d().categoriaDaPeca(R), V = { obraId: b._bimSel, nome: R.nomeFicha, categoria: U ? U.id : "outros", pavimento: R.pavimento, ambiente: R.ambiente, marca: R.marca, modelo: R.modelo, serie: R.serie, chaves: [] };
-if (R.chave && !R.instavel) V.chaves = [R.chave]; else UI.toast(d().SEM_IDENTIDADE, "erro");
-e().nova(V, S);
+var S = q(R); if (!S) { UI.toast("Selecione uma peça no modelo.", "erro"); return; }
+var T = { aoSalvar: function () { v(); } }, U = r(S.chave);
+if (U) { e().abrir(U.id, T); return; }
+var V = d().categoriaDaPeca(S), W = { obraId: b._bimSel, nome: S.nomeFicha, categoria: V ? V.id : "outros", pavimento: S.pavimento, ambiente: S.ambiente, marca: S.marca, modelo: S.modelo, serie: S.serie, chaves: [] }, X;
+for (X in S.daFamilia || {}) if (Object.prototype.hasOwnProperty.call(S.daFamilia, X)) W[X] = S.daFamilia[X];
+if (S.chave && !S.instavel) W.chaves = [S.chave]; else UI.toast(d().SEM_IDENTIDADE, "erro");
+e().nova(W, T);
 }
-function u() { if (b._atvPintado) F(true); L(); try { if (b._bimSelecao && a.BimShell) BimShell.pintarProps(b._bimPropsPeca(b._bimSelecao)); } catch (Q) {} }
-function v(Q, R, S) {
-var T = p(R), U = e().achar(Q); if (!T || !U) { UI.toast(T ? "Ficha não encontrada." : "Selecione no 3D a peça que é este equipamento.", "erro"); return; }
-if (e().barrado([U.obraId])) return;
-if (S) { var V = d().desligar(U, S); if (!V.ok) { UI.toast(V.motivo, "erro"); return; } U = V.reg; }
-var W = d().ligar(U, T.chave, k(true)); if (!W.ok) { UI.toast(W.motivo, "erro"); return; }
-if (s(d().normalizar(d().evento(W.reg, S ? "ligada de novo" : "ligada ao modelo", e().quem(), T.nome || T.tipo, Util.agoraISO())))) { UI.toast("“" + U.nome + "” ligada a esta peça.", "ok"); u(); }
+function v() { if (b._atvPintado) G(true); M(); try { if (b._bimSelecao && a.BimShell) BimShell.pintarProps(b._bimPropsPeca(b._bimSelecao)); } catch (R) {} }
+function w(R, S, T) {
+var U = q(S), V = e().achar(R); if (!U || !V) { UI.toast(U ? "Ficha não encontrada." : "Selecione no 3D a peça que é este equipamento.", "erro"); return; }
+if (e().barrado([V.obraId])) return;
+if (T) { var W = d().desligar(V, T); if (!W.ok) { UI.toast(W.motivo, "erro"); return; } V = W.reg; }
+var X = d().ligar(V, U.chave, k(true)); if (!X.ok) { UI.toast(X.motivo, "erro"); return; }
+if (t(d().normalizar(d().evento(X.reg, T ? "ligada de novo" : "ligada ao modelo", e().quem(), U.nome || U.tipo, Util.agoraISO())))) { UI.toast("“" + V.nome + "” ligada a esta peça.", "ok"); v(); }
 }
-function w(Q, R) {
-var S = e().achar(Q); if (!S || e().barrado([S.obraId])) return;
-var T = d().desligar(S, R); if (!T.ok) { UI.toast(T.motivo, "erro"); return; }
-if (s(d().normalizar(d().evento(T.reg, "desligada do modelo", e().quem(), "", Util.agoraISO())))) { UI.toast("Peça desligada. A ficha continua na lista.", "ok"); u(); }
+function x(R, S) {
+var T = e().achar(R); if (!T || e().barrado([T.obraId])) return;
+var U = d().desligar(T, S); if (!U.ok) { UI.toast(U.motivo, "erro"); return; }
+if (t(d().normalizar(d().evento(U.reg, "desligada do modelo", e().quem(), "", Util.agoraISO())))) { UI.toast("Peça desligada. A ficha continua na lista.", "ok"); v(); }
 }
-function x() {
-var Q = {}, R = {};
-try { (BIM.modelos || []).forEach(function (S) { if (S.modeloId) Q[S.modeloId] = 1; }); } catch (S) {}
-l().forEach(function (S) { if (S.chave) R[S.chave] = 1; Q[String(S.chave || "").split("::")[0]] = 1; });
-return { abertos: Q, vivas: R };
+function y() {
+var R = {}, S = {};
+try { (BIM.modelos || []).forEach(function (T) { if (T.modeloId) R[T.modeloId] = 1; }); } catch (T) {}
+l().forEach(function (T) { if (T.chave) S[T.chave] = 1; R[String(T.chave || "").split("::")[0]] = 1; });
+return { abertos: R, vivas: S };
 }
-function y(Q, R) {
-R = R || x();
-return (Q.chaves || []).filter(function (S) { return R.abertos[String(S).split("::")[0]] && !R.vivas[S]; });
+function z(R, S) {
+S = S || y();
+return (R.chaves || []).filter(function (T) { return S.abertos[String(T).split("::")[0]] && !S.vivas[T]; });
 }
-var z = false;
-function A() { if (!z) return; z = false; try { BIM.limparRaioX(); } catch (Q) {} }
-function B() {
+var A = false;
+function B() { if (!A) return; A = false; try { BIM.limparRaioX(); } catch (R) {} }
+function C() {
 if (!b._atvPintado) return;
-var Q = d().pintura(k(), j(), d().hojeLocal()).mapa, R = b._bimSelecao ? p(b._bimSelecao.uid) : null;
-if (R && !Q[R.chave]) return;
-try { z = BIM.raioXChaves(Object.keys(Q), false, true) > 0; } catch (S) {}
+var R = d().pintura(k(), j(), d().hojeLocal()).mapa, S = b._bimSelecao ? q(b._bimSelecao.uid) : null;
+if (S && !R[S.chave]) return;
+try { A = BIM.raioXChaves(Object.keys(R), false, true) > 0; } catch (T) {}
 }
-var C = { atrasada: "vencida", proxima: "vencendo", pendente: "pendente", emdia: "vigente" };
-function D() { return b._atvModo === "man" && !!b._manPorFicha; }
-function E(Q) {
-var R = b._manPorFicha(Q), S = { mapa: {}, contagem: { atrasada: 0, proxima: 0, pendente: 0, emdia: 0 }, semPlano: 0, semLugar: 0, pior: R };
-Q.filter(d().ehAtiva).forEach(function (T) {
-if (!(T.chaves || []).length) S.semLugar++;
-var U = Object.prototype.hasOwnProperty.call(R, T.id) ? R[T.id].x : null; if (!U) { S.semPlano++; return; }
-S.contagem[U.estado]++; T.chaves.forEach(function (V) { S.mapa[V] = d().ESTADOS[C[U.estado]].cor; });
+var D = { atrasada: "vencida", proxima: "vencendo", pendente: "pendente", emdia: "vigente" };
+function E() { return b._atvModo === "man" && !!b._manPorFicha; }
+function F(R) {
+var S = b._manPorFicha(R), T = { mapa: {}, contagem: { atrasada: 0, proxima: 0, pendente: 0, emdia: 0 }, semPlano: 0, semLugar: 0, pior: S };
+R.filter(d().ehAtiva).forEach(function (U) {
+if (!(U.chaves || []).length) T.semLugar++;
+var V = Object.prototype.hasOwnProperty.call(S, U.id) ? S[U.id].x : null; if (!V) { T.semPlano++; return; }
+T.contagem[V.estado]++; U.chaves.forEach(function (W) { T.mapa[W] = d().ESTADOS[D[V.estado]].cor; });
 });
-return S;
+return T;
 }
-function F(Q) {
-var R = D(), S = R ? E(k()) : d().pintura(k(), j(), d().hojeLocal()), T = [];
-try { if (b._b4Estado && b._b4Estado().ativo) { b._b4Encerrar(); T.push("a simulação 4D"); } } catch (V) {}
+function G(R) {
+var S = E(), T = S ? F(k()) : d().pintura(k(), j(), d().hojeLocal()), U = [];
+try { if (b._b4Estado && b._b4Estado().ativo) { b._b4Encerrar(); U.push("a simulação 4D"); } } catch (W) {}
 if (b._bimTarSim) {
 if (b._bimTarTimer) { clearInterval(b._bimTarTimer); b._bimTarTimer = null; }
-b._bimTarPend = null; b._bimTarSim = null; b._bimTarData = null; T.push("o Cronograma 4D");
-try { BIM.limpar4DTarefas(); } catch (V) {}
+b._bimTarPend = null; b._bimTarSim = null; b._bimTarData = null; U.push("o Cronograma 4D");
+try { BIM.limpar4DTarefas(); } catch (W) {}
 }
-if (b._bimOrcPintado) { b._bimOrcDespintar(true); T.push("a cor do avanço"); }
-A();
-var U = 0; try { U = BIM.pintarChaves(S.mapa, c); } catch (V) {}
-b._atvPintado = U > 0; B();
-if (!U) { if (!Q) UI.toast(Object.keys(S.mapa).length ? "As peças destas fichas não estão no modelo aberto." : R ? "Nenhum equipamento com plano de manutenção está ligado a uma peça do modelo." : "Nenhuma ficha desta obra está ligada a uma peça do modelo.", "erro"); }
-else if (!Q || T.length) UI.toast((R ? "Modelo pintado pela manutenção." : "Modelo pintado pela garantia.") + (T.length ? " Desliguei " + T.join(" e ") + ": a cor da cena é a mesma." : ""), "ok");
-L();
-}
-function G() {
-A(); if (!b._atvPintado) return; b._atvPintado = false;
-try { if (BIM.donoDaPintura && BIM.donoDaPintura() === c) BIM.limparPintura(); } catch (Q) {}
-}
-b._atvDespintar = G;
-function H(Q) { return "#" + ("000000" + Number(Q).toString(16)).slice(-6); }
-function I(Q, R, S) {
-var T = { vencida: 0, vencendo: 1, pendente: 2, vigente: 3 };
-return Q.map(function (U) { var V = d().garantia(U, R, S); return { r: U, p: T[V.estado], ate: V.ate }; }).sort(function (U, V) { return U.p - V.p || (U.ate < V.ate ? -1 : U.ate > V.ate ? 1 : 0) || String(U.r.nome).localeCompare(String(V.r.nome), "pt-BR", { numeric: true }); }).map(function (U) { return U.r; });
-}
-function J(Q) { return Q.charAt(0).toLowerCase() + Q.slice(1); }
-function K(Q, R) {
-var S = {}; Object.keys(R).forEach(function (T, U) { S[T] = U; });
-return Q.slice().sort(function (T, U) { var V = S[T.id], W = S[U.id]; return (V === undefined ? 1e9 : V) - (W === undefined ? 1e9 : W) || String(T.nome).localeCompare(String(U.nome), "pt-BR", { numeric: true }); });
-}
-function L() {
-var Q = h("bim-ativos-corpo"); if (!Q || !i()) return;
-var R = d(), S = j(), T = "";
-if (b._atvPintado && BIM.donoDaPintura && BIM.donoDaPintura() !== c) { b._atvPintado = false; A(); }
-if (!S) { Q.innerHTML = '<p class="muted">Escolha a obra no alto da tela para ver os equipamentos dela.</p>'; return; }
-var U = k().filter(R.ehAtiva), V = R.hojeLocal(), W = D(), X = W ? E(U) : R.pintura(U, S, V), Y = b._bimSelecao ? p(b._bimSelecao.uid) : null, Z = Y ? q(Y.chave) : null;
-T += '<div class="atv-p-sel"><b>' + (Y ? f(Y.nomeFicha || Y.tipo) : "Nenhuma peça selecionada") + "</b>";
-if (!Y) T += '<p class="muted">Clique em uma peça do modelo para abrir ou criar a ficha dela.</p>';
-else if (Z) T += "<p>Ficha: " + f(Z.nome) + '</p><div class="atv-bts"><button class="btn sm primary" data-a="ficha">Abrir a ficha</button><button class="btn sm ghost" data-a="soltar">Desligar da peça</button></div>';
-else if (!Y.chave || Y.instavel) T += '<p class="atv-av">' + f(R.SEM_IDENTIDADE) + '</p><div class="atv-bts"><button class="btn sm" data-a="ficha">Criar ficha sem lugar no 3D</button></div>';
-else T += '<div class="atv-bts"><button class="btn sm primary" data-a="ficha">Criar a ficha desta peça</button></div>' +
-(U.length ? '<div class="field" style="margin-top:8px"><label for="atv-p-ligar">Ou ligar a uma ficha que já existe</label><select id="atv-p-ligar"><option value="">— escolha —</option>' + U.map(function (aa) { return '<option value="' + f(aa.id) + '">' + f(aa.nome + (aa.serie ? " · " + aa.serie : "")) + "</option>"; }).join("") + "</select></div>" : "");
-T += '</div><div class="atv-bts"><button class="btn sm' + (U.length ? "" : " primary") + '" data-a="lote">Criar do modelo</button>' +
-(U.length ? '<button class="btn sm' + (b._atvPintado ? "" : " primary") + '" data-a="cor" aria-pressed="' + !!b._atvPintado + '">' + (b._atvPintado ? "Tirar as cores" : W ? "Ver a manutenção no modelo" : "Ver a garantia no modelo") + "</button>" : "") + '<button class="btn sm" data-a="lista">Lista completa</button></div>';
-if (U.length) {
-if (b._manPorFicha) T += '<div class="atv-p-modo" role="group" aria-label="O que as cores mostram"><button data-a="modo" data-m="" aria-pressed="' + !W + '">Garantia</button><button data-a="modo" data-m="man" aria-pressed="' + W + '">Manutenção</button></div>';
-T += '<ul class="atv-p-leg">' + (W ? ["atrasada", "proxima", "pendente", "emdia"] : ["vencida", "vencendo", "pendente", "vigente"]).map(function (aa) {
-return "<li>" + '<i style="background:' + H(R.ESTADOS[W ? C[aa] : aa].cor) + '"></i>' + (W ? a.Manutencao : R).ESTADOS[aa].rotulo + ": <b>" + X.contagem[aa] + "</b></li>"; }).join("") + (W && X.semPlano ? "<li>Sem plano: <b>" + X.semPlano + "</b></li>" : "") + "</ul>";
-if (X.semLugar) T += '<p class="muted">' + X.semLugar + " sem lugar no 3D. Selecione a peça e ligue a ficha.</p>";
-var _ = x();
-T += '<ul class="atv-p-lista">' + (W ? K(U, X.pior) : I(U, S, V)).map(function (aa) {
-var ba = R.garantia(aa, S, V), ca = y(aa, _), da = W && Object.prototype.hasOwnProperty.call(X.pior, aa.id) ? X.pior[aa.id] : null;
-var ea = W ? (da ? H(R.ESTADOS[C[da.x.estado]].cor) : "transparent") : H(R.ESTADOS[ba.estado].cor), fa = W ? (da ? da.plano.titulo + ": " + J(a.Manutencao.texto(da.x)) : "Sem plano de manutenção") : R.textoGarantia(ba);
-return '<li data-id="' + f(aa.id) + '"><i class="atv-p-cor" style="background:' + ea + '" aria-hidden="true"></i><div class="atv-p-tx"><b>' + f(aa.nome) + '</b><div class="muted">' + f(fa) + "</div>" +
-(ca.length ? '<div class="atv-av">' + (ca.length === 1 ? "A peça não existe" : ca.length + " peças não existem") + " com a mesma identidade nesta versão. Isso não quer dizer que saiu da obra.</div>" : "") + '</div><div class="atv-bts">' +
-(ca.length ? '<button class="btn sm" data-a="religar"' + (Y && !Z && Y.chave && !Y.instavel ? "" : ' disabled title="Selecione no 3D a peça que é este equipamento"') + ">Ligar à peça selecionada</button>" : "") +
-(aa.chaves.length > ca.length ? '<button class="btn sm ghost" data-a="ver">Ver no 3D</button>' : "") + '<button class="btn sm ghost" data-a="abrir">Ficha</button></div></li>';
-}).join("") + "</ul>";
-} else T += '<p class="muted">Nenhum equipamento registrado nesta obra.</p>';
-Q.innerHTML = T;
-Q.onclick = function (aa) {
-var ba = aa.target.closest ? aa.target.closest("[data-a]") : null; if (!ba || ba.disabled) return;
-var ca = ba.getAttribute("data-a"), da = ba.closest("li"), ea = da && da.getAttribute("data-id"), fa = b._bimSelecao && b._bimSelecao.uid;
-if (ca === "ficha") t(fa);
-else if (ca === "soltar") w(Z.id, Y.chave);
-else if (ca === "lote") N();
-else if (ca === "cor") { if (b._atvPintado) { G(); L(); } else { F(); if (b._atvPintado) { try { BIM.enquadrarCasa(); } catch (ja) {} } } }
-else if (ca === "modo") { b._atvModo = ba.getAttribute("data-m"); if (b._atvPintado) F(true); else L(); var ga = Q.querySelector('[data-a="modo"][data-m="' + b._atvModo + '"]'); if (ga) ga.focus(); }
-else if (ca === "lista") { if (!Auth.podeModulo("obras")) UI.toast("A lista completa é de quem tem o módulo Obras.", "erro"); else b.abrirAtivos(S.id); }
-else if (ca === "abrir") e().abrir(ea, { aoSalvar: u });
-else if (ca === "ver") M(ea);
-else if (ca === "religar") { var ha = e().achar(ea), ia = ha && y(ha); if (ia && ia.length) v(ea, fa, ia[0]); }
-};
-var $ = h("atv-p-ligar"); if ($) $.onchange = function () { if ($.value) v($.value, b._bimSelecao.uid); };
-}
-function M(Q) {
-var R = e().achar(Q); if (!R) return;
-var S = l().filter(function (T) { return T.chave && R.chaves.indexOf(T.chave) >= 0; }).map(function (T) { return T.uid; });
-if (!S.length) { UI.toast("A peça desta ficha não está no modelo aberto.", "erro"); return; }
-try { BIM.selecionar(S); BIM.enquadrarUids(S); } catch (T) {}
+if (b._bimOrcPintado) { b._bimOrcDespintar(true); U.push("a cor do avanço"); }
 B();
+var V = 0; try { V = BIM.pintarChaves(T.mapa, c); } catch (W) {}
+b._atvPintado = V > 0; C();
+if (!V) { if (!R) UI.toast(Object.keys(T.mapa).length ? "As peças destas fichas não estão no modelo aberto." : S ? "Nenhum equipamento com plano de manutenção está ligado a uma peça do modelo." : "Nenhuma ficha desta obra está ligada a uma peça do modelo.", "erro"); }
+else if (!R || U.length) UI.toast((S ? "Modelo pintado pela manutenção." : "Modelo pintado pela garantia.") + (U.length ? " Desliguei " + U.join(" e ") + ": a cor da cena é a mesma." : ""), "ok");
+M();
 }
-function N() {
-var Q = j(); if (!Q) { UI.toast("Escolha a obra no alto da tela.", "erro"); return; }
-var R = l(); if (!R.length) { UI.toast("Abra o modelo da obra primeiro.", "erro"); return; }
-var S = d(), T = {}, U = S.candidatos(R.map(function (Z) { return o(Z, T); }), k(true)), V = U.grupos, W = [];
-if (U.fora.semIdentidade) W.push(U.fora.semIdentidade + (U.fora.semIdentidade === 1 ? " peça ficou de fora porque veio" : " peças ficaram de fora porque vieram") + " sem identidade no IFC.");
-if (U.fora.jaTemFicha) W.push(U.fora.jaTemFicha + (U.fora.jaTemFicha === 1 ? " peça já tem ficha." : " peças já têm ficha."));
-if (!V.length) {
-UI.modal("Criar fichas do modelo", "<p>Não encontrei equipamento novo neste modelo. Procuro bombas, reservatórios, climatização, quadros, louças, registros, luminárias, esquadrias e cobertura.</p>" + (W.length ? "<p>" + f(W.join(" ")) + "</p>" : "") +
+function H() {
+B(); if (!b._atvPintado) return; b._atvPintado = false;
+try { if (BIM.donoDaPintura && BIM.donoDaPintura() === c) BIM.limparPintura(); } catch (R) {}
+}
+b._atvDespintar = H;
+function I(R) { return "#" + ("000000" + Number(R).toString(16)).slice(-6); }
+function J(R, S, T) {
+var U = { vencida: 0, vencendo: 1, pendente: 2, vigente: 3 };
+return R.map(function (V) { var W = d().garantia(V, S, T); return { r: V, p: U[W.estado], ate: W.ate }; }).sort(function (V, W) { return V.p - W.p || (V.ate < W.ate ? -1 : V.ate > W.ate ? 1 : 0) || String(V.r.nome).localeCompare(String(W.r.nome), "pt-BR", { numeric: true }); }).map(function (V) { return V.r; });
+}
+function K(R) { return R.charAt(0).toLowerCase() + R.slice(1); }
+function L(R, S) {
+var T = {}; Object.keys(S).forEach(function (U, V) { T[U] = V; });
+return R.slice().sort(function (U, V) { var W = T[U.id], X = T[V.id]; return (W === undefined ? 1e9 : W) - (X === undefined ? 1e9 : X) || String(U.nome).localeCompare(String(V.nome), "pt-BR", { numeric: true }); });
+}
+function M() {
+var R = h("bim-ativos-corpo"); if (!R || !i()) return;
+var S = d(), T = j(), U = "";
+if (b._atvPintado && BIM.donoDaPintura && BIM.donoDaPintura() !== c) { b._atvPintado = false; B(); }
+if (!T) { R.innerHTML = '<p class="muted">Escolha a obra no alto da tela para ver os equipamentos dela.</p>'; return; }
+var V = k().filter(S.ehAtiva), W = S.hojeLocal(), X = E(), Y = X ? F(V) : S.pintura(V, T, W), Z = b._bimSelecao ? q(b._bimSelecao.uid) : null, _ = Z ? r(Z.chave) : null;
+U += '<div class="atv-p-sel"><b>' + (Z ? f(Z.nomeFicha || Z.tipo) : "Nenhuma peça selecionada") + "</b>";
+if (!Z) U += '<p class="muted">Clique em uma peça do modelo para abrir ou criar a ficha dela.</p>';
+else if (_) U += "<p>Ficha: " + f(_.nome) + '</p><div class="atv-bts"><button class="btn sm primary" data-a="ficha">Abrir a ficha</button><button class="btn sm ghost" data-a="soltar">Desligar da peça</button></div>';
+else if (!Z.chave || Z.instavel) U += '<p class="atv-av">' + f(S.SEM_IDENTIDADE) + '</p><div class="atv-bts"><button class="btn sm" data-a="ficha">Criar ficha sem lugar no 3D</button></div>';
+else U += '<div class="atv-bts"><button class="btn sm primary" data-a="ficha">Criar a ficha desta peça</button></div>' +
+(V.length ? '<div class="field" style="margin-top:8px"><label for="atv-p-ligar">Ou ligar a uma ficha que já existe</label><select id="atv-p-ligar"><option value="">— escolha —</option>' + V.map(function (ba) { return '<option value="' + f(ba.id) + '">' + f(ba.nome + (ba.serie ? " · " + ba.serie : "")) + "</option>"; }).join("") + "</select></div>" : "");
+U += '</div><div class="atv-bts"><button class="btn sm' + (V.length ? "" : " primary") + '" data-a="lote">Criar do modelo</button>' +
+(V.length ? '<button class="btn sm' + (b._atvPintado ? "" : " primary") + '" data-a="cor" aria-pressed="' + !!b._atvPintado + '">' + (b._atvPintado ? "Tirar as cores" : X ? "Ver a manutenção no modelo" : "Ver a garantia no modelo") + "</button>" : "") + '<button class="btn sm" data-a="lista">Lista completa</button></div>';
+if (V.length) {
+if (b._manPorFicha) U += '<div class="atv-p-modo" role="group" aria-label="O que as cores mostram"><button data-a="modo" data-m="" aria-pressed="' + !X + '">Garantia</button><button data-a="modo" data-m="man" aria-pressed="' + X + '">Manutenção</button></div>';
+U += '<ul class="atv-p-leg">' + (X ? ["atrasada", "proxima", "pendente", "emdia"] : ["vencida", "vencendo", "pendente", "vigente"]).map(function (ba) {
+return "<li>" + '<i style="background:' + I(S.ESTADOS[X ? D[ba] : ba].cor) + '"></i>' + (X ? a.Manutencao : S).ESTADOS[ba].rotulo + ": <b>" + Y.contagem[ba] + "</b></li>"; }).join("") + (X && Y.semPlano ? "<li>Sem plano: <b>" + Y.semPlano + "</b></li>" : "") + "</ul>";
+if (Y.semLugar) U += '<p class="muted">' + Y.semLugar + " sem lugar no 3D. Selecione a peça e ligue a ficha.</p>";
+var $ = y();
+U += '<ul class="atv-p-lista">' + (X ? L(V, Y.pior) : J(V, T, W)).map(function (ba) {
+var ca = S.garantia(ba, T, W), da = z(ba, $), ea = X && Object.prototype.hasOwnProperty.call(Y.pior, ba.id) ? Y.pior[ba.id] : null;
+var fa = X ? (ea ? I(S.ESTADOS[D[ea.x.estado]].cor) : "transparent") : I(S.ESTADOS[ca.estado].cor), ga = X ? (ea ? ea.plano.titulo + ": " + K(a.Manutencao.texto(ea.x)) : "Sem plano de manutenção") : S.textoGarantia(ca);
+return '<li data-id="' + f(ba.id) + '"><i class="atv-p-cor" style="background:' + fa + '" aria-hidden="true"></i><div class="atv-p-tx"><b>' + f(ba.nome) + '</b><div class="muted">' + f(ga) + "</div>" +
+(da.length ? '<div class="atv-av">' + (da.length === 1 ? "A peça não existe" : da.length + " peças não existem") + " com a mesma identidade nesta versão. Isso não quer dizer que saiu da obra.</div>" : "") + '</div><div class="atv-bts">' +
+(da.length ? '<button class="btn sm" data-a="religar"' + (Z && !_ && Z.chave && !Z.instavel ? "" : ' disabled title="Selecione no 3D a peça que é este equipamento"') + ">Ligar à peça selecionada</button>" : "") +
+(ba.chaves.length > da.length ? '<button class="btn sm ghost" data-a="ver">Ver no 3D</button>' : "") + '<button class="btn sm ghost" data-a="abrir">Ficha</button></div></li>';
+}).join("") + "</ul>";
+} else U += '<p class="muted">Nenhum equipamento registrado nesta obra.</p>';
+R.innerHTML = U;
+R.onclick = function (ba) {
+var ca = ba.target.closest ? ba.target.closest("[data-a]") : null; if (!ca || ca.disabled) return;
+var da = ca.getAttribute("data-a"), ea = ca.closest("li"), fa = ea && ea.getAttribute("data-id"), ga = b._bimSelecao && b._bimSelecao.uid;
+if (da === "ficha") u(ga);
+else if (da === "soltar") x(_.id, Z.chave);
+else if (da === "lote") O();
+else if (da === "cor") { if (b._atvPintado) { H(); M(); } else { G(); if (b._atvPintado) { try { BIM.enquadrarCasa(); } catch (ka) {} } } }
+else if (da === "modo") { b._atvModo = ca.getAttribute("data-m"); if (b._atvPintado) G(true); else M(); var ha = R.querySelector('[data-a="modo"][data-m="' + b._atvModo + '"]'); if (ha) ha.focus(); }
+else if (da === "lista") { if (!Auth.podeModulo("obras")) UI.toast("A lista completa é de quem tem o módulo Obras.", "erro"); else b.abrirAtivos(T.id); }
+else if (da === "abrir") e().abrir(fa, { aoSalvar: v });
+else if (da === "ver") N(fa);
+else if (da === "religar") { var ia = e().achar(fa), ja = ia && z(ia); if (ja && ja.length) w(fa, ga, ja[0]); }
+};
+var aa = h("atv-p-ligar"); if (aa) aa.onchange = function () { if (aa.value) w(aa.value, b._bimSelecao.uid); };
+}
+function N(R) {
+var S = e().achar(R); if (!S) return;
+var T = l().filter(function (U) { return U.chave && S.chaves.indexOf(U.chave) >= 0; }).map(function (U) { return U.uid; });
+if (!T.length) { UI.toast("A peça desta ficha não está no modelo aberto.", "erro"); return; }
+try { BIM.selecionar(T); BIM.enquadrarUids(T); } catch (U) {}
+C();
+}
+function O() {
+var R = j(); if (!R) { UI.toast("Escolha a obra no alto da tela.", "erro"); return; }
+var S = l(); if (!S.length) { UI.toast("Abra o modelo da obra primeiro.", "erro"); return; }
+var T = d(), U = {}, V = T.candidatos(S.map(function (_) { return p(_, U); }), k(true)), W = V.grupos, X = [];
+if (V.fora.semIdentidade) X.push(V.fora.semIdentidade + (V.fora.semIdentidade === 1 ? " peça ficou de fora porque veio" : " peças ficaram de fora porque vieram") + " sem identidade no IFC.");
+if (V.fora.jaTemFicha) X.push(V.fora.jaTemFicha + (V.fora.jaTemFicha === 1 ? " peça já tem ficha." : " peças já têm ficha."));
+if (!W.length) {
+UI.modal("Criar fichas do modelo", "<p>Não encontrei equipamento novo neste modelo. Procuro bombas, reservatórios, climatização, quadros, louças, registros, luminárias, esquadrias e cobertura.</p>" + (X.length ? "<p>" + f(X.join(" ")) + "</p>" : "") +
 "<p>Para registrar outra peça, selecione-a no 3D e crie a ficha dela.</p>", [{ texto: "Entendi", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
 return;
 }
-V.forEach(function (Z) { Z.modo = "uma-por-peca"; });
-UI.modal("Criar fichas do modelo", "<p>Marque o que merece ficha em <b>" + f(Q.nome) + '</b>. O que não reconheci com certeza vem desmarcado. Marca e modelo vêm do projeto: confira com o que foi instalado.</p><table class="tbl atv-lote"><thead><tr><th><span class="atv-sr">Criar</span></th><th>Equipamento</th><th>Peças</th><th>Fichas</th></tr></thead><tbody>' +
-V.map(function (Z, _) {
-return '<tr><td><input type="checkbox" id="atv-l-' + _ + '" data-g="' + _ + '"' + (Z.marcado ? " checked" : "") + '></td><td><label for="atv-l-' + _ + '"><b>' + f(Z.nome) + '</b></label><div class="muted">' + f(S.rotulo(S.CATEGORIAS, Z.categoria)) + (Z.tipoNome ? " · " + f(Z.tipoNome) : "") + (Z.certeza ? "" : Z.semNome ? " · confira se é equipamento" : " · reconhecido pelo nome") + "</div></td><td>" + Z.pecas.length + "</td><td>" +
-(Z.pecas.length > 1 ? '<select data-m="' + _ + '" aria-label="Fichas de ' + f(Z.nome) + '"><option value="uma-por-peca">Uma por peça</option><option value="uma-por-grupo">Uma para o grupo</option></select>' : "Uma") + "</td></tr>";
-}).join("") + '</tbody></table><p id="atv-l-res" role="status"></p>' + (W.length ? '<p class="muted">' + f(W.join(" ")) + "</p>" : ""), [
+W.forEach(function (_) { _.modo = "uma-por-peca"; });
+UI.modal("Criar fichas do modelo", "<p>Marque o que merece ficha em <b>" + f(R.nome) + '</b>. O que não reconheci com certeza vem desmarcado. Marca e modelo vêm do projeto: confira com o que foi instalado.</p><table class="tbl atv-lote"><thead><tr><th><span class="atv-sr">Criar</span></th><th>Equipamento</th><th>Peças</th><th>Fichas</th></tr></thead><tbody>' +
+W.map(function (_, $) {
+return '<tr><td><input type="checkbox" id="atv-l-' + $ + '" data-g="' + $ + '"' + (_.marcado ? " checked" : "") + '></td><td><label for="atv-l-' + $ + '"><b>' + f(_.nome) + '</b></label><div class="muted">' + f(T.rotulo(T.CATEGORIAS, _.categoria)) + (_.tipoNome ? " · " + f(_.tipoNome) : "") + (_.certeza ? "" : _.semNome ? " · confira se é equipamento" : " · reconhecido pelo nome") + "</div></td><td>" + _.pecas.length + "</td><td>" +
+(_.pecas.length > 1 ? '<select data-m="' + $ + '" aria-label="Fichas de ' + f(_.nome) + '"><option value="uma-por-peca">Uma por peça</option><option value="uma-por-grupo">Uma para o grupo</option></select>' : "Uma") + "</td></tr>";
+}).join("") + '</tbody></table><p id="atv-l-res" role="status"></p>' + (X.length ? '<p class="muted">' + f(X.join(" ")) + "</p>" : ""), [
 { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
 { texto: "Criar fichas", classe: "primary", onClick: function () {
-if (e().barrado([Q.id])) return;
-var Z = V.filter(function ($) { return $.marcado; }); Z.forEach(function ($) { $.pecas = $.pecas.map(function (aa) { var ba = []; try { ba = BIM.propriedades(aa.uid) || []; } catch (ca) {} return S.daPeca(aa, ba); }); });
-var _ = S.emLote(Z, "uma-por-peca", { obraId: Q.id, obraNome: Q.nome, por: e().quem(), em: Util.agoraISO(), novoId: function () { return Util.uid("bia"); }, fichas: k(true) });
-if (!_.length) { UI.toast("Marque ao menos um equipamento.", "erro"); return; }
-if (Store.salvarVarios(g(), e().ENT, _) !== _.length) { UI.toast("O navegador recusou a gravação (armazenamento cheio ou bloqueado). Nenhuma ficha foi criada.", "erro"); return; }
-UI.fecharModal(); UI.toast(_.length === 1 ? "1 ficha criada." : _.length + " fichas criadas.", "ok"); u();
+if (e().barrado([R.id])) return;
+var _ = W.filter(function (aa) { return aa.marcado; }); _.forEach(function (aa) { aa.pecas = aa.pecas.map(function (ba) { var ca = []; try { ca = BIM.propriedades(ba.uid) || []; } catch (da) {} return T.daPeca(ba, ca); }); });
+var $ = T.emLote(_, "uma-por-peca", { obraId: R.id, obraNome: R.nome, por: e().quem(), em: Util.agoraISO(), novoId: function () { return Util.uid("bia"); }, fichas: k(true) });
+if (!$.length) { UI.toast("Marque ao menos um equipamento.", "erro"); return; }
+if (Store.salvarVarios(g(), e().ENT, $) !== $.length) { UI.toast("O navegador recusou a gravação (armazenamento cheio ou bloqueado). Nenhuma ficha foi criada.", "erro"); return; }
+UI.fecharModal(); UI.toast($.length === 1 ? "1 ficha criada." : $.length + " fichas criadas.", "ok"); v();
 } }]);
-var X = h("modal-bg");
-function Y() {
-var Z = 0; V.forEach(function (_) { if (_.marcado) Z += _.modo === "uma-por-grupo" ? 1 : _.pecas.length; });
-h("atv-l-res").innerHTML = Z ? "Vou criar <b>" + Z + "</b> ficha" + (Z === 1 ? "" : "s") + "." : "Nenhum equipamento marcado.";
+var Y = h("modal-bg");
+function Z() {
+var _ = 0; W.forEach(function ($) { if ($.marcado) _ += $.modo === "uma-por-grupo" ? 1 : $.pecas.length; });
+h("atv-l-res").innerHTML = _ ? "Vou criar <b>" + _ + "</b> ficha" + (_ === 1 ? "" : "s") + "." : "Nenhum equipamento marcado.";
 }
-X.addEventListener("change", function (Z) {
-var _ = Z.target.getAttribute("data-g"), $ = Z.target.getAttribute("data-m");
-if (_ !== null) V[+_].marcado = Z.target.checked; if ($ !== null) V[+$].modo = Z.target.value;
-Y();
+Y.addEventListener("change", function (_) {
+var $ = _.target.getAttribute("data-g"), aa = _.target.getAttribute("data-m");
+if ($ !== null) W[+$].marcado = _.target.checked; if (aa !== null) W[+aa].modo = _.target.value;
+Z();
 });
-Y();
+Z();
 }
-b._atvPainel = function () { if (!i()) return; b._bimAbrirPainel("ativos"); L(); };
-b._atvAoEscolher = function () { if (!i()) return; B(); if (r()) L(); };
-b._atvAoCarregar = function () { if (!i()) return; if (b._atvPintado) F(true); else if (r()) L(); };
+b._atvPainel = function () { if (!i()) return; b._bimAbrirPainel("ativos"); M(); };
+b._atvAoEscolher = function () { if (!i()) return; C(); if (s()) M(); };
+b._atvAoCarregar = function () { if (!i()) return; if (b._atvPintado) G(true); else if (s()) M(); };
 b._atvAcervo = function () { return i() ? k().filter(d().ehAtiva) : []; };
-b._atvBalao = function (Q, R) {
-if (!i() || !R) return;
-var S = m(R.uid), T = document.createElement("button"); T.className = "btn sm"; T.style.marginTop = "6px";
-T.textContent = S && q(S.chave) ? "Ficha do equipamento" : "Criar ficha do equipamento";
-T.onclick = function () { t(R.uid); }; Q.appendChild(T);
+b._atvBalao = function (R, S) {
+if (!i() || !S) return;
+var T = m(S.uid), U = document.createElement("button"); U.className = "btn sm"; U.style.marginTop = "6px";
+U.textContent = T && r(T.chave) ? "Ficha do equipamento" : "Criar ficha do equipamento";
+U.onclick = function () { u(S.uid); }; R.appendChild(U);
 };
-function O(Q) {
-var R = b._manPorFicha ? b._manPorFicha([Q]) : {}, S = R[Q.id];
-return S ? [{ id: "atv-man-p", rotulo: "Manutenção", leitura: true, valor: S.plano.titulo + ": " + J(a.Manutencao.texto(S.x)) }] : [];
+function P(R) {
+var S = b._manPorFicha ? b._manPorFicha([R]) : {}, T = S[R.id];
+return T ? [{ id: "atv-man-p", rotulo: "Manutenção", leitura: true, valor: T.plano.titulo + ": " + K(a.Manutencao.texto(T.x)) }] : [];
 }
-var P = b._bimPropsPeca;
-if (P) b._bimPropsPeca = function (Q) {
-var R = P.apply(this, arguments);
-if (!R || !R.secoes || !i() || !Q) return R;
+var Q = b._bimPropsPeca;
+if (Q) b._bimPropsPeca = function (R) {
+var S = Q.apply(this, arguments);
+if (!S || !S.secoes || !i() || !R) return S;
 try {
-var S = m(Q.uid), T = S && q(S.chave), U = T && d().garantia(T, j(), d().hojeLocal());
-R.secoes = R.secoes.concat([{ nome: "Equipamento", params: (T ? [{ id: "atv-nome-p", rotulo: "Nome", leitura: true, valor: T.nome }, { id: "atv-gar-p", rotulo: "Garantia", leitura: true, valor: d().textoGarantia(U) }].concat(O(T)) : [])
-.concat([{ id: "atv-ficha-p", rotulo: "Ficha", tipo: "botao", rotuloBotao: T ? "Abrir ficha" : "Criar ficha", fn: function () { t(Q.uid); } }]) }]);
-} catch (V) {}
-return R;
+var T = m(R.uid), U = T && r(T.chave), V = U && d().garantia(U, j(), d().hojeLocal());
+S.secoes = S.secoes.concat([{ nome: "Equipamento", params: (U ? [{ id: "atv-nome-p", rotulo: "Nome", leitura: true, valor: U.nome }, { id: "atv-gar-p", rotulo: "Garantia", leitura: true, valor: d().textoGarantia(V) }].concat(P(U)) : [])
+.concat([{ id: "atv-ficha-p", rotulo: "Ficha", tipo: "botao", rotuloBotao: U ? "Abrir ficha" : "Criar ficha", fn: function () { u(R.uid); } }]) }]);
+} catch (W) {}
+return S;
 };
 })(typeof window !== "undefined" ? window : this);

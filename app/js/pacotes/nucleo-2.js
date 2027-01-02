@@ -12843,6 +12843,10 @@ var V = {};
 V[Y] = function (Z) { var _ = U(); if (_ && _[Y]) { _[Y](Z.ligado); return true; } return false; };
 });
 V.voo = function (Y) { var Z = U(); if (Z && Z.voo) { Z.voo(Y.ligado); return true; } return false; };
+V["nav-mouse"] = function (Y) {
+var Z = U(); if (!Z || !Z.navegarMouse || !window.BimMouseNavUI) return false;
+Z.navegarMouse(!!Y.ligado); return true;
+};
 V.home = function () { var Y = U(); if (Y && Y.home) { Y.home(); BimShell.status("Modelo inteiro enquadrado."); return true; } return false; };
 if (typeof BimMesa !== "undefined") {
 BimMesa.aoMudar = function (Y) {
@@ -12862,6 +12866,7 @@ var W = function (Y) { return function () { var Z = U(); return !!(Z && Z.botao 
 ["cota", "cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar", "limpar-medidas", "p3d", "blocok", "req-bim", "exemplo"].forEach(function (Y) { V[Y] = W(Y); });
 V.editor = W("editar");
 V["remover-modelos"] = W("limpar");
+V.pessoa = function (Y) { var Z = U(); if (!Z || !Z.pessoa || !window.BimPessoaAmb) return false; Z.pessoa(!!Y.ligado); return true; };
 V.orbita = function () { var Y = U(); if (!Y || !Y.botao) return false; try { BimRibbon.setAtivo("voo", false); } catch (_) {} var Z = Y.botao("orbita"); if (Z) BimShell.status("Órbita: arraste para girar em volta do modelo (o modo de voo saiu)."); return Z; };
 V["limpar-medidas"] = function () { var Y = W("limpar-medidas")(); if (Y) BimShell.status("Medidas da trena, da área e do ângulo apagadas."); return Y; };
 V["cota-limpar"] = function () { var Y = W("cota-limpar")(); if (Y) BimShell.status("Cotas da rede apagadas."); return Y; };
@@ -13737,6 +13742,7 @@ try { if (window.HidSubstituirUI && HidSubstituirUI.itensMenu) ka = HidSubstitui
 try { if (window.HidCaixa90UI) ka = HidCaixa90UI.itensMenu({ uid: ha || _ }).concat(ka); } catch (oa) {}
 try { if (window.HidPontasUI) ka = HidPontasUI.itensMenu({ uid: ha || _, ev: V }).concat(ka); } catch (oa) {}
 try { if (window.HidLigaCaixaUI) ka = HidLigaCaixaUI.itensMenu({ uid: ha || _ }).concat(ka); } catch (oa) {}
+try { if (window.HidSimUI) ka = HidSimUI.itensMenu({ uid: ha || _ }).concat(ka); } catch (oa) {}
 try { if (window.EleQuadroAbre) ka = EleQuadroAbre.itensMenu({ uid: ha || _ }).concat(ka); } catch (oa) {}
 try { if (window.HidSelRedeUI && HidSelRedeUI.itensMenu) ka = ka.concat(HidSelRedeUI.itensMenu({ uid: ha || _ })); } catch (oa) {}
 try { if (window.HidEditarUI && HidEditarUI.itensMenu) ka = ka.concat(HidEditarUI.itensMenu({ uid: ha || _, ponto: $.pontoPlanta ? { x: $.pontoPlanta[0], z: $.pontoPlanta[1] } : null })); } catch (oa) {}
@@ -16886,7 +16892,7 @@ da("peca-gid", "GlobalId", T.globalId) ].concat(_ && _.disciplinaPeca ? [da("pec
 { nome: "Obra", params: [ da("peca-etapa", "Etapa", T.etapa), da("peca-fase", "Fase", T.fase) ]
 .concat(_ && _.detalhe ? [{ id: "peca-det", rotulo: "Detalhe", tipo: "botao", rotuloBotao: "Detalhe " + _.detalhe, fn: function () { Z._pecaDetalhe(_.detalhe); } }] : []) },
 { nome: "Quantidades", params: [ da("peca-comp", "Comprimento", ca(ba.comprimento, "m")), da("peca-area", "Área", ca(ba.area, "m²")), da("peca-vol", "Volume", ca(ba.volume, "m³")) ] }
-].concat(window.BimArqUI ? BimArqUI.secoesProps(T) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(T) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(T) : []).concat(window.BimTelhadoFormaUI ? BimTelhadoFormaUI.secoes(T) : []).concat(this._pesoSecaoProps(_, da)).concat(this._abrSecaoProps(T, da)).concat(this._orcSecaoProps(T)).concat(window.BimEstilo ? BimEstilo.secaoProps(T) : []).concat([
+].concat(window.PanoUI ? PanoUI.secoes(T) : []).concat(window.CorAntesFam ? CorAntesFam.secoes(T) : []).concat(window.BimArqUI ? BimArqUI.secoesProps(T) : []).concat(window.BimDescidaUI ? BimDescidaUI.secoes(T) : []).concat(window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado ? BimTelhadoPecaUI.secoesTelhado(T) : []).concat(window.BimTelhadoFormaUI ? BimTelhadoFormaUI.secoes(T) : []).concat(this._pesoSecaoProps(_, da)).concat(this._abrSecaoProps(T, da)).concat(this._orcSecaoProps(T)).concat(window.BimEstilo ? BimEstilo.secaoProps(T) : []).concat([
 { nome: "Dados", params: [ { id: "peca-ifc", rotulo: "Parâmetros do IFC", tipo: "botao", rotuloBotao: "Ver todos", fn: function () { Z._bimVerProps(T); } },
 { id: "peca-familia-salvar", rotulo: "Banco de famílias", tipo: "botao", rotuloBotao: "Salvar família", fn: function () { Z._bimSalvarFamilia(T); } } ] }
 ]);
@@ -16905,35 +16911,36 @@ return Z._bimPropsPeca(T);
 },
 _bimPropsPaleta: function (T) {
 var U = this, V = String(T.uid || ""), W = [], X = null;
-var Y = function (da, ea, fa) { return { id: da, rotulo: ea, leitura: true, valor: fa == null || fa === "" ? "—" : fa }; };
-try { (BIM.elementos || []).some(function (da) { if (da.uid === V) { X = da; return true; } return false; }); } catch (da) {}
+var Y = function (ea, fa, ga) { return { id: ea, rotulo: fa, leitura: true, valor: ga == null || ga === "" ? "—" : ga }; };
+try { (BIM.elementos || []).some(function (ea) { if (ea.uid === V) { X = ea; return true; } return false; }); } catch (ea) {}
 var Z = /^edit:f\d+$/.test(V), _ = V.slice(5);
-if (!Z && /^edit:/.test(V)) { try { Z = !!(window.BIM && BIM.instanciaInfo && BIM.instanciaInfo(_)); } catch (da) {} }
+if (!Z && /^edit:/.test(V)) { try { Z = !!(window.BIM && BIM.instanciaInfo && BIM.instanciaInfo(_)); } catch (ea) {} }
 if (window.BimInstUI && BimInstUI.ehInst(V) && BimInstUI.extrasPaleta) {
-return BimPropsUI.esquema(T, this, { extras: function () { var da = []; try { if (window.BimDescidaUI) da = BimDescidaUI.secoes(T); } catch (ea) { da = []; } try { return da.concat(BimInstUI.extrasPaleta(V)); } catch (ea) { return da; } }, aoMudarExtra: function (da, ea) {
-BimInstUI.mudarExtra(V, da, ea);
-try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (fa) {}
+return BimPropsUI.esquema(T, this, { extras: function () { var ea = []; try { if (window.BimDescidaUI) ea = BimDescidaUI.secoes(T); } catch (fa) { ea = []; } try { return ea.concat(BimInstUI.extrasPaleta(V)); } catch (fa) { return ea; } }, aoMudarExtra: function (ea, fa) {
+BimInstUI.mudarExtra(V, ea, fa);
+try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (ga) {}
 } });
 }
 if (window.OrcModeloUI && OrcModeloUI.ehAmbiente && OrcModeloUI.ehAmbiente(_)) {
-return BimPropsUI.esquema(T, this, { extras: function () { var da = []; try { da = OrcModeloUI.secoesAmbiente(_); } catch (ea) { da = []; }
-try { if (window.HidPranchasUI && HidPranchasUI.secaoAmbiente) da = da.concat(HidPranchasUI.secaoAmbiente(_)); } catch (ea) {}
-try { if (window.BimAmbienteUI && BimAmbienteUI.secoesAcoes) da = da.concat(BimAmbienteUI.secoesAcoes(_)); } catch (ea) {}
-return da; }, aoMudarExtra: function (da, ea) {
-if (String(da).indexOf("acab:") === 0 || String(da).indexOf("orc:") === 0) OrcModeloUI.mudar(V, da, ea);
-else if (String(da).indexOf("p2d-sep:") === 0 && window.BimAmbienteUI) BimAmbienteUI.mudarExtra(da, ea);
-try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (fa) {}
+return BimPropsUI.esquema(T, this, { extras: function () { var ea = []; try { ea = OrcModeloUI.secoesAmbiente(_); } catch (fa) { ea = []; }
+try { if (window.HidPranchasUI && HidPranchasUI.secaoAmbiente) ea = ea.concat(HidPranchasUI.secaoAmbiente(_)); } catch (fa) {}
+try { if (window.BimAmbienteUI && BimAmbienteUI.secoesAcoes) ea = ea.concat(BimAmbienteUI.secoesAcoes(_)); } catch (fa) {}
+return ea; }, aoMudarExtra: function (ea, fa) {
+if (String(ea).indexOf("acab:") === 0 || String(ea).indexOf("orc:") === 0) OrcModeloUI.mudar(V, ea, fa);
+else if (String(ea).indexOf("p2d-sep:") === 0 && window.BimAmbienteUI) BimAmbienteUI.mudarExtra(ea, fa);
+try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (ga) {}
 } });
 }
 try {
 if (Z) {
+try { var $ = window.HidLoucaPresa && HidLoucaPresa.secao(V); if ($) W.push($); } catch (ea) {}
 if (window.OrcModeloUI) W = W.concat(OrcModeloUI.secoesFamilia(_));
 if (window.BimInstUI && BimInstUI.secoesFamilia) W = W.concat(BimInstUI.secoesFamilia(_));
 if (U._pesoAntigoDe(V)) W = W.concat(U._pesoSecaoProps(X, Y));
-var $ = window.BIM, aa = $ && $.instanciaInfo ? $.instanciaInfo(_) : null, ba = aa && window.FamiliaUI ? FamiliaUI.obter(aa.instancia.famId) : null;
-W.push({ nome: "Ações", params: (ba ? [{ id: "fam-editar", rotulo: "Família", tipo: "botao", rotuloBotao: "Editar família", fn: function () { U._famAbrir("editor", ba); } }] : [])
+var aa = window.BIM, ba = aa && aa.instanciaInfo ? aa.instanciaInfo(_) : null, ca = ba && window.FamiliaUI ? FamiliaUI.obter(ba.instancia.famId) : null;
+W.push({ nome: "Ações", params: (ca ? [{ id: "fam-editar", rotulo: "Família", tipo: "botao", rotuloBotao: "Editar família", fn: function () { U._famAbrir("editor", ca); } }] : [])
 .concat(U._vaoInverterAcoes(_))
-.concat(aa && !aa.instancia.host ? [{ id: "fam-girar", rotulo: "Girar", tipo: "botao", rotuloBotao: "Girar 90°", fn: function () { $.instanciaAlterar(_, { rotY: (aa.instancia.rotY || 0) + Math.PI / 2 }); } }] : [])
+.concat(ba && !ba.instancia.host ? [{ id: "fam-girar", rotulo: "Girar", tipo: "botao", rotuloBotao: "Girar 90°", fn: function () { aa.instanciaAlterar(_, { rotY: (ba.instancia.rotY || 0) + Math.PI / 2 }); } }] : [])
 .concat(window.MobTrocaUI ? MobTrocaUI.acoes(_) : []) });
 } else {
 if (window.BimArqUI) W = W.concat(BimArqUI.secoesExtrasPaleta(T));
@@ -16942,18 +16949,19 @@ if (window.BimTelhadoPecaUI && BimTelhadoPecaUI.secoesTelhado) W = W.concat(BimT
 if (window.BimTelhadoFormaUI) W = W.concat(BimTelhadoFormaUI.secoes(T));
 W = W.concat(this._pesoSecaoProps(X, Y)).concat(this._abrSecaoProps(T, Y)).concat(this._orcSecaoProps(T)).concat(window.BimEstilo ? BimEstilo.secaoProps(T) : []);
 }
-} catch (da) {}
+} catch (ea) {}
 try {
-var ca = Z ? null : this._nivAquiInfo(V, true);
-if (ca) W.push({ nome: "Nível", params: [{ id: "niv-aqui", rotulo: "Piso novo nesta peça", tipo: "botao", rotuloBotao: "Criar nível aqui…", fn: function () { U._nivAquiDialogo(ca); } }] });
-} catch (da) {}
+var da = Z ? null : this._nivAquiInfo(V, true);
+if (da) W.push({ nome: "Nível", params: [{ id: "niv-aqui", rotulo: "Piso novo nesta peça", tipo: "botao", rotuloBotao: "Criar nível aqui…", fn: function () { U._nivAquiDialogo(da); } }] });
+} catch (ea) {}
 W.push({ nome: "Dados", params: [{ id: "peca-ifc", rotulo: "Parâmetros do IFC", tipo: "botao", rotuloBotao: "Ver todos", fn: function () { U._bimVerProps(T); } }] });
-return BimPropsUI.esquema(T, this, { extras: W, aoMudarExtra: function (da, ea) {
-if (String(da).indexOf("b2:") === 0 && window.BimArqUI) BimArqUI.mudar(T, da, ea);
-else if (String(da).indexOf("orc:") === 0 && window.OrcModeloUI) OrcModeloUI.mudar(V, da, ea);
-else if (String(da).indexOf("tpc:") === 0 && window.BimTelhadoParamUI) BimTelhadoParamUI.mudar(V, da, ea);
-else if (String(da).indexOf("tfo:") === 0 && window.BimTelhadoFormaUI) BimTelhadoFormaUI.mudar(V, da, ea);
-try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (fa) {}
+return BimPropsUI.esquema(T, this, { extras: Z && window.PanoUI ? function () { return PanoUI.secoes(T).concat(window.CorAntesFam ? CorAntesFam.secoes(T) : []).concat(W); } : W,
+aoMudarExtra: function (ea, fa) {
+if (String(ea).indexOf("b2:") === 0 && window.BimArqUI) BimArqUI.mudar(T, ea, fa);
+else if (String(ea).indexOf("orc:") === 0 && window.OrcModeloUI) OrcModeloUI.mudar(V, ea, fa);
+else if (String(ea).indexOf("tpc:") === 0 && window.BimTelhadoParamUI) BimTelhadoParamUI.mudar(V, ea, fa);
+else if (String(ea).indexOf("tfo:") === 0 && window.BimTelhadoFormaUI) BimTelhadoFormaUI.mudar(V, ea, fa);
+try { BimShell.pintarProps(U._bimPropsPeca(T)); } catch (ga) {}
 } });
 },
 _ambClique: function (T) {
@@ -17025,10 +17033,10 @@ if (W && W.tipo === "folha" && window.BimFolhaUI) { var Z = BimFolhaUI.props(V);
 if (W && W.tipo === "delim" && window.BimDelimitaUI) { var _ = BimDelimitaUI.props(V); if (_) return _; }
 var $ = V === "3d" ? "{3D}" : (W ? W.nome : "{3D}");
 var aa = false;
-try { aa = !!((X && X.elementos && X.elementos.length) || (this._bimElementos && this._bimElementos.length)); } catch (ha) {}
+try { aa = !!((X && X.elementos && X.elementos.length) || (this._bimElementos && this._bimElementos.length)); } catch (ia) {}
 var ba = false, ca = false, da = "padrao", ea = true;
-try { var fa = X && X.fundoEstado ? X.fundoEstado() : null; if (fa) { da = fa.fundo; ea = !!fa.grade; } } catch (ha) {}
-try { ba = V === "3d" ? X.caixaCorteAtiva() : X.vistaCaixaAtiva(V); ca = V === "3d" ? X.ortogonalAtivo() : X.vistaOrtoAtivo(V); } catch (ha) {}
+try { var fa = X && X.fundoEstado ? X.fundoEstado() : null; if (fa) { da = fa.fundo; ea = !!fa.grade; } } catch (ia) {}
+try { ba = V === "3d" ? X.caixaCorteAtiva() : X.vistaCaixaAtiva(V); ca = V === "3d" ? X.ortogonalAtivo() : X.vistaOrtoAtivo(V); } catch (ia) {}
 var ga = {
 daVista: true, semEditarTipo: true, titulo: "Vista 3D: " + $, icone: "vista3d",
 secoes: [
@@ -17036,14 +17044,14 @@ secoes: [
 { id: "vista-nome", rotulo: "Nome da vista", leitura: true, valor: $ },
 { id: "vista-orto", rotulo: "Ortogonal", tipo: "sim-nao", valor: ca, leitura: !aa, motivo: "Abra um modelo primeiro" },
 { id: "cc:on", rotulo: "Cores por categoria", tipo: "sim-nao", valor: !!(window.BimCoresCatUI && BimCoresCatUI.ligada(V)), leitura: !aa, motivo: "Abra um modelo primeiro" },
-{ id: "vista-fundo", rotulo: "Fundo", tipo: "lista", valor: da, opcoes: (window.BimFundo ? BimFundo.MODOS : []).map(function (ha) { return { id: ha.id, rotulo: ha.rotulo }; }) },
+{ id: "vista-fundo", rotulo: "Fundo", tipo: "lista", valor: da, opcoes: (window.BimFundo ? BimFundo.MODOS : []).map(function (ia) { return { id: ia.id, rotulo: ia.rotulo }; }) },
 { id: "vista-grade", rotulo: "Mostrar grade", tipo: "sim-nao", valor: ea },
-(window.BimModeloVista && BimModeloVista.ativo && BimModeloVista.ativo()) ? { id: "p6:vg3d", rotulo: "Visibilidade/Sobreposição de gráficos", tipo: "botao", rotuloBotao: "Editar…", leitura: !aa, motivo: "Abra um modelo primeiro", fn: function () { try { BimModeloVista.abrirVG(V); } catch (ha) {} } } : null,
+(window.BimModeloVista && BimModeloVista.ativo && BimModeloVista.ativo()) ? { id: "p6:vg3d", rotulo: "Visibilidade/Sobreposição de gráficos", tipo: "botao", rotuloBotao: "Editar…", leitura: !aa, motivo: "Abra um modelo primeiro", fn: function () { try { BimModeloVista.abrirVG(V); } catch (ia) {} } } : null,
 { id: "vista-disc", rotulo: "Disciplina", tipo: "lista", valor: (window.BimFocoUI && BimFocoUI.discDaVista ? BimFocoUI.discDaVista(V, "3d") : "coordenacao") || "coordenacao",
-opcoes: (window.BimModeloVista ? Object.keys(BimModeloVista.DISCIPLINAS) : ["arquitetura", "coordenacao"]).map(function (ha) { return { id: ha, rotulo: window.BimModeloVista ? BimModeloVista.DISCIPLINAS[ha] : ha }; }) } ]
-.concat((function () { try { var ha = window.WoodFrameUI && WoodFrameUI.paramVista ? WoodFrameUI.paramVista() : null; return ha ? [ha] : []; } catch (ia) { return []; } })())
-.concat((function () { try { var ha = window.BimInstUI && BimInstUI.paramNivel3d ? BimInstUI.paramNivel3d(V) : null; return ha ? [ha] : []; } catch (ia) { return []; } })())
-.filter(function (ha) { return !!ha; }) },
+opcoes: (window.BimModeloVista ? Object.keys(BimModeloVista.DISCIPLINAS) : ["arquitetura", "coordenacao"]).map(function (ia) { return { id: ia, rotulo: window.BimModeloVista ? BimModeloVista.DISCIPLINAS[ia] : ia }; }) } ]
+.concat((function () { try { var ia = window.WoodFrameUI && WoodFrameUI.paramVista ? WoodFrameUI.paramVista() : null; return ia ? [ia] : []; } catch (ja) { return []; } })())
+.concat((function () { try { var ia = window.BimInstUI && BimInstUI.paramNivel3d ? BimInstUI.paramNivel3d(V) : null; return ia ? [ia] : []; } catch (ja) { return []; } })())
+.filter(function (ia) { return !!ia; }) },
 { nome: "Extensões", params: [
 { id: "vista-caixa", rotulo: "Caixa de corte", tipo: "sim-nao", valor: ba, leitura: !aa, motivo: "Abra um modelo primeiro" } ] }
 ].concat(
@@ -17051,23 +17059,25 @@ document.documentElement.getAttribute("data-visual") === "nova" ? [] : [
 { nome: "Câmera", params: [
 { id: "vista-inicio", rotulo: "Enquadrar", tipo: "botao", rotuloBotao: "Enquadrar tudo", acao: "home" } ] }
 ]),
-onMudar: function (ha, ia) {
-var ja;
+onMudar: function (ia, ja) {
+var ka;
 try {
-if (ha === "vista-caixa") { ja = V === "3d" ? X.caixaCorte(!!ia) : X.vistaCaixaCorte(V, !!ia); BimRibbon.setAtivo("caixa-corte", !!ja); }
-if (ha === "vista-orto") { ja = V === "3d" ? X.ortogonal(!!ia) : X.vistaOrtogonal(V, !!ia); BimRibbon.setAtivo("ortogonal", !!ja); }
-if (ha === "vista-fundo" && X.fundo) { X.fundo(String(ia)); if (S._bimFundoSinc) S._bimFundoSinc(); }
-if (ha === "vista-grade" && X.grade) X.grade(ia === true || ia === "true");
-if (ha === "vista-disc" && window.BimFocoUI && BimFocoUI.definirVista) BimFocoUI.definirVista(V, String(ia));
-if (ha === "cc:on" && window.BimCoresCatUI) BimCoresCatUI.mudarVista(V, ha, ia);
-if (ha === "wf:quadro" && window.WoodFrameUI) WoodFrameUI.mudarVista(ha, ia);
-if (ha === "nd3d" && window.BimInstUI && BimInstUI.definirNivel3d) BimInstUI.definirNivel3d(V, ia);
+if (ia === "vista-caixa") { ka = V === "3d" ? X.caixaCorte(!!ja) : X.vistaCaixaCorte(V, !!ja); BimRibbon.setAtivo("caixa-corte", !!ka); }
+if (ia === "vista-orto") { ka = V === "3d" ? X.ortogonal(!!ja) : X.vistaOrtogonal(V, !!ja); BimRibbon.setAtivo("ortogonal", !!ka); }
+if (ia === "vista-fundo" && X.fundo) { X.fundo(String(ja)); if (S._bimFundoSinc) S._bimFundoSinc(); }
+if (ia === "vista-grade" && X.grade) X.grade(ja === true || ja === "true");
+if (ia === "vista-disc" && window.BimFocoUI && BimFocoUI.definirVista) BimFocoUI.definirVista(V, String(ja));
+if (ia === "cc:on" && window.BimCoresCatUI) BimCoresCatUI.mudarVista(V, ia, ja);
+if (/^pl:/.test(ia) && window.BimPlantas) BimPlantas.mudarVista(ia, ja);
+if (ia === "wf:quadro" && window.WoodFrameUI) WoodFrameUI.mudarVista(ia, ja);
+if (ia === "nd3d" && window.BimInstUI && BimInstUI.definirNivel3d) BimInstUI.definirNivel3d(V, ja);
 BimShell.pintarFita();
-} catch (ka) {}
+} catch (la) {}
 return T._bimPropsVista();
 }
 };
-try { if (window.BimP10UI && BimP10UI.propsVista) BimP10UI.propsVista(ga); } catch (ha) {}
+try { var ha = window.BimPlantas ? BimPlantas.secaoVista() : null; if (ha) ga.secoes.splice(1, 0, ha); } catch (ia) {}
+try { if (window.BimP10UI && BimP10UI.propsVista) BimP10UI.propsVista(ga); } catch (ia) {}
 return ga;
 },
 _bimVxAchar: function (T) { return this._bimVxEst().lista.filter(function (U) { return U.id === T; })[0] || null; },
@@ -19654,14 +19664,25 @@ try { Z = HidPeso.modelo({ estado: U, avaliarFam: BIM.familiaAvaliar, niveis: _,
 this._pesoHidMemo = { st: U, m: Z };
 return Z;
 },
+_pesoDaFicha: function (T) {
+var U = window.FamiliaFicha, V = T && T.familia, W = null, X = this._pesoFamIdx; if (!U || !V || !V.famId) return null;
+try { W = BIM.editarEstado(); W = W && W.estado; } catch (_) { W = null; }
+if (!W) return null;
+if (!X || X.st !== W) { X = this._pesoFamIdx = { st: W, inst: {}, def: {} }; (W.familias || []).forEach(function (_) { if (_) X.inst[String(_.id)] = _; }); }
+if (!(V.famId in X.def)) X.def[V.famId] = U.achar(V.famId);
+var Y = X.inst[String(T.uid).slice(5)], Z = U.massa(X.def[V.famId], V.tipoId, Y && Y.inst); if (!Z) return null;
+return Z.kg ? { kg: Z.kg, estimado: Z.estimado, ref: "ficha da família, " + Z.ref + (Z.cheia ? " (cheia de água: " + Util.fmtNum(Z.cheia, 1) + " kg)" : "") } : Z;
+},
 _pesoOpts: function () {
 if (!this._pesoDensCache) this._pesoDensCache = this._pesoDens();
 var T = this;
 return {
 densidades: this._pesoDensCache.densidades, pesosPeca: this._pesoDensCache.pesosPeca,
 massaDe: function (U) {
-var V = String((U && U.uid) || ""), W = /^edit:/.test(V) ? T._pesoHid() : null, X = W && W.porId[V.slice(5)]; if (!X) return null;
-return X.kg == null ? { motivo: X.motivo, porMetro: X.porMetro } : { kg: X.kg, porMetro: X.porMetro, ref: (X.refs || []).map(function (Y) { return Y[0] + (Y[1] ? ", " + Y[1] : ""); }).join("; ") || X.nome };
+var V = String((U && U.uid) || ""), W = /^edit:/.test(V) ? T._pesoHid() : null, X = W && W.porId[V.slice(5)], Y;
+if (!X || X.kg == null) { Y = T._pesoDaFicha(U); if (Y && (Y.kg || !X)) return Y; }
+if (!X) return null;
+return X.kg == null ? { motivo: X.motivo, porMetro: X.porMetro } : { kg: X.kg, porMetro: X.porMetro, ref: (X.refs || []).map(function (Z) { return Z[0] + (Z[1] ? ", " + Z[1] : ""); }).join("; ") || X.nome };
 },
 volumeMalha: function (U) { try { return (window.BIM && BIM.volumeMalha) ? BIM.volumeMalha(U.uid) : null; } catch (V) { return null; } },
 materiaisDe: function (U) { var V = T._concCaixaDe(U), W = T._concRec(V); return W ? [{ n: W.rotulo }] : null; },
@@ -69196,8 +69217,9 @@ pa = pa || {};
 var qa = I(pa.fichas), ra = [];
 function sa(ta, ua, va) {
 var wa = { id: pa.novoId(), obraId: pa.obraId, obraNome: pa.obraNome, nome: ua, categoria: ta.categoria, qtd: va.length, situacao: "ativo",
-chaves: va.map(function (xa) { return xa.chave; }) };
-["pavimento", "ambiente", "marca", "modelo", "serie"].forEach(function (xa) { wa[xa] = ha(va, xa); });
+chaves: va.map(function (za) { return za.chave; }) };
+["pavimento", "ambiente", "marca", "modelo", "serie"].forEach(function (za) { wa[za] = ha(va, za); });
+var xa = va[0] && va[0].daFamilia, ya; if (xa && va.every(function (za) { return JSON.stringify(za.daFamilia) === JSON.stringify(xa); })) for (ya in xa) if (q(xa, ya)) wa[ya] = xa[ya];
 ra.push(D(F(wa, "criada", pa.por, "A partir do modelo", pa.em)));
 }
 (na || []).forEach(function (ta) {
@@ -69846,92 +69868,97 @@ b._atvTela.aba = "man"; b._atvTela.manEstado = (I && I.estado) || ""; l();
 };
 b._manFicha = function (H, I, J) {
 if (!H) return;
-var K = e(), L = o(I.id), M = f().ehAtiva(I), N = L.filter(function (T) { return T.tipo === "plano"; }), O = {};
-N.forEach(function (T) { O[T.id] = T; });
-var P = K.agenda(L, [I]), Q = N.filter(function (T) { return T.situacao === "encerrado"; });
-var R = L.filter(function (T) { return T.tipo === "feita"; }).sort(function (T, U) { return T.data < U.data ? 1 : T.data > U.data ? -1 : 0; });
+var K = e(), L = o(I.id), M = f().ehAtiva(I), N = L.filter(function (V) { return V.tipo === "plano"; }), O = {};
+N.forEach(function (V) { O[V.id] = V; });
+var P = K.agenda(L, [I]), Q = N.filter(function (V) { return V.situacao === "encerrado"; });
+var R = L.filter(function (V) { return V.tipo === "feita"; }).sort(function (V, W) { return V.data < W.data ? 1 : V.data > W.data ? -1 : 0; });
 var S = "";
 if (!M) S += '<p class="muted">Equipamento fora de uso: os planos não geram mais data. O que foi feito continua guardado.</p>';
 else if (!P.length) S += '<p class="muted">Nenhum plano. Cadastre o que o manual ou o contrato manda fazer.</p>';
-if (P.length) S += '<ul class="man-l">' + P.map(function (T) {
-return '<li data-p="' + i(T.plano.id) + '"><div class="man-tx"><b>' + i(T.plano.titulo) + "</b> " + q(T.x) + '<div class="muted">' + i([K.cada(T.plano), T.plano.responsavel].filter(Boolean).join(" · ")) + "</div><div>" + i(K.texto(T.x)) + "</div></div>" +
+var T = {}; N.forEach(function (V) { if (V.sugestao) T[V.sugestao] = 1; });
+var U = M && Array.isArray(I.planosSugeridos) ? I.planosSugeridos.filter(function (V) { return V && V.id && V.titulo && !T[V.id]; }) : [];
+if (U.length) S += '<p class="muted">Sugerido pela família desta peça:</p><ul class="man-l man-sug">' + U.map(function (V, W) {
+return '<li data-s="' + W + '"><div class="man-tx"><b>' + i(V.titulo) + '</b><div class="muted">' + i(K.cada(K.normalizar(V)) + (V.ref ? " · " + V.ref : "")) + '</div></div><div class="atv-bts"><button type="button" class="btn sm" data-m="sugerido">Usar</button></div></li>'; }).join("") + "</ul>";
+if (P.length) S += '<ul class="man-l">' + P.map(function (V) {
+return '<li data-p="' + i(V.plano.id) + '"><div class="man-tx"><b>' + i(V.plano.titulo) + "</b> " + q(V.x) + '<div class="muted">' + i([K.cada(V.plano), V.plano.responsavel].filter(Boolean).join(" · ")) + "</div><div>" + i(K.texto(V.x)) + "</div></div>" +
 '<div class="atv-bts"><button type="button" class="btn sm primary" data-m="feito">Feito</button><button type="button" class="btn sm" data-m="plano">Editar</button></div></li>'; }).join("") + "</ul>";
 if (M) S += '<div class="atv-bts"><button type="button" class="btn sm" data-m="novo">+ Plano de manutenção</button></div>';
-if (R.length) S += '<details class="atv-hist"' + (R.length <= 3 ? " open" : "") + "><summary>O que já foi feito (" + R.filter(K.valida).length + ')</summary><ul class="man-l">' + R.map(function (T) {
-var U = T.situacao === "anulada";
-return '<li data-f="' + i(T.id) + '"' + (U ? ' class="man-an"' : "") + '><div class="man-tx"><b>' + f().dataBR(T.data) + "</b> · " + i(T.titulo || (O[T.planoId] || {}).titulo || "Manutenção") + " · " + i(T.quem) + (U ? " · anulada: " + i(T.motivo) : "") +
-(T.achado ? '<div class="muted">' + i(T.achado) + "</div>" : "") + (T.docIds && T.docIds.length ? '<div class="muted">' + T.docIds.length + " documento(s) ligado(s)</div>" : "") + "</div>" +
-(U ? "" : '<div class="atv-bts"><button type="button" class="btn sm ghost" data-m="corrigir">Corrigir</button></div>') + "</li>"; }).join("") + "</ul></details>";
-if (Q.length) S += '<details class="atv-hist"><summary>Planos encerrados (' + Q.length + ')</summary><ul class="man-l">' + Q.map(function (T) {
-return '<li data-p="' + i(T.id) + '"><div class="man-tx">' + i(T.titulo) + '<div class="muted">' + i(K.cada(T)) + '</div></div><div class="atv-bts"><button type="button" class="btn sm ghost" data-m="plano">Abrir</button></div></li>'; }).join("") + "</ul></details>";
+if (R.length) S += '<details class="atv-hist"' + (R.length <= 3 ? " open" : "") + "><summary>O que já foi feito (" + R.filter(K.valida).length + ')</summary><ul class="man-l">' + R.map(function (V) {
+var W = V.situacao === "anulada";
+return '<li data-f="' + i(V.id) + '"' + (W ? ' class="man-an"' : "") + '><div class="man-tx"><b>' + f().dataBR(V.data) + "</b> · " + i(V.titulo || (O[V.planoId] || {}).titulo || "Manutenção") + " · " + i(V.quem) + (W ? " · anulada: " + i(V.motivo) : "") +
+(V.achado ? '<div class="muted">' + i(V.achado) + "</div>" : "") + (V.docIds && V.docIds.length ? '<div class="muted">' + V.docIds.length + " documento(s) ligado(s)</div>" : "") + "</div>" +
+(W ? "" : '<div class="atv-bts"><button type="button" class="btn sm ghost" data-m="corrigir">Corrigir</button></div>') + "</li>"; }).join("") + "</ul></details>";
+if (Q.length) S += '<details class="atv-hist"><summary>Planos encerrados (' + Q.length + ')</summary><ul class="man-l">' + Q.map(function (V) {
+return '<li data-p="' + i(V.id) + '"><div class="man-tx">' + i(V.titulo) + '<div class="muted">' + i(K.cada(V)) + '</div></div><div class="atv-bts"><button type="button" class="btn sm ghost" data-m="plano">Abrir</button></div></li>'; }).join("") + "</ul></details>";
 H.innerHTML = S;
-H.onclick = function (T) {
-var U = T.target.closest ? T.target.closest("[data-m]") : null; if (!U) return;
-var V = U.getAttribute("data-m"), W = U.closest("li"), X = W && W.getAttribute("data-p"), Y = W && W.getAttribute("data-f"), Z = { voltar: J.reabrir, aoSalvar: J.aoSalvar };
+H.onclick = function (V) {
+var W = V.target.closest ? V.target.closest("[data-m]") : null; if (!W) return;
+var X = W.getAttribute("data-m"), Y = W.closest("li"), Z = Y && Y.getAttribute("data-p"), _ = Y && Y.getAttribute("data-f"), $ = { voltar: J.reabrir, aoSalvar: J.aoSalvar };
 J.sair(function () {
-if (V === "novo") C(null, I, Z);
-else if (V === "plano") C(n(X), I, Z);
-else if (V === "feito") F(n(X), null, I, Z);
-else if (V === "corrigir") { var _ = n(Y); F(_ && n(_.planoId), _, I, Z); }
+if (X === "novo") C(null, I, $);
+else if (X === "sugerido") { $.sugestao = U[+Y.getAttribute("data-s")]; C(null, I, $); }
+else if (X === "plano") C(n(Z), I, $);
+else if (X === "feito") F(n(Z), null, I, $);
+else if (X === "corrigir") { var aa = n(_); F(aa && n(aa.planoId), aa, I, $); }
 });
 };
 };
 function C(H, I, J) {
 J = J || {};
-var K = e(), L = g().campos, M = !H, N = K.normalizar(H || { inicio: I ? I.instaladoEm : "" }), O = M ? Util.uid("bmp") : N.id;
-var P = g().fichas().filter(f().ehAtiva), Q = b._atvTela || {};
+var K = e(), L = g().campos, M = !H, N = M && J.sugestao, O = K.normalizar(H || y(N ? { titulo: N.titulo, aCada: N.aCada, unidade: N.unidade, fonte: N.fonte, ref: N.ref, instrucao: N.instrucao, sugestao: N.id } : {}, { inicio: I ? I.instaladoEm : "" })), P = M ? Util.uid("bmp") : O.id;
+var Q = g().fichas().filter(f().ehAtiva), R = b._atvTela || {};
 if (!I) {
-if (Q.obraId) P = P.filter(function (_) { return Q.obraId === "_sem" ? !_.obraId : _.obraId === Q.obraId; });
-if (!P.length) { UI.toast("Registre o equipamento primeiro: o plano é de um equipamento em uso.", "erro"); return; }
-P.sort(function (_, $) { return String(_.nome).localeCompare(String($.nome), "pt-BR", { numeric: true }); });
+if (R.obraId) Q = Q.filter(function ($) { return R.obraId === "_sem" ? !$.obraId : $.obraId === R.obraId; });
+if (!Q.length) { UI.toast("Registre o equipamento primeiro: o plano é de um equipamento em uso.", "erro"); return; }
+Q.sort(function ($, aa) { return String($.nome).localeCompare(String(aa.nome), "pt-BR", { numeric: true }); });
 }
-var R = !M && p(N.id).length > 0, S = N.situacao === "encerrado";
-var T = {}; c.lista(d).forEach(function (_) { if (_.responsavel) T[_.responsavel] = 1; if (_.quem) T[_.quem] = 1; });
-var U = '<div id="man-erros" role="alert"></div>' +
-(I ? "<p>Equipamento: <b>" + i(I.nome) + "</b></p>" : L.campo("man-ativoId", "Equipamento *", L.sel("man-ativoId", [["", "— escolha —"]].concat(P.map(function (_) { return [_.id, [_.nome, _.pavimento, Q.obraId ? "" : A(_)].filter(Boolean).join(" · ")]; })), ""))) +
-L.campo("man-titulo", "O que fazer *", L.inp("man-titulo", N.titulo, "Ex.: Limpar o filtro")) +
-'<div class="row">' + L.campo("man-aCada", "A cada *", L.inp("man-aCada", N.aCada || "", "Ex.: 3", "number")) + L.campo("man-unidade", "Unidade", L.sel("man-unidade", K.UNIDADES, N.unidade)) + L.campo("man-inicio", "Conta a partir de", L.inp("man-inicio", N.inicio, "", "date"), "Só até a primeira vez feita.") + "</div>" +
-L.campo("man-responsavel", "Responsável", L.inp("man-responsavel", N.responsavel, "Empresa ou pessoa").replace("<input", '<input list="man-gente"')) + D(T) +
-'<div class="row">' + L.campo("man-fonte", "Quem definiu este prazo", L.sel("man-fonte", f().FONTES, N.fonte)) + L.campo("man-ref", "Onde está escrito", L.inp("man-ref", N.ref, "Ex.: manual, p. 14")) + "</div>" +
-L.campo("man-instrucao", "Como fazer", '<textarea id="man-instrucao" rows="2">' + i(N.instrucao) + "</textarea>") + '<div id="man-prev" class="atv-gar" role="status"></div>';
-var V = [v(J.voltar)];
-if (!M && !R) V.push({ texto: "Excluir", classe: "danger", onClick: function () {
+var S = !M && p(O.id).length > 0, T = O.situacao === "encerrado";
+var U = {}; c.lista(d).forEach(function ($) { if ($.responsavel) U[$.responsavel] = 1; if ($.quem) U[$.quem] = 1; });
+var V = '<div id="man-erros" role="alert"></div>' +
+(I ? "<p>Equipamento: <b>" + i(I.nome) + "</b></p>" : L.campo("man-ativoId", "Equipamento *", L.sel("man-ativoId", [["", "— escolha —"]].concat(Q.map(function ($) { return [$.id, [$.nome, $.pavimento, R.obraId ? "" : A($)].filter(Boolean).join(" · ")]; })), ""))) +
+L.campo("man-titulo", "O que fazer *", L.inp("man-titulo", O.titulo, "Ex.: Limpar o filtro")) +
+'<div class="row">' + L.campo("man-aCada", "A cada *", L.inp("man-aCada", O.aCada || "", "Ex.: 3", "number")) + L.campo("man-unidade", "Unidade", L.sel("man-unidade", K.UNIDADES, O.unidade)) + L.campo("man-inicio", "Conta a partir de", L.inp("man-inicio", O.inicio, "", "date"), "Só até a primeira vez feita.") + "</div>" +
+L.campo("man-responsavel", "Responsável", L.inp("man-responsavel", O.responsavel, "Empresa ou pessoa").replace("<input", '<input list="man-gente"')) + D(U) +
+'<div class="row">' + L.campo("man-fonte", "Quem definiu este prazo", L.sel("man-fonte", f().FONTES, O.fonte)) + L.campo("man-ref", "Onde está escrito", L.inp("man-ref", O.ref, "Ex.: manual, p. 14")) + "</div>" +
+L.campo("man-instrucao", "Como fazer", '<textarea id="man-instrucao" rows="2">' + i(O.instrucao) + "</textarea>") + '<div id="man-prev" class="atv-gar" role="status"></div>';
+var W = [v(J.voltar)];
+if (!M && !S) W.push({ texto: "Excluir", classe: "danger", onClick: function () {
 if (E(I)) return;
-if (p(O).length) return s([{ campo: "", msg: "Este plano já tem execução registrada em outro aparelho. Encerre em vez de excluir." }], "O plano não foi excluído");
+if (p(P).length) return s([{ campo: "", msg: "Este plano já tem execução registrada em outro aparelho. Encerre em vez de excluir." }], "O plano não foi excluído");
 if (!a.confirm("Excluir este plano? Ele ainda não tem nada feito.")) return;
-if (Store.excluir(h(), d, O) === false) return s([{ campo: "", msg: t }], "O plano não foi excluído");
+if (Store.excluir(h(), d, P) === false) return s([{ campo: "", msg: t }], "O plano não foi excluído");
 w("Plano excluído.", J);
 } });
-if (R && !S) V.push({ texto: "Encerrar", classe: "", onClick: function () { Z("encerrado", "encerrado", "Plano encerrado. O que foi feito continua no histórico."); } });
-V.push(S ? { texto: "Reativar", classe: "primary", onClick: function () { Z("ativo", "reativado", "Plano reativado."); } } : { texto: "Salvar plano", classe: "primary", onClick: function () { Z("ativo", M ? "criado" : "editado", M ? "Plano criado." : "Plano salvo."); } });
-UI.modal(M ? "Novo plano de manutenção" : "Plano de manutenção", U, V);
-var W = j("modal-bg"); W.addEventListener("input", Y); W.addEventListener("change", Y); Y();
+if (S && !T) W.push({ texto: "Encerrar", classe: "", onClick: function () { _("encerrado", "encerrado", "Plano encerrado. O que foi feito continua no histórico."); } });
+W.push(T ? { texto: "Reativar", classe: "primary", onClick: function () { _("ativo", "reativado", "Plano reativado."); } } : { texto: "Salvar plano", classe: "primary", onClick: function () { _("ativo", M ? "criado" : "editado", M ? "Plano criado." : "Plano salvo."); } });
+UI.modal(M ? "Novo plano de manutenção" : "Plano de manutenção", V, W);
+var X = j("modal-bg"); X.addEventListener("input", Z); X.addEventListener("change", Z); Z();
 if (M) j(I ? "man-titulo" : "man-ativoId").focus();
-function X() {
-var _ = {}; ["titulo", "aCada", "unidade", "inicio", "responsavel", "fonte", "ref", "instrucao"].forEach(function ($) { _[$] = k("man-" + $); });
-if (u("man-inicio")) _.inicio = "data incompleta"; if (u("man-aCada")) _.aCada = "inválido";
-return _;
+function Y() {
+var $ = {}; ["titulo", "aCada", "unidade", "inicio", "responsavel", "fonte", "ref", "instrucao"].forEach(function (aa) { $[aa] = k("man-" + aa); });
+if (u("man-inicio")) $.inicio = "data incompleta"; if (u("man-aCada")) $.aCada = "inválido";
+return $;
 }
-function Y(_) {
-if (_ && _.target && _.target.removeAttribute) _.target.removeAttribute("aria-invalid");
-var $ = j("man-prev"); if (!$) return;
-var aa = y(N, X()); aa.id = O;
-var ba = K.proxima(aa, p(O)); $.innerHTML = q(ba) + " <span>" + i(K.texto(ba)) + (ba.estado === "pendente" ? " O plano pode ser salvo assim, mas não gera data." : "") + "</span>";
+function Z($) {
+if ($ && $.target && $.target.removeAttribute) $.target.removeAttribute("aria-invalid");
+var aa = j("man-prev"); if (!aa) return;
+var ba = y(O, Y()); ba.id = P;
+var ca = K.proxima(ba, p(P)); aa.innerHTML = q(ca) + " <span>" + i(K.texto(ca)) + (ca.estado === "pendente" ? " O plano pode ser salvo assim, mas não gera data." : "") + "</span>";
 }
-function Z(_, $, aa) {
-var ba = X(), ca = K.validarPlano(ba), da = I || g().achar(k("man-ativoId"));
-if (!da) ca.erros.unshift({ campo: "ativoId", msg: "Escolha o equipamento." });
-if (ca.erros.length) return s(ca.erros, "O plano não foi salvo");
-if (E(da)) return;
-var ea = M ? {} : n(O);
-if (!ea) return s([{ campo: "", msg: "Este plano foi excluído em outro aparelho." }], "O plano não foi salvo");
-var fa = K.normalizar(ea), ga = K.normalizar(y(y(ea, ba), y(x(da), { id: O, tipo: "plano", situacao: _ })));
-var ha = { titulo: "o que fazer", aCada: "intervalo", unidade: "unidade", inicio: "início", responsavel: "responsável", fonte: "quem definiu", ref: "onde está escrito", instrucao: "como fazer" };
-var ia = Object.keys(ha).filter(function (ja) { return fa[ja] !== ga[ja]; }).map(function (ja) { return ha[ja]; });
-if ($ === "editado" && !ia.length) { UI.fecharModal(); UI.toast("Nada mudou neste plano.", "ok"); if (J.voltar) J.voltar(); return; }
-ga = f().evento(ga, $, g().quem(), M || !ia.length ? "" : "Mudou: " + ia.join(", "), Util.agoraISO());
-if (!Store.salvar(h(), d, ga)) return s([{ campo: "", msg: t }], "O plano não foi salvo");
-w(aa, J);
+function _($, aa, ba) {
+var ca = Y(), da = K.validarPlano(ca), ea = I || g().achar(k("man-ativoId"));
+if (!ea) da.erros.unshift({ campo: "ativoId", msg: "Escolha o equipamento." });
+if (da.erros.length) return s(da.erros, "O plano não foi salvo");
+if (E(ea)) return;
+var fa = M ? (N ? { sugestao: N.id } : {}) : n(P);
+if (!fa) return s([{ campo: "", msg: "Este plano foi excluído em outro aparelho." }], "O plano não foi salvo");
+var ga = K.normalizar(fa), ha = K.normalizar(y(y(fa, ca), y(x(ea), { id: P, tipo: "plano", situacao: $ })));
+var ia = { titulo: "o que fazer", aCada: "intervalo", unidade: "unidade", inicio: "início", responsavel: "responsável", fonte: "quem definiu", ref: "onde está escrito", instrucao: "como fazer" };
+var ja = Object.keys(ia).filter(function (ka) { return ga[ka] !== ha[ka]; }).map(function (ka) { return ia[ka]; });
+if (aa === "editado" && !ja.length) { UI.fecharModal(); UI.toast("Nada mudou neste plano.", "ok"); if (J.voltar) J.voltar(); return; }
+ha = f().evento(ha, aa, g().quem(), M || !ja.length ? "" : "Mudou: " + ja.join(", "), Util.agoraISO());
+if (!Store.salvar(h(), d, ha)) return s([{ campo: "", msg: t }], "O plano não foi salvo");
+w(ba, J);
 }
 }
 function D(H) { return '<datalist id="man-gente">' + Object.keys(H).sort().map(function (I) { return '<option value="' + i(I) + '"></option>'; }).join("") + "</datalist>"; }
@@ -92594,5 +92621,5 @@ document.body.appendChild(j); j.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=ce5ffb0430"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=15f9231ebe","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=62d64a8ab3"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=2ad1a446d7"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=993e66a927"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=e337d6a2da"},{"src":"js/infarvoresmodelo-pacote.js?v=edae570ef0","modulo":true},{"src":"js/infarvorestex-pacote.js?v=0826a53f94","modulo":true},{"src":"js/nativ3d-pacote.js?v=581319e091","modulo":true},{"src":"js/bim-pacote.js?v=9e44e3d3ea","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=65e7ab8025","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=bef963d852"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=fbb4556bad"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=97237cde6a"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

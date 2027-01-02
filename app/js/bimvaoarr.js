@@ -1,4 +1,4 @@
-/*RA:42fe7d44f828041f55f62b9777060c52:86f012065fb2113f16c9ddfea819332c*/
+/*RA:52296f9e0c65b6d439645c417b646465:c36ba81408aed4659ee9f0a05a6e3cdc*/
 (function (a) {
 "use strict";
 function b(na, oa) { if (a[na]) return a[na]; if (typeof require === "function") { try { return require(oa); } catch (pa) {} } return null; }
@@ -993,6 +993,7 @@ var ra = B(); if (!ra || !this.pode(oa)) return false;
 var sa = String(oa).slice(5), ta = this._est(); if (!ta) return false;
 try { var ua = (ra.selecao().uids || []); if (ua.length !== 1 || ua[0] !== oa) ra.selecionar([oa], "trocar"); } catch (za) {}
 var va = z(ta, this._aval(), sa); if (!va) return false;
+if (va.fixo && !(qa && qa.copia) && a.BimPecaPresa && a.BimPecaPresa.avisar(oa, pa, ta, true)) { status("Elemento fixado: use Desafixar antes."); return false; }
 this._fecharCampo();
 this._id = sa;
 this._a = { vista: na, uid: oa, id: sa, E: ta, par: va.parede, paredeId: va.parede.id, yRef: va.base + va.peitoril + va.altura / 2, res: null, cc: null, ev: null, agarre: 0, copia: !!(qa && qa.copia) };

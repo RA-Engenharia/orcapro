@@ -1,4 +1,4 @@
-/*RA:7bf9a3fc22e8f1396375e69fe1880141:c6db84e4557498c1694c56b73713b1ca*/
+/*RA:7406955f8c2b3a6e3e200768a1261182:64af9858f483e54b44bc7ac82558b1da*/
 (function (a) {
 "use strict";
 if (typeof a.Gestao === "undefined" || !a.Gestao._atv) return;
@@ -81,92 +81,97 @@ b._atvTela.aba = "man"; b._atvTela.manEstado = (I && I.estado) || ""; l();
 };
 b._manFicha = function (H, I, J) {
 if (!H) return;
-var K = e(), L = o(I.id), M = f().ehAtiva(I), N = L.filter(function (T) { return T.tipo === "plano"; }), O = {};
-N.forEach(function (T) { O[T.id] = T; });
-var P = K.agenda(L, [I]), Q = N.filter(function (T) { return T.situacao === "encerrado"; });
-var R = L.filter(function (T) { return T.tipo === "feita"; }).sort(function (T, U) { return T.data < U.data ? 1 : T.data > U.data ? -1 : 0; });
+var K = e(), L = o(I.id), M = f().ehAtiva(I), N = L.filter(function (V) { return V.tipo === "plano"; }), O = {};
+N.forEach(function (V) { O[V.id] = V; });
+var P = K.agenda(L, [I]), Q = N.filter(function (V) { return V.situacao === "encerrado"; });
+var R = L.filter(function (V) { return V.tipo === "feita"; }).sort(function (V, W) { return V.data < W.data ? 1 : V.data > W.data ? -1 : 0; });
 var S = "";
 if (!M) S += '<p class="muted">Equipamento fora de uso: os planos não geram mais data. O que foi feito continua guardado.</p>';
 else if (!P.length) S += '<p class="muted">Nenhum plano. Cadastre o que o manual ou o contrato manda fazer.</p>';
-if (P.length) S += '<ul class="man-l">' + P.map(function (T) {
-return '<li data-p="' + i(T.plano.id) + '"><div class="man-tx"><b>' + i(T.plano.titulo) + "</b> " + q(T.x) + '<div class="muted">' + i([K.cada(T.plano), T.plano.responsavel].filter(Boolean).join(" · ")) + "</div><div>" + i(K.texto(T.x)) + "</div></div>" +
+var T = {}; N.forEach(function (V) { if (V.sugestao) T[V.sugestao] = 1; });
+var U = M && Array.isArray(I.planosSugeridos) ? I.planosSugeridos.filter(function (V) { return V && V.id && V.titulo && !T[V.id]; }) : [];
+if (U.length) S += '<p class="muted">Sugerido pela família desta peça:</p><ul class="man-l man-sug">' + U.map(function (V, W) {
+return '<li data-s="' + W + '"><div class="man-tx"><b>' + i(V.titulo) + '</b><div class="muted">' + i(K.cada(K.normalizar(V)) + (V.ref ? " · " + V.ref : "")) + '</div></div><div class="atv-bts"><button type="button" class="btn sm" data-m="sugerido">Usar</button></div></li>'; }).join("") + "</ul>";
+if (P.length) S += '<ul class="man-l">' + P.map(function (V) {
+return '<li data-p="' + i(V.plano.id) + '"><div class="man-tx"><b>' + i(V.plano.titulo) + "</b> " + q(V.x) + '<div class="muted">' + i([K.cada(V.plano), V.plano.responsavel].filter(Boolean).join(" · ")) + "</div><div>" + i(K.texto(V.x)) + "</div></div>" +
 '<div class="atv-bts"><button type="button" class="btn sm primary" data-m="feito">Feito</button><button type="button" class="btn sm" data-m="plano">Editar</button></div></li>'; }).join("") + "</ul>";
 if (M) S += '<div class="atv-bts"><button type="button" class="btn sm" data-m="novo">+ Plano de manutenção</button></div>';
-if (R.length) S += '<details class="atv-hist"' + (R.length <= 3 ? " open" : "") + "><summary>O que já foi feito (" + R.filter(K.valida).length + ')</summary><ul class="man-l">' + R.map(function (T) {
-var U = T.situacao === "anulada";
-return '<li data-f="' + i(T.id) + '"' + (U ? ' class="man-an"' : "") + '><div class="man-tx"><b>' + f().dataBR(T.data) + "</b> · " + i(T.titulo || (O[T.planoId] || {}).titulo || "Manutenção") + " · " + i(T.quem) + (U ? " · anulada: " + i(T.motivo) : "") +
-(T.achado ? '<div class="muted">' + i(T.achado) + "</div>" : "") + (T.docIds && T.docIds.length ? '<div class="muted">' + T.docIds.length + " documento(s) ligado(s)</div>" : "") + "</div>" +
-(U ? "" : '<div class="atv-bts"><button type="button" class="btn sm ghost" data-m="corrigir">Corrigir</button></div>') + "</li>"; }).join("") + "</ul></details>";
-if (Q.length) S += '<details class="atv-hist"><summary>Planos encerrados (' + Q.length + ')</summary><ul class="man-l">' + Q.map(function (T) {
-return '<li data-p="' + i(T.id) + '"><div class="man-tx">' + i(T.titulo) + '<div class="muted">' + i(K.cada(T)) + '</div></div><div class="atv-bts"><button type="button" class="btn sm ghost" data-m="plano">Abrir</button></div></li>'; }).join("") + "</ul></details>";
+if (R.length) S += '<details class="atv-hist"' + (R.length <= 3 ? " open" : "") + "><summary>O que já foi feito (" + R.filter(K.valida).length + ')</summary><ul class="man-l">' + R.map(function (V) {
+var W = V.situacao === "anulada";
+return '<li data-f="' + i(V.id) + '"' + (W ? ' class="man-an"' : "") + '><div class="man-tx"><b>' + f().dataBR(V.data) + "</b> · " + i(V.titulo || (O[V.planoId] || {}).titulo || "Manutenção") + " · " + i(V.quem) + (W ? " · anulada: " + i(V.motivo) : "") +
+(V.achado ? '<div class="muted">' + i(V.achado) + "</div>" : "") + (V.docIds && V.docIds.length ? '<div class="muted">' + V.docIds.length + " documento(s) ligado(s)</div>" : "") + "</div>" +
+(W ? "" : '<div class="atv-bts"><button type="button" class="btn sm ghost" data-m="corrigir">Corrigir</button></div>') + "</li>"; }).join("") + "</ul></details>";
+if (Q.length) S += '<details class="atv-hist"><summary>Planos encerrados (' + Q.length + ')</summary><ul class="man-l">' + Q.map(function (V) {
+return '<li data-p="' + i(V.id) + '"><div class="man-tx">' + i(V.titulo) + '<div class="muted">' + i(K.cada(V)) + '</div></div><div class="atv-bts"><button type="button" class="btn sm ghost" data-m="plano">Abrir</button></div></li>'; }).join("") + "</ul></details>";
 H.innerHTML = S;
-H.onclick = function (T) {
-var U = T.target.closest ? T.target.closest("[data-m]") : null; if (!U) return;
-var V = U.getAttribute("data-m"), W = U.closest("li"), X = W && W.getAttribute("data-p"), Y = W && W.getAttribute("data-f"), Z = { voltar: J.reabrir, aoSalvar: J.aoSalvar };
+H.onclick = function (V) {
+var W = V.target.closest ? V.target.closest("[data-m]") : null; if (!W) return;
+var X = W.getAttribute("data-m"), Y = W.closest("li"), Z = Y && Y.getAttribute("data-p"), _ = Y && Y.getAttribute("data-f"), $ = { voltar: J.reabrir, aoSalvar: J.aoSalvar };
 J.sair(function () {
-if (V === "novo") C(null, I, Z);
-else if (V === "plano") C(n(X), I, Z);
-else if (V === "feito") F(n(X), null, I, Z);
-else if (V === "corrigir") { var _ = n(Y); F(_ && n(_.planoId), _, I, Z); }
+if (X === "novo") C(null, I, $);
+else if (X === "sugerido") { $.sugestao = U[+Y.getAttribute("data-s")]; C(null, I, $); }
+else if (X === "plano") C(n(Z), I, $);
+else if (X === "feito") F(n(Z), null, I, $);
+else if (X === "corrigir") { var aa = n(_); F(aa && n(aa.planoId), aa, I, $); }
 });
 };
 };
 function C(H, I, J) {
 J = J || {};
-var K = e(), L = g().campos, M = !H, N = K.normalizar(H || { inicio: I ? I.instaladoEm : "" }), O = M ? Util.uid("bmp") : N.id;
-var P = g().fichas().filter(f().ehAtiva), Q = b._atvTela || {};
+var K = e(), L = g().campos, M = !H, N = M && J.sugestao, O = K.normalizar(H || y(N ? { titulo: N.titulo, aCada: N.aCada, unidade: N.unidade, fonte: N.fonte, ref: N.ref, instrucao: N.instrucao, sugestao: N.id } : {}, { inicio: I ? I.instaladoEm : "" })), P = M ? Util.uid("bmp") : O.id;
+var Q = g().fichas().filter(f().ehAtiva), R = b._atvTela || {};
 if (!I) {
-if (Q.obraId) P = P.filter(function (_) { return Q.obraId === "_sem" ? !_.obraId : _.obraId === Q.obraId; });
-if (!P.length) { UI.toast("Registre o equipamento primeiro: o plano é de um equipamento em uso.", "erro"); return; }
-P.sort(function (_, $) { return String(_.nome).localeCompare(String($.nome), "pt-BR", { numeric: true }); });
+if (R.obraId) Q = Q.filter(function ($) { return R.obraId === "_sem" ? !$.obraId : $.obraId === R.obraId; });
+if (!Q.length) { UI.toast("Registre o equipamento primeiro: o plano é de um equipamento em uso.", "erro"); return; }
+Q.sort(function ($, aa) { return String($.nome).localeCompare(String(aa.nome), "pt-BR", { numeric: true }); });
 }
-var R = !M && p(N.id).length > 0, S = N.situacao === "encerrado";
-var T = {}; c.lista(d).forEach(function (_) { if (_.responsavel) T[_.responsavel] = 1; if (_.quem) T[_.quem] = 1; });
-var U = '<div id="man-erros" role="alert"></div>' +
-(I ? "<p>Equipamento: <b>" + i(I.nome) + "</b></p>" : L.campo("man-ativoId", "Equipamento *", L.sel("man-ativoId", [["", "— escolha —"]].concat(P.map(function (_) { return [_.id, [_.nome, _.pavimento, Q.obraId ? "" : A(_)].filter(Boolean).join(" · ")]; })), ""))) +
-L.campo("man-titulo", "O que fazer *", L.inp("man-titulo", N.titulo, "Ex.: Limpar o filtro")) +
-'<div class="row">' + L.campo("man-aCada", "A cada *", L.inp("man-aCada", N.aCada || "", "Ex.: 3", "number")) + L.campo("man-unidade", "Unidade", L.sel("man-unidade", K.UNIDADES, N.unidade)) + L.campo("man-inicio", "Conta a partir de", L.inp("man-inicio", N.inicio, "", "date"), "Só até a primeira vez feita.") + "</div>" +
-L.campo("man-responsavel", "Responsável", L.inp("man-responsavel", N.responsavel, "Empresa ou pessoa").replace("<input", '<input list="man-gente"')) + D(T) +
-'<div class="row">' + L.campo("man-fonte", "Quem definiu este prazo", L.sel("man-fonte", f().FONTES, N.fonte)) + L.campo("man-ref", "Onde está escrito", L.inp("man-ref", N.ref, "Ex.: manual, p. 14")) + "</div>" +
-L.campo("man-instrucao", "Como fazer", '<textarea id="man-instrucao" rows="2">' + i(N.instrucao) + "</textarea>") + '<div id="man-prev" class="atv-gar" role="status"></div>';
-var V = [v(J.voltar)];
-if (!M && !R) V.push({ texto: "Excluir", classe: "danger", onClick: function () {
+var S = !M && p(O.id).length > 0, T = O.situacao === "encerrado";
+var U = {}; c.lista(d).forEach(function ($) { if ($.responsavel) U[$.responsavel] = 1; if ($.quem) U[$.quem] = 1; });
+var V = '<div id="man-erros" role="alert"></div>' +
+(I ? "<p>Equipamento: <b>" + i(I.nome) + "</b></p>" : L.campo("man-ativoId", "Equipamento *", L.sel("man-ativoId", [["", "— escolha —"]].concat(Q.map(function ($) { return [$.id, [$.nome, $.pavimento, R.obraId ? "" : A($)].filter(Boolean).join(" · ")]; })), ""))) +
+L.campo("man-titulo", "O que fazer *", L.inp("man-titulo", O.titulo, "Ex.: Limpar o filtro")) +
+'<div class="row">' + L.campo("man-aCada", "A cada *", L.inp("man-aCada", O.aCada || "", "Ex.: 3", "number")) + L.campo("man-unidade", "Unidade", L.sel("man-unidade", K.UNIDADES, O.unidade)) + L.campo("man-inicio", "Conta a partir de", L.inp("man-inicio", O.inicio, "", "date"), "Só até a primeira vez feita.") + "</div>" +
+L.campo("man-responsavel", "Responsável", L.inp("man-responsavel", O.responsavel, "Empresa ou pessoa").replace("<input", '<input list="man-gente"')) + D(U) +
+'<div class="row">' + L.campo("man-fonte", "Quem definiu este prazo", L.sel("man-fonte", f().FONTES, O.fonte)) + L.campo("man-ref", "Onde está escrito", L.inp("man-ref", O.ref, "Ex.: manual, p. 14")) + "</div>" +
+L.campo("man-instrucao", "Como fazer", '<textarea id="man-instrucao" rows="2">' + i(O.instrucao) + "</textarea>") + '<div id="man-prev" class="atv-gar" role="status"></div>';
+var W = [v(J.voltar)];
+if (!M && !S) W.push({ texto: "Excluir", classe: "danger", onClick: function () {
 if (E(I)) return;
-if (p(O).length) return s([{ campo: "", msg: "Este plano já tem execução registrada em outro aparelho. Encerre em vez de excluir." }], "O plano não foi excluído");
+if (p(P).length) return s([{ campo: "", msg: "Este plano já tem execução registrada em outro aparelho. Encerre em vez de excluir." }], "O plano não foi excluído");
 if (!a.confirm("Excluir este plano? Ele ainda não tem nada feito.")) return;
-if (Store.excluir(h(), d, O) === false) return s([{ campo: "", msg: t }], "O plano não foi excluído");
+if (Store.excluir(h(), d, P) === false) return s([{ campo: "", msg: t }], "O plano não foi excluído");
 w("Plano excluído.", J);
 } });
-if (R && !S) V.push({ texto: "Encerrar", classe: "", onClick: function () { Z("encerrado", "encerrado", "Plano encerrado. O que foi feito continua no histórico."); } });
-V.push(S ? { texto: "Reativar", classe: "primary", onClick: function () { Z("ativo", "reativado", "Plano reativado."); } } : { texto: "Salvar plano", classe: "primary", onClick: function () { Z("ativo", M ? "criado" : "editado", M ? "Plano criado." : "Plano salvo."); } });
-UI.modal(M ? "Novo plano de manutenção" : "Plano de manutenção", U, V);
-var W = j("modal-bg"); W.addEventListener("input", Y); W.addEventListener("change", Y); Y();
+if (S && !T) W.push({ texto: "Encerrar", classe: "", onClick: function () { _("encerrado", "encerrado", "Plano encerrado. O que foi feito continua no histórico."); } });
+W.push(T ? { texto: "Reativar", classe: "primary", onClick: function () { _("ativo", "reativado", "Plano reativado."); } } : { texto: "Salvar plano", classe: "primary", onClick: function () { _("ativo", M ? "criado" : "editado", M ? "Plano criado." : "Plano salvo."); } });
+UI.modal(M ? "Novo plano de manutenção" : "Plano de manutenção", V, W);
+var X = j("modal-bg"); X.addEventListener("input", Z); X.addEventListener("change", Z); Z();
 if (M) j(I ? "man-titulo" : "man-ativoId").focus();
-function X() {
-var _ = {}; ["titulo", "aCada", "unidade", "inicio", "responsavel", "fonte", "ref", "instrucao"].forEach(function ($) { _[$] = k("man-" + $); });
-if (u("man-inicio")) _.inicio = "data incompleta"; if (u("man-aCada")) _.aCada = "inválido";
-return _;
+function Y() {
+var $ = {}; ["titulo", "aCada", "unidade", "inicio", "responsavel", "fonte", "ref", "instrucao"].forEach(function (aa) { $[aa] = k("man-" + aa); });
+if (u("man-inicio")) $.inicio = "data incompleta"; if (u("man-aCada")) $.aCada = "inválido";
+return $;
 }
-function Y(_) {
-if (_ && _.target && _.target.removeAttribute) _.target.removeAttribute("aria-invalid");
-var $ = j("man-prev"); if (!$) return;
-var aa = y(N, X()); aa.id = O;
-var ba = K.proxima(aa, p(O)); $.innerHTML = q(ba) + " <span>" + i(K.texto(ba)) + (ba.estado === "pendente" ? " O plano pode ser salvo assim, mas não gera data." : "") + "</span>";
+function Z($) {
+if ($ && $.target && $.target.removeAttribute) $.target.removeAttribute("aria-invalid");
+var aa = j("man-prev"); if (!aa) return;
+var ba = y(O, Y()); ba.id = P;
+var ca = K.proxima(ba, p(P)); aa.innerHTML = q(ca) + " <span>" + i(K.texto(ca)) + (ca.estado === "pendente" ? " O plano pode ser salvo assim, mas não gera data." : "") + "</span>";
 }
-function Z(_, $, aa) {
-var ba = X(), ca = K.validarPlano(ba), da = I || g().achar(k("man-ativoId"));
-if (!da) ca.erros.unshift({ campo: "ativoId", msg: "Escolha o equipamento." });
-if (ca.erros.length) return s(ca.erros, "O plano não foi salvo");
-if (E(da)) return;
-var ea = M ? {} : n(O);
-if (!ea) return s([{ campo: "", msg: "Este plano foi excluído em outro aparelho." }], "O plano não foi salvo");
-var fa = K.normalizar(ea), ga = K.normalizar(y(y(ea, ba), y(x(da), { id: O, tipo: "plano", situacao: _ })));
-var ha = { titulo: "o que fazer", aCada: "intervalo", unidade: "unidade", inicio: "início", responsavel: "responsável", fonte: "quem definiu", ref: "onde está escrito", instrucao: "como fazer" };
-var ia = Object.keys(ha).filter(function (ja) { return fa[ja] !== ga[ja]; }).map(function (ja) { return ha[ja]; });
-if ($ === "editado" && !ia.length) { UI.fecharModal(); UI.toast("Nada mudou neste plano.", "ok"); if (J.voltar) J.voltar(); return; }
-ga = f().evento(ga, $, g().quem(), M || !ia.length ? "" : "Mudou: " + ia.join(", "), Util.agoraISO());
-if (!Store.salvar(h(), d, ga)) return s([{ campo: "", msg: t }], "O plano não foi salvo");
-w(aa, J);
+function _($, aa, ba) {
+var ca = Y(), da = K.validarPlano(ca), ea = I || g().achar(k("man-ativoId"));
+if (!ea) da.erros.unshift({ campo: "ativoId", msg: "Escolha o equipamento." });
+if (da.erros.length) return s(da.erros, "O plano não foi salvo");
+if (E(ea)) return;
+var fa = M ? (N ? { sugestao: N.id } : {}) : n(P);
+if (!fa) return s([{ campo: "", msg: "Este plano foi excluído em outro aparelho." }], "O plano não foi salvo");
+var ga = K.normalizar(fa), ha = K.normalizar(y(y(fa, ca), y(x(ea), { id: P, tipo: "plano", situacao: $ })));
+var ia = { titulo: "o que fazer", aCada: "intervalo", unidade: "unidade", inicio: "início", responsavel: "responsável", fonte: "quem definiu", ref: "onde está escrito", instrucao: "como fazer" };
+var ja = Object.keys(ia).filter(function (ka) { return ga[ka] !== ha[ka]; }).map(function (ka) { return ia[ka]; });
+if (aa === "editado" && !ja.length) { UI.fecharModal(); UI.toast("Nada mudou neste plano.", "ok"); if (J.voltar) J.voltar(); return; }
+ha = f().evento(ha, aa, g().quem(), M || !ja.length ? "" : "Mudou: " + ja.join(", "), Util.agoraISO());
+if (!Store.salvar(h(), d, ha)) return s([{ campo: "", msg: t }], "O plano não foi salvo");
+w(ba, J);
 }
 }
 function D(H) { return '<datalist id="man-gente">' + Object.keys(H).sort().map(function (I) { return '<option value="' + i(I) + '"></option>'; }).join("") + "</datalist>"; }

@@ -1,4 +1,4 @@
-/*RA:eb9116cb8df237558b77185409e0b162:c535a6430ff1da150a4db9f22953f269*/
+/*RA:6d025aefac065b0457481f91cde4fe07:c11f640ef30db053348efc27294b5ee2*/
 (function (a) {
 "use strict";
 var b = {
@@ -16,7 +16,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.688",
+versao: "1.2.689",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -44,7 +44,7 @@ motor: true, rede: true, extras: true, cal: true, avanco: true,
 bases: true, seloTardio: true, historico: true, filtro: true, pilha: true, sino: true
 },
 icamentoRecursos: { plano: true },
-bimRecursos: { cristal: false, materiais: true },
+bimRecursos: { cristal: false, materiais: true, tecidoMao: true },
 medccRecursos: {
 medAvanco: true, medAvancoAuto: true, medOrigem: true,
 ccGerar: true, ccAgente: true, ccDocumentos: true, ccSino: true, ccIA: false

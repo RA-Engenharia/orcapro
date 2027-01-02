@@ -1,4 +1,4 @@
-/*RA:1529f1216829e97f3d5a30cf2fad308b:d927e2604d63fa03694a383409717585*/
+/*RA:63e0d0ce96f00f2518ee87078c3af8de:e1de60a14051765081aaf446e5bd2b3d*/
 (function (a) {
 "use strict";
 function b() { return Array.prototype.join.call(arguments, "|"); }
@@ -463,6 +463,7 @@ voo: "k:M1 15l30-14-10 30-7-13z|K:M14 18l17-17-10 30z",
 mesa: "k:M2 8h28v6h-28z|b:M4 14h5v16h-5zM23 14h5v16h-5z|c:M9 18h14v5h-14z",
 vr: "b:M2 8h28v16h-9l-3-4h-4l-3 4h-9z|k:c 9.500 15 4;c 22.500 15 4|c:M4 5h24v3h-24z",
 pontosVista: b("b:M2 7h6l2-4h6l2 4h6v15h-22z|v:c 13 14 5|a:c 13 14 2", "kh:M18 16h12v15l-6-4-6 4z"),
+mouse: "b:M16 2a9 9 0 0 1 9 9v10a9 9 0 0 1-18 0V11a9 9 0 0 1 9-9z|v:M8.5 12.5V11A7.5 7.5 0 0 1 15 3.6v8.9z|e:M15 5h2v6h-2z",
 teclado: "b:M2 7h28v19h-28z|v:M5 10h4v4h-4zM11 10h4v4h-4zM17 10h4v4h-4zM23 10h4v4h-4zM5 16h4v4h-4zM23 16h4v4h-4z|e:M11 16h10v4h-10z|v:M8 22h16v2h-16z",
 cadeado: "s:M9 14v-4a7 7 0 0 1 14 0v4h-3v-4a4 4 0 0 0-8 0v4z|k:M5 14h22v15h-22z|v:M14 18h4v7h-4z",
 destravado: "s:M9 14v-4a7 7 0 0 1 13-3l-3 1a4 4 0 0 0-7 2v4z|b:M5 14h22v15h-22z|e:M14 18h4v7h-4z",

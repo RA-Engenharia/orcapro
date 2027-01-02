@@ -1,4 +1,4 @@
-/*RA:96f155e9bbc5541b2c0a8631db793dbe:151bdb2c616b7fcad756d9b0a9594af8*/
+/*RA:8c0932d4db61cc3ecf59f63fccee7f39:1c131365cb435e51ca24163648b14955*/
 (function (a) {
 "use strict";
 var b = [
@@ -292,8 +292,9 @@ pa = pa || {};
 var qa = I(pa.fichas), ra = [];
 function sa(ta, ua, va) {
 var wa = { id: pa.novoId(), obraId: pa.obraId, obraNome: pa.obraNome, nome: ua, categoria: ta.categoria, qtd: va.length, situacao: "ativo",
-chaves: va.map(function (xa) { return xa.chave; }) };
-["pavimento", "ambiente", "marca", "modelo", "serie"].forEach(function (xa) { wa[xa] = ha(va, xa); });
+chaves: va.map(function (za) { return za.chave; }) };
+["pavimento", "ambiente", "marca", "modelo", "serie"].forEach(function (za) { wa[za] = ha(va, za); });
+var xa = va[0] && va[0].daFamilia, ya; if (xa && va.every(function (za) { return JSON.stringify(za.daFamilia) === JSON.stringify(xa); })) for (ya in xa) if (q(xa, ya)) wa[ya] = xa[ya];
 ra.push(D(F(wa, "criada", pa.por, "A partir do modelo", pa.em)));
 }
 (na || []).forEach(function (ta) {

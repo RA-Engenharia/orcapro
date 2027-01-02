@@ -1,4 +1,4 @@
-/*RA:23576d84242fe6f2b6010c0cca888a06:5049adc2da55f5290237eaad7d430d55*/
+/*RA:47276ef574f6b5e1212f16abda7efd79:4228acf21167d24c0c67458153ef42c1*/
 (function (a) {
 "use strict";
 function b(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
@@ -56,7 +56,7 @@ m(d, [
 "planta-2d", "corte-2d", "corte-tecnico", "clash", "conferir-ids", "planta", "corte", "quatro-d", "tarefas4d", "curva-s", "seis-d",
 "qto", "insumos-modelo", "quant-ilustrado", "peso-total", "orc-modelo", "eap", "rastrear", "req-bim",
 "equipamentos",
-"home", "zoom-janela", "zoom-anterior", "orbita", "voo", "mesa", "imersivo", "ultra", "atalhos",
+"home", "zoom-janela", "zoom-anterior", "orbita", "voo", "nav-mouse", "pessoa", "mesa", "imersivo", "ultra", "atalhos",
 "visibilidade", "pavimentos", "disciplinas", "sistemas", "conjuntos", "estilo", "materiais", "caixa-corte", "ortogonal", "ceu", "grade", "contorno-linhas", "foco-categorias", "cotas-ocultar",
 "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
 "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
@@ -140,7 +140,7 @@ m("hidraulica", ["tubo", "conexao", "aparelho", "acessorio-tubo", "linha-ref", "
 "cota", "cota-iguais", "cota-todas", "cota-numerar", "cota-planilha", "cota-limpar",
 "gm-cota-rede",
 "hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf",
-"hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-ligar-pontas", "hid-trocar-caixa", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
+"hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-ligar-pontas", "hid-trocar-caixa", "hid-simular-corte", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
 m(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
 m("hidraulica", ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 m("eletrica", ["eletroduto", "ele-perfil", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);

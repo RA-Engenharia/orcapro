@@ -1,4 +1,4 @@
-/*RA:a0743034c8bd25729ba0b3737b37f609:a8d936aa7a9ebd6eb8eeab9c1c2aff7f*/
+/*RA:82f75c7173efb542c216a9c4ca0d27a2:494e8c88967e2d1cd7476f5136d37a20*/
 (function (a) {
 "use strict";
 var b = a.EsquadriaReal || (typeof require === "function" ? require("./esquadriareal.js") : null);
@@ -32,6 +32,7 @@ i(T, [U, ba, $[0]], "z", $[1], [[0, 0], [Z * 1.25, 0], [Z * 1.25, 0.003], [Z * 0
 });
 }
 function A(T, U, V, W, X, Y, Z, _) {
+(T.dobras = T.dobras || []).push({ x: U, z: W + X * 0.004, s: X, m1: Y, ys: V });
 V.forEach(function ($) {
 i(T, [U, $ - _ / 2, W + X * 0.004], "y", 1, [[0, 0], [Z, 0], [Z, _ * 0.33], [Z * 0.88, _ * 0.33], [Z * 0.88, _ * 0.345], [Z, _ * 0.345], [Z, _ * 0.655], [Z * 0.88, _ * 0.655], [Z * 0.88, _ * 0.67], [Z, _ * 0.67], [Z, _], [0, _]], 10);
 f(T, U, U + Y * 0.0022, $ - _ / 2, $ + _ / 2, W - X * 0.030, W + X * 0.002, 0, true);

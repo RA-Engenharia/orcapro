@@ -1,4 +1,4 @@
-/*RA:33835f6acf6841abf610d158683370f5:bb40cb073d0d6aec6fce6ec6730e81c9*/
+/*RA:11e8997251841a64f862802cdea60ef8:d4b62f31ea2dff1cd758d1b6a4bb8005*/
 (function (a) {
 "use strict";
 var b = 400000;
@@ -16,174 +16,180 @@ var I = null, J = null, K = false, L = 0, M = [];
 var N = new k.Matrix4(), O = new k.Matrix4(), P = new k.Vector3(), Q = new k.Vector3(), R = new k.Vector3();
 function S() { return j.modelos || []; }
 function T() {
-var Sb = null;
-try { Sb = a.BIM && a.BIM._coordMatriz ? a.BIM._coordMatriz() : null; } catch (Tb) { Sb = null; }
-return (Sb && Sb.length === 16 && !l.ehIdentidade(Sb)) ? Sb : null;
+var Tb = null;
+try { Tb = a.BIM && a.BIM._coordMatriz ? a.BIM._coordMatriz() : null; } catch (Ub) { Tb = null; }
+return (Tb && Tb.length === 16 && !l.ehIdentidade(Tb)) ? Tb : null;
 }
-function U(Sb) {
-if (!Sb || typeof Sb !== "object") return 0;
-if (!Sb.__explId) { try { Object.defineProperty(Sb, "__explId", { value: ++L, enumerable: false }); } catch (Tb) { return 0; } }
-return Sb.__explId;
+function U(Tb) {
+if (!Tb || typeof Tb !== "object") return 0;
+if (!Tb.__explId) { try { Object.defineProperty(Tb, "__explId", { value: ++L, enumerable: false }); } catch (Ub) { return 0; } }
+return Tb.__explId;
 }
 function V() {
-var Sb = "";
-S().forEach(function (Tb) { Sb += Tb.mid + ":" + U(Tb.grupo) + ":" + U(Tb.elementos) + ":" + (Tb.elementos ? Tb.elementos.length : 0) + ":" + (Tb.grupo ? Tb.grupo.children.length : 0) + "|"; });
-if (S().some(W)) Sb += X().map(function (Tb) { return Tb.nome + "@" + Tb.y + "/" + (Tb.pe || ""); }).join(",");
-return Sb;
+var Tb = "";
+S().forEach(function (Ub) { Tb += Ub.mid + ":" + U(Ub.grupo) + ":" + U(Ub.elementos) + ":" + (Ub.elementos ? Ub.elementos.length : 0) + ":" + (Ub.grupo ? Ub.grupo.children.length : 0) + "|"; });
+if (S().some(W)) Tb += X().map(function (Ub) { return Ub.nome + "@" + Ub.y + "/" + (Ub.pe || ""); }).join(",");
+return Tb;
 }
-function W(Sb) { return !!(Sb && Sb.editor && !(Sb.pavimentos || []).some(function (Tb) { return Tb && Tb.eids; })); }
+function W(Tb) { return !!(Tb && Tb.editor && !(Tb.pavimentos || []).some(function (Ub) { return Ub && Ub.eids; })); }
 function X() {
-var Sb = []; try { Sb = a.Bim2D && a.Bim2D.niveis ? a.Bim2D.niveis() || [] : []; } catch (Tb) { Sb = []; }
-return Sb.map(function (Tb) { return { nome: Tb.nome, y: +Tb.y, pe: +(Tb.pe || Tb.peDireito || Tb.peDireitoDeclarado) || null }; });
+var Tb = []; try { Tb = a.Bim2D && a.Bim2D.niveis ? a.Bim2D.niveis() || [] : []; } catch (Ub) { Tb = []; }
+return Tb.map(function (Ub) { return { nome: Ub.nome, y: +Ub.y, pe: +(Ub.pe || Ub.peDireito || Ub.peDireitoDeclarado) || null }; });
 }
 var Y = new k.Box3();
-function Z(Sb, Tb) {
-var Ub = l.faixasDosNiveis(X()), Vb = {};
-if (!Ub.length || !Sb.grupo) return;
-Sb.grupo.children.forEach(function (Wb) {
-if (!Wb.isMesh || Wb.userData.expressID == null || !Wb.geometry || !Wb.geometry.attributes || !Wb.geometry.attributes.position) return;
-if (!Wb.geometry.boundingBox) Wb.geometry.computeBoundingBox();
-Y.copy(Wb.geometry.boundingBox).applyMatrix4(Wb.userData._matFechada || Wb.matrix);
-var Xb = Sb.mid + ":" + Wb.userData.expressID; if (isFinite(Y.min.y) && !(Vb[Xb] <= Y.min.y)) Vb[Xb] = Y.min.y;
+function Z(Tb, Ub) {
+var Vb = l.faixasDosNiveis(X()), Wb = {};
+if (!Vb.length || !Tb.grupo) return;
+Tb.grupo.children.forEach(function (Xb) {
+if (!Xb.isMesh || Xb.userData.expressID == null || !Xb.geometry || !Xb.geometry.attributes || !Xb.geometry.attributes.position) return;
+if (!Xb.geometry.boundingBox) Xb.geometry.computeBoundingBox();
+Y.copy(Xb.geometry.boundingBox).applyMatrix4(Xb.userData._matFechada || Xb.matrix);
+var Yb = Tb.mid + ":" + Xb.userData.expressID; if (isFinite(Y.min.y) && !(Wb[Yb] <= Y.min.y)) Wb[Yb] = Y.min.y;
 });
-Object.keys(Vb).forEach(function (Wb) { Tb[Wb] = l.pavimentoDaCota(Vb[Wb], Ub); });
+Object.keys(Wb).forEach(function (Xb) { Ub[Xb] = l.pavimentoDaCota(Wb[Xb], Vb); });
 }
 function _() {
-var Sb = V();
-if (Sb === D && C) return C;
-D = Sb; E = {}; $ = {}; M = [];
-var Tb = [], Ub = 0, Vb = {}, Wb = false;
-S().forEach(function (Xb) {
-if (W(Xb)) { Z(Xb, Vb); Wb = true; }
-var Yb = (Xb.pavimentos || []).filter(function (Zb) { return Zb && Zb.eids; }).slice();
-Yb.sort(function (Zb, _b) { return (Zb.y0 == null ? 1e9 : Zb.y0) - (_b.y0 == null ? 1e9 : _b.y0); });
-Yb.forEach(function (Zb, _b) {
-var $b = null; for (var ac = _b + 1; ac < Yb.length; ac++) if (Yb[ac].y0 != null && Zb.y0 != null && Yb[ac].y0 > Zb.y0 + 0.2) { $b = Yb[ac].y0; break; }
-Zb.eids.forEach(function (bc) { Vb[Xb.mid + ":" + bc] = { nome: Zb.nome, y0: Zb.y0, y1: $b }; });
+var Tb = V();
+if (Tb === D && C) return C;
+D = Tb; E = {}; $ = {}; M = [];
+var Ub = [], Vb = 0, Wb = {}, Xb = false;
+S().forEach(function (Yb) {
+if (W(Yb)) { Z(Yb, Wb); Xb = true; }
+var Zb = (Yb.pavimentos || []).filter(function (_b) { return _b && _b.eids; }).slice();
+Zb.sort(function (_b, $b) { return (_b.y0 == null ? 1e9 : _b.y0) - ($b.y0 == null ? 1e9 : $b.y0); });
+Zb.forEach(function (_b, $b) {
+var ac = null; for (var bc = $b + 1; bc < Zb.length; bc++) if (Zb[bc].y0 != null && _b.y0 != null && Zb[bc].y0 > _b.y0 + 0.2) { ac = Zb[bc].y0; break; }
+_b.eids.forEach(function (cc) { Wb[Yb.mid + ":" + cc] = { nome: _b.nome, y0: _b.y0, y1: ac }; });
 });
-if (Xb.grupo) Xb.grupo.children.forEach(function (Zb) {
-if (!Zb.isMesh || Zb.userData.expressID == null) return;
-var _b = Xb.mid + ":" + Zb.userData.expressID; if (!E[_b]) M.push(_b); (E[_b] = E[_b] || []).push(Zb);
-});
-});
-S().forEach(function (Xb) {
-(Xb.elementos || []).forEach(function (Yb) {
-var Zb = Vb[Yb.uid] || {};
-if (Yb.vol) Ub++;
-Tb.push({ uid: Yb.uid, modulo: Yb.vol ? Yb.vol.modulo : null, carimbo: Yb.vol ? (Yb.vol.explodir || "") : "", pav: Zb.nome, y0: Zb.y0, y1: Zb.y1 });
+if (Yb.grupo) Yb.grupo.children.forEach(function (_b) {
+if (!_b.isMesh || _b.userData.expressID == null) return;
+var $b = Yb.mid + ":" + _b.userData.expressID; if (!E[$b]) M.push($b); (E[$b] = E[$b] || []).push(_b);
 });
 });
-C = l.plano(Tb, { matriz: T(), folga: Wb ? l.FOLGA_EDITOR : 0 });
-C.nVol = Ub; C.nPecas = Tb.length;
+S().forEach(function (Yb) {
+(Yb.elementos || []).forEach(function (Zb) {
+var _b = Wb[Zb.uid] || {};
+if (Zb.vol) Vb++;
+Ub.push({ uid: Zb.uid, modulo: Zb.vol ? Zb.vol.modulo : null, carimbo: Zb.vol ? (Zb.vol.explodir || "") : "", pav: _b.nome, y0: _b.y0, y1: _b.y1 });
+});
+});
+C = l.plano(Ub, { matriz: T(), folga: Xb ? l.FOLGA_EDITOR : 0 });
+C.nVol = Vb; C.nPecas = Ub.length;
 return C;
 }
 var $ = {};
-function aa(Sb) {
-var Tb = null;
-S().forEach(function (Ub) { if (Tb) return; (Ub.elementos || []).forEach(function (Vb) { if (!Tb && Vb.uid === Sb) Tb = Vb; }); });
-return Tb;
+function aa(Tb) {
+var Ub = null;
+S().forEach(function (Vb) { if (Ub) return; (Vb.elementos || []).forEach(function (Wb) { if (!Ub && Wb.uid === Tb) Ub = Wb; }); });
+return Ub;
 }
-function ba(Sb) {
-var Tb = aa(Sb); if (!Tb || !Tb.vol) return null;
-var Ub = Tb.vol, Vb = l.lerFuros(Ub.furos), Wb = l.lerLigacoes(Ub.ligacoes), Xb = l.lerFicha(Ub.ficha, a.location && a.location.origin);
-return { uid: Sb, chave: Tb.chave, globalId: Tb.globalId, marca: Ub.marca || "", modulo: Ub.modulo || "", tipo: Ub.tipo || "", secao: Ub.secao || "",
-comprimento: Ub.comprimento || "", furos: Vb, ligacoes: Wb, ficha: Xb, nFuros: Vb.length, nome: Tb.nome || "" };
+function ba(Tb) {
+var Ub = aa(Tb); if (!Ub || !Ub.vol) return null;
+var Vb = Ub.vol, Wb = l.lerFuros(Vb.furos), Xb = l.lerLigacoes(Vb.ligacoes), Yb = l.lerFicha(Vb.ficha, a.location && a.location.origin);
+return { uid: Tb, chave: Ub.chave, globalId: Ub.globalId, marca: Vb.marca || "", modulo: Vb.modulo || "", tipo: Vb.tipo || "", secao: Vb.secao || "",
+comprimento: Vb.comprimento || "", furos: Wb, ligacoes: Xb, ficha: Yb, nFuros: Wb.length, nome: Ub.nome || "" };
 }
 function ca() {
-var Sb = _();
-return { modos: Sb.modos.map(function (Tb) { return { id: Tb.id, nome: Tb.nome, n: Tb.n }; }), auto: !!Sb.auto, nPecas: Sb.nPecas, nVol: Sb.nVol,
-motivo: Sb.modos.length ? "" : (Sb.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
+var Tb = _();
+return { modos: Tb.modos.map(function (Ub) { return { id: Ub.id, nome: Ub.nome, n: Ub.n }; }), auto: !!Tb.auto, nPecas: Tb.nPecas, nVol: Tb.nVol,
+motivo: Tb.modos.length ? "" : (Tb.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
 }
 function da() {
-var Sb = 0, Tb = false;
-S().forEach(function (Ub) { if (Ub._agreg) { Tb = true; ea(Ub._agreg).forEach(function (Vb) { Sb += Vb.malha.geometry.attributes.position.count; }); } });
-if (!Tb) Object.keys(E).forEach(function (Ub) { E[Ub].forEach(function (Vb) { if (Vb.geometry && Vb.geometry.attributes.position) Sb += Vb.geometry.attributes.position.count; }); });
-return Sb;
+var Tb = 0, Ub = false;
+S().forEach(function (Vb) { if (Vb._agreg) { Ub = true; ea(Vb._agreg).forEach(function (Wb) { Tb += Wb.malha.geometry.attributes.position.count; }); } });
+if (!Ub) Object.keys(E).forEach(function (Vb) { E[Vb].forEach(function (Wb) { if (Wb.geometry && Wb.geometry.attributes.position) Tb += Wb.geometry.attributes.position.count; }); });
+return Tb;
 }
-function ea(Sb) { return Sb ? Sb.partes.concat(Sb.porMat || []) : []; }
-function fa(Sb) { return Sb && Sb.userData ? (Sb.userData.mid + ":" + Sb.userData.expressID) : null; }
-function ga(Sb, Tb, Ub, Vb, Wb, Xb, Yb) {
-var Zb = Tb.array, _b = Sb._explBase, $b = false;
-if (!_b || _b.arr !== Zb) { _b = Sb._explBase = { arr: Zb, base: new Float32Array(Zb), gen: -1, lista: null }; }
-if (_b.gen !== q) {
-Zb.set(_b.base);
-_b.lista = [];
-for (var ac = 0; ac < Ub.length; ac++) {
-var bc = Ub[ac], cc = fa(bc.ref), dc = cc ? p[cc] : null, ec = cc ? u[cc] : null;
-if (dc || ec) _b.lista.push({ ini: bc[Xb], n: bc[Yb], d: dc, s: ec });
+function ea(Tb) { return Tb ? Tb.partes.concat(Tb.porMat || []) : []; }
+function fa(Tb) { return Tb && Tb.userData ? (Tb.userData.mid + ":" + Tb.userData.expressID) : null; }
+function ga(Tb, Ub, Vb, Wb, Xb, Yb, Zb) {
+var _b = Ub.array, $b = Tb._explBase, ac = false;
+if (!$b || $b.arr !== _b) { $b = Tb._explBase = { arr: _b, base: new Float32Array(_b), gen: -1, lista: null }; }
+if ($b.gen !== q) {
+_b.set($b.base);
+$b.lista = [];
+for (var bc = 0; bc < Vb.length; bc++) {
+var cc = Vb[bc], dc = fa(cc.ref), ec = dc ? p[dc] : null, fc = dc ? u[dc] : null;
+if (ec || fc) $b.lista.push({ ini: cc[Yb], n: cc[Zb], d: ec, s: fc });
 }
-_b.gen = q; $b = true;
+$b.gen = q; $b.de = null; ac = true;
 }
-var fc = _b.base, gc = _b.lista;
-for (var hc = 0; hc < gc.length; hc++) {
-var ic = gc[hc], jc = (ic.d ? ic.d[0] * Vb : 0) + (ic.s ? ic.s[0] * Wb : 0), kc = (ic.d ? ic.d[1] * Vb : 0) + (ic.s ? ic.s[1] * Wb : 0), lc = (ic.d ? ic.d[2] * Vb : 0) + (ic.s ? ic.s[2] * Wb : 0), mc = ic.ini * 3, nc = mc + ic.n * 3;
-for (; mc < nc; mc += 3) { Zb[mc] = fc[mc] + jc; Zb[mc + 1] = fc[mc + 1] + kc; Zb[mc + 2] = fc[mc + 2] + lc; }
+var gc = $b.base, hc = $b.lista;
+for (var ic = 0; ic < hc.length; ic++) {
+var jc = hc[ic], kc = (jc.d ? jc.d[0] * Wb : 0) + (jc.s ? jc.s[0] * Xb : 0), lc = (jc.d ? jc.d[1] * Wb : 0) + (jc.s ? jc.s[1] * Xb : 0), mc = (jc.d ? jc.d[2] * Wb : 0) + (jc.s ? jc.s[2] * Xb : 0), nc = jc.ini * 3, oc = nc + jc.n * 3;
+for (; nc < oc; nc += 3) { _b[nc] = gc[nc] + kc; _b[nc + 1] = gc[nc + 1] + lc; _b[nc + 2] = gc[nc + 2] + mc; }
 }
-if (gc.length || Vb === 0 || $b) Tb.needsUpdate = true;
+if (hc.length || Wb === 0 || ac) {
+if (o === "camadas" && hc.length && Ub.updateRange && !ac && $b.ver === Ub.version) {
+if ($b.de == null) { $b.de = Infinity; $b.ate = 0; hc.forEach(function (pc) { $b.de = Math.min($b.de, pc.ini * 3); $b.ate = Math.max($b.ate, (pc.ini + pc.n) * 3); }); }
+Ub.updateRange.offset = $b.de; Ub.updateRange.count = $b.ate - $b.de;
+} else if (Ub.updateRange) { Ub.updateRange.offset = 0; Ub.updateRange.count = -1; }
+Ub.needsUpdate = true; $b.ver = Ub.version;
 }
-function ha(Sb, Tb) {
-var Ub = Sb._explBase; if (!Ub) return;
-if (Ub.arr === Tb.array) { Tb.array.set(Ub.base); Tb.needsUpdate = true; }
-Sb._explBase = null;
 }
-function ia(Sb) {
-var Tb = j._focoFantasma ? j._focoFantasma() : null; if (!Tb || !Tb.cheio) return;
-Sb(Tb.cheio, Tb.geo.attributes.position, "iniVert", "nVert");
-if (Tb.linhasGeo) Sb(Tb.tracos, Tb.linhasGeo.attributes.position, "ini", "n");
+function ha(Tb, Ub) {
+var Vb = Tb._explBase; if (!Vb) return;
+if (Vb.arr === Ub.array) { Ub.array.set(Vb.base); if (Ub.updateRange) { Ub.updateRange.offset = 0; Ub.updateRange.count = -1; } Ub.needsUpdate = true; }
+Tb._explBase = null;
 }
-function ja() { var Sb = Object.keys(p); Object.keys(u).forEach(function (Tb) { if (!p[Tb]) Sb.push(Tb); }); return Sb; }
-function ka(Sb, Tb) {
-if (Tb === undefined) Tb = t.k;
-ja().forEach(function (Ub) {
-var Vb = p[Ub], Wb = u[Ub], Xb = E[Ub] || [];
-var Yb = (Vb ? Vb[0] * Sb : 0) + (Wb ? Wb[0] * Tb : 0), Zb = (Vb ? Vb[1] * Sb : 0) + (Wb ? Wb[1] * Tb : 0), _b = (Vb ? Vb[2] * Sb : 0) + (Wb ? Wb[2] * Tb : 0);
-for (var $b = 0; $b < Xb.length; $b++) {
-var ac = Xb[$b], bc = ac.userData;
-if (!bc._explPos0) {
-bc._explPos0 = ac.position.clone(); bc._explQuat0 = ac.quaternion.clone(); bc._explEsc0 = ac.scale.clone();
-if (!bc._matFechada) { bc._matFechada = ac.matrix.clone(); bc._explCriouMat = true; }
-r.push(ac);
+function ia(Tb) {
+var Ub = j._focoFantasma ? j._focoFantasma() : null; if (!Ub || !Ub.cheio) return;
+Tb(Ub.cheio, Ub.geo.attributes.position, "iniVert", "nVert");
+if (Ub.linhasGeo) Tb(Ub.tracos, Ub.linhasGeo.attributes.position, "ini", "n");
 }
-ac.position.set(bc._explPos0.x + Yb, bc._explPos0.y + Zb, bc._explPos0.z + _b);
-ac.updateMatrix(); ac.matrixWorldNeedsUpdate = true;
+function ja() { var Tb = Object.keys(p); Object.keys(u).forEach(function (Ub) { if (!p[Ub]) Tb.push(Ub); }); return Tb; }
+function ka(Tb, Ub) {
+if (Ub === undefined) Ub = t.k;
+ja().forEach(function (Vb) {
+var Wb = p[Vb], Xb = u[Vb], Yb = E[Vb] || [];
+var Zb = (Wb ? Wb[0] * Tb : 0) + (Xb ? Xb[0] * Ub : 0), _b = (Wb ? Wb[1] * Tb : 0) + (Xb ? Xb[1] * Ub : 0), $b = (Wb ? Wb[2] * Tb : 0) + (Xb ? Xb[2] * Ub : 0);
+for (var ac = 0; ac < Yb.length; ac++) {
+var bc = Yb[ac], cc = bc.userData;
+if (!cc._explPos0) {
+cc._explPos0 = bc.position.clone(); cc._explQuat0 = bc.quaternion.clone(); cc._explEsc0 = bc.scale.clone();
+if (!cc._matFechada) { cc._matFechada = bc.matrix.clone(); cc._explCriouMat = true; }
+r.push(bc);
+}
+bc.position.set(cc._explPos0.x + Zb, cc._explPos0.y + _b, cc._explPos0.z + $b);
+bc.updateMatrix(); bc.matrixWorldNeedsUpdate = true;
 }
 });
-S().forEach(function (Ub) {
-if (Ub._agreg) ea(Ub._agreg).forEach(function (Wb) { ga(Wb, Wb.malha.geometry.attributes.position, Wb.faixas, Sb, Tb, "iniVert", "nVert"); });
-var Vb = j._arestasDoModelo ? j._arestasDoModelo(Ub.mid) : null;
-if (Vb && Vb.ls) ga(Vb, Vb.ls.geometry.attributes.position, Vb.faixas, Sb, Tb, "ini", "n");
+S().forEach(function (Vb) {
+if (Vb._agreg) ea(Vb._agreg).forEach(function (Xb) { ga(Xb, Xb.malha.geometry.attributes.position, Xb.faixas, Tb, Ub, "iniVert", "nVert"); });
+var Wb = j._arestasDoModelo ? j._arestasDoModelo(Vb.mid) : null;
+if (Wb && Wb.ls) ga(Wb, Wb.ls.geometry.attributes.position, Wb.faixas, Tb, Ub, "ini", "n");
 });
-ia(function (Ub, Vb, Wb, Xb) { ga(Ub, Vb, Ub.faixas, Sb, Tb, Wb, Xb); });
+ia(function (Vb, Wb, Xb, Yb) { ga(Vb, Wb, Vb.faixas, Tb, Ub, Xb, Yb); });
 s = true;
 }
 function la() {
-r.forEach(function (Sb) {
-var Tb = Sb.userData;
-if (Tb._explPos0) { Sb.position.copy(Tb._explPos0); delete Tb._explPos0; }
-if (Tb._explQuat0) { Sb.quaternion.copy(Tb._explQuat0); delete Tb._explQuat0; }
-if (Tb._explEsc0) { Sb.scale.copy(Tb._explEsc0); delete Tb._explEsc0; }
-if (Tb._explCriouMat) { delete Tb._matFechada; delete Tb._explCriouMat; }
-Sb.updateMatrix(); Sb.matrixWorldNeedsUpdate = true;
+r.forEach(function (Tb) {
+var Ub = Tb.userData;
+if (Ub._explPos0) { Tb.position.copy(Ub._explPos0); delete Ub._explPos0; }
+if (Ub._explQuat0) { Tb.quaternion.copy(Ub._explQuat0); delete Ub._explQuat0; }
+if (Ub._explEsc0) { Tb.scale.copy(Ub._explEsc0); delete Ub._explEsc0; }
+if (Ub._explCriouMat) { delete Ub._matFechada; delete Ub._explCriouMat; }
+Tb.updateMatrix(); Tb.matrixWorldNeedsUpdate = true;
 });
 r = [];
-S().forEach(function (Sb) {
-if (Sb._agreg) ea(Sb._agreg).forEach(function (Ub) { ha(Ub, Ub.malha.geometry.attributes.position); });
-var Tb = j._arestasDoModelo ? j._arestasDoModelo(Sb.mid) : null;
-if (Tb && Tb.ls) ha(Tb, Tb.ls.geometry.attributes.position);
+S().forEach(function (Tb) {
+if (Tb._agreg) ea(Tb._agreg).forEach(function (Vb) { ha(Vb, Vb.malha.geometry.attributes.position); });
+var Ub = j._arestasDoModelo ? j._arestasDoModelo(Tb.mid) : null;
+if (Ub && Ub.ls) ha(Ub, Ub.ls.geometry.attributes.position);
 });
-ia(function (Sb, Tb) { ha(Sb, Tb); });
+ia(function (Tb, Ub) { ha(Tb, Ub); });
 s = false;
 }
 function ma() {
-var Sb = false;
-S().forEach(function (Tb) {
-if (Tb._agreg) ea(Tb._agreg).forEach(function (Wb) { var Xb = Wb._explBase; if (!Xb || Xb.arr !== Wb.malha.geometry.attributes.position.array) Sb = true; });
-var Ub = j._arestasDoModelo ? j._arestasDoModelo(Tb.mid) : null;
-if (Ub && Ub.ls) { var Vb = Ub._explBase; if (!Vb || Vb.arr !== Ub.ls.geometry.attributes.position.array) Sb = true; }
+var Tb = false;
+S().forEach(function (Ub) {
+if (Ub._agreg) ea(Ub._agreg).forEach(function (Xb) { var Yb = Xb._explBase; if (!Yb || Yb.arr !== Xb.malha.geometry.attributes.position.array) Tb = true; });
+var Vb = j._arestasDoModelo ? j._arestasDoModelo(Ub.mid) : null;
+if (Vb && Vb.ls) { var Wb = Vb._explBase; if (!Wb || Wb.arr !== Vb.ls.geometry.attributes.position.array) Tb = true; }
 });
-ia(function (Tb, Ub) { if (!Tb._explBase || Tb._explBase.arr !== Ub.array) Sb = true; });
-ja().forEach(function (Tb) { (E[Tb] || []).forEach(function (Ub) { if (!Ub.userData._explPos0) Sb = true; }); });
-return Sb;
+ia(function (Ub, Vb) { if (!Ub._explBase || Ub._explBase.arr !== Vb.array) Tb = true; });
+ja().forEach(function (Ub) { (E[Ub] || []).forEach(function (Vb) { if (!Vb.userData._explPos0) Tb = true; }); });
+return Tb;
 }
 var na = false;
 function oa() { return (typeof performance !== "undefined") ? performance.now() : Date.now(); }
@@ -193,114 +199,127 @@ if ((j.xr && j.xr.on) || (j.fly && j.fly.on) || (j.planta && j.planta.on) || (j.
 return true;
 }
 function qa() {
-var Sb = j.camera; if (!pa()) return;
-var Tb = new k.Box3().setFromObject(j.modelRoot); if (Tb.isEmpty()) return;
-var Ub = [], Vb = new k.Vector3(), Wb = 0;
-j.modelRoot.traverseVisible(function (Xb) { if (Xb.isMesh) Wb++; });
-if (Wb <= 20000) {
+var Tb = j.camera; if (!pa()) return;
+var Ub = new k.Box3().setFromObject(j.modelRoot); if (Ub.isEmpty()) return;
+var Vb = [], Wb = new k.Vector3(), Xb = 0;
+j.modelRoot.traverseVisible(function (Yb) { if (Yb.isMesh) Xb++; });
+if (Xb <= 20000) {
 j.modelRoot.updateMatrixWorld(true);
-j.modelRoot.traverseVisible(function (Xb) {
-if (!Xb.isMesh || !Xb.geometry) return;
-if (!Xb.geometry.boundingBox) Xb.geometry.computeBoundingBox();
-var Yb = Xb.geometry.boundingBox; if (!Yb) return;
-[Yb.min.x, Yb.max.x].forEach(function (Zb) { [Yb.min.y, Yb.max.y].forEach(function (_b) { [Yb.min.z, Yb.max.z].forEach(function ($b) { Vb.set(Zb, _b, $b).applyMatrix4(Xb.matrixWorld); Ub.push([Vb.x, Vb.y, Vb.z]); }); }); });
+j.modelRoot.traverseVisible(function (Yb) {
+if (!Yb.isMesh || !Yb.geometry) return;
+if (!Yb.geometry.boundingBox) Yb.geometry.computeBoundingBox();
+var Zb = Yb.geometry.boundingBox; if (!Zb) return;
+[Zb.min.x, Zb.max.x].forEach(function (_b) { [Zb.min.y, Zb.max.y].forEach(function ($b) { [Zb.min.z, Zb.max.z].forEach(function (ac) { Wb.set(_b, $b, ac).applyMatrix4(Yb.matrixWorld); Vb.push([Wb.x, Wb.y, Wb.z]); }); }); });
 });
 }
-if (!Ub.length) [Tb.min.x, Tb.max.x].forEach(function (Xb) { [Tb.min.y, Tb.max.y].forEach(function (Yb) { [Tb.min.z, Tb.max.z].forEach(function (Zb) { Ub.push([Xb, Yb, Zb]); }); }); });
-J = ra(Ub, Tb);
+if (!Vb.length) [Ub.min.x, Ub.max.x].forEach(function (Yb) { [Ub.min.y, Ub.max.y].forEach(function (Zb) { [Ub.min.z, Ub.max.z].forEach(function (_b) { Vb.push([Yb, Zb, _b]); }); }); });
+J = ra(Vb, Ub);
 }
-function ra(Sb, Tb, Ub) {
-var Vb = j.camera;
-var Wb = Tb.getCenter(new k.Vector3()), Xb = Vb.position.clone().sub(j.orbit.target);
-if (!(Xb.lengthSq() > 1e-6)) Xb.set(0.7, 0.55, 0.8);
-Xb.normalize();
-var Yb = new k.Vector3().crossVectors(Vb.up, Xb).normalize(), Zb = new k.Vector3().crossVectors(Xb, Yb).normalize();
-var _b = Infinity, $b = -Infinity, ac = Infinity, bc = -Infinity;
-Sb.forEach(function (fc) { var gc = fc[0] - Wb.x, hc = fc[1] - Wb.y, ic = fc[2] - Wb.z, jc = gc * Yb.x + hc * Yb.y + ic * Yb.z, kc = gc * Zb.x + hc * Zb.y + ic * Zb.z; if (jc < _b) _b = jc; if (jc > $b) $b = jc; if (kc < ac) ac = kc; if (kc > bc) bc = kc; });
-Wb.addScaledVector(Yb, (_b + $b) / 2).addScaledVector(Zb, (ac + bc) / 2);
-var cc = l.distanciaParaCaber(Sb, [Wb.x, Wb.y, Wb.z], [Xb.x, Xb.y, Xb.z], [Yb.x, Yb.y, Yb.z], [Zb.x, Zb.y, Zb.z], Vb.fov, Vb.aspect || 1, 1.06 / ((Ub && Ub.frac) || 1));
-if (Ub && Ub.desc) Wb.addScaledVector(Zb, -Ub.desc * 2 * cc * Math.tan(Vb.fov * Math.PI / 360));
-var dc = Tb.getSize(new k.Vector3()).length() / 2;
-if (Vb.far < cc + dc * 4) { Vb.far = cc + dc * 4; Vb.updateProjectionMatrix(); }
-var ec = Wb.clone().add(Xb.multiplyScalar(cc));
-j._voarCam(ec, Wb, 0.55);
-return { p: ec.clone(), t: Wb.clone(), em: oa() };
+function ra(Tb, Ub, Vb) {
+var Wb = j.camera;
+var Xb = Ub.getCenter(new k.Vector3()), Yb = Wb.position.clone().sub(j.orbit.target);
+if (!(Yb.lengthSq() > 1e-6)) Yb.set(0.7, 0.55, 0.8);
+Yb.normalize();
+var Zb = new k.Vector3().crossVectors(Wb.up, Yb).normalize(), _b = new k.Vector3().crossVectors(Yb, Zb).normalize();
+var $b = Infinity, ac = -Infinity, bc = Infinity, cc = -Infinity;
+Tb.forEach(function (gc) { var hc = gc[0] - Xb.x, ic = gc[1] - Xb.y, jc = gc[2] - Xb.z, kc = hc * Zb.x + ic * Zb.y + jc * Zb.z, lc = hc * _b.x + ic * _b.y + jc * _b.z; if (kc < $b) $b = kc; if (kc > ac) ac = kc; if (lc < bc) bc = lc; if (lc > cc) cc = lc; });
+Xb.addScaledVector(Zb, ($b + ac) / 2).addScaledVector(_b, (bc + cc) / 2);
+var dc = l.distanciaParaCaber(Tb, [Xb.x, Xb.y, Xb.z], [Yb.x, Yb.y, Yb.z], [Zb.x, Zb.y, Zb.z], [_b.x, _b.y, _b.z], Wb.fov, Wb.aspect || 1, 1.06 / ((Vb && Vb.frac) || 1));
+if (Vb && Vb.desc) Xb.addScaledVector(_b, -Vb.desc * 2 * dc * Math.tan(Wb.fov * Math.PI / 360));
+var ec = Ub.getSize(new k.Vector3()).length() / 2;
+if (Wb.far < dc + ec * 4) { Wb.far = dc + ec * 4; Wb.updateProjectionMatrix(); }
+var fc = Xb.clone().add(Yb.multiplyScalar(dc));
+j._voarCam(fc, Xb, 0.55);
+return { p: fc.clone(), t: Xb.clone(), em: oa() };
 }
-function sa(Sb) {
-var Tb = Math.max(0.02, Sb.p.distanceTo(Sb.t) * 0.01);
-return (oa() - Sb.em < 700) || (j.camera.position.distanceTo(Sb.p) <= Tb && j.orbit.target.distanceTo(Sb.t) <= Tb);
+function sa(Tb) {
+var Ub = Math.max(0.02, Tb.p.distanceTo(Tb.t) * 0.01);
+return (oa() - Tb.em < 700) || (j.camera.position.distanceTo(Tb.p) <= Ub && j.orbit.target.distanceTo(Tb.t) <= Ub);
 }
 function ta() {
-var Sb = I, Tb = J; I = null; J = null;
-if (!Sb || !Tb || !pa()) return false;
-if (!sa(Tb)) return false;
-j._voarCam(Sb.p, Sb.t, 0.55);
+var Tb = I, Ub = J; I = null; J = null;
+if (!Tb || !Ub || !pa()) return false;
+if (!sa(Ub)) return false;
+j._voarCam(Tb.p, Tb.t, 0.55);
 return true;
 }
-function ua(Sb, Tb) { var Ub = Math.max(0.02, Tb.p.distanceTo(Tb.t) * 0.01); return Sb.p.distanceTo(Tb.p) <= Ub && Sb.t.distanceTo(Tb.t) <= Ub; }
+function ua(Tb, Ub) { var Vb = Math.max(0.02, Ub.p.distanceTo(Ub.t) * 0.01); return Tb.p.distanceTo(Ub.p) <= Vb && Tb.t.distanceTo(Ub.t) <= Vb; }
 function va() {
-var Sb = x, Tb = y; x = null; y = null; z = false;
-if (!Sb || !Tb || !pa()) return false;
-if (!sa(Tb)) return false;
-j._voarCam(Sb.p, Sb.t, 0.55);
+var Tb = x, Ub = y; x = null; y = null; z = false;
+if (!Tb || !Ub || !pa()) return false;
+if (!sa(Ub)) return false;
+j._voarCam(Tb.p, Tb.t, 0.55);
 return true;
 }
 function wa() {
 if (!pa()) return;
-var Sb = new k.Box3(), Tb = [], Ub = j.modelRoot.matrixWorld, Vb = new k.Vector3();
+var Tb = new k.Box3(), Ub = [], Vb = j.modelRoot.matrixWorld, Wb = new k.Vector3();
 j.modelRoot.updateMatrixWorld(true);
-Object.keys(u).forEach(function (Wb) {
-var Xb = Ha(Wb); if (!Xb) return;
-l.cantos(l.desloca(Xb, Ia(Wb))).forEach(function (Yb) { Vb.set(Yb[0], Yb[1], Yb[2]).applyMatrix4(Ub); Tb.push([Vb.x, Vb.y, Vb.z]); Sb.expandByPoint(Vb); });
+Object.keys(u).forEach(function (Xb) {
+var Yb = Ia(Xb); if (!Yb) return;
+l.cantos(l.desloca(Yb, Ja(Xb))).forEach(function (Zb) { Wb.set(Zb[0], Zb[1], Zb[2]).applyMatrix4(Vb); Ub.push([Wb.x, Wb.y, Wb.z]); Tb.expandByPoint(Wb); });
 });
-if (!Tb.length || Sb.isEmpty()) return;
-y = ra(Tb, Sb, xa());
+if (!Ub.length || Tb.isEmpty()) return;
+y = ra(Ub, Tb, xa());
 }
 function xa() {
-var Sb = j.renderer && j.renderer.domElement; if (!Sb || !ob || ob.hidden || !Sb.getBoundingClientRect) return null;
-var Tb = ob.getBoundingClientRect(), Ub = Sb.getBoundingClientRect();
-if (!(Ub.height > 0) || Tb.left >= Ub.right || Tb.right <= Ub.left) return null;
-var Vb = (Tb.top + Tb.bottom) / 2 > (Ub.top + Ub.bottom) / 2, Wb = Vb ? Ub.bottom - Tb.top : Tb.bottom - Ub.top;
-Wb = Math.max(0, Math.min(Ub.height * 0.5, Wb)); if (!Wb) return null;
-return { frac: 1 - Wb / Ub.height, desc: (Vb ? 1 : -1) * Wb / (2 * Ub.height) };
+var Tb = j.renderer && j.renderer.domElement; if (!Tb || !pb || pb.hidden || !Tb.getBoundingClientRect) return null;
+var Ub = pb.getBoundingClientRect(), Vb = Tb.getBoundingClientRect();
+if (!(Vb.height > 0) || Ub.left >= Vb.right || Ub.right <= Vb.left) return null;
+var Wb = (Ub.top + Ub.bottom) / 2 > (Vb.top + Vb.bottom) / 2, Xb = Wb ? Vb.bottom - Ub.top : Ub.bottom - Vb.top;
+Xb = Math.max(0, Math.min(Vb.height * 0.5, Xb)); if (!Xb) return null;
+return { frac: 1 - Xb / Vb.height, desc: (Wb ? 1 : -1) * Xb / (2 * Vb.height) };
 }
 function ya() { return n.alvo === 1 || n.k > 0 || !!n.movendo || s; }
 function za() { return Object.keys(u).length > 0; }
 function Aa() {
-var Sb = j.selected; if (!Sb || !j._contornoSelecao) return;
-try { Sb.updateMatrixWorld(true); j._contornoSelecao(Sb); } catch (Tb) {}
+var Tb = j.selected; if (!Tb || !j._contornoSelecao) return;
+try { Tb.updateMatrixWorld(true); j._contornoSelecao(Tb); } catch (Ub) {}
 }
 function Ba() {
 if (!H) return;
-var Sb = Ha(H.uid); if (!Sb) return;
-var Tb = l.desloca(Sb, Ia(H.uid)), Ub = l.cantos(Tb), Vb = new k.Box3();
-Ub.forEach(function (Wb) { Vb.expandByPoint(new k.Vector3(Wb[0], Wb[1], Wb[2])); });
-Vb.applyMatrix4(j.modelRoot.matrixWorld);
-if (j._enquadrarObj) j._enquadrarObj(Vb, 1.5);
+var Tb = Ia(H.uid); if (!Tb) return;
+var Ub = l.desloca(Tb, Ja(H.uid)), Vb = l.cantos(Ub), Wb = new k.Box3();
+Vb.forEach(function (Xb) { Wb.expandByPoint(new k.Vector3(Xb[0], Xb[1], Xb[2])); });
+Wb.applyMatrix4(j.modelRoot.matrixWorld);
+if (j._enquadrarObj) j._enquadrarObj(Wb, 1.5);
 }
-function Ca(Sb) {
-var Tb = _();
-if (!Tb.modos.length) return { ok: false, motivo: ca().motivo };
-var Ub = false; Tb.modos.forEach(function (Yb) { if (Yb.id === Sb) Ub = true; });
-var Vb = Ub ? Sb : (o && Tb.modos.some(function (Yb) { return Yb.id === o; }) ? o : Tb.modos[0].id);
-var Wb = ya(), Xb = Vb !== o;
-if (!s && j._fecharPortasAgora) { try { j._fecharPortasAgora(); } catch (Yb) {} }
-if (Xb) {
-ib();
+function Ca(Tb) {
+var Ub = _();
+if (!Ub.modos.length) return { ok: false, motivo: ca().motivo };
+var Vb = false; Ub.modos.forEach(function (Zb) { if (Zb.id === Tb) Vb = true; });
+var Wb = Vb ? Tb : (o && Ub.modos.some(function (Zb) { return Zb.id === o; }) ? o : Ub.modos[0].id);
+var Xb = ya(), Yb = Wb !== o;
+n.dur = l.DURACAO;
+if (!s && j._fecharPortasAgora) { try { j._fecharPortasAgora(); } catch (Zb) {} }
+if (Yb) {
+jb();
 if (s) { n.t = 0; n.k = 0; n.movendo = false; ka(0, 0); la(); }
-o = Vb; p = Tb.desl[Vb] || {}; q++;
+o = Wb; p = Ub.desl[Wb] || {}; q++;
 }
 F = da() > ((i && i.GRANDE) || b);
-if (!Wb && !H && pa()) I = { p: j.camera.position.clone(), t: j.orbit.target.clone() };
+if (!Xb && !H && pa()) I = { p: j.camera.position.clone(), t: j.orbit.target.clone() };
 l.ir(n, 1);
 if (F) { n.t = 1; n.k = 1; n.movendo = false; ka(1); Aa(); }
 G.k = -1;
-if (H) na = false; else if (pa() && (!Wb || Xb)) na = true;
+if (H) na = false; else if (pa() && (!Xb || Yb)) na = true;
 if (H) H.reenq = true;
-return { ok: true, modo: Vb, n: Object.keys(p).length, grande: F, auto: !!Tb.auto };
+return { ok: true, modo: Wb, n: Object.keys(p).length, grande: F, auto: !!Ub.auto };
 }
-function Da(Sb) {
-if (Sb && Sb.agora) { var Tb = Ea(); return { ok: true, desfeita: Tb }; }
+function Da(Tb, Ub) {
+if (!Tb) { if (o !== "camadas") return { ok: true }; n.dur = Ub || l.DURACAO; return Ea({ semEnquadrar: true }); }
+if (ya() && o !== "camadas") return { ok: false, motivo: "O modelo já está explodido. Toque em Montar antes de abrir o telhado" };
+_();
+if (!s && j._fecharPortasAgora) { try { j._fecharPortasAgora(); } catch (Wb) {} }
+if (!s) { jb(); o = "camadas"; p = Tb; q++; }
+var Vb = 0; Object.keys(p).forEach(function (Wb) { (E[Wb] || []).forEach(function (Xb) { if (Xb.geometry && Xb.geometry.attributes.position) Vb += Xb.geometry.attributes.position.count; }); });
+F = Vb > ((i && i.GRANDE) || b);
+n.dur = Ub || l.DURACAO; l.ir(n, 1); na = false; I = null; J = null; G.k = -1;
+if (F) { n.t = 1; n.k = 1; n.movendo = false; ka(1); Aa(); }
+return { ok: true, grande: F };
+}
+function Ea(Tb) {
+if (Tb && Tb.agora) { var Ub = Fa(); return { ok: true, desfeita: Ub }; }
 l.ir(n, 0); l.ir(t, 0);
 if (F || !s) {
 n.t = 0; n.k = 0; n.movendo = false;
@@ -309,380 +328,380 @@ if (s) { ka(0, 0); la(); Aa(); }
 }
 G.k = -1;
 na = false; z = false;
-if (y && !(Sb && Sb.semEnquadrar) && J && pa() && sa(y)) J = y;
+if (y && !(Tb && Tb.semEnquadrar) && J && pa() && sa(y)) J = y;
 x = null; y = null;
-if (Sb && Sb.semEnquadrar) { I = null; J = null; } else ta();
-jb();
+if (Tb && Tb.semEnquadrar) { I = null; J = null; } else ta();
+kb();
 if (H) H.reenq = true;
 return { ok: true };
 }
-function Ea() {
+function Fa() {
 if (!ya()) return false;
 n.t = 0; n.k = 0; n.alvo = 0; n.movendo = false;
-ib();
+jb();
 if (s) { ka(0, 0); la(); }
 G.k = -1; na = false; I = null; J = null; if (H) H.reenq = false;
-try { j.modelRoot.updateMatrixWorld(true); } catch (Sb) {}
+try { j.modelRoot.updateMatrixWorld(true); } catch (Tb) {}
 Aa();
 return true;
 }
-function Fa() { return (ya() ? (o || "-") + ":" + n.k.toFixed(3) + ":" + t.k.toFixed(3) + (za() ? ":" + (v ? v.modulo : "g") : "") : "-") + ":" + (G.on ? 1 : 0); }
-function Ga() {
+function Ga() { return (ya() ? (o || "-") + ":" + n.k.toFixed(3) + ":" + t.k.toFixed(3) + (za() ? ":" + (v ? v.modulo : "g") : "") : "-") + ":" + (G.on ? 1 : 0); }
+function Ha() {
 return { ativo: n.k > 0 || n.movendo || n.alvo === 1, modo: o, k: n.k, t: n.t, alvo: n.alvo, movendo: n.movendo, auto: C ? !!C.auto : false,
 grande: F, nMover: Object.keys(p).length, aplicado: s, cotas: G.on, foco: H ? H.uid : null,
 camGuardada: I ? [I.p.x, I.p.y, I.p.z] : null, camEnq: !!J,
-camGrupo: x ? [x.p.x, x.p.y, x.p.z] : null, camEnqGrupo: !!y, k2: t.k, grupo: hb(), gancho: j._aoClicarPeca === rb };
+camGrupo: x ? [x.p.x, x.p.y, x.p.z] : null, camEnqGrupo: !!y, k2: t.k, grupo: ib(), gancho: j._aoClicarPeca === sb };
 }
-function Ha(Sb) {
-if ($[Sb] !== undefined) return $[Sb];
-var Tb = aa(Sb), Ub = null;
-if (Tb && Tb.vol && Tb.vol.caixa) Ub = l.caixaDoCarimbo(Tb.vol.caixa, T(), true);
-$[Sb] = Ub; return Ub;
+function Ia(Tb) {
+if ($[Tb] !== undefined) return $[Tb];
+var Ub = aa(Tb), Vb = null;
+if (Ub && Ub.vol && Ub.vol.caixa) Vb = l.caixaDoCarimbo(Ub.vol.caixa, T(), true);
+$[Tb] = Vb; return Vb;
 }
-function Ia(Sb) {
-var Tb = p[Sb], Ub = u[Sb];
-return [(Tb ? Tb[0] * n.k : 0) + (Ub ? Ub[0] * t.k : 0), (Tb ? Tb[1] * n.k : 0) + (Ub ? Ub[1] * t.k : 0), (Tb ? Tb[2] * n.k : 0) + (Ub ? Ub[2] * t.k : 0)];
+function Ja(Tb) {
+var Ub = p[Tb], Vb = u[Tb];
+return [(Ub ? Ub[0] * n.k : 0) + (Vb ? Vb[0] * t.k : 0), (Ub ? Ub[1] * n.k : 0) + (Vb ? Vb[1] * t.k : 0), (Ub ? Ub[2] * n.k : 0) + (Vb ? Vb[2] * t.k : 0)];
 }
-function Ja(Sb) { for (var Tb = Sb; Tb && Tb !== j.scene; Tb = Tb.parent) if (Tb.visible === false) return false; return true; }
-function Ka(Sb) {
-var Tb = E[Sb]; if (!Tb || !Tb.length) return true;
-for (var Ub = 0; Ub < Tb.length; Ub++) if (Ja(Tb[Ub])) return true;
+function Ka(Tb) { for (var Ub = Tb; Ub && Ub !== j.scene; Ub = Ub.parent) if (Ub.visible === false) return false; return true; }
+function La(Tb) {
+var Ub = E[Tb]; if (!Ub || !Ub.length) return true;
+for (var Vb = 0; Vb < Ub.length; Vb++) if (Ka(Ub[Vb])) return true;
 return false;
 }
-function La() {
-var Sb = 2166136261;
-for (var Tb = 0; Tb < M.length; Tb++) if (Ka(M[Tb])) Sb = Math.imul(Sb ^ (Tb + 1), 16777619) >>> 0;
-return Sb;
-}
 function Ma() {
-var Sb = [], Tb = false;
-S().forEach(function (Wb) {
-(Wb.elementos || []).forEach(function (Xb) {
-if (!Xb.vol || !Xb.vol.modulo) return;
-var Yb = Ha(Xb.uid); if (!Yb) return;
-Tb = true;
-if (!Ka(Xb.uid)) return;
-Sb.push({ modulo: Xb.vol.modulo, caixa: Yb, d: p[Xb.uid] || [0, 0, 0] });
-});
-});
-if (Tb) return l.alvosPorModuloEVetor(Sb, n.k);
-var Ub = {}, Vb = [];
-S().forEach(function (Wb) {
-(Wb.pavimentos || []).forEach(function (Xb) {
-(Xb.eids || []).forEach(function (Yb) {
-var Zb = Wb.mid + ":" + Yb, _b = E[Zb] || [];
-_b.forEach(function ($b) {
-if (!$b.geometry || !Ja($b)) return;
-if (!$b.geometry.boundingBox) $b.geometry.computeBoundingBox();
-var ac = $b.geometry.boundingBox; if (!ac) return;
-var bc = Ub[Xb.nome] = Ub[Xb.nome] || { min: [1e30, 1e30, 1e30], max: [-1e30, -1e30, -1e30], n: 0 };
-for (var cc = 0; cc < 8; cc++) {
-P.set((cc & 1) ? ac.max.x : ac.min.x, (cc & 2) ? ac.max.y : ac.min.y, (cc & 4) ? ac.max.z : ac.min.z).applyMatrix4($b.matrix);
-bc.min[0] = Math.min(bc.min[0], P.x); bc.min[1] = Math.min(bc.min[1], P.y); bc.min[2] = Math.min(bc.min[2], P.z);
-bc.max[0] = Math.max(bc.max[0], P.x); bc.max[1] = Math.max(bc.max[1], P.y); bc.max[2] = Math.max(bc.max[2], P.z);
-}
-bc.n++;
-});
-});
-});
-});
-Object.keys(Ub).forEach(function (Wb) { var Xb = Ub[Wb]; if (Xb.n) Vb.push({ id: Wb, caixa: l.caixaDosPontos(Xb.min, Xb.max), desl: [0, 0, 0], prioridade: Xb.n }); });
-return Vb;
+var Tb = 2166136261;
+for (var Ub = 0; Ub < M.length; Ub++) if (La(M[Ub])) Tb = Math.imul(Tb ^ (Ub + 1), 16777619) >>> 0;
+return Tb;
 }
 function Na() {
-var Sb = [];
-Object.keys(u).forEach(function (Tb) {
-var Ub = Ha(Tb); if (!Ub || !Ka(Tb)) return;
-Sb.push({ id: Tb, caixa: Ub, desl: Ia(Tb), vol: Ub.meia[0] * Ub.meia[1] * Ub.meia[2] });
+var Tb = [], Ub = false;
+S().forEach(function (Xb) {
+(Xb.elementos || []).forEach(function (Yb) {
+if (!Yb.vol || !Yb.vol.modulo) return;
+var Zb = Ia(Yb.uid); if (!Zb) return;
+Ub = true;
+if (!La(Yb.uid)) return;
+Tb.push({ modulo: Yb.vol.modulo, caixa: Zb, d: p[Yb.uid] || [0, 0, 0] });
 });
-Sb.sort(function (Tb, Ub) { return (Ub.vol - Tb.vol) || (Tb.id < Ub.id ? -1 : (Tb.id > Ub.id ? 1 : 0)); });
-Sb = Sb.slice(0, 40);
-return Sb.map(function (Tb, Ub) { return { id: Tb.id, caixa: Tb.caixa, desl: Tb.desl, prioridade: Sb.length - Ub }; });
+});
+if (Ub) return l.alvosPorModuloEVetor(Tb, n.k);
+var Vb = {}, Wb = [];
+S().forEach(function (Xb) {
+(Xb.pavimentos || []).forEach(function (Yb) {
+(Yb.eids || []).forEach(function (Zb) {
+var _b = Xb.mid + ":" + Zb, $b = E[_b] || [];
+$b.forEach(function (ac) {
+if (!ac.geometry || !Ka(ac)) return;
+if (!ac.geometry.boundingBox) ac.geometry.computeBoundingBox();
+var bc = ac.geometry.boundingBox; if (!bc) return;
+var cc = Vb[Yb.nome] = Vb[Yb.nome] || { min: [1e30, 1e30, 1e30], max: [-1e30, -1e30, -1e30], n: 0 };
+for (var dc = 0; dc < 8; dc++) {
+P.set((dc & 1) ? bc.max.x : bc.min.x, (dc & 2) ? bc.max.y : bc.min.y, (dc & 4) ? bc.max.z : bc.min.z).applyMatrix4(ac.matrix);
+cc.min[0] = Math.min(cc.min[0], P.x); cc.min[1] = Math.min(cc.min[1], P.y); cc.min[2] = Math.min(cc.min[2], P.z);
+cc.max[0] = Math.max(cc.max[0], P.x); cc.max[1] = Math.max(cc.max[1], P.y); cc.max[2] = Math.max(cc.max[2], P.z);
+}
+cc.n++;
+});
+});
+});
+});
+Object.keys(Vb).forEach(function (Xb) { var Yb = Vb[Xb]; if (Yb.n) Wb.push({ id: Xb, caixa: l.caixaDosPontos(Yb.min, Yb.max), desl: [0, 0, 0], prioridade: Yb.n }); });
+return Wb;
 }
 function Oa() {
-var Sb = Ha(H.uid); if (!Sb) return [];
-return [{ id: H.uid, caixa: l.desloca(Sb, Ia(H.uid)), desl: [0, 0, 0], prioridade: 1 }];
+var Tb = [];
+Object.keys(u).forEach(function (Ub) {
+var Vb = Ia(Ub); if (!Vb || !La(Ub)) return;
+Tb.push({ id: Ub, caixa: Vb, desl: Ja(Ub), vol: Vb.meia[0] * Vb.meia[1] * Vb.meia[2] });
+});
+Tb.sort(function (Ub, Vb) { return (Vb.vol - Ub.vol) || (Ub.id < Vb.id ? -1 : (Ub.id > Vb.id ? 1 : 0)); });
+Tb = Tb.slice(0, 40);
+return Tb.map(function (Ub, Vb) { return { id: Ub.id, caixa: Ub.caixa, desl: Ub.desl, prioridade: Tb.length - Vb }; });
 }
-function Pa(Sb) {
-if (G.tex[Sb]) return G.tex[Sb];
-var Tb = (i && i.TETO_TEX) || d;
-while (G.nTex >= Tb && G.ordemTex.length) {
-var Ub = G.ordemTex.shift();
-if (G.tex[Ub]) { G.tex[Ub].dispose(); delete G.tex[Ub]; G.nTex--; G.nDispose++; }
+function Pa() {
+var Tb = Ia(H.uid); if (!Tb) return [];
+return [{ id: H.uid, caixa: l.desloca(Tb, Ja(H.uid)), desl: [0, 0, 0], prioridade: 1 }];
 }
-var Vb = document.createElement("canvas"), Wb = 40, Xb = 10, Yb = Vb.getContext("2d");
-Yb.font = "bold " + Wb + "px Arial"; Vb.width = Math.ceil(Yb.measureText(Sb).width) + Xb * 2; Vb.height = Wb + Xb * 2;
-Yb = Vb.getContext("2d"); Yb.font = "bold " + Wb + "px Arial"; Yb.textBaseline = "middle"; Yb.textAlign = "center";
-var Zb = Qa(), _b = Zb === "#e6e6e6";
-Yb.lineJoin = "round"; Yb.lineWidth = 9; Yb.strokeStyle = _b ? "rgba(0,0,0,.85)" : "rgba(255,255,255,.92)"; Yb.strokeText(Sb, Vb.width / 2, Vb.height / 2 + 2);
-Yb.fillStyle = Zb; Yb.fillText(Sb, Vb.width / 2, Vb.height / 2 + 2);
-var $b = new k.CanvasTexture(Vb); $b.minFilter = k.LinearFilter; $b.generateMipmaps = false;
-if (k.sRGBEncoding != null) $b.encoding = k.sRGBEncoding;
-$b.userData = { razao: Vb.width / Vb.height };
-G.tex[Sb] = $b; G.nTex++; G.ordemTex.push(Sb); return $b;
+function Qa(Tb) {
+if (G.tex[Tb]) return G.tex[Tb];
+var Ub = (i && i.TETO_TEX) || d;
+while (G.nTex >= Ub && G.ordemTex.length) {
+var Vb = G.ordemTex.shift();
+if (G.tex[Vb]) { G.tex[Vb].dispose(); delete G.tex[Vb]; G.nTex--; G.nDispose++; }
 }
-function Qa() {
-var Sb = 0x151515; try { if (a.BimFundo) Sb = a.BimFundo.contorno(a.BimFundo.ler().fundo, 0x151515); } catch (Tb) {}
-return "#" + ("000000" + Sb.toString(16)).slice(-6);
+var Wb = document.createElement("canvas"), Xb = 40, Yb = 10, Zb = Wb.getContext("2d");
+Zb.font = "bold " + Xb + "px Arial"; Wb.width = Math.ceil(Zb.measureText(Tb).width) + Yb * 2; Wb.height = Xb + Yb * 2;
+Zb = Wb.getContext("2d"); Zb.font = "bold " + Xb + "px Arial"; Zb.textBaseline = "middle"; Zb.textAlign = "center";
+var _b = Ra(), $b = _b === "#e6e6e6";
+Zb.lineJoin = "round"; Zb.lineWidth = 9; Zb.strokeStyle = $b ? "rgba(0,0,0,.85)" : "rgba(255,255,255,.92)"; Zb.strokeText(Tb, Wb.width / 2, Wb.height / 2 + 2);
+Zb.fillStyle = _b; Zb.fillText(Tb, Wb.width / 2, Wb.height / 2 + 2);
+var ac = new k.CanvasTexture(Wb); ac.minFilter = k.LinearFilter; ac.generateMipmaps = false;
+if (k.sRGBEncoding != null) ac.encoding = k.sRGBEncoding;
+ac.userData = { razao: Wb.width / Wb.height };
+G.tex[Tb] = ac; G.nTex++; G.ordemTex.push(Tb); return ac;
 }
 function Ra() {
+var Tb = 0x151515; try { if (a.BimFundo) Tb = a.BimFundo.contorno(a.BimFundo.ler().fundo, 0x151515); } catch (Ub) {}
+return "#" + ("000000" + Tb.toString(16)).slice(-6);
+}
+function Sa() {
 if (G.g) return;
 G.g = new k.Group(); G.g.name = "cotas-vivas";
 G.linPos = new Float32Array(e * 5 * 6 + 64 * 12);
-var Sb = new k.BufferGeometry(); Sb.setAttribute("position", new k.BufferAttribute(G.linPos, 3)); Sb.setDrawRange(0, 0);
-G.lin = new k.LineSegments(Sb, new k.LineBasicMaterial({ color: new k.Color(Qa()), depthTest: false, transparent: true }));
+var Tb = new k.BufferGeometry(); Tb.setAttribute("position", new k.BufferAttribute(G.linPos, 3)); Tb.setDrawRange(0, 0);
+G.lin = new k.LineSegments(Tb, new k.LineBasicMaterial({ color: new k.Color(Ra()), depthTest: false, transparent: true }));
 G.lin.frustumCulled = false; G.lin.renderOrder = 997; G.lin.raycast = function () {};
 G.g.add(G.lin); j.scene.add(G.g);
 }
-function Sa(Sb) {
-var Tb = G.sprites[Sb];
-if (!Tb) {
-Tb = new k.Sprite(new k.SpriteMaterial({ depthTest: false, transparent: true }));
-Tb.renderOrder = 999; Tb.raycast = function () {}; Tb.frustumCulled = false; G.g.add(Tb); G.sprites[Sb] = Tb;
+function Ta(Tb) {
+var Ub = G.sprites[Tb];
+if (!Ub) {
+Ub = new k.Sprite(new k.SpriteMaterial({ depthTest: false, transparent: true }));
+Ub.renderOrder = 999; Ub.raycast = function () {}; Ub.frustumCulled = false; G.g.add(Ub); G.sprites[Tb] = Ub;
 }
-return Tb;
+return Ub;
 }
-function Ta() {
+function Ua() {
 if (G.g) {
 j.scene.remove(G.g);
 if (G.lin) { G.lin.geometry.dispose(); G.lin.material.dispose(); }
-G.sprites.forEach(function (Sb) { if (Sb && Sb.material) Sb.material.dispose(); });
-Object.keys(G.tex).forEach(function (Sb) { G.tex[Sb].dispose(); });
+G.sprites.forEach(function (Tb) { if (Tb && Tb.material) Tb.material.dispose(); });
+Object.keys(G.tex).forEach(function (Tb) { G.tex[Tb].dispose(); });
 }
 G.g = null; G.lin = null; G.sprites = []; G.tex = {}; G.nTex = 0; G.ordemTex = []; G.itens = []; G.marcas = []; G.sigCam = null; G.k = -1;
 }
-function Ua(Sb, Tb, Ub, Vb, Wb) {
-var Xb, Yb;
-P.copy(Sb).sub(Vb.position);
-Vb.getWorldDirection(Q);
-Xb = P.dot(Q);
-Yb = Vb.isOrthographicCamera ? ((Vb.top - Vb.bottom) / (Vb.zoom || 1)) / Wb : (2 * Math.tan(Vb.fov * Math.PI / 360) * Math.max(Xb, 1e-4)) / Wb;
-R.setFromMatrixColumn(Vb.matrixWorld, 0);
-var Zb = new k.Vector3().setFromMatrixColumn(Vb.matrixWorld, 1);
-return new k.Vector3().copy(Sb).addScaledVector(R, (Ub[0] - Tb[0]) * Yb).addScaledVector(Zb, -(Ub[1] - Tb[1]) * Yb);
+function Va(Tb, Ub, Vb, Wb, Xb) {
+var Yb, Zb;
+P.copy(Tb).sub(Wb.position);
+Wb.getWorldDirection(Q);
+Yb = P.dot(Q);
+Zb = Wb.isOrthographicCamera ? ((Wb.top - Wb.bottom) / (Wb.zoom || 1)) / Xb : (2 * Math.tan(Wb.fov * Math.PI / 360) * Math.max(Yb, 1e-4)) / Xb;
+R.setFromMatrixColumn(Wb.matrixWorld, 0);
+var _b = new k.Vector3().setFromMatrixColumn(Wb.matrixWorld, 1);
+return new k.Vector3().copy(Tb).addScaledVector(R, (Vb[0] - Ub[0]) * Zb).addScaledVector(_b, -(Vb[1] - Ub[1]) * Zb);
 }
-function Va(Sb, Tb, Ub) {
-P.copy(Sb).sub(Tb.position); Tb.getWorldDirection(Q);
-var Vb = P.dot(Q);
-return Tb.isOrthographicCamera ? ((Tb.top - Tb.bottom) / (Tb.zoom || 1)) / Ub : (2 * Math.tan(Tb.fov * Math.PI / 360) * Math.max(Vb, 1e-4)) / Ub;
+function Wa(Tb, Ub, Vb) {
+P.copy(Tb).sub(Ub.position); Ub.getWorldDirection(Q);
+var Wb = P.dot(Q);
+return Ub.isOrthographicCamera ? ((Ub.top - Ub.bottom) / (Ub.zoom || 1)) / Vb : (2 * Math.tan(Ub.fov * Math.PI / 360) * Math.max(Wb, 1e-4)) / Vb;
 }
-function Wa(Sb) {
+function Xa(Tb) {
 if (!G.on) return;
-var Tb = j.camera, Ub = j.renderer.domElement, Vb = Ub.clientWidth, Wb = Ub.clientHeight;
-if (!(Vb > 0 && Wb > 0)) return;
-var Xb = (typeof performance !== "undefined") ? performance.now() : Date.now();
+var Ub = j.camera, Vb = j.renderer.domElement, Wb = Vb.clientWidth, Xb = Vb.clientHeight;
+if (!(Wb > 0 && Xb > 0)) return;
+var Yb = (typeof performance !== "undefined") ? performance.now() : Date.now();
 _();
-Tb.updateMatrixWorld(); j.modelRoot.updateMatrixWorld();
-var Yb = Tb.matrixWorld.elements.join(",") + "|" + Tb.projectionMatrix.elements.join(",") + "|" + j.modelRoot.matrixWorld.elements.join(",") + "|" + Vb + "x" + Wb + "|" + n.k + "|" + t.k + "|" + (za() ? "G" : "") + "|" + (H ? H.uid : "") + "|" + La();
-if (!Sb && (Yb === G.sigCam || Xb - G.ultimo < c)) return;
-G.ultimo = Xb; G.sigCam = Yb; G.k = n.k;
-Ra();
-N.copy(Tb.projectionMatrix).multiply(Tb.matrixWorldInverse).multiply(j.modelRoot.matrixWorld);
+Ub.updateMatrixWorld(); j.modelRoot.updateMatrixWorld();
+var Zb = Ub.matrixWorld.elements.join(",") + "|" + Ub.projectionMatrix.elements.join(",") + "|" + j.modelRoot.matrixWorld.elements.join(",") + "|" + Wb + "x" + Xb + "|" + n.k + "|" + t.k + "|" + (za() ? "G" : "") + "|" + (H ? H.uid : "") + "|" + Ma();
+if (!Tb && (Zb === G.sigCam || Yb - G.ultimo < c)) return;
+G.ultimo = Yb; G.sigCam = Zb; G.k = n.k;
+Sa();
+N.copy(Ub.projectionMatrix).multiply(Ub.matrixWorldInverse).multiply(j.modelRoot.matrixWorld);
 O.copy(j.modelRoot.matrixWorld).invert();
-var Zb = new k.Vector3().copy(Tb.position).applyMatrix4(O);
-var _b = H ? Oa() : (za() ? Na() : Ma());
-var $b = Xb;
-var ac = m.escolher(_b, { pos: [Zb.x, Zb.y, Zb.z], vp: N.elements.slice(), w: Vb, h: Wb }, H ? { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16, minPx: 4, minM: 0.005 } : { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16 });
-G.anterior = m.memoria(ac);
-var bc = Qa(); G.lin.material.color.set(bc);
-var cc = G.linPos, dc = 0, ec = 0, fc = j.modelRoot.matrixWorld;
-for (var gc = 0; gc < ac.length && gc < e; gc++) {
-var hc = ac[gc];
-var ic = new k.Vector3(hc.pa[0], hc.pa[1], hc.pa[2]).applyMatrix4(fc), jc = new k.Vector3(hc.pb[0], hc.pb[1], hc.pb[2]).applyMatrix4(fc);
-var kc = Ua(ic, hc.ea, hc.a, Tb, Wb), lc = Ua(jc, hc.eb, hc.b, Tb, Wb);
-dc = Xa(cc, dc, ic, kc); dc = Xa(cc, dc, jc, lc); dc = Xa(cc, dc, kc, lc);
-var mc = hc.b[0] - hc.a[0], nc = hc.b[1] - hc.a[1], oc = Math.sqrt(mc * mc + nc * nc) || 1, pc = mc / oc, qc = nc / oc, rc = -qc, sc = pc, tc = 5;
-var uc = (pc + rc) * tc / Math.SQRT2 * 1.0, vc = (qc + sc) * tc / Math.SQRT2 * 1.0;
-dc = Xa(cc, dc, Ua(kc, hc.a, [hc.a[0] - uc, hc.a[1] - vc], Tb, Wb), Ua(kc, hc.a, [hc.a[0] + uc, hc.a[1] + vc], Tb, Wb));
-dc = Xa(cc, dc, Ua(lc, hc.b, [hc.b[0] - uc, hc.b[1] - vc], Tb, Wb), Ua(lc, hc.b, [hc.b[0] + uc, hc.b[1] + vc], Tb, Wb));
-var wc = new k.Vector3().addVectors(kc, lc).multiplyScalar(0.5), xc = [(hc.a[0] + hc.b[0]) / 2, (hc.a[1] + hc.b[1]) / 2];
-var yc = Ua(wc, xc, hc.xy, Tb, Wb);
-var zc = Sa(ec++), Ac = Pa(hc.txt);
-zc.material.map = Ac; zc.material.rotation = hc.ang * Math.PI / 180; zc.material.needsUpdate = true;
-var Bc = 13 * 1.35 * Va(yc, Tb, Wb);
-zc.position.copy(yc); zc.scale.set(Bc * Ac.userData.razao, Bc, 1); zc.visible = true;
-zc.center.set(0.5, 0.5); zc.userData.texto = hc.txt; delete zc.userData._rotOc; delete zc.userData._rotDesl;
+var _b = new k.Vector3().copy(Ub.position).applyMatrix4(O);
+var $b = H ? Pa() : (za() ? Oa() : Na());
+var ac = Yb;
+var bc = m.escolher($b, { pos: [_b.x, _b.y, _b.z], vp: N.elements.slice(), w: Wb, h: Xb }, H ? { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16, minPx: 4, minM: 0.005 } : { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16 });
+G.anterior = m.memoria(bc);
+var cc = Ra(); G.lin.material.color.set(cc);
+var dc = G.linPos, ec = 0, fc = 0, gc = j.modelRoot.matrixWorld;
+for (var hc = 0; hc < bc.length && hc < e; hc++) {
+var ic = bc[hc];
+var jc = new k.Vector3(ic.pa[0], ic.pa[1], ic.pa[2]).applyMatrix4(gc), kc = new k.Vector3(ic.pb[0], ic.pb[1], ic.pb[2]).applyMatrix4(gc);
+var lc = Va(jc, ic.ea, ic.a, Ub, Xb), mc = Va(kc, ic.eb, ic.b, Ub, Xb);
+ec = Ya(dc, ec, jc, lc); ec = Ya(dc, ec, kc, mc); ec = Ya(dc, ec, lc, mc);
+var nc = ic.b[0] - ic.a[0], oc = ic.b[1] - ic.a[1], pc = Math.sqrt(nc * nc + oc * oc) || 1, qc = nc / pc, rc = oc / pc, sc = -rc, tc = qc, uc = 5;
+var vc = (qc + sc) * uc / Math.SQRT2 * 1.0, wc = (rc + tc) * uc / Math.SQRT2 * 1.0;
+ec = Ya(dc, ec, Va(lc, ic.a, [ic.a[0] - vc, ic.a[1] - wc], Ub, Xb), Va(lc, ic.a, [ic.a[0] + vc, ic.a[1] + wc], Ub, Xb));
+ec = Ya(dc, ec, Va(mc, ic.b, [ic.b[0] - vc, ic.b[1] - wc], Ub, Xb), Va(mc, ic.b, [ic.b[0] + vc, ic.b[1] + wc], Ub, Xb));
+var xc = new k.Vector3().addVectors(lc, mc).multiplyScalar(0.5), yc = [(ic.a[0] + ic.b[0]) / 2, (ic.a[1] + ic.b[1]) / 2];
+var zc = Va(xc, yc, ic.xy, Ub, Xb);
+var Ac = Ta(fc++), Bc = Qa(ic.txt);
+Ac.material.map = Bc; Ac.material.rotation = ic.ang * Math.PI / 180; Ac.material.needsUpdate = true;
+var Cc = 13 * 1.35 * Wa(zc, Ub, Xb);
+Ac.position.copy(zc); Ac.scale.set(Cc * Bc.userData.razao, Cc, 1); Ac.visible = true;
+Ac.center.set(0.5, 0.5); Ac.userData.texto = ic.txt; delete Ac.userData._rotOc; delete Ac.userData._rotDesl;
 }
-var Cc = H ? Ya(Tb, Vb, Wb) : [];
-G.marcas = Cc;
-for (var Dc = 0; Dc < Cc.length && dc + 12 <= cc.length; Dc++) { var Ec = Cc[Dc]; dc = Xa(cc, dc, Ec.a, Ec.b); dc = Xa(cc, dc, Ec.c, Ec.d); }
-for (var Fc = ec; Fc < G.sprites.length; Fc++) G.sprites[Fc].visible = false;
-G.lin.geometry.attributes.position.needsUpdate = true; G.lin.geometry.setDrawRange(0, dc / 3);
+var Dc = H ? Za(Ub, Wb, Xb) : [];
+G.marcas = Dc;
+for (var Ec = 0; Ec < Dc.length && ec + 12 <= dc.length; Ec++) { var Fc = Dc[Ec]; ec = Ya(dc, ec, Fc.a, Fc.b); ec = Ya(dc, ec, Fc.c, Fc.d); }
+for (var Gc = fc; Gc < G.sprites.length; Gc++) G.sprites[Gc].visible = false;
+G.lin.geometry.attributes.position.needsUpdate = true; G.lin.geometry.setDrawRange(0, ec / 3);
 j._vivasRev = (j._vivasRev || 0) + 1;
-G.itens = ac; G.ms = Math.round(((typeof performance !== "undefined") ? performance.now() : Date.now()) - $b);
+G.itens = bc; G.ms = Math.round(((typeof performance !== "undefined") ? performance.now() : Date.now()) - ac);
 }
-function Xa(Sb, Tb, Ub, Vb) { Sb[Tb++] = Ub.x; Sb[Tb++] = Ub.y; Sb[Tb++] = Ub.z; Sb[Tb++] = Vb.x; Sb[Tb++] = Vb.y; Sb[Tb++] = Vb.z; return Tb; }
-function Ya(Sb, Tb, Ub) {
-var Vb = ba(H.uid), Wb = Ha(H.uid), Xb = [];
-if (!Vb || !Wb || !Vb.furos.length) return Xb;
-var Yb = l.desloca(Wb, Ia(H.uid)), Zb = j.modelRoot.matrixWorld;
-Vb.furos.forEach(function (_b) {
-var $b = l.pontoDoFuro(Yb, _b);
-var ac = new k.Vector3($b[0], $b[1], $b[2]).applyMatrix4(Zb);
-var bc = 6 * Va(ac, Sb, Ub), cc = new k.Vector3().setFromMatrixColumn(Sb.matrixWorld, 0).multiplyScalar(bc), dc = new k.Vector3().setFromMatrixColumn(Sb.matrixWorld, 1).multiplyScalar(bc);
-Xb.push({ a: ac.clone().sub(cc), b: ac.clone().add(cc), c: ac.clone().sub(dc), d: ac.clone().add(dc), furo: _b });
+function Ya(Tb, Ub, Vb, Wb) { Tb[Ub++] = Vb.x; Tb[Ub++] = Vb.y; Tb[Ub++] = Vb.z; Tb[Ub++] = Wb.x; Tb[Ub++] = Wb.y; Tb[Ub++] = Wb.z; return Ub; }
+function Za(Tb, Ub, Vb) {
+var Wb = ba(H.uid), Xb = Ia(H.uid), Yb = [];
+if (!Wb || !Xb || !Wb.furos.length) return Yb;
+var Zb = l.desloca(Xb, Ja(H.uid)), _b = j.modelRoot.matrixWorld;
+Wb.furos.forEach(function ($b) {
+var ac = l.pontoDoFuro(Zb, $b);
+var bc = new k.Vector3(ac[0], ac[1], ac[2]).applyMatrix4(_b);
+var cc = 6 * Wa(bc, Tb, Vb), dc = new k.Vector3().setFromMatrixColumn(Tb.matrixWorld, 0).multiplyScalar(cc), ec = new k.Vector3().setFromMatrixColumn(Tb.matrixWorld, 1).multiplyScalar(cc);
+Yb.push({ a: bc.clone().sub(dc), b: bc.clone().add(dc), c: bc.clone().sub(ec), d: bc.clone().add(ec), furo: $b });
 });
-return Xb;
+return Yb;
 }
-function Za(Sb) {
-var Tb = (Sb === undefined) ? !G.on : !!Sb;
-if (Tb === G.on) return G.on;
-G.on = Tb;
-if (Tb) { Wa(true); } else Ta();
-_a(G.on);
+function _a(Tb) {
+var Ub = (Tb === undefined) ? !G.on : !!Tb;
+if (Ub === G.on) return G.on;
+G.on = Ub;
+if (Ub) { Xa(true); } else Ua();
+$a(G.on);
 return G.on;
 }
-function _a(Sb) { try { var Tb = a.BimRibbon; if (Tb && Tb.setAtivo) Tb.setAtivo("cotas-vivas", !!Sb); } catch (Ub) {} }
-function $a() {
-var Sb = j.renderer.domElement;
-return { on: G.on, k: n.k, w: Sb.clientWidth, h: Sb.clientHeight, n: G.itens.length, ms: G.ms || 0,
-sprites: G.sprites.filter(function (Tb) { return Tb && Tb.visible; }).length, texturas: G.nTex, descartadas: G.nDispose, marcas: G.marcas.length,
-itens: G.itens.map(function (Tb) { return { alvo: Tb.alvo, eixo: Tb.eixo, aresta: Tb.aresta, txt: Tb.txt, ang: Tb.ang, xy: Tb.xy, a: Tb.a, b: Tb.b, caixaTexto: Tb.caixaTexto }; }) };
+function $a(Tb) { try { var Ub = a.BimRibbon; if (Ub && Ub.setAtivo) Ub.setAtivo("cotas-vivas", !!Tb); } catch (Vb) {} }
+function ab() {
+var Tb = j.renderer.domElement;
+return { on: G.on, k: n.k, w: Tb.clientWidth, h: Tb.clientHeight, n: G.itens.length, ms: G.ms || 0,
+sprites: G.sprites.filter(function (Ub) { return Ub && Ub.visible; }).length, texturas: G.nTex, descartadas: G.nDispose, marcas: G.marcas.length,
+itens: G.itens.map(function (Ub) { return { alvo: Ub.alvo, eixo: Ub.eixo, aresta: Ub.aresta, txt: Ub.txt, ang: Ub.ang, xy: Ub.xy, a: Ub.a, b: Ub.b, caixaTexto: Ub.caixaTexto }; }) };
 }
-function ab() { G.ultimo = 0; G.sigCam = null; Wa(true); return $a(); }
-function bb(Sb) {
-var Tb = aa(Sb), Ub = Ha(Sb);
-if (!Tb || !Tb.vol || !Ub) return { ok: false, motivo: "a peça não traz a caixa do carimbo" };
-if (!H) H = { uid: Sb, p: j.camera.position.clone(), t: j.orbit.target.clone(), reenq: false };
-else H.uid = Sb;
+function bb() { G.ultimo = 0; G.sigCam = null; Xa(true); return ab(); }
+function cb(Tb) {
+var Ub = aa(Tb), Vb = Ia(Tb);
+if (!Ub || !Ub.vol || !Vb) return { ok: false, motivo: "a peça não traz a caixa do carimbo" };
+if (!H) H = { uid: Tb, p: j.camera.position.clone(), t: j.orbit.target.clone(), reenq: false };
+else H.uid = Tb;
 Ba();
-var Vb = j._raioXChaves ? j._raioXChaves([Tb.chave], false) : 0; eb();
-H.sel = j._selN || 0; H.chave = Tb.chave;
+var Wb = j._raioXChaves ? j._raioXChaves([Ub.chave], false) : 0; fb();
+H.sel = j._selN || 0; H.chave = Ub.chave;
 G.anterior = {};
-Za(true); G.sigCam = null;
-return { ok: true, uid: Sb, raioX: Vb };
+_a(true); G.sigCam = null;
+return { ok: true, uid: Tb, raioX: Wb };
 }
-function cb() {
+function db() {
 if (!H) return { ok: false };
-var Sb = H; H = null;
+var Tb = H; H = null;
 if (j._limparRaioX) j._limparRaioX();
-if (v) fb();
-if (j._voarCam) j._voarCam(Sb.p, Sb.t, 0.55);
+if (v) gb();
+if (j._voarCam) j._voarCam(Tb.p, Tb.t, 0.55);
 G.anterior = {}; G.sigCam = null;
 return { ok: true };
 }
-function db() { try { Eb(); } catch (Sb) {} if (B) { try { B(); } catch (Sb) {} } }
-function eb() { if (j._hint) { try { j._hint(""); } catch (Sb) {} } }
-function fb() {
+function eb() { try { Fb(); } catch (Tb) {} if (B) { try { B(); } catch (Tb) {} } }
+function fb() { if (j._hint) { try { j._hint(""); } catch (Tb) {} } }
+function gb() {
 if (!v || !j._raioXChaves) return 0;
-var Sb = j._raioXChaves(v.chaves, w.cartao ? false : v.titulo + " em destaque; o resto fica translúcido. Fechar tira o destaque."); if (w.cartao) eb(); v.sel = j._selN || 0; return Sb;
+var Tb = j._raioXChaves(v.chaves, w.cartao ? false : v.titulo + " em destaque; o resto fica translúcido. Fechar tira o destaque."); if (w.cartao) fb(); v.sel = j._selN || 0; return Tb;
 }
-function gb(Sb) {
-var Tb = aa(Sb); if (!Tb || !Tb.vol || !Tb.vol.modulo) return null;
-var Ub = Tb.vol.modulo, Vb = [], Wb = [], Xb = {}, Yb = [], Zb = null;
-S().forEach(function (cc) {
-if (Zb) return;
-var dc = (cc.elementos || []).some(function (ec) { return ec.uid === Sb; });
-if (dc) Zb = cc;
+function hb(Tb) {
+var Ub = aa(Tb); if (!Ub || !Ub.vol || !Ub.vol.modulo) return null;
+var Vb = Ub.vol.modulo, Wb = [], Xb = [], Yb = {}, Zb = [], _b = null;
+S().forEach(function (dc) {
+if (_b) return;
+var ec = (dc.elementos || []).some(function (fc) { return fc.uid === Tb; });
+if (ec) _b = dc;
 });
-if (!Zb) return null;
-(Zb.elementos || []).forEach(function (cc) {
-if (!cc.vol || cc.vol.modulo !== Ub || !Ka(cc.uid)) return;
-Vb.push(cc.uid); Wb.push(cc.chave);
-var dc = l.lerFicha(cc.vol.ficha, a.location && a.location.origin);
-if (dc) { if (!Xb[dc.url]) { Xb[dc.url] = { f: dc, n: 0 }; Yb.push(dc.url); } Xb[dc.url].n++; }
+if (!_b) return null;
+(_b.elementos || []).forEach(function (dc) {
+if (!dc.vol || dc.vol.modulo !== Vb || !La(dc.uid)) return;
+Wb.push(dc.uid); Xb.push(dc.chave);
+var ec = l.lerFicha(dc.vol.ficha, a.location && a.location.origin);
+if (ec) { if (!Yb[ec.url]) { Yb[ec.url] = { f: ec, n: 0 }; Zb.push(ec.url); } Yb[ec.url].n++; }
 });
-var _b = null; Yb.forEach(function (cc) { if (!_b || Xb[cc].n > Xb[_b].n) _b = cc; });
-var $b = l.lerFicha(Tb.vol.ficha, a.location && a.location.origin);
-if ($b && Xb[$b.url]) _b = $b.url;
-var ac = function (cc) { return { titulo: cc.titulo, url: cc.url, pagina: cc.pagina, rotulo: cc.titulo + (cc.pagina ? ", página " + cc.pagina : "") }; };
-var bc = Yb.map(function (cc) { return ac(Xb[cc].f); }).sort(function (cc, dc) { return (Number(cc.pagina) || 0) - (Number(dc.pagina) || 0); });
-return { modulo: Ub, mid: Zb.mid, titulo: l.tituloDoGrupo(Ub), n: Vb.length, ficha: _b ? ac(Xb[_b].f) : null, fichas: bc, uids: Vb, chaves: Wb };
-}
-function hb() {
-var Sb = v;
-return { escolhido: !!Sb, aberto: !!(Sb && Sb.aberto), modulo: Sb ? Sb.modulo : null, mid: Sb ? Sb.mid : null, titulo: Sb ? Sb.titulo : "", n: Sb ? Sb.n : 0, temFicha: !!(Sb && Sb.ficha), ficha: Sb ? Sb.ficha : null,
-k2: t.k, movendo: !!t.movendo, nMoveis: Object.keys(u).length, uids: Sb ? Sb.uids.slice() : [], raioX: j._raioXAtivo ? j._raioXAtivo() : 0 };
+var $b = null; Zb.forEach(function (dc) { if (!$b || Yb[dc].n > Yb[$b].n) $b = dc; });
+var ac = l.lerFicha(Ub.vol.ficha, a.location && a.location.origin);
+if (ac && Yb[ac.url]) $b = ac.url;
+var bc = function (dc) { return { titulo: dc.titulo, url: dc.url, pagina: dc.pagina, rotulo: dc.titulo + (dc.pagina ? ", página " + dc.pagina : "") }; };
+var cc = Zb.map(function (dc) { return bc(Yb[dc].f); }).sort(function (dc, ec) { return (Number(dc.pagina) || 0) - (Number(ec.pagina) || 0); });
+return { modulo: Vb, mid: _b.mid, titulo: l.tituloDoGrupo(Vb), n: Wb.length, ficha: $b ? bc(Yb[$b].f) : null, fichas: cc, uids: Wb, chaves: Xb };
 }
 function ib() {
-var Sb = !!v || za() || t.k > 0 || t.movendo;
+var Tb = v;
+return { escolhido: !!Tb, aberto: !!(Tb && Tb.aberto), modulo: Tb ? Tb.modulo : null, mid: Tb ? Tb.mid : null, titulo: Tb ? Tb.titulo : "", n: Tb ? Tb.n : 0, temFicha: !!(Tb && Tb.ficha), ficha: Tb ? Tb.ficha : null,
+k2: t.k, movendo: !!t.movendo, nMoveis: Object.keys(u).length, uids: Tb ? Tb.uids.slice() : [], raioX: j._raioXAtivo ? j._raioXAtivo() : 0 };
+}
+function jb() {
+var Tb = !!v || za() || t.k > 0 || t.movendo;
 t.t = 0; t.k = 0; t.alvo = 0; t.movendo = false; t.mudou = false;
 if (za()) { if (s) ka(n.k, 0); u = {}; q++; Aa(); }
 x = null; y = null; z = false;
-jb();
-if (Sb) { G.k = -1; G.anterior = {}; G.sigCam = null; }
+kb();
+if (Tb) { G.k = -1; G.anterior = {}; G.sigCam = null; }
 }
-function jb() {
-var Sb = !!v; v = null; qb = null;
-if (Sb && !H && j._limparRaioX) j._limparRaioX();
-if (A) { A = false; if (!H) Za(false); }
-if (Sb) db();
+function kb() {
+var Tb = !!v; v = null; rb = null;
+if (Tb && !H && j._limparRaioX) j._limparRaioX();
+if (A) { A = false; if (!H) _a(false); }
+if (Tb) eb();
 }
-function kb(Sb) {
+function lb(Tb) {
 if (n.alvo !== 1) return { ok: false, motivo: "Abra a vista explodida antes de escolher um módulo." };
-var Tb = gb(Sb);
-if (!Tb) return { ok: false, motivo: "Esta peça não faz parte de um módulo com volumetria." };
-if (v && v.modulo === Tb.modulo && v.mid === Tb.mid) { v.ficha = Tb.ficha; v.fichas = Tb.fichas; db(); return { ok: true, igual: true, grupo: hb() }; }
-if (v || za()) ib();
-if (H) cb();
-Tb.aberto = false; Tb.sel = null; v = Tb;
-fb();
+var Ub = hb(Tb);
+if (!Ub) return { ok: false, motivo: "Esta peça não faz parte de um módulo com volumetria." };
+if (v && v.modulo === Ub.modulo && v.mid === Ub.mid) { v.ficha = Ub.ficha; v.fichas = Ub.fichas; eb(); return { ok: true, igual: true, grupo: ib() }; }
+if (v || za()) jb();
+if (H) db();
+Ub.aberto = false; Ub.sel = null; v = Ub;
+gb();
 G.k = -1;
-db();
-return { ok: true, raioX: j._raioXAtivo ? j._raioXAtivo() : 0, grupo: hb() };
+eb();
+return { ok: true, raioX: j._raioXAtivo ? j._raioXAtivo() : 0, grupo: ib() };
 }
-function lb() {
+function mb() {
 if (!v) return { ok: false, motivo: "Escolha um módulo antes." };
-if (v.aberto) return { ok: true, igual: true, grupo: hb() };
+if (v.aberto) return { ok: true, igual: true, grupo: ib() };
 if (v.n < 2) return { ok: false, motivo: "Este módulo tem uma peça só: não há o que abrir." };
-if (za()) { var Sb = v; ib(); v = Sb; fb(); }
-var Tb = [];
-v.uids.forEach(function (Vb) {
-var Wb = Ha(Vb); if (!Wb) return;
-var Xb = p[Vb] || [0, 0, 0];
-Tb.push({ uid: Vb, caixa: l.desloca(Wb, Xb) });
+if (za()) { var Tb = v; jb(); v = Tb; gb(); }
+var Ub = [];
+v.uids.forEach(function (Wb) {
+var Xb = Ia(Wb); if (!Xb) return;
+var Yb = p[Wb] || [0, 0, 0];
+Ub.push({ uid: Wb, caixa: l.desloca(Xb, Yb) });
 });
-var Ub = l.planoDoGrupo(Tb, {});
-if (!Object.keys(Ub).length) return { ok: false, motivo: "As peças deste módulo não trazem a caixa para abrir." };
+var Vb = l.planoDoGrupo(Ub, {});
+if (!Object.keys(Vb).length) return { ok: false, motivo: "As peças deste módulo não trazem a caixa para abrir." };
 if (pa()) {
 if (na) { na = false; if (!J) J = { p: j.camera.position.clone(), t: j.orbit.target.clone(), em: oa() }; }
 x = { p: j.camera.position.clone(), t: j.orbit.target.clone() };
 z = true;
 }
-u = Ub; q++;
+u = Vb; q++;
 v.aberto = true;
 l.ir(t, 1);
 if (F) { t.t = 1; t.k = 1; t.movendo = false; ka(n.k, 1); Aa(); }
-if (w.cotasAuto && !G.on) { Za(true); A = true; }
+if (w.cotasAuto && !G.on) { _a(true); A = true; }
 G.k = -1; G.anterior = {}; G.sigCam = null;
-db();
-return { ok: true, n: Object.keys(Ub).length, grupo: hb() };
+eb();
+return { ok: true, n: Object.keys(Vb).length, grupo: ib() };
 }
-function mb() {
+function nb() {
 if (!v || !v.aberto) return { ok: false };
-if (H) { var Sb = H; cb(); if (y && ua(Sb, y)) y.em = oa(); }
-v.aberto = false; qb = null;
+if (H) { var Tb = H; db(); if (y && ua(Tb, y)) y.em = oa(); }
+v.aberto = false; rb = null;
 l.ir(t, 0);
 if (F) { t.t = 0; t.k = 0; t.movendo = false; if (s) ka(n.k, 0); u = {}; q++; Aa(); }
 va();
-if (A) { A = false; Za(false); }
+if (A) { A = false; _a(false); }
 G.k = -1; G.anterior = {}; G.sigCam = null;
-db();
-return { ok: true, grupo: hb() };
+eb();
+return { ok: true, grupo: ib() };
 }
-function nb() {
-var Sb = !!v || za();
-if (!Sb) return { ok: false };
-if (H) cb();
-if (v && v.aberto) mb();
-jb();
+function ob() {
+var Tb = !!v || za();
+if (!Tb) return { ok: false };
+if (H) db();
+if (v && v.aberto) nb();
+kb();
 return { ok: true };
 }
-var ob = null, pb = null, qb = null, rb = null, sb = null, tb = false;
-function ub(Sb) { return String(Sb == null ? "" : Sb).replace(/[&<>"']/g, function (Tb) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[Tb]; }); }
-function vb() {
-var Sb = a.document; if (!Sb) return false;
+var pb = null, qb = null, rb = null, sb = null, tb = null, ub = false;
+function vb(Tb) { return String(Tb == null ? "" : Tb).replace(/[&<>"']/g, function (Ub) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[Ub]; }); }
+function wb() {
+var Tb = a.document; if (!Tb) return false;
 try {
-if (Sb.documentElement.getAttribute("data-tema") === "dark") return true;
+if (Tb.documentElement.getAttribute("data-tema") === "dark") return true;
 if (j._visitante) return true;
-if (Sb.querySelector(".pviva-escuro")) return true;
-} catch (Tb) {}
+if (Tb.querySelector(".pviva-escuro")) return true;
+} catch (Ub) {}
 return false;
 }
-function wb() {
-var Sb = a.document; if (!Sb || Sb.getElementById("bimexp-css")) return;
-var Tb = Sb.createElement("style"); Tb.id = "bimexp-css";
-Tb.textContent = [
+function xb() {
+var Tb = a.document; if (!Tb || Tb.getElementById("bimexp-css")) return;
+var Ub = Tb.createElement("style"); Ub.id = "bimexp-css";
+Ub.textContent = [
 ".bimexp-cartao{--bx-bg:#ffffff;--bx-tx:#1c2733;--bx-sub:#5b6875;--bx-bd:#c9d3de;--bx-pri:#1d5f9c;--bx-pri-tx:#ffffff;--bx-bt:#f2f6fa;position:fixed;left:50%;bottom:max(84px,var(--bimexp-base,0px));transform:translateX(-50%);z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:60vh;overflow:auto;box-sizing:border-box;background:var(--bx-bg);color:var(--bx-tx);border:1px solid var(--bx-bd);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.28);padding:12px 14px;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
 ".bimexp-cartao.bimexp-escuro,.bimexp-ficha.bimexp-escuro{--bx-bg:#12263b;--bx-tx:#e3edf7;--bx-sub:#9fb2c8;--bx-bd:#24435f;--bx-pri:#5aa9e6;--bx-pri-tx:#06121f;--bx-bt:#183452}",
 ".bimexp-cartao[hidden],.bimexp-ficha[hidden]{display:none}",
@@ -705,266 +724,266 @@ Tb.textContent = [
 ".bimexp-ficha-palco{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab}.bimexp-ficha-palco img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;background:#fff;user-select:none;-webkit-user-drag:none}",
 ".bimexp-ficha-erro{position:absolute;left:12px;right:12px;top:70px;background:#fff8e6;border:1px solid #f3c77a;color:#6b4300;border-radius:10px;padding:12px}"
 ].join("\n");
-(Sb.head || Sb.documentElement).appendChild(Tb);
+(Tb.head || Tb.documentElement).appendChild(Ub);
 }
-function xb() { if (pb) { try { pb.parentNode.removeChild(pb); } catch (Sb) {} pb = null; } }
-function yb(Sb, Tb) {
-var Ub = a.document; if (!Ub || !Sb) return false;
-var Vb = (Tb || []).filter(function (jc) { return l.urlFichaOk(jc.url, a.location && a.location.origin); }), Wb = -1;
-Vb.forEach(function (jc, kc) { if (jc.url === Sb.url) Wb = kc; });
-if (Vb.length < 2 || Wb < 0) { Vb = null; Wb = 0; }
-if (!l.urlFichaOk(Sb.url, a.location && a.location.origin)) return false;
-xb(); wb();
-var Xb = Ub.createElement("div"); Xb.className = "bimexp-ficha" + (vb() ? " bimexp-escuro" : ""); Xb.setAttribute("data-bimexp", "ficha"); Xb.setAttribute("role", "dialog"); Xb.setAttribute("aria-label", "Ficha");
-Xb.innerHTML = '<div class="bimexp-ficha-topo"><b data-bimexp="ficha-tit">' + ub(Sb.rotulo || Sb.titulo) + '</b>' +
-(Vb ? '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ant" aria-label="Folha anterior">\u2039</button><span data-bimexp="ficha-n"></span><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-prox" aria-label="Próxima folha">\u203A</button>' : "") +
+function yb() { if (qb) { try { qb.parentNode.removeChild(qb); } catch (Tb) {} qb = null; } }
+function zb(Tb, Ub) {
+var Vb = a.document; if (!Vb || !Tb) return false;
+var Wb = (Ub || []).filter(function (kc) { return l.urlFichaOk(kc.url, a.location && a.location.origin); }), Xb = -1;
+Wb.forEach(function (kc, lc) { if (kc.url === Tb.url) Xb = lc; });
+if (Wb.length < 2 || Xb < 0) { Wb = null; Xb = 0; }
+if (!l.urlFichaOk(Tb.url, a.location && a.location.origin)) return false;
+yb(); xb();
+var Yb = Vb.createElement("div"); Yb.className = "bimexp-ficha" + (wb() ? " bimexp-escuro" : ""); Yb.setAttribute("data-bimexp", "ficha"); Yb.setAttribute("role", "dialog"); Yb.setAttribute("aria-label", "Ficha");
+Yb.innerHTML = '<div class="bimexp-ficha-topo"><b data-bimexp="ficha-tit">' + vb(Tb.rotulo || Tb.titulo) + '</b>' +
+(Wb ? '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ant" aria-label="Folha anterior">\u2039</button><span data-bimexp="ficha-n"></span><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-prox" aria-label="Próxima folha">\u203A</button>' : "") +
 '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-menos" aria-label="Afastar">\u2212</button><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-mais" aria-label="Aproximar">+</button>' +
 '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ajustar">Ajustar</button><button type="button" class="bimexp-bt pri" data-bimexp-acao="ficha-fechar">Fechar</button></div>' +
 '<div class="bimexp-ficha-palco" data-bimexp="ficha-palco"><img alt="" data-bimexp="ficha-img"></div><div class="bimexp-ficha-erro" data-bimexp="ficha-erro" hidden></div>';
-Ub.body.appendChild(Xb); pb = Xb;
-var Yb = Xb.querySelector(".bimexp-ficha-palco"), Zb = Xb.querySelector("img"), _b = Xb.querySelector(".bimexp-ficha-erro"), $b = { s: 1, tx: 0, ty: 0 };
-function ac() { Zb.style.transform = "translate(" + $b.tx + "px," + $b.ty + "px) scale(" + $b.s + ")"; }
-function bc() {
-if (!Zb.naturalWidth) return;
-var jc = Math.min(Yb.clientWidth / Zb.naturalWidth, Yb.clientHeight / Zb.naturalHeight, 1) || 1;
-$b.s = jc; $b.tx = (Yb.clientWidth - Zb.naturalWidth * jc) / 2; $b.ty = (Yb.clientHeight - Zb.naturalHeight * jc) / 2; ac();
+Vb.body.appendChild(Yb); qb = Yb;
+var Zb = Yb.querySelector(".bimexp-ficha-palco"), _b = Yb.querySelector("img"), $b = Yb.querySelector(".bimexp-ficha-erro"), ac = { s: 1, tx: 0, ty: 0 };
+function bc() { _b.style.transform = "translate(" + ac.tx + "px," + ac.ty + "px) scale(" + ac.s + ")"; }
+function cc() {
+if (!_b.naturalWidth) return;
+var kc = Math.min(Zb.clientWidth / _b.naturalWidth, Zb.clientHeight / _b.naturalHeight, 1) || 1;
+ac.s = kc; ac.tx = (Zb.clientWidth - _b.naturalWidth * kc) / 2; ac.ty = (Zb.clientHeight - _b.naturalHeight * kc) / 2; bc();
 }
-function cc(jc, kc, lc) { var mc = Math.max(0.05, Math.min(12, $b.s * jc)), nc = mc / $b.s; $b.tx = kc - (kc - $b.tx) * nc; $b.ty = lc - (lc - $b.ty) * nc; $b.s = mc; ac(); }
-Zb.onload = bc;
-Zb.onerror = function () {
-_b.innerHTML = "<b>N\u00E3o consegui abrir a ficha pela rede.</b><br>" + ub(Sb.titulo) + (Sb.pagina ? ", p\u00E1gina " + ub(Sb.pagina) : "") + ". Confira a conex\u00E3o e tente de novo.";
-_b.hidden = false;
+function dc(kc, lc, mc) { var nc = Math.max(0.05, Math.min(12, ac.s * kc)), oc = nc / ac.s; ac.tx = lc - (lc - ac.tx) * oc; ac.ty = mc - (mc - ac.ty) * oc; ac.s = nc; bc(); }
+_b.onload = cc;
+_b.onerror = function () {
+$b.innerHTML = "<b>N\u00E3o consegui abrir a ficha pela rede.</b><br>" + vb(Tb.titulo) + (Tb.pagina ? ", p\u00E1gina " + vb(Tb.pagina) : "") + ". Confira a conex\u00E3o e tente de novo.";
+$b.hidden = false;
 };
-function dc(jc) {
-Wb = (jc + Vb.length) % Vb.length; Sb = Vb[Wb]; _b.hidden = true;
-Xb.querySelector('[data-bimexp="ficha-tit"]').textContent = Sb.rotulo || Sb.titulo;
-Xb.querySelector('[data-bimexp="ficha-n"]').textContent = (Wb + 1) + " de " + Vb.length;
-Zb.src = Sb.url;
+function ec(kc) {
+Xb = (kc + Wb.length) % Wb.length; Tb = Wb[Xb]; $b.hidden = true;
+Yb.querySelector('[data-bimexp="ficha-tit"]').textContent = Tb.rotulo || Tb.titulo;
+Yb.querySelector('[data-bimexp="ficha-n"]').textContent = (Xb + 1) + " de " + Wb.length;
+_b.src = Tb.url;
 }
-if (Vb) dc(Wb); else Zb.src = Sb.url;
-Xb.addEventListener("click", function (jc) {
-var kc = jc.target.closest ? jc.target.closest("[data-bimexp-acao]") : null; if (!kc) return; var lc = kc.getAttribute("data-bimexp-acao");
-if (lc === "ficha-fechar") xb(); else if (lc === "ficha-ajustar") bc();
-else if (lc === "ficha-ant" && Vb) dc(Wb - 1); else if (lc === "ficha-prox" && Vb) dc(Wb + 1);
-else if (lc === "ficha-mais" || lc === "ficha-menos") cc(lc === "ficha-mais" ? 1.4 : 1 / 1.4, Yb.clientWidth / 2, Yb.clientHeight / 2);
+if (Wb) ec(Xb); else _b.src = Tb.url;
+Yb.addEventListener("click", function (kc) {
+var lc = kc.target.closest ? kc.target.closest("[data-bimexp-acao]") : null; if (!lc) return; var mc = lc.getAttribute("data-bimexp-acao");
+if (mc === "ficha-fechar") yb(); else if (mc === "ficha-ajustar") cc();
+else if (mc === "ficha-ant" && Wb) ec(Xb - 1); else if (mc === "ficha-prox" && Wb) ec(Xb + 1);
+else if (mc === "ficha-mais" || mc === "ficha-menos") dc(mc === "ficha-mais" ? 1.4 : 1 / 1.4, Zb.clientWidth / 2, Zb.clientHeight / 2);
 });
-Yb.addEventListener("wheel", function (jc) { jc.preventDefault(); var kc = Yb.getBoundingClientRect(); cc(jc.deltaY < 0 ? 1.2 : 1 / 1.2, jc.clientX - kc.left, jc.clientY - kc.top); }, { passive: false });
-var ec = {}, fc = null, gc = 0;
-function hc() { return Object.keys(ec).length; }
-Yb.addEventListener("pointerdown", function (jc) {
-ec[jc.pointerId] = { x: jc.clientX, y: jc.clientY }; try { Yb.setPointerCapture(jc.pointerId); } catch (lc) {}
-if (hc() === 1) fc = { x: jc.clientX, y: jc.clientY, tx: $b.tx, ty: $b.ty };
-else if (hc() === 2) { var kc = Object.keys(ec); gc = Math.hypot(ec[kc[0]].x - ec[kc[1]].x, ec[kc[0]].y - ec[kc[1]].y); fc = null; }
+Zb.addEventListener("wheel", function (kc) { kc.preventDefault(); var lc = Zb.getBoundingClientRect(); dc(kc.deltaY < 0 ? 1.2 : 1 / 1.2, kc.clientX - lc.left, kc.clientY - lc.top); }, { passive: false });
+var fc = {}, gc = null, hc = 0;
+function ic() { return Object.keys(fc).length; }
+Zb.addEventListener("pointerdown", function (kc) {
+fc[kc.pointerId] = { x: kc.clientX, y: kc.clientY }; try { Zb.setPointerCapture(kc.pointerId); } catch (mc) {}
+if (ic() === 1) gc = { x: kc.clientX, y: kc.clientY, tx: ac.tx, ty: ac.ty };
+else if (ic() === 2) { var lc = Object.keys(fc); hc = Math.hypot(fc[lc[0]].x - fc[lc[1]].x, fc[lc[0]].y - fc[lc[1]].y); gc = null; }
 });
-Yb.addEventListener("pointermove", function (jc) {
-if (!ec[jc.pointerId]) return; ec[jc.pointerId] = { x: jc.clientX, y: jc.clientY };
-if (hc() === 1 && fc) { $b.tx = fc.tx + jc.clientX - fc.x; $b.ty = fc.ty + jc.clientY - fc.y; ac(); }
-else if (hc() === 2 && gc > 0) {
-var kc = Object.keys(ec), lc = ec[kc[0]], mc = ec[kc[1]], nc = Math.hypot(lc.x - mc.x, lc.y - mc.y), oc = Yb.getBoundingClientRect();
-if (nc > 0) { cc(nc / gc, (lc.x + mc.x) / 2 - oc.left, (lc.y + mc.y) / 2 - oc.top); gc = nc; }
+Zb.addEventListener("pointermove", function (kc) {
+if (!fc[kc.pointerId]) return; fc[kc.pointerId] = { x: kc.clientX, y: kc.clientY };
+if (ic() === 1 && gc) { ac.tx = gc.tx + kc.clientX - gc.x; ac.ty = gc.ty + kc.clientY - gc.y; bc(); }
+else if (ic() === 2 && hc > 0) {
+var lc = Object.keys(fc), mc = fc[lc[0]], nc = fc[lc[1]], oc = Math.hypot(mc.x - nc.x, mc.y - nc.y), pc = Zb.getBoundingClientRect();
+if (oc > 0) { dc(oc / hc, (mc.x + nc.x) / 2 - pc.left, (mc.y + nc.y) / 2 - pc.top); hc = oc; }
 }
 });
-function ic(jc) { delete ec[jc.pointerId]; gc = 0; fc = hc() === 1 ? (function () { var kc = Object.keys(ec)[0]; return { x: ec[kc].x, y: ec[kc].y, tx: $b.tx, ty: $b.ty }; })() : null; }
-Yb.addEventListener("pointerup", ic); Yb.addEventListener("pointercancel", ic);
+function jc(kc) { delete fc[kc.pointerId]; hc = 0; gc = ic() === 1 ? (function () { var lc = Object.keys(fc)[0]; return { x: fc[lc].x, y: fc[lc].y, tx: ac.tx, ty: ac.ty }; })() : null; }
+Zb.addEventListener("pointerup", jc); Zb.addEventListener("pointercancel", jc);
 return true;
 }
-function zb(Sb) {
-var Tb = ba(Sb); if (!Tb) return "";
-var Ub = null; try { Ub = a.PranchaViva && a.PranchaViva.volInfo ? a.PranchaViva.volInfo(Tb) : null; } catch (Xb) { Ub = null; }
-var Vb = Ub ? Ub.comprimentoTxt : (Tb.comprimento ? String(Tb.comprimento).replace(".", ",") + " m" : "");
-var Wb = '<div class="bimexp-peca" data-bimexp="peca"><b>Pe\u00E7a ' + ub(Tb.marca) + '</b><dl>' +
-(Tb.tipo ? "<dt>Tipo</dt><dd>" + ub(Tb.tipo) + "</dd>" : "") + (Tb.secao ? "<dt>Se\u00E7\u00E3o</dt><dd>" + ub(Tb.secao) + "</dd>" : "") +
-(Vb ? "<dt>Comprimento</dt><dd>" + ub(Vb) + "</dd>" : "") + "<dt>Furos</dt><dd>" + Tb.nFuros + "</dd></dl>";
-if (Tb.nFuros) {
-Wb += '<table data-bimexp="furos"><tr><th>s</th><th>\u00F8</th><th>Face</th><th>Liga\u00E7\u00E3o</th></tr>' + Tb.furos.map(function (Xb) {
-return "<tr><td>" + Math.round(Xb.s) + " mm</td><td>\u00F8" + (Math.round(Xb.d * 10) / 10 + "").replace(".", ",") + " mm</td><td>" + ub(Xb.face) + (Xb.passante ? " \u00B7 passante" : (Xb.prof ? " \u00B7 " + Math.round(Xb.prof) + " mm" : "")) + "</td><td>" + ub(Xb.ligacao || "\u2014") + "</td></tr>";
+function Ab(Tb) {
+var Ub = ba(Tb); if (!Ub) return "";
+var Vb = null; try { Vb = a.PranchaViva && a.PranchaViva.volInfo ? a.PranchaViva.volInfo(Ub) : null; } catch (Yb) { Vb = null; }
+var Wb = Vb ? Vb.comprimentoTxt : (Ub.comprimento ? String(Ub.comprimento).replace(".", ",") + " m" : "");
+var Xb = '<div class="bimexp-peca" data-bimexp="peca"><b>Pe\u00E7a ' + vb(Ub.marca) + '</b><dl>' +
+(Ub.tipo ? "<dt>Tipo</dt><dd>" + vb(Ub.tipo) + "</dd>" : "") + (Ub.secao ? "<dt>Se\u00E7\u00E3o</dt><dd>" + vb(Ub.secao) + "</dd>" : "") +
+(Wb ? "<dt>Comprimento</dt><dd>" + vb(Wb) + "</dd>" : "") + "<dt>Furos</dt><dd>" + Ub.nFuros + "</dd></dl>";
+if (Ub.nFuros) {
+Xb += '<table data-bimexp="furos"><tr><th>s</th><th>\u00F8</th><th>Face</th><th>Liga\u00E7\u00E3o</th></tr>' + Ub.furos.map(function (Yb) {
+return "<tr><td>" + Math.round(Yb.s) + " mm</td><td>\u00F8" + (Math.round(Yb.d * 10) / 10 + "").replace(".", ",") + " mm</td><td>" + vb(Yb.face) + (Yb.passante ? " \u00B7 passante" : (Yb.prof ? " \u00B7 " + Math.round(Yb.prof) + " mm" : "")) + "</td><td>" + vb(Yb.ligacao || "\u2014") + "</td></tr>";
 }).join("") + "</table>";
 }
-if (Tb.ligacoes.length) Wb += '<div style="margin-top:6px"><span style="color:var(--bx-sub)">Liga\u00E7\u00F5es</span><ul data-bimexp="ligacoes" style="margin:2px 0 0 18px;padding:0">' + Tb.ligacoes.map(function (Xb) { return "<li><b>" + ub(Xb.codigo) + "</b> \u00B7 " + ub(Xb.tipo) + "</li>"; }).join("") + "</ul></div>";
-Wb += '<div class="bimexp-acoes">' + (Tb.ficha ? '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-ficha">Abrir a ficha da pe\u00E7a</button>' : "") + '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-voltar">Voltar ao grupo</button></div></div>';
-return Wb;
+if (Ub.ligacoes.length) Xb += '<div style="margin-top:6px"><span style="color:var(--bx-sub)">Liga\u00E7\u00F5es</span><ul data-bimexp="ligacoes" style="margin:2px 0 0 18px;padding:0">' + Ub.ligacoes.map(function (Yb) { return "<li><b>" + vb(Yb.codigo) + "</b> \u00B7 " + vb(Yb.tipo) + "</li>"; }).join("") + "</ul></div>";
+Xb += '<div class="bimexp-acoes">' + (Ub.ficha ? '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-ficha">Abrir a ficha da pe\u00E7a</button>' : "") + '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-voltar">Voltar ao grupo</button></div></div>';
+return Xb;
 }
-function Ab() { if (ob) ob.hidden = true; }
-function Bb() {
+function Bb() { if (pb) pb.hidden = true; }
+function Cb() {
 if (j._principalOculta) return true;
-var Sb = j.renderer && j.renderer.domElement; if (!Sb) return false;
-if (Sb.isConnected === false) return true;
-return !!(Sb.getClientRects && !Sb.getClientRects().length);
+var Tb = j.renderer && j.renderer.domElement; if (!Tb) return false;
+if (Tb.isConnected === false) return true;
+return !!(Tb.getClientRects && !Tb.getClientRects().length);
 }
-var Cb = false;
-function Db() {
-var Sb = Bb(); if (Sb === Cb) return; Cb = Sb;
-if (Sb) { Ab(); xb(); } else Eb();
-}
+var Db = false;
 function Eb() {
-var Sb = a.document; if (!Sb || !Sb.body) return;
-var Tb = v;
-if (!Tb || !w.cartao || Bb()) { Ab(); return; }
-wb();
-if (!ob) {
-ob = Sb.createElement("div"); ob.className = "bimexp-cartao"; ob.setAttribute("data-bimexp", "cartao"); ob.setAttribute("role", "dialog");
-Sb.body.appendChild(ob);
-ob.addEventListener("click", function (Xb) {
-var Yb = Xb.target.closest ? Xb.target.closest("[data-bimexp-acao]") : null; if (!Yb || Yb.disabled) return;
-var Zb = Yb.getAttribute("data-bimexp-acao");
-if (Zb === "detalhar") { if (v && v.ficha) yb(v.ficha, v.fichas); }
-else if (Zb === "explodir") { var _b = lb(); if (_b && !_b.ok && _b.motivo) Fb(_b.motivo); }
-else if (Zb === "agrupar") { qb = null; mb(); }
-else if (Zb === "fechar") nb();
-else if (Zb === "peca-voltar") { qb = null; Eb(); }
-else if (Zb === "peca-ficha") { var $b = qb ? ba(qb) : null; if ($b && $b.ficha) yb({ titulo: $b.ficha.titulo, url: $b.ficha.url, pagina: $b.ficha.pagina, rotulo: $b.ficha.titulo + ($b.ficha.pagina ? ", p\u00E1gina " + $b.ficha.pagina : "") }); }
+var Tb = Cb(); if (Tb === Db) return; Db = Tb;
+if (Tb) { Bb(); yb(); } else Fb();
+}
+function Fb() {
+var Tb = a.document; if (!Tb || !Tb.body) return;
+var Ub = v;
+if (!Ub || !w.cartao || Cb()) { Bb(); return; }
+xb();
+if (!pb) {
+pb = Tb.createElement("div"); pb.className = "bimexp-cartao"; pb.setAttribute("data-bimexp", "cartao"); pb.setAttribute("role", "dialog");
+Tb.body.appendChild(pb);
+pb.addEventListener("click", function (Yb) {
+var Zb = Yb.target.closest ? Yb.target.closest("[data-bimexp-acao]") : null; if (!Zb || Zb.disabled) return;
+var _b = Zb.getAttribute("data-bimexp-acao");
+if (_b === "detalhar") { if (v && v.ficha) zb(v.ficha, v.fichas); }
+else if (_b === "explodir") { var $b = mb(); if ($b && !$b.ok && $b.motivo) Gb($b.motivo); }
+else if (_b === "agrupar") { rb = null; nb(); }
+else if (_b === "fechar") ob();
+else if (_b === "peca-voltar") { rb = null; Fb(); }
+else if (_b === "peca-ficha") { var ac = rb ? ba(rb) : null; if (ac && ac.ficha) zb({ titulo: ac.ficha.titulo, url: ac.ficha.url, pagina: ac.ficha.pagina, rotulo: ac.ficha.titulo + (ac.ficha.pagina ? ", p\u00E1gina " + ac.ficha.pagina : "") }); }
 });
 }
-ob.className = "bimexp-cartao" + (vb() ? " bimexp-escuro" : "") + (w.topo != null ? " bimexp-topo" : "");
-ob.style.setProperty("--bimexp-base", (w.base || 0) + "px");
-if (w.topo != null) ob.style.setProperty("--bimexp-topo", w.topo + "px");
-ob.setAttribute("aria-label", Tb.titulo);
-var Ub = !Tb.ficha, Vb = Tb.aberto;
-var Wb = '<div class="bimexp-tit"><b data-bimexp="titulo">' + ub(Tb.titulo) + '</b><span data-bimexp="n">' + Tb.n + (Tb.n === 1 ? " pe\u00E7a" : " pe\u00E7as") + (Vb ? " \u00B7 aberto" : "") + '</span></div>';
-Wb += '<p class="bimexp-sub">' + (Vb ? "As pe\u00E7as est\u00E3o afastadas em camadas. Toque numa pe\u00E7a para ver os dados dela." : "M\u00F3dulo em destaque. Veja a ficha dele ou abra as pe\u00E7as.") + '</p>';
-if (Vb && qb) Wb += zb(qb);
-Wb += '<div class="bimexp-acoes">';
-if (Vb) Wb += '<button type="button" class="bimexp-bt pri" data-bimexp-acao="agrupar">Agrupar</button>';
-Wb += '<button type="button" class="bimexp-bt' + (Vb ? "" : " pri") + '" data-bimexp-acao="detalhar"' + (Ub ? ' disabled title="Este grupo n\u00E3o tem ficha ligada"' : "") + '>Ver detalhamento</button>';
-if (!Vb) Wb += '<button type="button" class="bimexp-bt" data-bimexp-acao="explodir"' + (Tb.n < 2 ? ' disabled title="Este m\u00F3dulo tem uma pe\u00E7a s\u00F3"' : "") + '>Ver explodida</button>';
-Wb += '<button type="button" class="bimexp-bt" data-bimexp-acao="fechar">Fechar</button></div>';
-if (Ub) Wb += '<p class="bimexp-motivo" data-bimexp="motivo">Este grupo n\u00E3o tem ficha ligada.</p>';
-ob.innerHTML = Wb; ob.hidden = false;
+pb.className = "bimexp-cartao" + (wb() ? " bimexp-escuro" : "") + (w.topo != null ? " bimexp-topo" : "");
+pb.style.setProperty("--bimexp-base", (w.base || 0) + "px");
+if (w.topo != null) pb.style.setProperty("--bimexp-topo", w.topo + "px");
+pb.setAttribute("aria-label", Ub.titulo);
+var Vb = !Ub.ficha, Wb = Ub.aberto;
+var Xb = '<div class="bimexp-tit"><b data-bimexp="titulo">' + vb(Ub.titulo) + '</b><span data-bimexp="n">' + Ub.n + (Ub.n === 1 ? " pe\u00E7a" : " pe\u00E7as") + (Wb ? " \u00B7 aberto" : "") + '</span></div>';
+Xb += '<p class="bimexp-sub">' + (Wb ? "As pe\u00E7as est\u00E3o afastadas em camadas. Toque numa pe\u00E7a para ver os dados dela." : "M\u00F3dulo em destaque. Veja a ficha dele ou abra as pe\u00E7as.") + '</p>';
+if (Wb && rb) Xb += Ab(rb);
+Xb += '<div class="bimexp-acoes">';
+if (Wb) Xb += '<button type="button" class="bimexp-bt pri" data-bimexp-acao="agrupar">Agrupar</button>';
+Xb += '<button type="button" class="bimexp-bt' + (Wb ? "" : " pri") + '" data-bimexp-acao="detalhar"' + (Vb ? ' disabled title="Este grupo n\u00E3o tem ficha ligada"' : "") + '>Ver detalhamento</button>';
+if (!Wb) Xb += '<button type="button" class="bimexp-bt" data-bimexp-acao="explodir"' + (Ub.n < 2 ? ' disabled title="Este m\u00F3dulo tem uma pe\u00E7a s\u00F3"' : "") + '>Ver explodida</button>';
+Xb += '<button type="button" class="bimexp-bt" data-bimexp-acao="fechar">Fechar</button></div>';
+if (Vb) Xb += '<p class="bimexp-motivo" data-bimexp="motivo">Este grupo n\u00E3o tem ficha ligada.</p>';
+pb.innerHTML = Xb; pb.hidden = false;
 }
-function Fb(Sb) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(Sb); } catch (Tb) {} try { if (j._hint) j._hint(Sb); } catch (Tb) {} }
-function Gb() { xb(); if (ob) { try { ob.parentNode.removeChild(ob); } catch (Sb) {} ob = null; } }
-function Hb(Sb) { if (Sb && j._cliqueNormal) { try { j._cliqueNormal(Sb); } catch (Tb) {} } }
-rb = function (Sb, Tb) {
-var Ub = Sb && Sb.uid;
-if (!Ub) {
-if (v || za()) nb();
-Hb(Tb); return;
+function Gb(Tb) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(Tb); } catch (Ub) {} try { if (j._hint) j._hint(Tb); } catch (Ub) {} }
+function Hb() { yb(); if (pb) { try { pb.parentNode.removeChild(pb); } catch (Tb) {} pb = null; } }
+function Ib(Tb) { if (Tb && j._cliqueNormal) { try { j._cliqueNormal(Tb); } catch (Ub) {} } }
+sb = function (Tb, Ub) {
+var Vb = Tb && Tb.uid;
+if (!Vb) {
+if (v || za()) ob();
+Ib(Ub); return;
 }
-var Vb = gb(Ub);
-if (!Vb) { if (v || za()) nb(); Hb(Tb); return; }
-if (!v) { kb(Ub); return; }
-if (v.modulo !== Vb.modulo || v.mid !== Vb.mid) { nb(); kb(Ub); return; }
-if (!v.aberto) { kb(Ub); return; }
-Hb(Tb);
-if (!j._visitante) { qb = Ub; Eb(); }
+var Wb = hb(Vb);
+if (!Wb) { if (v || za()) ob(); Ib(Ub); return; }
+if (!v) { lb(Vb); return; }
+if (v.modulo !== Wb.modulo || v.mid !== Wb.mid) { ob(); lb(Vb); return; }
+if (!v.aberto) { lb(Vb); return; }
+Ib(Ub);
+if (!j._visitante) { rb = Vb; Fb(); }
 };
-rb._grupo = true;
-function Ib() {
-var Sb = w.clique && n.alvo === 1 && C && C.nVol > 0;
-if (Sb) { if (!j._aoClicarPeca) { sb = null; j._aoClicarPeca = rb; } }
-else if (j._aoClicarPeca === rb) { j._aoClicarPeca = sb; sb = null; }
-}
+sb._grupo = true;
 function Jb() {
-if (pb) { xb(); return true; }
+var Tb = w.clique && n.alvo === 1 && C && C.nVol > 0;
+if (Tb) { if (!j._aoClicarPeca) { tb = null; j._aoClicarPeca = sb; } }
+else if (j._aoClicarPeca === sb) { j._aoClicarPeca = tb; tb = null; }
+}
+function Kb() {
+if (qb) { yb(); return true; }
 if (!(v || za())) return false;
 if (j._ferramentaClique && j._ferramentaClique()) return false;
-qb = null; nb(); return true;
+rb = null; ob(); return true;
 }
-function Kb(Sb) {
-if (!Sb || (Sb.key !== "Escape" && Sb.keyCode !== 27)) return;
-var Tb = Sb.target && Sb.target.tagName; if (/^(INPUT|TEXTAREA|SELECT)$/.test(Tb || "")) return;
-if (a.document.getElementById("modal-bg") || Bb()) return;
-if (Jb()) { Sb.stopPropagation(); Sb.preventDefault(); }
+function Lb(Tb) {
+if (!Tb || (Tb.key !== "Escape" && Tb.keyCode !== 27)) return;
+var Ub = Tb.target && Tb.target.tagName; if (/^(INPUT|TEXTAREA|SELECT)$/.test(Ub || "")) return;
+if (a.document.getElementById("modal-bg") || Cb()) return;
+if (Kb()) { Tb.stopPropagation(); Tb.preventDefault(); }
 }
-if (a.document && a.document.addEventListener) { a.document.addEventListener("keydown", Kb, true); tb = true; }
-function Lb() {
+if (a.document && a.document.addEventListener) { a.document.addEventListener("keydown", Lb, true); ub = true; }
+function Mb() {
 if (!G.on) return [];
-var Sb = H ? Oa() : (za() ? Na() : Ma()), Tb = [], Ub = [1e30, 1e30, 1e30], Vb = [-1e30, -1e30, -1e30];
-Sb.forEach(function (Yb) { l.cantos(l.desloca(Yb.caixa, Yb.desl || [0, 0, 0])).forEach(function (Zb) { for (var _b = 0; _b < 3; _b++) { if (Zb[_b] < Ub[_b]) Ub[_b] = Zb[_b]; if (Zb[_b] > Vb[_b]) Vb[_b] = Zb[_b]; } }); });
-var Wb = Math.max(Vb[0] - Ub[0], Vb[2] - Ub[2]); if (!(Wb > 0)) return Tb;
-var Xb = Wb * 0.012;
-Sb.forEach(function (Yb) {
-var Zb = Math.max(Yb.caixa.meia[0], Yb.caixa.meia[1], Yb.caixa.meia[2]) * 2, _b = Yb.desl || [0, 0, 0];
-var $b = [Yb.caixa.c[0] + _b[0], Yb.caixa.c[1] + _b[1] + Yb.caixa.meia[1] + Xb * 1.2, Yb.caixa.c[2] + _b[2]];
-m.numeroPecas(m.fmtM(Zb), { centro: $b, altura: Xb }).forEach(function (ac) { Tb.push(ac); });
+var Tb = H ? Pa() : (za() ? Oa() : Na()), Ub = [], Vb = [1e30, 1e30, 1e30], Wb = [-1e30, -1e30, -1e30];
+Tb.forEach(function (Zb) { l.cantos(l.desloca(Zb.caixa, Zb.desl || [0, 0, 0])).forEach(function (_b) { for (var $b = 0; $b < 3; $b++) { if (_b[$b] < Vb[$b]) Vb[$b] = _b[$b]; if (_b[$b] > Wb[$b]) Wb[$b] = _b[$b]; } }); });
+var Xb = Math.max(Wb[0] - Vb[0], Wb[2] - Vb[2]); if (!(Xb > 0)) return Ub;
+var Yb = Xb * 0.012;
+Tb.forEach(function (Zb) {
+var _b = Math.max(Zb.caixa.meia[0], Zb.caixa.meia[1], Zb.caixa.meia[2]) * 2, $b = Zb.desl || [0, 0, 0];
+var ac = [Zb.caixa.c[0] + $b[0], Zb.caixa.c[1] + $b[1] + Zb.caixa.meia[1] + Yb * 1.2, Zb.caixa.c[2] + $b[2]];
+m.numeroPecas(m.fmtM(_b), { centro: ac, altura: Yb }).forEach(function (bc) { Ub.push(bc); });
 });
-return Tb;
+return Ub;
 }
-function Mb(Sb) {
+function Nb(Tb) {
 if ((s || n.alvo === 1) && V() !== D) {
 if (s) la();
-ib();
-C = null; var Tb = _(); p = (o && Tb.desl[o]) || {}; q++;
+jb();
+C = null; var Ub = _(); p = (o && Ub.desl[o]) || {}; q++;
 if (!Object.keys(p).length) { n.t = 0; n.k = 0; n.alvo = 0; n.movendo = false; o = null; na = false; I = null; J = null; G.k = -1; }
 else if (n.alvo === 1) ka(n.k);
 }
 if (n.movendo || t.movendo || s) {
-l.passo(n, (Sb || 0) * 1000); l.passo(t, (Sb || 0) * 1000);
+l.passo(n, (Tb || 0) * 1000); l.passo(t, (Tb || 0) * 1000);
 if (n.mudou || t.mudou || (s && ma())) ka(n.k, t.k);
 if (t.k === 0 && !t.movendo && t.alvo === 0 && za()) { u = {}; q++; if (s) ka(n.k, 0); G.k = -1; }
 if (n.k === 0 && t.k === 0 && !n.movendo && !t.movendo && s) la();
 }
-var Ub = !!(n.movendo || t.movendo);
-if (K && !Ub) Aa();
-K = Ub;
-if (z && !n.movendo && !t.movendo) { z = false; if (!H) { try { wa(); } catch (Vb) {} } }
-if (v && !H && (j._selN || 0) !== v.sel) fb();
-if (na && !n.movendo) { na = false; if (!H) { try { qa(); } catch (Vb) {} } }
-if (H && H.reenq && !n.movendo) { H.reenq = false; try { Ba(); } catch (Vb) {} }
-if (H && (j._selN || 0) !== H.sel) { H.sel = j._selN || 0; if (j._raioXChaves) j._raioXChaves([H.chave], false); eb(); }
-Ib(); Db();
-if (G.on) Wa(false);
-Pb(Sb);
+var Vb = !!(n.movendo || t.movendo);
+if (K && !Vb) Aa();
+K = Vb;
+if (z && !n.movendo && !t.movendo) { z = false; if (!H) { try { wa(); } catch (Wb) {} } }
+if (v && !H && (j._selN || 0) !== v.sel) gb();
+if (na && !n.movendo) { na = false; if (!H) { try { qa(); } catch (Wb) {} } }
+if (H && H.reenq && !n.movendo) { H.reenq = false; try { Ba(); } catch (Wb) {} }
+if (H && (j._selN || 0) !== H.sel) { H.sel = j._selN || 0; if (j._raioXChaves) j._raioXChaves([H.chave], false); fb(); }
+Jb(); Eb();
+if (G.on) Xa(false);
+Qb(Tb);
 }
-var Nb = null, Ob = 0;
-function Pb(Sb) {
-Ob += Sb || 0; if (Ob < 1) return; Ob = 0;
-var Tb = a.BimRibbon; if (!Tb || !Tb.desabilitar) return;
-var Ub = ca(), Vb = Ub.modos.length ? "" : Ub.motivo, Wb = Vb + "|" + Ub.modos.map(function (Xb) { return Xb.id; }).join();
-if (Wb === Nb) return; Nb = Wb;
-Tb.desabilitar("explodir", Vb); Tb.desabilitar("explodir-montar", Vb);
-l.ORDEM.forEach(function (Xb) { var Yb = Ub.modos.some(function (Zb) { return Zb.id === Xb.id; }); Tb.desabilitar("explodir-" + Xb.id, Yb ? "" : "Este modelo não tem o modo " + Xb.nome + "."); });
-try { if (a.BimShell && a.BimShell.pintarFita) a.BimShell.pintarFita(); } catch (Xb) {}
+var Ob = null, Pb = 0;
+function Qb(Tb) {
+Pb += Tb || 0; if (Pb < 1) return; Pb = 0;
+var Ub = a.BimRibbon; if (!Ub || !Ub.desabilitar) return;
+var Vb = ca(), Wb = Vb.modos.length ? "" : Vb.motivo, Xb = Wb + "|" + Vb.modos.map(function (Yb) { return Yb.id; }).join();
+if (Xb === Ob) return; Ob = Xb;
+Ub.desabilitar("explodir", Wb); Ub.desabilitar("explodir-montar", Wb);
+l.ORDEM.forEach(function (Yb) { var Zb = Vb.modos.some(function (_b) { return _b.id === Yb.id; }); Ub.desabilitar("explodir-" + Yb.id, Zb ? "" : "Este modelo não tem o modo " + Yb.nome + "."); });
+try { if (a.BimShell && a.BimShell.pintarFita) a.BimShell.pintarFita(); } catch (Yb) {}
 }
-j._tickExtra.push(Mb);
-function Qb(Sb) {
-function Tb(ic, jc) { for (var kc = 0; kc < jc.length; kc++) { ic ^= jc[kc]; ic = Math.imul(ic, 16777619) >>> 0; } return ic; }
-var Ub = 2166136261, Vb = 2166136261, Wb = 2166136261, Xb = 0, Yb = 0, Zb = 0, _b = 0, $b = 0, ac = {}, bc = {}, cc = {}, dc = [];
-(Sb || []).forEach(function (ic) { cc[ic] = 1; });
-S().forEach(function (ic) {
-if (ic._agreg) ea(ic._agreg).forEach(function (lc) {
-var mc = lc.malha.geometry.attributes.position.array; Ub = Tb(Ub, new Uint8Array(mc.buffer, mc.byteOffset, mc.byteLength)); Yb++; dc.push(lc.malha.geometry.attributes.position.version);
-lc.faixas.forEach(function (nc) { var oc = fa(nc.ref); if (oc && cc[oc] && !ac[oc]) { var pc = nc.iniVert * 3; ac[oc] = [mc[pc] + lc.malha.position.x, mc[pc + 1] + lc.malha.position.y, mc[pc + 2] + lc.malha.position.z]; } });
+j._tickExtra.push(Nb);
+function Rb(Tb) {
+function Ub(jc, kc) { for (var lc = 0; lc < kc.length; lc++) { jc ^= kc[lc]; jc = Math.imul(jc, 16777619) >>> 0; } return jc; }
+var Vb = 2166136261, Wb = 2166136261, Xb = 2166136261, Yb = 0, Zb = 0, _b = 0, $b = 0, ac = 0, bc = {}, cc = {}, dc = {}, ec = [];
+(Tb || []).forEach(function (jc) { dc[jc] = 1; });
+S().forEach(function (jc) {
+if (jc._agreg) ea(jc._agreg).forEach(function (mc) {
+var nc = mc.malha.geometry.attributes.position.array; Vb = Ub(Vb, new Uint8Array(nc.buffer, nc.byteOffset, nc.byteLength)); Zb++; ec.push(mc.malha.geometry.attributes.position.version);
+mc.faixas.forEach(function (oc) { var pc = fa(oc.ref); if (pc && dc[pc] && !bc[pc]) { var qc = oc.iniVert * 3; bc[pc] = [nc[qc] + mc.malha.position.x, nc[qc + 1] + mc.malha.position.y, nc[qc + 2] + mc.malha.position.z]; } });
 });
-var jc = j._arestasDoModelo ? j._arestasDoModelo(ic.mid) : null;
-if (jc && jc.ls) {
-var kc = jc.ls.geometry.attributes.position.array; Ub = Tb(Ub, new Uint8Array(kc.buffer, kc.byteOffset, kc.byteLength)); Wb = Tb(Wb, new Uint8Array(kc.buffer, kc.byteOffset, kc.byteLength)); Xb++;
-jc.faixas.forEach(function (lc) { var mc = fa(lc.ref); if (mc && cc[mc] && !bc[mc]) { var nc = lc.ini * 3; bc[mc] = [kc[nc] + jc.ls.position.x, kc[nc + 1] + jc.ls.position.y, kc[nc + 2] + jc.ls.position.z]; } });
+var kc = j._arestasDoModelo ? j._arestasDoModelo(jc.mid) : null;
+if (kc && kc.ls) {
+var lc = kc.ls.geometry.attributes.position.array; Vb = Ub(Vb, new Uint8Array(lc.buffer, lc.byteOffset, lc.byteLength)); Xb = Ub(Xb, new Uint8Array(lc.buffer, lc.byteOffset, lc.byteLength)); Yb++;
+kc.faixas.forEach(function (mc) { var nc = fa(mc.ref); if (nc && dc[nc] && !cc[nc]) { var oc = mc.ini * 3; cc[nc] = [lc[oc] + kc.ls.position.x, lc[oc + 1] + kc.ls.position.y, lc[oc + 2] + kc.ls.position.z]; } });
 }
 });
-Object.keys(E).forEach(function (ic) { E[ic].forEach(function (jc) {
-var kc = new Float64Array(jc.matrix.elements); Vb = Tb(Vb, new Uint8Array(kc.buffer)); Zb++;
-if (jc.userData._matFechada) _b++; if (jc.userData._explPos0) $b++;
+Object.keys(E).forEach(function (jc) { E[jc].forEach(function (kc) {
+var lc = new Float64Array(kc.matrix.elements); Wb = Ub(Wb, new Uint8Array(lc.buffer)); _b++;
+if (kc.userData._matFechada) $b++; if (kc.userData._explPos0) ac++;
 }); });
-var ec = {};
-var fc = {}, gc = {}, hc = {};
-Object.keys(cc).forEach(function (ic) { var jc = (E[ic] || [])[0]; if (jc) { ec[ic] = [jc.position.x, jc.position.y, jc.position.z]; fc[ic] = jc.matrix.elements.slice(); gc[ic] = [jc.quaternion.x, jc.quaternion.y, jc.quaternion.z, jc.quaternion.w]; hc[ic] = [jc.scale.x, jc.scale.y, jc.scale.z]; } });
-return { mats: fc, quats: gc, escs: hc, buf: Ub.toString(16), mat: Vb.toString(16), ha: Xb ? Wb.toString(16) : "0", arestas: Xb, arVerts: bc, partes: Yb, malhas: Zb, matFechadas: _b, explPos0: $b, verts: ac, meshes: ec, vers: dc };
+var fc = {};
+var gc = {}, hc = {}, ic = {};
+Object.keys(dc).forEach(function (jc) { var kc = (E[jc] || [])[0]; if (kc) { fc[jc] = [kc.position.x, kc.position.y, kc.position.z]; gc[jc] = kc.matrix.elements.slice(); hc[jc] = [kc.quaternion.x, kc.quaternion.y, kc.quaternion.z, kc.quaternion.w]; ic[jc] = [kc.scale.x, kc.scale.y, kc.scale.z]; } });
+return { mats: gc, quats: hc, escs: ic, buf: Vb.toString(16), mat: Wb.toString(16), ha: Yb ? Xb.toString(16) : "0", arestas: Yb, arVerts: cc, partes: Zb, malhas: _b, matFechadas: $b, explPos0: ac, verts: bc, meshes: fc, vers: ec };
 }
-function Rb() {
-ib();
-if (j._aoClicarPeca === rb) j._aoClicarPeca = sb;
-if (tb && a.document) { try { a.document.removeEventListener("keydown", Kb, true); } catch (Tb) {} tb = false; }
-Gb();
-if (s) { n.t = 0; n.k = 0; n.movendo = false; try { ka(0, 0); la(); } catch (Tb) {} }
-Ta(); G.on = false; H = null; v = null; _a(false);
-var Sb = j._tickExtra.indexOf(Mb); if (Sb !== -1) j._tickExtra.splice(Sb, 1);
+function Sb() {
+jb();
+if (j._aoClicarPeca === sb) j._aoClicarPeca = tb;
+if (ub && a.document) { try { a.document.removeEventListener("keydown", Lb, true); } catch (Ub) {} ub = false; }
+Hb();
+if (s) { n.t = 0; n.k = 0; n.movendo = false; try { ka(0, 0); la(); } catch (Ub) {} }
+Ua(); G.on = false; H = null; v = null; $a(false);
+var Tb = j._tickExtra.indexOf(Nb); if (Tb !== -1) j._tickExtra.splice(Tb, 1);
 }
-return { tick: Mb, info: ca, explodir: Ca, montar: Da, montarAgora: Ea, ligada: ya, chaveRA: Fa, estado: Ga, cotasVivas: function (Sb) { A = false; return Za(Sb); }, cotasLigadas: function () { return G.on; },
-focoPeca: bb, focoSair: cb, focoAtual: function () { return H ? H.uid : null; }, dadosPeca: ba, diag: $a, recalcular: ab,
-pecasDeCotas: Lb, dispor: Rb, prova: Qb, _estado: n, _estado2: t,
-grupoDaPeca: function (Sb) { var Tb = gb(Sb); return Tb ? { modulo: Tb.modulo, mid: Tb.mid, titulo: Tb.titulo, n: Tb.n, ficha: Tb.ficha, uids: Tb.uids } : null; },
-grupoEscolher: kb, grupoAbrir: lb, grupoAgrupar: mb, grupoFechar: nb, grupoEstado: hb,
-grupoOpcoes: function (Sb) {
-if (Sb && typeof Sb.cotasAuto === "boolean") w.cotasAuto = Sb.cotasAuto;
-if (Sb && typeof Sb.cartao === "boolean") { w.cartao = Sb.cartao; Eb(); }
-if (Sb && typeof Sb.clique === "boolean") { w.clique = Sb.clique; Ib(); }
-if (Sb && typeof Sb.base === "number" && isFinite(Sb.base)) { w.base = Sb.base; Eb(); }
-if (Sb && (typeof Sb.topo === "number" || Sb.topo === null)) { w.topo = Sb.topo; Eb(); }
+return { tick: Nb, info: ca, explodir: Ca, camadas: Da, montar: Ea, montarAgora: Fa, ligada: ya, chaveRA: Ga, estado: Ha, cotasVivas: function (Tb) { A = false; return _a(Tb); }, cotasLigadas: function () { return G.on; },
+focoPeca: cb, focoSair: db, focoAtual: function () { return H ? H.uid : null; }, dadosPeca: ba, diag: ab, recalcular: bb,
+pecasDeCotas: Mb, dispor: Sb, prova: Rb, _estado: n, _estado2: t,
+grupoDaPeca: function (Tb) { var Ub = hb(Tb); return Ub ? { modulo: Ub.modulo, mid: Ub.mid, titulo: Ub.titulo, n: Ub.n, ficha: Ub.ficha, uids: Ub.uids } : null; },
+grupoEscolher: lb, grupoAbrir: mb, grupoAgrupar: nb, grupoFechar: ob, grupoEstado: ib,
+grupoOpcoes: function (Tb) {
+if (Tb && typeof Tb.cotasAuto === "boolean") w.cotasAuto = Tb.cotasAuto;
+if (Tb && typeof Tb.cartao === "boolean") { w.cartao = Tb.cartao; Fb(); }
+if (Tb && typeof Tb.clique === "boolean") { w.clique = Tb.clique; Jb(); }
+if (Tb && typeof Tb.base === "number" && isFinite(Tb.base)) { w.base = Tb.base; Fb(); }
+if (Tb && (typeof Tb.topo === "number" || Tb.topo === null)) { w.topo = Tb.topo; Fb(); }
 return { cotasAuto: w.cotasAuto, cartao: w.cartao, clique: w.clique, base: w.base, topo: w.topo };
 },
-grupoEsc: Jb, abrirFicha: yb, fecharFicha: xb, cartaoAtual: function () { return ob && !ob.hidden ? ob : null; },
-grupoOuvir: function (Sb) { B = typeof Sb === "function" ? Sb : null; } };
+grupoEsc: Kb, abrirFicha: zb, fecharFicha: yb, cartaoAtual: function () { return pb && !pb.hidden ? pb : null; },
+grupoOuvir: function (Tb) { B = typeof Tb === "function" ? Tb : null; } };
 }
 var g = { geral: "Explodida geral", paineis: "Painéis", niveis: "Níveis", coberturas: "Coberturas" };
 function h(j, k) {
